@@ -14,4 +14,15 @@ internal static class McpInstructions
         var description = Koan.Core.KoanEnv.CurrentSnapshot.Application.Description;
         return string.IsNullOrWhiteSpace(description) ? null : description;
     }
+
+    /// <summary>The application's own version, as its entry assembly states it: its informational version without the build
+    /// metadata after <c>+</c>, else its assembly version; the framework's own version says nothing of the application.</summary>
+    public static string Version()
+    {
+        var entry = System.Reflection.Assembly.GetEntryAssembly();
+        var stated = entry?.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(stated)) return stated.Split('+')[0];
+        return entry?.GetName().Version?.ToString() ?? "0.0.0";
+    }
 }

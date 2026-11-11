@@ -77,6 +77,7 @@ public sealed class McpRpcHandler
     {
         var app = Koan.Core.KoanEnv.CurrentSnapshot.Application;
         var instructions = await McpInstructions.Of(_services, _serverOptions.Value, cancellationToken).ConfigureAwait(false);
+        var named = _services?.GetService(typeof(IMcpInstructions)) is IMcpInstructions provider ? await provider.Name(cancellationToken).ConfigureAwait(false) : null;
 
         return new InitializeResult
         {
@@ -90,8 +91,8 @@ public sealed class McpRpcHandler
             },
             ServerInfo = new ServerInfo
             {
-                Name = app.Name,
-                Version = typeof(McpRpcHandler).Assembly.GetName().Version?.ToString() ?? "0.0.0",
+                Name = string.IsNullOrWhiteSpace(named) ? app.Name : named,
+                Version = McpInstructions.Version(),
             },
             Instructions = instructions,
         };
