@@ -133,6 +133,7 @@ public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<Readi
         result["isError"]!.Value<bool>().Should().BeTrue(result.ToString());
         result["_meta"]!["status"]!.Value<int>().Should().Be(401);
         result["_meta"]!["challenge"]!.Value<string>().Should().Be("Proof realm=\"forum\"");
+        result["content"]![0]!["text"]!.Value<string>().Should().EndWith("WWW-Authenticate: Proof realm=\"forum\"", "a host that shows only the text shows the next step");
         result["_meta"]!["problem"]!["kind"]!.Value<string>().Should().Be("gated");
         result["_meta"]!["landed"].Should().BeNull("a read writes nothing, so it says nothing of what landed");
     }
@@ -154,6 +155,9 @@ public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<Readi
         var reply = (await host.Tools("sam")).Single(tool => tool["name"]!.Value<string>() == "reply");
         reply["inputSchema"]!["properties"]!["address"].Should().NotBeNull();
         reply["inputSchema"]!["required"].Should().BeNull("an address names place and topic at once");
+        reply["inputSchema"]!["properties"]!["place"]!["description"]!.Value<string>().Should()
+            .Be("The {place} of the address /places/{place}/topics/{topic}/replies, as a reading names it. Send it, or address in its place.");
+        reply["inputSchema"]!["properties"]!["tone"]!["enum"]!.Values<string>().Should().Equal(["quiet", "Loud"], "a choice is listed as its JSON writes it");
 
         var written = await host.Call("reply", new JObject { ["address"] = host.BaseUrl + "/places/open/topics/t-open", ["body"] = "Named by its address." }, "sam");
         written["isError"]?.Value<bool>().Should().NotBe(true, written.ToString());

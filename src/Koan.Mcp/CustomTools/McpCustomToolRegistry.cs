@@ -230,6 +230,13 @@ public sealed class McpCustomToolRegistry
         return McpCustomToolParameterSource.Arguments;
     }
 
+    /// <summary>An enum member as the application's JSON writes it, and so as a client sends it: the value its
+    /// <see cref="System.Runtime.Serialization.EnumMemberAttribute"/> states, otherwise its name.</summary>
+    internal static string WireName(Type enumType, string name)
+        => enumType.GetField(name)?.GetCustomAttribute<System.Runtime.Serialization.EnumMemberAttribute>()?.Value is { Length: > 0 } stated
+            ? stated
+            : name;
+
     internal static JObject BuildParameterSchema(Type type)
     {
         var t = Nullable.GetUnderlyingType(type) ?? type;
@@ -240,7 +247,7 @@ public sealed class McpCustomToolRegistry
             return new JObject { ["type"] = "integer" };
         if (t == typeof(float) || t == typeof(double) || t == typeof(decimal))
             return new JObject { ["type"] = "number" };
-        if (t.IsEnum) return new JObject { ["type"] = "string", ["enum"] = new JArray(Enum.GetNames(t)) };
+        if (t.IsEnum) return new JObject { ["type"] = "string", ["enum"] = new JArray(Enum.GetNames(t).Select(name => WireName(t, name))) };
         if (t != typeof(string) && typeof(IEnumerable).IsAssignableFrom(t)) return new JObject { ["type"] = "array" };
         return new JObject { ["type"] = "object" };
     }
