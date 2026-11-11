@@ -76,6 +76,7 @@ internal static class RouteTools
 
     private static (JObject Schema, IReadOnlySet<string> Query, string? BodyField, bool TakesAddress) Input(ControllerActionDescriptor action, RoutePattern pattern, string method, string where, PaginationSafetyBounds pagination, bool addressed)
     {
+        var template = action.AttributeRouteInfo!.Template!;
         var properties = new JObject();
         var required = new JArray();
         var query = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -167,6 +168,10 @@ internal static class RouteTools
 
         foreach (var parameter in pattern.Parameters.Where(parameter => !properties.ContainsKey(parameter.Name)))
             Field(parameter.Name, typeof(string), [], IsRequired(parameter), asQuery: false);
+        // A route value nothing describes is described by where it stands in the route.
+        foreach (var parameter in pattern.Parameters)
+            if (properties[parameter.Name] is JObject value && value["description"] is null)
+                value["description"] = $"The {{{parameter.Name}}} of the address /{template.TrimStart('/')}, as a reading names it.";
 
         // An address names the route's values at once, so where one is offered none of them is required on its own.
         var takesAddress = addressed && pattern.Parameters.Count > 0 && !properties.ContainsKey(AddressReader.Field);
@@ -175,8 +180,13 @@ internal static class RouteTools
             var named = string.Join(", ", pattern.Parameters.Select(parameter => parameter.Name));
             properties[AddressReader.Field] = new JObject { ["type"] = "string", ["description"] = $"{AddressReader.AddressHolds} It names what this acts on, in place of {named}." };
             foreach (var parameter in pattern.Parameters)
+            {
                 if (required.FirstOrDefault(name => string.Equals(name.Value<string>(), parameter.Name, StringComparison.OrdinalIgnoreCase)) is { } listed)
                     required.Remove(listed);
+                if (properties[parameter.Name] is JObject value)
+                    value["description"] = ((value["description"]?.Value<string>() is { Length: > 0 } said ? said.TrimEnd('.') + ". " : "")
+                                            + $"Send it, or {AddressReader.Field} in its place.").Trim();
+            }
         }
 
         // A route offers no rehearsal, because its effects are the action's and all it could ever say is that it cannot. One asked for anyway is still answered without running the action.

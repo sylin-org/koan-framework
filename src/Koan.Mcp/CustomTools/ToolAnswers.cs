@@ -15,7 +15,8 @@ namespace Koan.Mcp.CustomTools;
 /// 400 and over is a failed call carrying a <see cref="Problem"/>, the route's own or, where the route answered none or the edge
 /// refused before any request, one the edge words, in <c>structuredContent</c> and <c>meta.problem</c>. Beside it <c>meta</c> says the
 /// status, the problem's kind as <c>errorCode</c>, the route's <c>Retry-After</c> as <c>retryAfter</c> and its <c>WWW-Authenticate</c> as
-/// <c>challenge</c>, and for a tool that writes whether anything <c>landed</c>, where the edge can know it.
+/// <c>challenge</c>, which its text also names after its sentence, and for a tool that writes whether anything <c>landed</c>, where the
+/// edge can know it.
 /// </summary>
 internal static class ToolAnswers
 {
@@ -44,9 +45,12 @@ internal static class ToolAnswers
                 ? said
                 : Json(new Problem(status, status == StatusCodes.Status404NotFound ? Answers.Nothing : null));
             problem["kind"] ??= new Problem(status).Kind;
-            var refused = Refused(tool, problem, Say(status, problem) ?? (string.IsNullOrWhiteSpace(text) ? $"Refused ({status})." : text), writes);
+            var sentence = Say(status, problem) ?? (string.IsNullOrWhiteSpace(text) ? $"Refused ({status})." : text);
+            // The challenge is the next step, so the text a host shows its model carries it too.
+            var challenge = answer.Headers.WWWAuthenticate.ToString();
+            var refused = Refused(tool, problem, challenge.Length > 0 ? $"{sentence} {Microsoft.Net.Http.Headers.HeaderNames.WWWAuthenticate}: {challenge}" : sentence, writes);
             if (answer.Headers.RetryAfter.ToString() is { Length: > 0 } retry) refused.Meta!["retryAfter"] = retry;
-            if (answer.Headers.WWWAuthenticate.ToString() is { Length: > 0 } challenge) refused.Meta!["challenge"] = challenge;
+            if (challenge.Length > 0) refused.Meta!["challenge"] = challenge;
             if (address is not null) refused.Meta!["address"] = address;
             return refused;
         }
