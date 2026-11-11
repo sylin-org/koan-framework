@@ -362,7 +362,8 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
         var input = (JObject)reply["inputSchema"]!["properties"]!;
 
         reply["description"]!.Value<string>().Should().Be("Reply in a Topic.");
-        input.Properties().Select(p => p.Name).Should().BeEquivalentTo("place", "topic", "body", "parent", "notify", "id", "tone");
+        input.Properties().Select(p => p.Name).Should().BeEquivalentTo("place", "topic", "body", "parent", "notify", "id", "tone", "meant");
+        input["meant"]!["enum"]!.Values<string>().Should().Equal(["everyone", "author"], "a closed choice lists its words, and a null among them only says it may be left out");
         input["body"]!["description"]!.Value<string>().Should().Be("The reply, in plain words.");
         input["notify"]!["type"]!.Value<string>().Should().Be("boolean");
         reply["inputSchema"]!["required"]!.Values<string>().Should().BeEquivalentTo("place", "topic");

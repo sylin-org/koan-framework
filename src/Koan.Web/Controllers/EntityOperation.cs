@@ -28,9 +28,13 @@ public sealed class EntityOperation
         if (action is null || entity is null) return;
         _members = entity.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(member => member.GetIndexParameters().Length == 0).ToArray();
         if (action.GetCustomAttribute<WritesAttribute>(inherit: true) is { } writes)
+        {
             Writes = writes.Members.Select(name => entity.GetProperty(name, BindingFlags.Public | BindingFlags.Instance) is { CanWrite: true } member
                 ? member
                 : throw new InvalidOperationException($"[Writes] on {controller.Name}.{action.Name} names '{name}', which is not a writable member of {entity.Name}.")).ToArray();
+            WritesRequired = writes.Required.Select(name => Writes.FirstOrDefault(member => member.Name == name)?.Name
+                ?? throw new InvalidOperationException($"[Writes] on {controller.Name}.{action.Name} requires '{name}', which it does not write. Name it among its members.")).ToHashSet(StringComparer.Ordinal);
+        }
         if (action.GetCustomAttributes(inherit: true).FirstOrDefault(attribute => attribute is IInputAttribute) is IInputAttribute input)
         {
             Input = input.Type;
@@ -64,6 +68,9 @@ public sealed class EntityOperation
 
     /// <summary>The members this operation writes, or null where it writes the whole entity.</summary>
     public IReadOnlyList<PropertyInfo>? Writes { get; }
+
+    /// <summary>The names in code of the members among <see cref="Writes"/> the write cannot do without (<see cref="WritesAttribute.Required"/>).</summary>
+    public IReadOnlySet<string> WritesRequired { get; } = new HashSet<string>();
 
     /// <summary>The type of what this operation takes beside the entity's members, or null where it takes nothing else.</summary>
     public Type? Input { get; }

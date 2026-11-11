@@ -68,7 +68,7 @@ public sealed class ReadingFixture : ForumFixture
 }
 
 /// <summary>AI-0042: <c>read</c> answers what a GET of any address of the application answers, as its caller, through the whole pipeline; a
-/// route tool takes an address in place of its route values; and <c>initialize</c> tells what the application's provider composes.</summary>
+/// route tool takes its address in place of its route values; and <c>initialize</c> tells what the application's provider composes.</summary>
 public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<ReadingFixture>
 {
     private static JObject Address(string address) => new() { ["address"] = address };
@@ -157,16 +157,20 @@ public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<Readi
     public async Task A_route_tool_takes_an_address_in_place_of_its_values_and_its_query()
     {
         var reply = (await host.Tools("sam")).Single(tool => tool["name"]!.Value<string>() == "reply");
-        reply["inputSchema"]!["properties"]!["address"].Should().NotBeNull();
-        reply["inputSchema"]!["required"].Should().BeNull("an address names place and topic at once");
-        reply["inputSchema"]!["properties"]!["place"]!["description"]!.Value<string>().Should()
-            .Be("The {place} of the address /places/{place}/topics/{topic}/replies, as a reading names it. Send it, or address in its place.");
+        // The address names place and topic at once, so it is the one field that names them, and the route needs it.
+        reply["inputSchema"]!["properties"]!["address"]!["description"]!.Value<string>().Should()
+            .Be("The address of what this acts on, /places/{place}/topics/{topic}/replies, as a reading gives it: an absolute URL of this place, or its path.");
+        reply["inputSchema"]!["required"]!.Values<string>().Should().Equal(["address"]);
+        ((JObject)reply["inputSchema"]!["properties"]!).Properties().Select(p => p.Name).Should().NotContain(["place", "topic"]);
         reply["inputSchema"]!["properties"]!["tone"]!["enum"]!.Values<string>().Should().Equal(["quiet", "Loud"], "a choice is listed as its JSON writes it");
 
         var written = await host.Call("reply", new JObject { ["address"] = host.BaseUrl + "/places/open/topics/t-open", ["body"] = "Named by its address." }, "sam");
         written["isError"]?.Value<bool>().Should().NotBe(true, written.ToString());
         written["_meta"]!["status"]!.Value<int>().Should().Be(201);
         written["_meta"]!["landed"]!.Value<bool>().Should().BeTrue();
+
+        var byName = await host.Call("reply", new JObject { ["place"] = "open", ["topic"] = "t-open", ["body"] = "Named by its parts." }, "sam");
+        byName["_meta"]!["status"]!.Value<int>().Should().Be(201, "a value sent by its route name is still read");
 
         var census = await host.Call("places_census_get", new JObject { ["address"] = "/places/open/census?limit=3" }, "sam");
         census["structuredContent"]!["limit"]!.Value<int>().Should().Be(3, census.ToString());

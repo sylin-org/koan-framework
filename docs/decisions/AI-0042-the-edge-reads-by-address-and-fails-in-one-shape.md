@@ -72,7 +72,9 @@ nothing.
    what the route has past the address may be only its own words or values it can do without, so the address of a Topic
    names where a reply to it is sent. The address's query fills the route's query fields left unnamed. A value named
    beside the address must agree with it, or is refused on its field, and an address the route cannot take is refused on
-   `address`. The route's values are then not required on their own in the schema.
+   `address`. The schema lists the address alone, required where the route needs a value, so a call carries one field that
+   names what it acts on; a value sent by its route name is still read. *(Amended 2026-11-11: the schema had listed each
+   route value beside the address, none of them required, which left a client no declared way to know a call needed one.)*
 5. **Every failure at the edge carries a `Problem`** (`ToolAnswers`). A failed tool call carries it in `structuredContent`
    and `meta.problem`: the route's own, ASP.NET's own given the kind its status means, or one the edge words for what it
    refused before any request. `meta` says the status and the kind as `errorCode`; an entity tool and code mode keep their

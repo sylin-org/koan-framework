@@ -99,7 +99,8 @@ public sealed class NoticesController : EntityController<Notice>, IModelHook<Not
 9. **`[Writes(...)]` names the members a declared `Upsert` or `Patch` writes.** A body that names another member is refused 400 with that
    field named, on both doors; a member it leaves out keeps its prior value on `PATCH` and its default or stamped value on `POST`. Record
    access admits each member the body names, where it otherwise admitted a replacement of the whole entity, so an `[Access(write)]`
-   member a write leaves alone refuses nothing. The route tool's schema lists those members and no others.
+   member a write leaves alone refuses nothing. The route tool's schema lists those members and no others, and as required those its
+   `Required` names, which the write cannot do without. *(Amended 2026-11-11.)*
 10. **`[Input<TInput>]` declares what an operation takes beside the entity's members,** read from the query and, on a write, from the
     same body. A value that cannot be its member's type, an enum word that names nothing among them, is refused with its field named
     as a value of the entity's members is (WEB-0088 §7); the tool's schema lists the members with their
