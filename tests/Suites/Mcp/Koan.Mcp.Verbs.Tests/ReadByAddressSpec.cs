@@ -49,6 +49,8 @@ public sealed class ReadingFixture : ForumFixture
 {
     public const string Told = "Composed when asked: read any address here.";
 
+    public const string Named = "The place as it is named now";
+
     protected override Dictionary<string, string?> Settings() => new()
     {
         ["Koan:Mcp:ReadByAddress"] = "true",
@@ -60,6 +62,8 @@ public sealed class ReadingFixture : ForumFixture
     private sealed class Composed : IMcpInstructions
     {
         public Task<string?> Instructions(CancellationToken ct) => Task.FromResult<string?>(Told);
+
+        public Task<string?> Name(CancellationToken ct) => Task.FromResult<string?>(Named);
     }
 }
 
@@ -206,5 +210,9 @@ public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<Readi
     {
         var initialized = await host.Rpc("initialize", new JObject { ["protocolVersion"] = "2025-06-18" }, null);
         initialized["instructions"]!.Value<string>().Should().Be(ReadingFixture.Told);
+        // Its name is the one the provider gives, and its version the application's own, never the framework's.
+        initialized["serverInfo"]!["name"]!.Value<string>().Should().Be(ReadingFixture.Named);
+        initialized["serverInfo"]!["version"]!.Value<string>().Should()
+            .NotBe(typeof(McpRpcHandler).Assembly.GetName().Version!.ToString()).And.NotBeNullOrEmpty();
     }
 }
