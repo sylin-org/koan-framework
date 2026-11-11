@@ -16,6 +16,11 @@ public sealed class WritesAttribute(params string[] members) : Attribute, IActio
     /// <summary>The members, by their names in code.</summary>
     public IReadOnlyList<string> Members { get; } = members;
 
+    /// <summary>The members among <see cref="Members"/> this write cannot do without, by their names in code: its route tool's schema lists
+    /// them as required, where <c>[Required]</c> on the member would say it of every write of the entity. The write's own refusal still says
+    /// why one left out is refused.</summary>
+    public string[] Required { get; init; } = [];
+
     void IActionModelConvention.Apply(ActionModel action) => Placed(action, "[Writes]", write: true);
 
     /// <summary>A declaration of what an operation takes holds only on a declared controller's write or operation, so it is never silently ignored.</summary>

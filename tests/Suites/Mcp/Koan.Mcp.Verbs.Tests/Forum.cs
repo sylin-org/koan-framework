@@ -97,7 +97,8 @@ public sealed record ReplyInput(
     [Description("The Post it answers; empty, it answers the Topic.")] string? Parent = null,
     [Description("Whether its parent's author is told.")] bool Notify = true,
     [Description("A chosen id; left out, the same words from the same author are one reply.")] string? Id = null,
-    [Description("How it reads.")] Tone? Tone = null);
+    [Description("How it reads.")] Tone? Tone = null,
+    [Description("Who it is meant for; left out, everyone.")][AllowedValues(null, "everyone", "author")] string? Meant = null);
 
 /// <summary>A closed choice whose JSON writes one member by the word it states and the other by its name.</summary>
 public enum Tone

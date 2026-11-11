@@ -23,8 +23,8 @@ internal sealed class AddressReader(KoanWebPipeline pipeline, KoanWebBaseUrl bas
     /// <summary>Its one argument.</summary>
     public const string Field = "address";
 
-    /// <summary>What an address is, as every tool that takes one says it.</summary>
-    public const string AddressHolds = "An address of this place: an absolute URL a reading returned, or its path, such as /t/general.";
+    /// <summary>What an address is, as the tool says it.</summary>
+    public const string AddressHolds = "An address of this place: an absolute URL a reading returned, or its path; left out, the front page.";
 
     /// <summary>The tool as the registry lists it.</summary>
     public static McpCustomTool Tool { get; } = McpCustomToolRegistry.Assemble(Name,

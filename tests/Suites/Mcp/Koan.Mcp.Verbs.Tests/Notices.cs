@@ -51,7 +51,7 @@ public sealed class NoticesController : EntityController<Notice>, IModelHook<Not
 
     [Tool(Name = "post_notice")]
     [Description("Post a notice.")]
-    [Writes(nameof(Notice.Id), nameof(Notice.Text))]
+    [Writes(nameof(Notice.Id), nameof(Notice.Text), Required = [nameof(Notice.Text)])]
     [Input<Posting>]
     public override Task<IActionResult> Upsert(Notice model, CancellationToken ct) => base.Upsert(model, ct);
 

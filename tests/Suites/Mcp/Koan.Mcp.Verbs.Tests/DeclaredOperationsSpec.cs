@@ -28,6 +28,8 @@ public sealed class DeclaredOperationsSpec(ForumFixture forum) : IClassFixture<F
         var tools = (await forum.Tools(Mara)).ToDictionary(tool => tool["name"]!.Value<string>()!);
 
         Fields(tools["post_notice"]).Should().BeEquivalentTo("id", "text", "where");
+        tools["post_notice"]["inputSchema"]!["required"]!.Values<string>().Should().Equal(["text"], "a member the write cannot do without is required");
+        tools["edit_notice"]["inputSchema"]!["required"]!.Values<string>().Should().Equal(["notice"], "the same member is not required of a write that does not say so");
         tools["post_notice"]["inputSchema"]!["properties"]!["where"]!["description"]!.Value<string>().Should().Be("The board it goes on; left out, the general board.");
         Fields(tools["edit_notice"]).Should().BeEquivalentTo("notice", "text");
         Fields(tools["read_notice"]).Should().BeEquivalentTo("notice");

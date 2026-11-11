@@ -89,10 +89,14 @@ in kind, as its caller: it is sent through the application's whole pipeline in p
 answers to its own gate as it does over HTTP, and `read` opens no door a route had not opened. An address is a path or an
 absolute URL of the application; with none it reads `/`. A redirect within the application is followed once, and its
 result's `meta.address` says where the answer came from. Another host's address is refused, naming the field. Every
-route tool with route values also takes an `address` in their place, its query too: the address of a Topic names
-where a reply to it is sent. Each route value says so, and one its parameter does not describe is described by where it
-stands in the route. A closed choice, an enum, is listed with the words its JSON writes: an `[EnumMember]` value, or
-the member's name.
+route tool with route values takes its `address` in their place, its query too: the address of a Topic names where a
+reply to it is sent. The schema lists the address alone, described by the route it fills and required where the route
+needs a value; a value sent by its route name is still read, and must agree with the address.
+
+A tool's schema says what a call must carry and what a closed field takes. A field is required where its property says
+`[Required]`, and where a declared write names it in `[Writes(..., Required = [...])]`, for that write alone. A closed
+choice is listed with its words: an enum with the words its JSON writes, an `[EnumMember]` value or the member's name,
+and a string with the values its `[AllowedValues]` names, a null among them saying only that it may be left out.
 
 ## Failures
 

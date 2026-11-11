@@ -19,7 +19,8 @@ namespace Koan.Mcp.CustomTools;
 /// <summary>
 /// Projects <c>[Tool]</c> actions as custom tools (ARCH-0141). Name, description and input schema all come from the action,
 /// which has no other definition: its route, its parameters and the properties of its input type. Where the application reads by
-/// address (AI-0042), a route with values also takes an <c>address</c> in their place. An operation of a declared entity controller takes
+/// address (AI-0042), a route with values takes its <c>address</c> in their place. A field the write cannot do without is listed as
+/// required, and a closed choice as the words it takes. An operation of a declared entity controller takes
 /// what it declares (WEB-0087): its route values, the members it writes, its input, a collection's <c>after</c> and <c>size</c> (DATA-0170) and, where its
 /// controller serves partitions, <c>set</c>.
 /// </summary>
@@ -94,6 +95,9 @@ internal static class RouteTools
             var schema = McpCustomToolRegistry.BuildParameterSchema(type);
             var described = sources.SelectMany(source => source.GetCustomAttributes(typeof(DescriptionAttribute), true)).OfType<DescriptionAttribute>().FirstOrDefault();
             if (described is not null) schema["description"] = described.Description;
+            // A closed choice the action declares with [AllowedValues] is listed as the words it takes; a null among them only says it may be left out.
+            if (sources.SelectMany(source => source.GetCustomAttributes(typeof(AllowedValuesAttribute), true)).OfType<AllowedValuesAttribute>().FirstOrDefault() is { } allowed)
+                schema["enum"] = new JArray(allowed.Values.OfType<object>().Select(value => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? ""));
             if (asQuery && IsComplex(type))
                 throw new InvalidOperationException($"{where} reads '{name}', a nested object, from its query, which a tool call cannot carry. Flatten it, or take it from the body.");
             properties[name] = schema;
@@ -131,7 +135,9 @@ internal static class RouteTools
                     ICustomAttributeProvider[] sources = argument is null ? [property] : [property, argument];
                     var named = sources.SelectMany(s => s.GetCustomAttributes(true)).OfType<IModelNameProvider>().FirstOrDefault(n => n.Name is { Length: > 0 })?.Name
                                 ?? property.GetCustomAttribute<Newtonsoft.Json.JsonPropertyAttribute>()?.PropertyName ?? Camel(property.Name);
-                    Field(named, property.PropertyType, sources, sources.Any(s => s.IsDefined(typeof(RequiredAttribute), true)), AsQuery(source));
+                    var needed = sources.Any(s => s.IsDefined(typeof(RequiredAttribute), true))
+                                 || (source == BindingSource.Body && operation?.WritesRequired.Contains(property.Name) == true);
+                    Field(named, property.PropertyType, sources, needed, AsQuery(source));
                 }
             }
         }
@@ -141,7 +147,8 @@ internal static class RouteTools
             // What a declared operation writes travels in its body, its input beside it or in a read's query, and its partition in the query.
             if (!tookBody && operation!.Writes is { } writes)
                 foreach (var member in writes)
-                    Field(EntityOperation.WireName(member), member.PropertyType, [member], member.IsDefined(typeof(RequiredAttribute), true), asQuery: false);
+                    Field(EntityOperation.WireName(member), member.PropertyType, [member],
+                        member.IsDefined(typeof(RequiredAttribute), true) || operation.WritesRequired.Contains(member.Name), asQuery: false);
             var constructor = operation!.Input?.GetConstructors().OrderByDescending(c => c.GetParameters().Length).FirstOrDefault();
             foreach (var member in operation.InputMembers)
             {
@@ -173,20 +180,23 @@ internal static class RouteTools
             if (properties[parameter.Name] is JObject value && value["description"] is null)
                 value["description"] = $"The {{{parameter.Name}}} of the address /{template.TrimStart('/')}, as a reading names it.";
 
-        // An address names the route's values at once, so where one is offered none of them is required on its own.
+        // Where the application reads by address, a route with values takes its address alone: one field that names what it acts on at once,
+        // required where the route needs a value. A value sent by its route name is still read, and must agree with the address.
         var takesAddress = addressed && pattern.Parameters.Count > 0 && !properties.ContainsKey(AddressReader.Field);
         if (takesAddress)
         {
-            var named = string.Join(", ", pattern.Parameters.Select(parameter => parameter.Name));
-            properties[AddressReader.Field] = new JObject { ["type"] = "string", ["description"] = $"{AddressReader.AddressHolds} It names what this acts on, in place of {named}." };
             foreach (var parameter in pattern.Parameters)
             {
+                properties.Remove(parameter.Name);
                 if (required.FirstOrDefault(name => string.Equals(name.Value<string>(), parameter.Name, StringComparison.OrdinalIgnoreCase)) is { } listed)
                     required.Remove(listed);
-                if (properties[parameter.Name] is JObject value)
-                    value["description"] = ((value["description"]?.Value<string>() is { Length: > 0 } said ? said.TrimEnd('.') + ". " : "")
-                                            + $"Send it, or {AddressReader.Field} in its place.").Trim();
             }
+            properties[AddressReader.Field] = new JObject
+            {
+                ["type"] = "string",
+                ["description"] = $"The address of what this acts on, /{template.TrimStart('/')}, as a reading gives it: an absolute URL of this place, or its path."
+            };
+            if (pattern.Parameters.Any(IsRequired)) required.Add(AddressReader.Field);
         }
 
         // A route offers no rehearsal, because its effects are the action's and all it could ever say is that it cannot. One asked for anyway is still answered without running the action.
