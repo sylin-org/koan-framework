@@ -181,10 +181,17 @@ internal static class RouteTools
                 value["description"] = $"The {{{parameter.Name}}} of the address /{template.TrimStart('/')}, as a reading names it.";
 
         // Where the application reads by address, a route with values takes its address alone: one field that names what it acts on at once,
-        // required where the route needs a value. A value sent by its route name is still read, and must agree with the address.
+        // required where the route needs a value. A value sent by its route name is still read, and must agree with the address. The address
+        // is the thing's own, as a reading returns it: the route up to its last value, so a verb's trailing words are never asked for.
         var takesAddress = addressed && pattern.Parameters.Count > 0 && !properties.ContainsKey(AddressReader.Field);
         if (takesAddress)
         {
+            var segments = template.TrimStart('~').TrimStart('/').Split('/');
+            var last = segments.Length - 1;
+            if (pattern.PathSegments.Count == segments.Length)
+                last = pattern.PathSegments.Select((segment, index) => (segment, index))
+                    .Where(each => each.segment.Parts.Any(part => part is RoutePatternParameterPart)).Select(each => each.index).Last();
+            var subject = string.Join('/', segments.Take(last + 1));
             foreach (var parameter in pattern.Parameters)
             {
                 properties.Remove(parameter.Name);
@@ -194,7 +201,7 @@ internal static class RouteTools
             properties[AddressReader.Field] = new JObject
             {
                 ["type"] = "string",
-                ["description"] = $"The address of what this acts on, /{template.TrimStart('/')}, as a reading gives it: an absolute URL of this place, or its path."
+                ["description"] = $"The address of what this acts on, /{subject}, as a reading gives it: an absolute URL of this place, or its path."
             };
             if (pattern.Parameters.Any(IsRequired)) required.Add(AddressReader.Field);
         }

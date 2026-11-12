@@ -159,7 +159,7 @@ public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<Readi
         var reply = (await host.Tools("sam")).Single(tool => tool["name"]!.Value<string>() == "reply");
         // The address names place and topic at once, so it is the one field that names them, and the route needs it.
         reply["inputSchema"]!["properties"]!["address"]!["description"]!.Value<string>().Should()
-            .Be("The address of what this acts on, /places/{place}/topics/{topic}/replies, as a reading gives it: an absolute URL of this place, or its path.");
+            .Be("The address of what this acts on, /places/{place}/topics/{topic}, as a reading gives it: an absolute URL of this place, or its path.");
         reply["inputSchema"]!["required"]!.Values<string>().Should().Equal(["address"]);
         ((JObject)reply["inputSchema"]!["properties"]!).Properties().Select(p => p.Name).Should().NotContain(["place", "topic"]);
         reply["inputSchema"]!["properties"]!["tone"]!["enum"]!.Values<string>().Should().Equal(["quiet", "Loud"], "a choice is listed as its JSON writes it");
