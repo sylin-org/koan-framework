@@ -148,6 +148,9 @@ protected member before binding, including constructor-bound members.
 A verb that already answers at a route needs no second definition: mark the action or its controller `[Tool]`, from `Koan.Web`, and a tool call is a request to it,
 with the same input, gate, refusals and effect ([ARCH-0141](../../docs/decisions/ARCH-0141-one-verb-a-route-that-is-also-a-tool.md)). `[McpTool]` is for a verb with no route. Either answers to the one gate:
 `[Access]` or `[RequireScope]` on the method or its class, and a value that cannot bind is refused with its name.
+A route that declares what a success answers — ASP.NET's `[ProducesResponseType<T>(200)]`, or `ActionResult<T>` — gives its tool that
+answer's `outputSchema`, described as the application's JSON writes it, and its success carries the answer as `structuredContent`; an
+answer that is a list, or one nothing declares, has none.
 
 Set `IsMutation = true` on a mutating `[McpTool]`. Its input schema advertises `dry_run`; because
 arbitrary imperative effects are not inspectable, `dry_run: true` returns a non-executing partial

@@ -848,8 +848,8 @@ public sealed class McpRpcHandler
         [Newtonsoft.Json.JsonProperty("inputSchema")]
         public required JObject InputSchema { get; init; }
 
-        // AN1: outputSchema slot for AN-structured to fill later. Omitted entirely while empty — never
-        // emitted as null or under a non-spec name.
+        // What a success answers, where the tool declares it (a route's declared answer, AnswerSchema). Omitted entirely while
+        // empty — never emitted as null or under a non-spec name.
         [JsonPropertyName("outputSchema")]
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         [Newtonsoft.Json.JsonProperty("outputSchema", NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
@@ -932,6 +932,7 @@ public sealed class McpRpcHandler
                 Name = tool.Name,
                 Description = tool.Description,
                 InputSchema = tool.InputSchema,
+                OutputSchema = tool.OutputSchema,
                 Annotations = BuildAnnotations(Koan.Mcp.CustomTools.ToolName.Title(tool.Name), tool.ReadOnly, tool.Destructive, tool.Idempotent, tool.OpenWorld),
                 Metadata = metadata
             };

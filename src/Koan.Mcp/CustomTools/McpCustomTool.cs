@@ -18,6 +18,11 @@ public sealed class McpCustomTool
     public required string Name { get; init; }
     public string? Description { get; init; }
     public required JObject InputSchema { get; init; }
+
+    /// <summary>What a success answers, as the application's JSON writes it, where the route declares it; null where it declares
+    /// nothing or answers anything but an object (<see cref="AnswerSchema"/>).</summary>
+    public JObject? OutputSchema { get; init; }
+
     public bool IsMutation { get; init; }
 
     /// <summary>What the gate is asked for this verb: read, write or remove (ARCH-0141).</summary>

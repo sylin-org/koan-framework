@@ -17,7 +17,8 @@ using Newtonsoft.Json.Linq;
 namespace Koan.Mcp.CustomTools;
 
 /// <summary>
-/// Projects <c>[Tool]</c> actions as custom tools (ARCH-0141). Name, description and input schema all come from the action,
+/// Projects <c>[Tool]</c> actions as custom tools (ARCH-0141). Name, description, input schema and the schema of what a success
+/// answers, where the action declares it (<see cref="AnswerSchema"/>), all come from the action,
 /// which has no other definition: its route, its parameters and the properties of its input type. Where the application reads by
 /// address (AI-0042), a route with values takes its <c>address</c> in their place. A field the write cannot do without is listed as
 /// required, and a closed choice as the words it takes. An operation of a declared entity controller takes
@@ -27,8 +28,10 @@ namespace Koan.Mcp.CustomTools;
 internal static class RouteTools
 {
     /// <summary>The tools of every [Tool] route; <paramref name="pagination"/> is the host's page bounds, which a declared collection's
-    /// <c>size</c> states as REST clamps it.</summary>
-    public static IEnumerable<McpCustomTool> Discover(IActionDescriptorCollectionProvider actions, PaginationSafetyBounds pagination, bool addressed = false)
+    /// <c>size</c> states as REST clamps it, and <paramref name="resolver"/> the contract the application's JSON writes its answers by,
+    /// which a route's declared answer is described through.</summary>
+    public static IEnumerable<McpCustomTool> Discover(IActionDescriptorCollectionProvider actions, PaginationSafetyBounds pagination, bool addressed = false,
+        Newtonsoft.Json.Serialization.IContractResolver? resolver = null)
     {
         var exposed = actions.ActionDescriptors.Items.OfType<ControllerActionDescriptor>()
             .Where(action => ToolAttribute.Exposes(action.MethodInfo, action.ControllerTypeInfo))
@@ -36,14 +39,14 @@ internal static class RouteTools
         // [HttpGet] and [HttpHead] on one action make two descriptors of one read, and that is one tool.
         return exposed.Where(action => !(Answers(action, HttpMethods.Head) && exposed.Any(other => other.MethodInfo == action.MethodInfo
                 && other.AttributeRouteInfo?.Template == action.AttributeRouteInfo?.Template && Answers(other, HttpMethods.Get))))
-            .Select(action => Build(action, pagination, addressed));
+            .Select(action => Build(action, pagination, addressed, resolver ?? new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver()));
     }
 
     private static bool Answers(ControllerActionDescriptor action, string method)
         => action.ActionConstraints?.OfType<HttpMethodActionConstraint>().FirstOrDefault()?.HttpMethods.FirstOrDefault() is { } first
            && string.Equals(first, method, StringComparison.OrdinalIgnoreCase);
 
-    private static McpCustomTool Build(ControllerActionDescriptor action, PaginationSafetyBounds pagination, bool addressed)
+    private static McpCustomTool Build(ControllerActionDescriptor action, PaginationSafetyBounds pagination, bool addressed, Newtonsoft.Json.Serialization.IContractResolver resolver)
     {
         var where = $"{action.ControllerTypeInfo.Name}.{action.MethodInfo.Name}";
         if (action.AttributeRouteInfo?.Template is not { } template)
@@ -62,12 +65,13 @@ internal static class RouteTools
         // What a route's method promises, and nothing it does not. Whether a POST only adds, or reaches beyond the application, is the action's to say: the specification reads a hint left out as "it may", and a false one here would tell every client that follows it something untrue.
         var stated = attribute?.Stated ?? default;
         var forAll = action.ControllerTypeInfo.GetCustomAttribute<ToolAttribute>(inherit: false)?.Stated ?? default;
+        var output = AnswerSchema.Of(action, resolver);
         return McpCustomToolRegistry.Assemble(name, description ?? $"{method} /{template}", schema, action.MethodInfo, !isGet,
             readOnly: isGet,
             destructive: isGet ? false : stated.Destructive ?? forAll.Destructive ?? (HttpMethods.IsDelete(method) ? true : null),
             idempotent: isGet || (stated.Idempotent ?? forAll.Idempotent ?? (HttpMethods.IsPut(method) || HttpMethods.IsDelete(method))),
             openWorld: stated.OpenWorld ?? forAll.OpenWorld ?? (isGet ? false : null),
-            gateAction: EntityAuthorization.ActionOf(method), route: new RouteTool(action, method, pattern, query, bodyField, takesAddress));
+            gateAction: EntityAuthorization.ActionOf(method), route: new RouteTool(action, method, pattern, query, bodyField, takesAddress), output: output);
     }
 
     /// <summary>The route's literal segments, then the particle or HTTP method: <c>/data/posts/{id}</c> with <c>getById</c> makes
