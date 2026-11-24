@@ -34,6 +34,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          # Nerdbank.GitVersioning computes every package's version height from git history during
+          # the publish, and a default shallow checkout has none: GetBuildVersion throws and both
+          # cells fail before ILC ever runs. Full history is what the build needs, not an option.
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
