@@ -1,8 +1,9 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Data.Core.Polymorphism;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Cutover.Runtime;
 
@@ -17,48 +18,139 @@ internal static class CanonicalEntityWriter
         WriteString(writer, "koan-data-cutover-v1");
         WriteString(writer, rootIdentity);
         WriteString(writer, EntityTypeCatalog.TypeId(entity.GetType()));
-        WriteToken(writer, EntityJsonSerialization.SerializeDocumentToken(entity));
+        WriteNode(writer, EntityJsonSerialization.SerializeDocumentNode(entity));
         writer.Flush();
         return stream.ToArray();
     }
 
-    private static void WriteToken(BinaryWriter writer, JToken token)
+    private static void WriteNode(BinaryWriter writer, JsonNode? node)
     {
-        switch (token)
+        switch (node)
         {
-            case JObject value:
+            case null:
+                writer.Write((byte)0);
+                return;
+            case JsonObject value:
                 writer.Write((byte)1);
-                var properties = value.Properties().OrderBy(static property => property.Name, StringComparer.Ordinal).ToArray();
+                var properties = value.OrderBy(static property => property.Key, StringComparer.Ordinal).ToArray();
                 writer.Write(properties.Length);
                 foreach (var property in properties)
                 {
-                    WriteString(writer, property.Name);
-                    WriteToken(writer, property.Value);
+                    WriteString(writer, property.Key);
+                    WriteNode(writer, property.Value);
                 }
                 return;
-            case JArray value:
+            case JsonArray value:
                 writer.Write((byte)2);
                 writer.Write(value.Count);
-                foreach (var item in value) WriteToken(writer, item);
+                foreach (var item in value) WriteNode(writer, item);
                 return;
-            case JValue value:
-                WriteValue(writer, value);
+            case JsonValue value:
+                WriteJsonValue(writer, value);
                 return;
             default:
-                throw new InvalidDataException($"Unsupported canonical Entity token '{token.Type}'.");
+                throw new InvalidDataException($"Unsupported canonical Entity node '{node.GetType().Name}'.");
         }
     }
 
-    private static void WriteValue(BinaryWriter writer, JValue value)
+    private static void WriteJsonValue(BinaryWriter writer, JsonValue value)
     {
-        if (value.Type is JTokenType.Null or JTokenType.Undefined || value.Value is null)
+        if (value.GetValueKind() is JsonValueKind.Null or JsonValueKind.Undefined)
         {
             writer.Write((byte)0);
             return;
         }
 
-        switch (value.Value)
+        if (value.TryGetValue<JsonElement>(out var element))
         {
+            WriteJsonElement(writer, element);
+            return;
+        }
+
+        WriteClrValue(writer, value.GetValue<object>());
+    }
+
+    private static void WriteJsonElement(BinaryWriter writer, JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Null or JsonValueKind.Undefined:
+                writer.Write((byte)0);
+                return;
+            case JsonValueKind.Object:
+                writer.Write((byte)1);
+                var properties = element.EnumerateObject()
+                    .OrderBy(static property => property.Name, StringComparer.Ordinal)
+                    .ToArray();
+                writer.Write(properties.Length);
+                foreach (var property in properties)
+                {
+                    WriteString(writer, property.Name);
+                    WriteJsonElement(writer, property.Value);
+                }
+                return;
+            case JsonValueKind.Array:
+                writer.Write((byte)2);
+                writer.Write(element.GetArrayLength());
+                foreach (var item in element.EnumerateArray()) WriteJsonElement(writer, item);
+                return;
+            case JsonValueKind.True or JsonValueKind.False:
+                writer.Write((byte)3);
+                writer.Write(element.GetBoolean());
+                return;
+            case JsonValueKind.String:
+                writer.Write((byte)13);
+                WriteString(writer, element.GetString() ?? string.Empty);
+                return;
+            case JsonValueKind.Number:
+                if (element.TryGetInt64(out var int64Value))
+                {
+                    writer.Write((byte)14);
+                    WriteString(writer, "Integer");
+                    WriteString(writer, int64Value.ToString(CultureInfo.InvariantCulture));
+                    return;
+                }
+                if (element.TryGetUInt64(out var uint64Value))
+                {
+                    writer.Write((byte)14);
+                    WriteString(writer, "Integer");
+                    WriteString(writer, uint64Value.ToString(CultureInfo.InvariantCulture));
+                    return;
+                }
+                if (element.TryGetDecimal(out var decValue))
+                {
+                    writer.Write((byte)7);
+                    WriteString(writer, decValue.ToString("G29", CultureInfo.InvariantCulture));
+                    return;
+                }
+                if (element.TryGetDouble(out var dblValue))
+                {
+                    writer.Write((byte)8);
+                    WriteString(writer, dblValue.ToString("R", CultureInfo.InvariantCulture));
+                    return;
+                }
+                writer.Write((byte)14);
+                WriteString(writer, "Number");
+                WriteString(writer, element.GetRawText());
+                return;
+            default:
+                throw new InvalidDataException($"Unsupported canonical Entity element '{element.ValueKind}'.");
+        }
+    }
+
+    private static void WriteClrValue(BinaryWriter writer, object? raw)
+    {
+        if (raw is null)
+        {
+            writer.Write((byte)0);
+            return;
+        }
+
+        switch (raw)
+        {
+            case JsonElement element:
+                WriteJsonElement(writer, element);
+                return;
             case bool boolean:
                 writer.Write((byte)3);
                 writer.Write(boolean);
@@ -104,15 +196,20 @@ internal static class CanonicalEntityWriter
                 writer.Write((byte)13);
                 WriteString(writer, text);
                 return;
+            case sbyte or byte or short or ushort or int or uint or long or ulong:
+                writer.Write((byte)14);
+                WriteString(writer, "Integer");
+                WriteString(writer, ((IFormattable)raw).ToString(null, CultureInfo.InvariantCulture) ?? string.Empty);
+                return;
             case IFormattable formattable:
                 writer.Write((byte)14);
-                WriteString(writer, value.Type.ToString());
+                WriteString(writer, raw.GetType().Name);
                 WriteString(writer, formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty);
                 return;
             default:
                 writer.Write((byte)15);
-                WriteString(writer, value.Type.ToString());
-                WriteString(writer, Convert.ToString(value.Value, CultureInfo.InvariantCulture) ?? string.Empty);
+                WriteString(writer, raw.GetType().Name);
+                WriteString(writer, Convert.ToString(raw, CultureInfo.InvariantCulture) ?? string.Empty);
                 return;
         }
     }

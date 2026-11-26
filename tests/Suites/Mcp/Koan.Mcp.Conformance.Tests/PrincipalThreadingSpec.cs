@@ -1,9 +1,9 @@
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Mcp.Options;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -32,7 +32,7 @@ public sealed class PrincipalThreadingSpec : IClassFixture<GatedEntityFixture>
     [Fact]
     public async Task An_authenticated_caller_with_the_scope_is_allowed()
     {
-        var result = await _fx.CallToolAsAsync(ReadTool, new JObject(), McpHarnessFixtureBase.Principal(scopes: "coffer:read"));
+        var result = await _fx.CallToolAsAsync(ReadTool, new JsonObject(), McpHarnessFixtureBase.Principal(scopes: "coffer:read"));
         McpHarnessFixtureBase.IsShortCircuited(result).Should().BeFalse(
             "the data-layer gate allows a caller holding coffer:read — the threaded principal carries the scope");
     }
@@ -40,7 +40,7 @@ public sealed class PrincipalThreadingSpec : IClassFixture<GatedEntityFixture>
     [Fact]
     public async Task An_authenticated_caller_without_the_scope_is_denied()
     {
-        var result = await _fx.CallToolAsAsync(ReadTool, new JObject(), McpHarnessFixtureBase.Principal(scopes: "other:read"));
+        var result = await _fx.CallToolAsAsync(ReadTool, new JsonObject(), McpHarnessFixtureBase.Principal(scopes: "other:read"));
         McpHarnessFixtureBase.IsShortCircuited(result).Should().BeTrue(
             "the gate forbids a caller lacking coffer:read — now enforced at the data layer over MCP, not just at the transport edge");
     }
@@ -49,7 +49,7 @@ public sealed class PrincipalThreadingSpec : IClassFixture<GatedEntityFixture>
     public async Task An_anonymous_caller_is_denied()
     {
         // The raw-handler path (STDIO-equivalent) runs anonymous by default — gated data needs an identity.
-        var result = await _fx.CallToolAsync(ReadTool, new JObject());
+        var result = await _fx.CallToolAsync(ReadTool, new JsonObject());
         McpHarnessFixtureBase.IsShortCircuited(result).Should().BeTrue(
             "anonymous is challenged by the gate: STDIO is local-trust for tool DISCOVERY, but gated DATA still needs a principal");
     }

@@ -1,13 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.AI.Connector.Ollama;
 using Koan.AI.Connector.Ollama.Options;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
 using Microsoft.Extensions.Logging.Abstractions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Tests.AI.Unit.Specs.Adapters;
@@ -20,10 +20,10 @@ public sealed class OllamaAdapterSpec
         var handler = new RecordingHandler((request, body) =>
         {
             request.RequestUri!.AbsolutePath.Should().Be("/api/generate");
-            var payload = JObject.Parse(body!);
-            payload.Value<string>("model").Should().Be("phi3");
-            payload.Value<string>("prompt").Should().Be("Ping");
-            payload.Value<bool>("stream").Should().BeFalse();
+            var payload = JsonNode.Parse(body!)!.AsObject();
+            payload["model"]!.GetValue<string>().Should().Be("phi3");
+            payload["prompt"]!.GetValue<string>().Should().Be("Ping");
+            payload["stream"]!.GetValue<bool>().Should().BeFalse();
             return JsonResponse("""{"model":"phi3","response":"Done","done":true,"done_reason":"stop"}""");
         });
         using var adapter = CreateAdapter(handler);
@@ -45,7 +45,7 @@ public sealed class OllamaAdapterSpec
         var handler = new RecordingHandler((request, body) =>
         {
             request.RequestUri!.AbsolutePath.Should().Be("/api/generate");
-            JObject.Parse(body!).Value<bool>("stream").Should().BeTrue();
+            JsonNode.Parse(body!)!["stream"]!.GetValue<bool>().Should().BeTrue();
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
@@ -77,8 +77,8 @@ public sealed class OllamaAdapterSpec
         var handler = new RecordingHandler((request, body) =>
         {
             request.RequestUri!.AbsolutePath.Should().Be("/api/embeddings");
-            var payload = JObject.Parse(body!);
-            payload.Value<string>("model").Should().Be("nomic-embed");
+            var payload = JsonNode.Parse(body!)!.AsObject();
+            payload["model"]!.GetValue<string>().Should().Be("nomic-embed");
             call++;
             return JsonResponse(call == 1
                 ? """{"embedding":[1.0,0.0,0.5]}"""
@@ -187,21 +187,21 @@ public sealed class OllamaAdapterSpec
         var handler = new RecordingHandler((request, body) =>
         {
             request.RequestUri!.AbsolutePath.Should().Be("/api/chat");
-            var payload = JObject.Parse(body!);
-            payload.Value<string>("model").Should().Be("qwen3");
-            payload.Value<bool>("stream").Should().BeFalse();
-            var messages = payload.Value<JArray>("messages")!;
+            var payload = JsonNode.Parse(body!)!.AsObject();
+            payload["model"]!.GetValue<string>().Should().Be("qwen3");
+            payload["stream"]!.GetValue<bool>().Should().BeFalse();
+            var messages = payload["messages"]!.AsArray();
             messages.Should().HaveCount(2);
-            messages[0].Value<string>("role").Should().Be("system");
-            messages[0].Value<string>("content").Should().Be("Use the catalog.");
-            messages[1].Value<string>("role").Should().Be("user");
-            var tools = payload.Value<JArray>("tools")!;
+            messages[0]!["role"]!.GetValue<string>().Should().Be("system");
+            messages[0]!["content"]!.GetValue<string>().Should().Be("Use the catalog.");
+            messages[1]!["role"]!.GetValue<string>().Should().Be("user");
+            var tools = payload["tools"]!.AsArray();
             tools.Should().HaveCount(1);
-            tools[0].Value<string>("type").Should().Be("function");
-            var function = tools[0].Value<JObject>("function")!;
-            function.Value<string>("name").Should().Be("product_search");
-            function.Value<string>("description").Should().Be("Find products");
-            function.Value<JObject>("parameters")!.Value<string>("type").Should().Be("object");
+            tools[0]!["type"]!.GetValue<string>().Should().Be("function");
+            var function = tools[0]!["function"]!.AsObject();
+            function["name"]!.GetValue<string>().Should().Be("product_search");
+            function["description"]!.GetValue<string>().Should().Be("Find products");
+            function["parameters"]!["type"]!.GetValue<string>().Should().Be("object");
             return JsonResponse(
                 """{"model":"qwen3","message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"product_search","arguments":{"query":"studio lamp"}}}]},"done":true,"done_reason":"stop"}""");
         });
@@ -254,7 +254,7 @@ public sealed class OllamaAdapterSpec
 
             request.RequestUri.AbsolutePath.Should().Be("/api/generate");
             // Roles are flattened into the prompt, which still carries the system text.
-            JObject.Parse(body!).Value<string>("prompt").Should().StartWith("[system]");
+            JsonNode.Parse(body!)!["prompt"]!.GetValue<string>().Should().StartWith("[system]");
             return JsonResponse("""{"model":"phi3","response":"Answer from priors.","done":true,"done_reason":"stop"}""");
         });
         using var adapter = CreateAdapter(handler);

@@ -8,11 +8,13 @@ using Koan.Data.Connector.Couchbase.Runtime;
 using Koan.Data.Core;
 using Couchbase;
 using Couchbase.Core.IO.Authentication.Authenticators;
+using Couchbase.Core.IO.Serializers;
 using Couchbase.Diagnostics;
 using Couchbase.KeyValue;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using System.Text.Json;
 
 namespace Koan.Data.Connector.Couchbase;
 
@@ -48,7 +50,11 @@ public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIn
         var connectionString = candidate.Require(nameof(CouchbaseOptions.ConnectionString));
         if (connectionString.Equals("auto", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Couchbase candidate setup requires a concrete connection string.");
-        var options = new ClusterOptions { ConnectionString = connectionString };
+        var options = new ClusterOptions
+        {
+            ConnectionString = connectionString,
+            Serializer = SystemTextJsonSerializer.Create(new JsonSerializerOptions())
+        };
         var username = candidate.Get(nameof(CouchbaseOptions.Username));
         if (username is not null)
             options.WithAuthenticator(new PasswordAuthenticator(

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using Koan.Data.AI.Attributes;
 using Microsoft.Extensions.Logging;
@@ -18,6 +19,7 @@ namespace Koan.Data.AI;
 public class EmbeddingMetadata
 {
     private static readonly ConcurrentDictionary<Type, EmbeddingMetadata> _cache = new();
+    private JsonSerializerOptions? _fullJsonOptions;
 
     // Approximate tokens per character for English text (tiktoken-style estimation)
     private const double CHARS_PER_TOKEN = 4.0;
@@ -204,25 +206,11 @@ public class EmbeddingMetadata
         return string.Join("\n\n", parts);
     }
 
-    // FullJson policy embeds the entity's JSON form. Serialize with Newtonsoft — the framework's canonical
-    // serializer — so this matches the entity's persisted (Id, Json) shape AND survives NativeAOT, where
-    // System.Text.Json's reflection serializer is disabled. (The low-level System.Text.Json DOM used by
-    // TruncateJsonDepth below is fine under AOT — it is JsonSerializer, the reflection serializer, that is off.)
+    // FullJson policy embeds the entity's JSON form via System.Text.Json with [Embedding(Exclude=...)] filtering.
     private string SerializeToJson(object entity)
     {
-        var settings = new Newtonsoft.Json.JsonSerializerSettings
-        {
-            Formatting = Newtonsoft.Json.Formatting.None,
-            NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore,
-            ReferenceLoopHandling = Newtonsoft.Json.ReferenceLoopHandling.Ignore,
-        };
-
-        if (Exclude != null && Exclude.Length > 0)
-        {
-            settings.ContractResolver = new ExclusionContractResolver(Exclude);
-        }
-
-        var json = Newtonsoft.Json.JsonConvert.SerializeObject(entity, settings);
+        var options = LazyInitializer.EnsureInitialized(ref _fullJsonOptions, CreateFullJsonOptions);
+        var json = JsonSerializer.Serialize(entity, entity.GetType(), options);
 
         if (MaxDepth > 0)
         {
@@ -230,6 +218,41 @@ public class EmbeddingMetadata
         }
 
         return json;
+    }
+
+    private JsonSerializerOptions CreateFullJsonOptions()
+    {
+        var resolver = new DefaultJsonTypeInfoResolver();
+        if (Exclude is { Length: > 0 })
+        {
+            var excluded = new HashSet<string>(Exclude, StringComparer.OrdinalIgnoreCase);
+            resolver.Modifiers.Add(typeInfo =>
+            {
+                if (typeInfo.Kind != JsonTypeInfoKind.Object)
+                {
+                    return;
+                }
+
+                foreach (var property in typeInfo.Properties)
+                {
+                    if (excluded.Contains(property.Name) ||
+                        (property.AttributeProvider is MemberInfo member && excluded.Contains(member.Name)))
+                    {
+                        property.ShouldSerialize = static (_, _) => false;
+                    }
+                }
+            });
+        }
+
+        var options = new JsonSerializerOptions
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            ReferenceHandler = ReferenceHandler.IgnoreCycles,
+            WriteIndented = false,
+            TypeInfoResolver = resolver,
+        };
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
     }
 
     private string TruncateJsonDepth(string json)
@@ -273,29 +296,6 @@ public class EmbeddingMetadata
             default:
                 element.WriteTo(writer);
                 break;
-        }
-    }
-
-    // Drops [Embedding(Exclude=...)] properties at the contract level — the Newtonsoft equivalent of the former
-    // System.Text.Json TypeInfoResolver. Matched on the CLR member name (what the attribute specifies).
-    private sealed class ExclusionContractResolver : Newtonsoft.Json.Serialization.DefaultContractResolver
-    {
-        private readonly HashSet<string> _excluded;
-
-        public ExclusionContractResolver(string[] excluded)
-        {
-            _excluded = new HashSet<string>(excluded, StringComparer.OrdinalIgnoreCase);
-        }
-
-        protected override Newtonsoft.Json.Serialization.JsonProperty CreateProperty(
-            MemberInfo member, Newtonsoft.Json.MemberSerialization memberSerialization)
-        {
-            var property = base.CreateProperty(member, memberSerialization);
-            if (_excluded.Contains(member.Name))
-            {
-                property.ShouldSerialize = _ => false;
-            }
-            return property;
         }
     }
 

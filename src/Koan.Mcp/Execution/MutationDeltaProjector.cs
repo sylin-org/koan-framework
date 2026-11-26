@@ -1,10 +1,10 @@
 using System;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Web.Authorization;
 using Koan.Web.Endpoints;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Execution;
 
@@ -16,13 +16,14 @@ namespace Koan.Mcp.Execution;
 ///
 /// Walled-means-silent is enforced HERE because the projection is the agent-facing edge: an
 /// <c>[McpIgnore(Output)]</c> field is ABSENT from the delta (not redacted), and field names are the wire
-/// names (honoring a Newtonsoft rename) — the same <see cref="McpFieldPolicy"/> the result serializer uses.
+/// names (honoring <see cref="System.Text.Json.Serialization.JsonPropertyNameAttribute"/>) — the same
+/// <see cref="McpFieldPolicy"/> the result serializer uses.
 /// </summary>
 internal static class MutationDeltaProjector
 {
     /// <summary>Builds the (dryRun, delta) pair from the result's stashed mutation probe. Either may be
     /// default when the operation produced no delta (e.g. a read, or a not-found short-circuit).</summary>
-    public static async Task<(bool DryRun, JObject? Delta)> Project(Type entityType, EntityEndpointResult result)
+    public static async Task<(bool DryRun, JsonObject? Delta)> Project(Type entityType, EntityEndpointResult result)
     {
         var items = result.Context.Items;
         var dryRun = items.TryGetValue(EntityMutationProbe.DryRunKey, out var dr) && dr is true;
@@ -32,7 +33,7 @@ internal static class MutationDeltaProjector
         if (items.TryGetValue(EntityMutationProbe.AffectedCountKey, out var ac) && ac is int affected)
         {
             var batchOp = items.TryGetValue(EntityMutationProbe.OperationKey, out var bo) ? bo as string : null;
-            return (dryRun, new JObject { ["operation"] = batchOp, ["affected"] = affected, ["dryRun"] = dryRun });
+            return (dryRun, new JsonObject { ["operation"] = batchOp, ["affected"] = affected, ["dryRun"] = dryRun });
         }
 
         if (!items.TryGetValue(EntityMutationProbe.OperationKey, out var opObj) || opObj is not string operation)
@@ -44,13 +45,13 @@ internal static class MutationDeltaProjector
         var after = ExtractModel(result);
         var fields = await McpJson.Prepare(entityType, result.Context.Services, result.Context.User,
             result.Context.CancellationToken).ConfigureAwait(false);
-        var serializer = McpJson.CreateApplicationSerializer(fields);
+        var options = McpJson.CreateApplicationOptions(fields);
 
-        return (dryRun, new JObject
+        return (dryRun, new JsonObject
         {
             ["operation"] = operation,
             ["dryRun"] = dryRun,
-            ["changes"] = ComputeChanges(entityType, operation, before, after, fields, serializer)
+            ["changes"] = ComputeChanges(entityType, operation, before, after, fields, options)
         });
     }
 
@@ -64,10 +65,10 @@ internal static class MutationDeltaProjector
         return null;
     }
 
-    private static JArray ComputeChanges(Type entityType, string operation, object? before, object? after,
-        FieldAccess fields, JsonSerializer serializer)
+    private static JsonArray ComputeChanges(Type entityType, string operation, object? before, object? after,
+        FieldAccess fields, JsonSerializerOptions options)
     {
-        var changes = new JArray();
+        var changes = new JsonArray();
 
         // A delete's effect is removal — there are no per-field transitions to enumerate; the operation
         // (plus the entity id carried in the result) is the whole story.
@@ -86,15 +87,15 @@ internal static class MutationDeltaProjector
 
             var fromVal = before is null ? null : property.GetValue(before);
             var toVal = after is null ? null : property.GetValue(after);
-            var from = ToToken(fromVal, serializer);
-            var to = ToToken(toVal, serializer);
+            var from = ToNode(fromVal, options);
+            var to = ToNode(toVal, options);
 
             // create: surface the values being established (skip defaults — they are implied, not transitions).
             // update: compare the visible representation so a hidden nested change cannot create a delta.
-            var changed = isCreate ? !IsDefault(toVal) : !JToken.DeepEquals(from, to);
+            var changed = isCreate ? !IsDefault(toVal) : !JsonNode.DeepEquals(from, to);
             if (!changed) continue;
 
-            changes.Add(new JObject
+            changes.Add(new JsonObject
             {
                 ["field"] = McpFieldPolicy.ResolveWireName(property),
                 ["from"] = from,
@@ -113,6 +114,6 @@ internal static class MutationDeltaProjector
         return t.IsValueType && v.Equals(Activator.CreateInstance(t));
     }
 
-    private static JToken ToToken(object? v, JsonSerializer serializer)
-        => v is null ? JValue.CreateNull() : JToken.FromObject(v, serializer);
+    private static JsonNode? ToNode(object? v, JsonSerializerOptions options)
+        => v is null ? null : JsonSerializer.SerializeToNode(v, options);
 }

@@ -44,8 +44,9 @@ validation:
   the Entity document serializer, admit and merge the supplied members into that document, and restore it through
   `EntityJsonSerialization` (the same materialization persistence reads with). The input target is never mutated;
   a refused, malformed, or non-convertible patch throws before any state exists to save.
-- Admission is native Newtonsoft contract metadata (writable, non-ignored members with the document's wire names,
-  `JsonObjectContract`/`JsonDictionaryContract`/`JsonArrayContract` item shapes) and applies recursively to every
+- Admission uses native `System.Text.Json` contract metadata via `KoanJson.CreateAdmissionOptions()`
+  (public-setter writable, non-ignored members with the document's wire names,
+  `JsonTypeInfoKind.Object`/`Dictionary`/`Enumerable` item shapes) and applies recursively to every
   supplied object, dictionary entry, and array element, including newly created subtrees. Patch admission stays
   distinct from restoration: a private setter the document restores is not permission for a caller to assign it.
 - Dictionary keys are exact data: never case-aliased and never defaulted. A merge null removes the
@@ -55,8 +56,8 @@ validation:
   `PartialJsonNullPolicy` keeps SetNull/Ignore/Reject as documented.
 - Entity identity (`Id` under any wire alias) and the family discriminator (`__koan_type`) are refused, at any
   family node, by name and by resolved member. A new subtree over an abstract/interface member type refuses:
-  the concrete shape comes from stored state, never caller input. `JToken`/`object`-typed members are raw caller
-  data and pass through unchanged.
+  the concrete shape comes from stored state, never caller input. `JsonNode`/`JsonElement`/`JsonDocument`/`object`-typed
+  members are raw caller data and pass through unchanged.
 
 ## Context ownership
 
@@ -539,8 +540,9 @@ migration to the string representation.
 Entity JSON hydration replaces constructor-seeded members with stored collections. Additive domain collections
 with public parameterless constructors and Add(T) round-trip as arrays; a nonempty constructor also needs public
 Clear() so hydration cannot duplicate its defaults. Unsupported shapes fail with a corrective error.
-The array constructor is owned by Core.Json.KoanJsonContractResolver and reused by typed transport
-binding. Data retains the separate private-setter and family-discriminator overrides.
+The additive array converter is owned by `Koan.Core.Json` (`KoanAdditiveCollectionConverterFactory`) and
+reused by typed transport binding. Data retains the separate private-setter and family-discriminator overrides
+via `EntityJsonSerialization`.
 ## Counterpart query execution
 
 RepositoryFacade binds QueryDefinition.Partition before read scope and dispatch. For counterpart

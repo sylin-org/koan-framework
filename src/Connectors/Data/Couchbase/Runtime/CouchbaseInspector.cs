@@ -1,7 +1,7 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using Couchbase.Query;
 using Koan.Data.Abstractions;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Couchbase.Runtime;
 
@@ -68,9 +68,9 @@ internal sealed class CouchbaseInspector(CouchbaseRoute route, CouchbaseResource
         var options = new QueryOptions().Readonly(true)
             .ScanConsistency(QueryScanConsistency.RequestPlus)
             .Timeout(route.QueryTimeout);
-        var result = await target.Cluster.QueryAsync<JObject>(statement, options)
+        var result = await target.Cluster.QueryAsync<JsonObject>(statement, options)
             .ConfigureAwait(false);
-        var documents = new List<JObject>(take + 1);
+        var documents = new List<JsonObject>(take + 1);
         await foreach (var row in result.Rows.WithCancellation(ct).ConfigureAwait(false))
             documents.Add(row);
         return CouchbaseNeutralReader.Bounded(documents, take);

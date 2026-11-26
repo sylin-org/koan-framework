@@ -1,10 +1,10 @@
+using System.Text.Json.Nodes;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.AdapterSurface.InMemory.Tests.PredicateHook;
@@ -44,7 +44,7 @@ public sealed class ModelHookAuthoritySpecs(InMemoryAdapterFactory factory) : IC
             "batch" => await endpoint.UpsertMany(new() { Context = context, Models = [changed], DryRun = dryRun }),
             "delete" => await endpoint.Delete(new() { Context = context, Id = id, DryRun = dryRun }),
             _ => await endpoint.Patch(new() { Context = context, Id = id,
-                Patch = JObject.Parse("{\"Name\":\"after\"}"), DryRun = dryRun })
+                Patch = JsonNode.Parse("{\"Name\":\"after\"}")!, DryRun = dryRun })
         };
         Assert.IsType<NotFoundResult>(result.ShortCircuitResult);
         Assert.Null(result.Payload);
@@ -69,7 +69,7 @@ public sealed class ModelHookAuthoritySpecs(InMemoryAdapterFactory factory) : IC
             "save" => await endpoint.Upsert(new() { Context = context,
                 Model = new VisibilityWidget { Id = id, Name = "after", Status = VisibilityStatus.Published } }),
             "delete" => await endpoint.Delete(new() { Context = context, Id = id }),
-            _ => await endpoint.Patch(new() { Context = context, Id = id, Patch = JObject.Parse("{\"Name\":\"after\"}") })
+            _ => await endpoint.Patch(new() { Context = context, Id = id, Patch = JsonNode.Parse("{\"Name\":\"after\"}")! })
         };
         Assert.IsType<NotFoundResult>(result.ShortCircuitResult);
         Assert.Null(result.Payload);

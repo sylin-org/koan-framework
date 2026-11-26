@@ -1,11 +1,13 @@
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Koan.Mcp.Execution;
 using Koan.Mcp.Hosting;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
 using Koan.Web.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.CustomTools;
 
@@ -29,10 +31,10 @@ internal sealed class AddressReader(KoanWebPipeline pipeline, KoanWebBaseUrl bas
     /// <summary>The tool as the registry lists it.</summary>
     public static McpCustomTool Tool { get; } = McpCustomToolRegistry.Assemble(Name,
         "Read what an address of this place answers, as JSON, as you: a page's own data, with the forms you may send from it. With no address, it reads the front page. A redirect within this place is followed once.",
-        new JObject
+        new JsonObject
         {
             ["type"] = "object",
-            ["properties"] = new JObject { [Field] = new JObject { ["type"] = "string", ["description"] = AddressHolds } },
+            ["properties"] = new JsonObject { [Field] = new JsonObject { ["type"] = "string", ["description"] = AddressHolds } },
         },
         typeof(AddressReader).GetMethod(nameof(Read))!, isMutation: false, gateAction: EntityAuthorizeActions.Read,
         readOnly: true, destructive: false, idempotent: true, openWorld: false, reads: true);
@@ -40,13 +42,15 @@ internal sealed class AddressReader(KoanWebPipeline pipeline, KoanWebBaseUrl bas
     /// <summary>The headers of MCP's own transport, which mean nothing to a route.</summary>
     internal static readonly string[] Transport = ["Mcp-Session-Id", "MCP-Protocol-Version", "Last-Event-ID"];
 
-    public async Task<McpRpcHandler.CallToolResult> Read(JObject? arguments, ClaimsPrincipal? user, CancellationToken ct)
+    public async Task<McpRpcHandler.CallToolResult> Read(JsonObject? arguments, ClaimsPrincipal? user, CancellationToken ct)
     {
         string named = "/";
-        if (arguments is not null && arguments.TryGetValue(Field, StringComparison.OrdinalIgnoreCase, out var given) && given.Type != JTokenType.Null)
+        if (arguments is not null && McpJson.TryGetProperty(arguments, Field, out _, out var given)
+            && given is not null && given.GetValueKind() != JsonValueKind.Null)
         {
-            if (given.Type != JTokenType.String) return ToolAnswers.Invalid(Name, Field, "An address is a string.", writes: false);
-            if (given.Value<string>() is { Length: > 0 } text && !string.IsNullOrWhiteSpace(text)) named = text;
+            if (!McpJson.TryGetStrictString(given, out var text))
+                return ToolAnswers.Invalid(Name, Field, "An address is a string.", writes: false);
+            if (!string.IsNullOrWhiteSpace(text)) named = text;
         }
 
         var inHand = accessor.HttpContext;

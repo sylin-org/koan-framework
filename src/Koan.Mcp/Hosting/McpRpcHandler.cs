@@ -1,8 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using Newtonsoft.Json.Linq;
 using System.Security.Claims;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -67,10 +67,10 @@ public sealed class McpRpcHandler
         return new InitializeResult
         {
             ProtocolVersion = parameters?.ProtocolVersion is { } asked && SupportedProtocolVersions.Contains(asked) ? asked : DefaultProtocolVersion,
-            Capabilities = new JObject
+            Capabilities = new JsonObject
             {
-                ["tools"] = new JObject { ["listChanged"] = false },
-                ["resources"] = new JObject { ["listChanged"] = false },
+                ["tools"] = new JsonObject { ["listChanged"] = false },
+                ["resources"] = new JsonObject { ["listChanged"] = false },
             },
             ServerInfo = new ServerInfo
             {
@@ -151,7 +151,7 @@ public sealed class McpRpcHandler
             {
                 IsError = true,
                 Content = new List<McpContent> { new McpContent { Type = "text", Text = $"Tool '{parameters.Name}' is not exposed under exposure mode '{exposure}'." } },
-                Meta = new JObject { ["errorCode"] = McpErrorCodes.ExposureMode }
+                Meta = new JsonObject { ["errorCode"] = McpErrorCodes.ExposureMode }
             }, Microsoft.AspNetCore.Http.StatusCodes.Status404NotFound);
         }
 
@@ -166,7 +166,7 @@ public sealed class McpRpcHandler
                 {
                     IsError = true,
                     Content = new List<McpContent> { new McpContent { Type = "text", Text = $"Tool '{parameters.Name}' is not available — the operational toolset '{opsKey}' is disabled (Koan:Mcp:Operations:{opsKey})." } },
-                    Meta = new JObject { ["errorCode"] = "absent" }
+                    Meta = new JsonObject { ["errorCode"] = "absent" }
                 }, Microsoft.AspNetCore.Http.StatusCodes.Status404NotFound);
             }
 
@@ -224,13 +224,13 @@ public sealed class McpRpcHandler
     private static CallToolResult Refused(Koan.Mcp.CustomTools.McpCustomTool tool, int status, string text)
         => Koan.Mcp.CustomTools.ToolAnswers.Refused(tool.Name, new Koan.Web.Controllers.Problem(status, text), tool.IsMutation);
 
-    private static CallToolResult WithProblem(CallToolResult result, int status, JObject? answered = null)
+    private static CallToolResult WithProblem(CallToolResult result, int status, JsonObject? answered = null)
     {
         var problem = answered ?? Koan.Mcp.CustomTools.ToolAnswers.Json(new Koan.Web.Controllers.Problem(status, result.Content.FirstOrDefault()?.Text));
-        result.Meta ??= new JObject();
-        result.Meta["status"] = problem["status"]?.Value<int>() ?? status;
-        result.Meta["problem"] = problem;
-        result.StructuredContent = problem;
+        result.Meta ??= new JsonObject();
+        result.Meta["status"] = McpJson.TryGetInt32(problem["status"], out var s) ? s : status;
+        result.Meta["problem"] = problem.DeepClone();
+        result.StructuredContent = problem.DeepClone();
         return result;
     }
 
@@ -246,11 +246,11 @@ public sealed class McpRpcHandler
         _ => Microsoft.AspNetCore.Http.StatusCodes.Status400BadRequest,
     };
 
-    private static CallToolResult BuildCustomResult(JToken result)
+    private static CallToolResult BuildCustomResult(JsonNode? result)
     {
-        var text = result.Type == JTokenType.String
-            ? result.Value<string>() ?? string.Empty
-            : result.ToString(Newtonsoft.Json.Formatting.None);
+        var text = McpJson.TryGetStrictString(result, out var str)
+            ? str ?? string.Empty
+            : McpJson.ToCompactJson(result);
 
         return new CallToolResult
         {
@@ -258,25 +258,20 @@ public sealed class McpRpcHandler
         };
     }
 
-    private static bool IsDryRunRequested(JObject? arguments)
-    {
-        if (arguments is null) return false;
-        if (arguments.TryGetValue(Koan.Mcp.Execution.McpDryRun.ArgumentName, StringComparison.OrdinalIgnoreCase, out var value))
-        {
-            if (value.Type == JTokenType.Boolean) return value.Value<bool>();
-            if (value.Type == JTokenType.String && bool.TryParse(value.Value<string>(), out var parsed)) return parsed;
-        }
-        return false;
-    }
+    private static bool IsDryRunRequested(JsonObject? arguments)
+        => arguments is not null
+           && McpJson.TryGetProperty(arguments, McpDryRun.ArgumentName, out _, out var value)
+           && McpJson.TryGetBool(value, out var parsed)
+           && parsed;
 
     private static CallToolResult BuildCustomPartialRehearsal(Koan.Mcp.CustomTools.McpCustomTool tool)
     {
-        var declared = new JObject();
+        var declared = new JsonObject();
         if (tool.ReadOnly is bool readOnly) declared["readOnly"] = readOnly;
         if (tool.Destructive is bool destructive) declared["destructive"] = destructive;
         if (tool.Idempotent is bool idempotent) declared["idempotent"] = idempotent;
 
-        var diagnostics = new JObject
+        var diagnostics = new JsonObject
         {
             ["dryRun"] = true,
             ["rehearsable"] = false,
@@ -295,12 +290,12 @@ public sealed class McpRpcHandler
                     Text = $"Not executed. Dry-run rehearsal is not available for custom verb '{tool.Name}': its effects are not framework-inspectable (AN11/A10). Call without dry_run to execute it for real."
                 }
             },
-            Meta = new JObject { ["diagnostics"] = diagnostics }
+            Meta = new JsonObject { ["diagnostics"] = diagnostics }
         };
     }
 
     [JsonRpcMethod("ping")]
-    public Task<JObject> Ping() => Task.FromResult(new JObject());
+    public Task<JsonObject> Ping() => Task.FromResult(new JsonObject());
 
     [JsonRpcMethod("resources/list")]
     public Task<ResourcesListResponse> ListResources(CancellationToken cancellationToken)
@@ -310,7 +305,7 @@ public sealed class McpRpcHandler
     public Task<ReadResourceResult> ReadResource(ReadResourceParams parameters, CancellationToken cancellationToken)
         => Task.FromResult(ReadResourceFor(parameters?.Uri, StdioPrincipal()));
 
-    public ResourcesListResponse ListResourcesFor(System.Security.Claims.ClaimsPrincipal? user)
+    public ResourcesListResponse ListResourcesFor(ClaimsPrincipal? user)
     {
         var resources = _resourceProviders
             .SelectMany(provider => provider.List(user))
@@ -326,7 +321,7 @@ public sealed class McpRpcHandler
         return new ResourcesListResponse { Resources = resources };
     }
 
-    public ReadResourceResult ReadResourceFor(string? uri, System.Security.Claims.ClaimsPrincipal? user)
+    public ReadResourceResult ReadResourceFor(string? uri, ClaimsPrincipal? user)
     {
         if (string.IsNullOrWhiteSpace(uri))
         {
@@ -359,139 +354,117 @@ public sealed class McpRpcHandler
         public required string Name { get; init; }
 
         [JsonPropertyName("arguments")]
-        public JObject? Arguments { get; init; }
+        public JsonObject? Arguments { get; init; }
     }
 
     public sealed class ReadResourceParams
     {
         [JsonPropertyName("uri")]
-        [Newtonsoft.Json.JsonProperty("uri")]
         public string? Uri { get; init; }
     }
 
     public sealed class InitializeParams
     {
         [JsonPropertyName("protocolVersion")]
-        [Newtonsoft.Json.JsonProperty("protocolVersion")]
         public string? ProtocolVersion { get; init; }
     }
 
     public sealed class InitializeResult
     {
         [JsonPropertyName("protocolVersion")]
-        [Newtonsoft.Json.JsonProperty("protocolVersion")]
         public required string ProtocolVersion { get; init; }
 
         [JsonPropertyName("capabilities")]
-        [Newtonsoft.Json.JsonProperty("capabilities")]
-        public required JObject Capabilities { get; init; }
+        public required JsonObject Capabilities { get; init; }
 
         [JsonPropertyName("serverInfo")]
-        [Newtonsoft.Json.JsonProperty("serverInfo")]
         public required ServerInfo ServerInfo { get; init; }
 
         [JsonPropertyName("instructions")]
-        [System.Text.Json.Serialization.JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [Newtonsoft.Json.JsonProperty("instructions", NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Instructions { get; init; }
     }
 
     public sealed class ServerInfo
     {
         [JsonPropertyName("name")]
-        [Newtonsoft.Json.JsonProperty("name")]
         public required string Name { get; init; }
 
         [JsonPropertyName("version")]
-        [Newtonsoft.Json.JsonProperty("version")]
         public required string Version { get; init; }
     }
 
     public sealed class ResourcesListResponse
     {
         [JsonPropertyName("resources")]
-        [Newtonsoft.Json.JsonProperty("resources")]
         public IReadOnlyList<ResourceDescriptor> Resources { get; init; } = [];
     }
 
     public sealed class ResourceDescriptor
     {
         [JsonPropertyName("uri")]
-        [Newtonsoft.Json.JsonProperty("uri")]
         public required string Uri { get; init; }
 
         [JsonPropertyName("name")]
-        [Newtonsoft.Json.JsonProperty("name")]
         public required string Name { get; init; }
 
         [JsonPropertyName("description")]
-        [Newtonsoft.Json.JsonProperty("description", NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Description { get; init; }
 
         [JsonPropertyName("mimeType")]
-        [Newtonsoft.Json.JsonProperty("mimeType")]
         public required string MimeType { get; init; }
     }
 
     public sealed class ReadResourceResult
     {
         [JsonPropertyName("contents")]
-        [Newtonsoft.Json.JsonProperty("contents")]
         public IReadOnlyList<ResourceContents> Contents { get; init; } = [];
     }
 
     public sealed class ResourceContents
     {
         [JsonPropertyName("uri")]
-        [Newtonsoft.Json.JsonProperty("uri")]
         public required string Uri { get; init; }
 
         [JsonPropertyName("mimeType")]
-        [Newtonsoft.Json.JsonProperty("mimeType")]
         public required string MimeType { get; init; }
 
         [JsonPropertyName("text")]
-        [Newtonsoft.Json.JsonProperty("text")]
         public required string Text { get; init; }
     }
 
     public sealed class ToolsListResponse
     {
         [JsonPropertyName("tools")]
-        [Newtonsoft.Json.JsonProperty("tools")]
         public IReadOnlyList<ToolDescriptor> Tools { get; init; } = [];
     }
 
     public sealed class ToolDescriptor
     {
         [JsonPropertyName("name")]
-        [Newtonsoft.Json.JsonProperty("name")]
         public required string Name { get; init; }
 
         [JsonPropertyName("description")]
-        [Newtonsoft.Json.JsonProperty("description")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Description { get; init; }
 
         [JsonPropertyName("inputSchema")]
-        [Newtonsoft.Json.JsonProperty("inputSchema")]
-        public required JObject InputSchema { get; init; }
+        public required JsonObject InputSchema { get; init; }
 
         [JsonPropertyName("outputSchema")]
-        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        [Newtonsoft.Json.JsonProperty("outputSchema", NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
-        public JObject? OutputSchema { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public JsonObject? OutputSchema { get; init; }
 
         [JsonPropertyName("annotations")]
-        [Newtonsoft.Json.JsonProperty("annotations")]
-        public required JObject Annotations { get; init; }
+        public required JsonObject Annotations { get; init; }
 
         [JsonPropertyName("metadata")]
-        [Newtonsoft.Json.JsonProperty("metadata")]
-        public required JObject Metadata { get; init; }
+        public required JsonObject Metadata { get; init; }
 
-        internal static JObject BuildAnnotations(string? title, bool? readOnly = null, bool? destructive = null, bool? idempotent = null, bool? openWorld = null)
+        internal static JsonObject BuildAnnotations(string? title, bool? readOnly = null, bool? destructive = null, bool? idempotent = null, bool? openWorld = null)
         {
-            var annotations = new JObject();
+            var annotations = new JsonObject();
             if (!string.IsNullOrWhiteSpace(title)) annotations["title"] = title;
             if (readOnly is bool ro) annotations["readOnlyHint"] = ro;
             if (destructive is bool d) annotations["destructiveHint"] = d;
@@ -512,7 +485,7 @@ public sealed class McpRpcHandler
 
         public static ToolDescriptor From(McpEntityRegistration registration, McpToolDefinition tool)
         {
-            var metadata = new JObject
+            var metadata = new JsonObject
             {
                 ["entity"] = registration.DisplayName,
                 ["operation"] = tool.Operation.ToString(),
@@ -534,7 +507,7 @@ public sealed class McpRpcHandler
 
         public static ToolDescriptor FromCustom(Koan.Mcp.CustomTools.McpCustomTool tool)
         {
-            var metadata = new JObject
+            var metadata = new JsonObject
             {
                 ["custom"] = true,
                 ["isMutation"] = tool.IsMutation
@@ -555,11 +528,11 @@ public sealed class McpRpcHandler
     public sealed class ToolsCallResult
     {
         public bool Success { get; init; }
-        public JToken? Result { get; init; }
-        public JToken? ShortCircuit { get; init; }
-        public JObject Headers { get; init; } = new();
-        public JArray Warnings { get; init; } = new();
-        public JObject Diagnostics { get; init; } = new();
+        public JsonNode? Result { get; init; }
+        public JsonNode? ShortCircuit { get; init; }
+        public JsonObject Headers { get; init; } = new();
+        public JsonArray Warnings { get; init; } = new();
+        public JsonObject Diagnostics { get; init; } = new();
         public string? ErrorCode { get; init; }
         public string? ErrorMessage { get; init; }
 
@@ -577,7 +550,7 @@ public sealed class McpRpcHandler
                     Diagnostics = execution.Diagnostics
                 };
             }
-            var diagnostics = (execution.Diagnostics.DeepClone() as JObject) ?? new JObject();
+            var diagnostics = (execution.Diagnostics.DeepClone() as JsonObject) ?? new JsonObject();
             diagnostics["tool"] = toolName;
             diagnostics["error"] = execution.ErrorCode ?? McpErrorCodes.ExecutionError;
 
@@ -592,26 +565,6 @@ public sealed class McpRpcHandler
                 ErrorMessage = execution.ErrorMessage
             };
         }
-
-        private static JObject ToJsonObject(IReadOnlyDictionary<string, string> headers)
-        {
-            var obj = new JObject();
-            foreach (var kv in headers)
-            {
-                obj[kv.Key] = kv.Value;
-            }
-            return obj;
-        }
-
-        private static JArray ToJsonArray(IReadOnlyList<string> warnings)
-        {
-            var arr = new JArray();
-            foreach (var warning in warnings)
-            {
-                arr.Add(warning);
-            }
-            return arr;
-        }
     }
 
     private static CallToolResult ToCallToolResult(string toolName, McpToolExecutionResult execution)
@@ -625,21 +578,21 @@ public sealed class McpRpcHandler
                     new McpContent
                     {
                         Type = "text",
-                        Text = execution.Payload?.ToString(Newtonsoft.Json.Formatting.None) ?? ""
+                        Text = execution.Payload is null ? "" : McpJson.ToCompactJson(execution.Payload)
                     }
                 },
-                Meta = new JObject
+                Meta = new JsonObject
                 {
-                    ["shortCircuit"] = execution.ShortCircuit,
+                    ["shortCircuit"] = execution.ShortCircuit?.DeepClone(),
                     ["headers"] = ToJsonObject(execution.Headers),
                     ["warnings"] = ToJsonArray(execution.Warnings),
-                    ["diagnostics"] = execution.Diagnostics
+                    ["diagnostics"] = execution.Diagnostics.DeepClone()
                 }
             };
         }
         else
         {
-            var diagnostics = (execution.Diagnostics.DeepClone() as JObject) ?? new JObject();
+            var diagnostics = (execution.Diagnostics.DeepClone() as JsonObject) ?? new JsonObject();
             diagnostics["tool"] = toolName;
             diagnostics["error"] = execution.ErrorCode ?? McpErrorCodes.ExecutionError;
 
@@ -654,10 +607,10 @@ public sealed class McpRpcHandler
                         Text = execution.ErrorMessage ?? "Tool execution failed"
                     }
                 },
-                Meta = new JObject
+                Meta = new JsonObject
                 {
                     ["errorCode"] = execution.ErrorCode ?? McpErrorCodes.ExecutionError,
-                    ["shortCircuit"] = execution.ShortCircuit,
+                    ["shortCircuit"] = execution.ShortCircuit?.DeepClone(),
                     ["headers"] = ToJsonObject(execution.Headers),
                     ["warnings"] = ToJsonArray(execution.Warnings),
                     ["diagnostics"] = diagnostics
@@ -666,9 +619,9 @@ public sealed class McpRpcHandler
         }
     }
 
-    private static JObject ToJsonObject(IReadOnlyDictionary<string, string> headers)
+    private static JsonObject ToJsonObject(IReadOnlyDictionary<string, string> headers)
     {
-        var obj = new JObject();
+        var obj = new JsonObject();
         foreach (var kv in headers)
         {
             obj[kv.Key] = kv.Value;
@@ -676,9 +629,9 @@ public sealed class McpRpcHandler
         return obj;
     }
 
-    private static JArray ToJsonArray(IReadOnlyList<string> warnings)
+    private static JsonArray ToJsonArray(IReadOnlyList<string> warnings)
     {
-        var arr = new JArray();
+        var arr = new JsonArray();
         foreach (var warning in warnings)
         {
             arr.Add(warning);
@@ -689,33 +642,27 @@ public sealed class McpRpcHandler
     public sealed class CallToolResult
     {
         [JsonPropertyName("content")]
-        [Newtonsoft.Json.JsonProperty("content")]
         public List<McpContent> Content { get; init; } = new();
 
         [JsonPropertyName("isError")]
-        [Newtonsoft.Json.JsonProperty("isError")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool IsError { get; set; }
 
         [JsonPropertyName("_meta")]
-        [Newtonsoft.Json.JsonProperty("_meta")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public JObject? Meta { get; set; }
+        public JsonObject? Meta { get; set; }
 
         [JsonPropertyName("structuredContent")]
-        [Newtonsoft.Json.JsonProperty("structuredContent", NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public JToken? StructuredContent { get; set; }
+        public JsonNode? StructuredContent { get; set; }
     }
 
     public sealed class McpContent
     {
         [JsonPropertyName("type")]
-        [Newtonsoft.Json.JsonProperty("type")]
         public string Type { get; set; } = "text";
 
         [JsonPropertyName("text")]
-        [Newtonsoft.Json.JsonProperty("text")]
         public string Text { get; set; } = "";
     }
 }

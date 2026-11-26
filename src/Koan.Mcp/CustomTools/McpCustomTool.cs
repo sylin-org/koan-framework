@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Routing.Patterns;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.CustomTools;
 
@@ -17,11 +17,11 @@ public sealed class McpCustomTool
 {
     public required string Name { get; init; }
     public string? Description { get; init; }
-    public required JObject InputSchema { get; init; }
+    public required JsonObject InputSchema { get; init; }
 
     /// <summary>What a success answers, as the application's JSON writes it, where the route declares it; null where it declares
     /// nothing or answers anything but an object (<see cref="AnswerSchema"/>).</summary>
-    public JObject? OutputSchema { get; init; }
+    public JsonObject? OutputSchema { get; init; }
 
     public bool IsMutation { get; init; }
 

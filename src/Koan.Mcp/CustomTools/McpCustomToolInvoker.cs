@@ -1,24 +1,24 @@
 using System;
 using System.Reflection;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using Koan.Data.Core.Commands;
 using Koan.Mcp.Execution;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Mcp.CustomTools;
 
 /// <summary>
 /// Binds a custom tool's parameters (call arguments + injected <see cref="IServiceProvider"/> /
 /// <see cref="CancellationToken"/>), invokes the static method, awaits a <see cref="Task"/>/
-/// <see cref="ValueTask"/> result, and serializes the return value to a JSON token.
+/// <see cref="ValueTask"/> result, and serializes the return value to a JSON node.
 /// </summary>
 public sealed class McpCustomToolInvoker
 {
-    public async Task<JToken> Invoke(McpCustomTool tool, JObject? arguments, IServiceProvider services, ClaimsPrincipal? principal, CancellationToken cancellationToken)
+    public async Task<JsonNode?> Invoke(McpCustomTool tool, JsonObject? arguments, IServiceProvider services, ClaimsPrincipal? principal, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(tool);
         ArgumentNullException.ThrowIfNull(services);
@@ -75,23 +75,24 @@ public sealed class McpCustomToolInvoker
         return await McpJson.FromApplicationObject(result, services, principal, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<object?> BindArgument(McpCustomToolParameter parameter, JObject? arguments,
+    private static async Task<object?> BindArgument(McpCustomToolParameter parameter, JsonObject? arguments,
         IServiceProvider services, ClaimsPrincipal? principal, CancellationToken cancellationToken)
     {
         if (arguments is not null
-            && arguments.TryGetValue(parameter.Name, StringComparison.OrdinalIgnoreCase, out var node)
-            && node.Type != JTokenType.Null)
+            && McpJson.TryGetProperty(arguments, parameter.Name, out _, out var node)
+            && node is not null
+            && node.GetValueKind() != JsonValueKind.Null)
         {
             var fields = await McpJson.Prepare(parameter.Type, services, principal, cancellationToken).ConfigureAwait(false);
             fields.DemandReplacement();
             try
             {
-                return node.ToObject(parameter.Type, McpJson.CreateApplicationSerializer(fields));
+                return node.Deserialize(parameter.Type, McpJson.CreateApplicationOptions(fields));
             }
             catch (Exception ex) when (!fields.HasRestrictions &&
                 (ex is JsonException or FormatException or InvalidCastException or ArgumentException or OverflowException))
             {
-                throw new Refusal(Reason.Invalid($"{parameter.Name}: '{node.ToString(Formatting.None)}' cannot be read as {parameter.Type.Name}."));
+                throw new Refusal(Reason.Invalid($"{parameter.Name}: '{McpJson.ToCompactJson(node)}' cannot be read as {parameter.Type.Name}."));
             }
         }
 

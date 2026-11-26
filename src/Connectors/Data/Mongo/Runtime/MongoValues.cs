@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Data.Abstractions;
+using Koan.Data.Core;
 using MongoDB.Bson;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Mongo.Runtime;
 
@@ -10,52 +12,104 @@ internal static class MongoValues
     public static string Path(PhysicalPath path) =>
         path.IsNested ? $"{path.Name}.{string.Join('.', path.Segments)}" : path.Name;
 
-    public static BsonValue FromJson(JToken? token) => token?.Type switch
+    public static BsonValue FromJsonNode(JsonNode? node) => node switch
     {
-        null or JTokenType.Null or JTokenType.Undefined => BsonNull.Value,
-        JTokenType.Object => new BsonDocument(((JObject)token).Properties()
-            .Select(property => new BsonElement(property.Name, FromJson(property.Value)))),
-        JTokenType.Array => new BsonArray(((JArray)token).Select(FromJson)),
-        JTokenType.Boolean => new BsonBoolean(token.Value<bool>()),
-        JTokenType.Integer => Integer((JValue)token),
-        JTokenType.Float => Number((JValue)token),
-        JTokenType.Bytes => new BsonBinaryData(token.Value<byte[]>()!),
-        JTokenType.Guid => new BsonString(token.Value<Guid>().ToString("D")),
-        JTokenType.Uri => new BsonString(token.Value<Uri>()!.OriginalString),
-        JTokenType.TimeSpan => new BsonInt64(token.Value<TimeSpan>().Ticks),
-        JTokenType.Date => ((JValue)token).Value is DateTimeOffset offset
-            ? new BsonDateTime(offset.UtcDateTime)
-            : new BsonDateTime(token.Value<DateTime>().ToUniversalTime()),
-        _ => new BsonString(token.Value<string>() ?? token.ToString())
+        null => BsonNull.Value,
+        JsonObject obj => FromJsonObject(obj),
+        JsonArray arr => new BsonArray(arr.Select(FromJsonNode)),
+        JsonValue val => FromJsonValue(val),
+        _ => new BsonString(node.ToJsonString())
     };
 
-    public static JToken ToJson(BsonValue value)
+    private static BsonDocument FromJsonObject(JsonObject obj)
     {
-        if (value.IsBsonNull) return JValue.CreateNull();
+        var doc = new BsonDocument();
+        foreach (var kvp in obj)
+            doc[kvp.Key] = FromJsonNode(kvp.Value);
+        return doc;
+    }
+
+    private static BsonValue FromJsonValue(JsonValue val)
+    {
+        if (val.TryGetValue<JsonElement>(out var element))
+            return FromJsonElement(element);
+
+        return val.GetValueKind() switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => BsonNull.Value,
+            JsonValueKind.True => BsonBoolean.True,
+            JsonValueKind.False => BsonBoolean.False,
+            JsonValueKind.String => new BsonString(val.GetValue<string>()),
+            JsonValueKind.Number => val.TryGetValue<int>(out var i32) ? new BsonInt32(i32)
+                : val.TryGetValue<long>(out var i64) ? new BsonInt64(i64)
+                : val.TryGetValue<decimal>(out var dec) ? new BsonDecimal128(dec)
+                : new BsonDouble(val.GetValue<double>()),
+            _ => new BsonString(val.ToJsonString())
+        };
+    }
+
+    public static BsonValue FromJsonElement(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Null or JsonValueKind.Undefined => BsonNull.Value,
+        JsonValueKind.True => BsonBoolean.True,
+        JsonValueKind.False => BsonBoolean.False,
+        JsonValueKind.Number => element.TryGetInt32(out var i32) ? new BsonInt32(i32)
+            : element.TryGetInt64(out var i64) ? new BsonInt64(i64)
+            : element.TryGetDecimal(out var dec) ? new BsonDecimal128(dec)
+            : new BsonDouble(element.GetDouble()),
+        JsonValueKind.String => new BsonString(element.GetString()!),
+        JsonValueKind.Array => new BsonArray(element.EnumerateArray().Select(FromJsonElement)),
+        JsonValueKind.Object => FromJsonObjectElement(element),
+        _ => new BsonString(element.GetRawText())
+    };
+
+    private static BsonDocument FromJsonObjectElement(JsonElement element)
+    {
+        var doc = new BsonDocument();
+        foreach (var prop in element.EnumerateObject())
+            doc[prop.Name] = FromJsonElement(prop.Value);
+        return doc;
+    }
+
+    public static JsonNode? ToJsonNode(BsonValue value)
+    {
+        if (value.IsBsonNull) return null;
         return value.BsonType switch
         {
-            BsonType.Document => new JObject(value.AsBsonDocument.Select(element =>
-                new JProperty(element.Name, ToJson(element.Value)))),
-            BsonType.Array => new JArray(value.AsBsonArray.Select(ToJson)),
-            BsonType.Boolean => new JValue(value.AsBoolean),
-            BsonType.Int32 => new JValue(value.AsInt32),
-            BsonType.Int64 => new JValue(value.AsInt64),
-            BsonType.Double => new JValue(value.AsDouble),
-            BsonType.Decimal128 => new JValue(Decimal(value.AsDecimal128)),
-            BsonType.Binary => new JValue(value.AsBsonBinaryData.Bytes),
-            BsonType.DateTime => new JValue(value.ToUniversalTime()),
-            BsonType.ObjectId => new JValue(value.AsObjectId.ToString()),
-            BsonType.Timestamp => new JValue(value.AsBsonTimestamp.Value),
-            BsonType.RegularExpression => new JValue(value.AsBsonRegularExpression.Pattern),
-            _ => new JValue(value.ToString())
+            BsonType.Document => ToJsonObject(value.AsBsonDocument),
+            BsonType.Array => new JsonArray(value.AsBsonArray.Select(ToJsonNode).ToArray()),
+            BsonType.Boolean => JsonValue.Create(value.AsBoolean),
+            BsonType.Int32 => JsonValue.Create(value.AsInt32),
+            BsonType.Int64 => JsonValue.Create(value.AsInt64),
+            BsonType.Double => JsonValue.Create(value.AsDouble),
+            BsonType.Decimal128 => Decimal(value.AsDecimal128) is decimal dec
+                ? JsonValue.Create(dec)
+                : JsonValue.Create(value.AsDecimal128.ToString()),
+            BsonType.Binary => JsonValue.Create(Convert.ToBase64String(value.AsBsonBinaryData.Bytes)),
+            BsonType.DateTime => JsonValue.Create(
+                ComparableScalarEncoding.Format(new DateTimeOffset(value.ToUniversalTime(), TimeSpan.Zero))),
+            BsonType.ObjectId => JsonValue.Create(value.AsObjectId.ToString()),
+            BsonType.Timestamp => JsonValue.Create(value.AsBsonTimestamp.Value),
+            BsonType.RegularExpression => JsonValue.Create(value.AsBsonRegularExpression.Pattern),
+            BsonType.String => JsonValue.Create(value.AsString),
+            _ => JsonValue.Create(value.ToString())
         };
+    }
+
+    private static JsonObject ToJsonObject(BsonDocument doc)
+    {
+        var obj = new JsonObject();
+        foreach (var element in doc)
+            obj[element.Name] = ToJsonNode(element.Value);
+        return obj;
     }
 
     public static BsonValue FromNeutral(object? value) => value switch
     {
         null => BsonNull.Value,
         BsonValue bson => bson,
-        JToken token => FromJson(token),
+        JsonNode node => FromJsonNode(node),
+        JsonElement element => FromJsonElement(element),
         DataObject data => new BsonDocument(data.Properties.Select(property =>
             new BsonElement(property.Name, FromNeutral(property.Value)))),
         DataArray data => new BsonArray(data.Items.Select(FromNeutral)),
@@ -141,28 +195,6 @@ internal static class MongoValues
         value = current;
         return true;
     }
-
-    private static BsonValue Integer(JValue value)
-    {
-        var raw = value.Value;
-        return raw switch
-        {
-            int number => new BsonInt32(number),
-            long number => new BsonInt64(number),
-            uint number when number <= int.MaxValue => new BsonInt32((int)number),
-            uint number => new BsonInt64(number),
-            ulong number when number <= long.MaxValue => new BsonInt64((long)number),
-            _ => new BsonInt64(Convert.ToInt64(raw, CultureInfo.InvariantCulture))
-        };
-    }
-
-    private static BsonValue Number(JValue value) => value.Value switch
-    {
-        decimal number => new BsonDecimal128(number),
-        float number => new BsonDouble(number),
-        double number => new BsonDouble(number),
-        var raw => new BsonDouble(Convert.ToDouble(raw, CultureInfo.InvariantCulture))
-    };
 
     private static object Decimal(Decimal128 value) =>
         decimal.TryParse(value.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)

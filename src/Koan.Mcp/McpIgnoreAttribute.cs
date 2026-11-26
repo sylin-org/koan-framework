@@ -33,10 +33,9 @@ public enum McpFieldDirection
 /// (or read-write) through MCP without leaking those fields.
 /// </summary>
 /// <remarks>
-/// This is MCP-local on purpose. Unlike <c>[Newtonsoft.Json.JsonIgnore]</c>, it does not affect storage
-/// (the canonical persistence serializer is also Newtonsoft, so a Newtonsoft <c>[JsonIgnore]</c> would
-/// silently drop the field from the data store as well); unlike <c>[System.Text.Json.Serialization.JsonIgnore]</c>,
-/// it is actually honored by the Newtonsoft-based MCP serializer.
+/// This is MCP-local on purpose. Unlike <see cref="System.Text.Json.Serialization.JsonIgnoreAttribute"/>,
+/// it does not affect storage (persistence uses <c>System.Text.Json</c>, so <c>[JsonIgnore]</c> would
+/// silently drop the field from the data store as well).
 /// </remarks>
 /// <example>
 /// <code>

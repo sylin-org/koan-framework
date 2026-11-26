@@ -1,10 +1,11 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Koan.Data.Core.Commands;
 using Koan.Web.Attributes;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Web.Controllers;
 
@@ -105,7 +106,7 @@ public sealed class EntityOperation
 
     /// <summary>The name a member travels under on the wire.</summary>
     public static string WireName(PropertyInfo member)
-        => member.GetCustomAttribute<JsonPropertyAttribute>()?.PropertyName ?? char.ToLowerInvariant(member.Name[0]) + member.Name[1..];
+        => member.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? char.ToLowerInvariant(member.Name[0]) + member.Name[1..];
 
     /// <summary>Whether a request may name <paramref name="name"/> in its query, or a body beside the entity: an input member, or the partition
     /// where the controller serves one.</summary>
@@ -127,27 +128,27 @@ public sealed class EntityOperation
 
     /// <summary>What a body sent to this operation is refused for where it cannot bind (WEB-0087, WEB-0088): one that is not a JSON object, or
     /// the first value that cannot be the member of the entity or of the input it names, refused naming its field; null where it binds.</summary>
-    internal Reason? Unfit(JToken? body, JsonSerializer serializer)
+    internal Reason? Unfit(JsonNode? body, JsonSerializerOptions options)
     {
-        if (body is not JObject members) return NotOneObject;
-        foreach (var member in members.Properties())
-            if (Member(member.Name) is { } named && Unfit(member.Name, member.Value, named.PropertyType, serializer) is { } unfit) return unfit;
+        if (body is not JsonObject members) return NotOneObject;
+        foreach (var member in members)
+            if (Member(member.Key) is { } named && Unfit(member.Key, member.Value, named.PropertyType, options) is { } unfit) return unfit;
         return null;
     }
 
     /// <summary>What <paramref name="value"/>, sent as <paramref name="name"/>, is refused for where it cannot be <paramref name="type"/>; null where
-    /// it can, or where it is no value. The value is read from its text, as a JSON body is read, so what the body's binding cannot take (1.5 for
-    /// a whole number) is refused here too rather than converted.</summary>
-    internal static Reason? Unfit(string name, JToken value, Type type, JsonSerializer serializer)
+    /// it can, or where it is no value. The value is read from its JSON representation with strict number handling, so what the body's binding
+    /// cannot take (1.5 for a whole number) is refused here too rather than converted.</summary>
+    internal static Reason? Unfit(string name, JsonNode? value, Type type, JsonSerializerOptions options)
     {
-        if (value.Type == JTokenType.Null) return null;
+        if (value is null || value.GetValueKind() == JsonValueKind.Null) return null;
         try
         {
-            using var reader = new JsonTextReader(new StringReader(value.ToString(Formatting.None)));
-            serializer.Deserialize(reader, type);
+            var json = value.ToJsonString();
+            JsonSerializer.Deserialize(json, type, options);
             return null;
         }
-        catch (Exception error) when (error is JsonException or FormatException or InvalidCastException or ArgumentException or OverflowException)
+        catch (Exception error) when (error is JsonException or FormatException or InvalidCastException or ArgumentException or OverflowException or NotSupportedException)
         {
             return CannotTake(name);
         }

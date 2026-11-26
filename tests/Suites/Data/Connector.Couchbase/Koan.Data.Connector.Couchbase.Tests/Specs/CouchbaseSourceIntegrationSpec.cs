@@ -1,11 +1,13 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Couchbase;
 using Couchbase.Core.IO.Authentication.Authenticators;
+using Couchbase.Core.IO.Serializers;
 using Couchbase.Management.Collections;
 using Couchbase.Query;
 using Koan.Core;
 using Koan.Data.Abstractions.Sources;
 using Koan.Testing.Integration;
-using Newtonsoft.Json.Linq;
 using KoanData = Koan.Data.Core.Data;
 
 namespace Koan.Data.Connector.Couchbase.Tests.Specs;
@@ -94,15 +96,16 @@ public sealed class CouchbaseSourceIntegrationSpec(CouchbaseFixture fixture, ITe
         catch (CollectionExistsException) { }
         var scope = await bucket.ScopeAsync(scopeName);
         var collection = await scope.CollectionAsync(collectionName);
-        await collection.UpsertAsync("1", new JObject { ["title"] = "polish", ["priority"] = 5 });
-        await collection.UpsertAsync("2", new JObject { ["title"] = "ship", ["priority"] = 9 });
+        await collection.UpsertAsync("1", new JsonObject { ["title"] = "polish", ["priority"] = 5 });
+        await collection.UpsertAsync("2", new JsonObject { ["title"] = "ship", ["priority"] = 9 });
         await CreatePrimaryIndex(cluster, scopeName, collectionName);
     }
 
     private async Task<ICluster> Connect()
     {
         var options = new ClusterOptions { ConnectionString = Fixture.ConnectionString }
-            .WithAuthenticator(new PasswordAuthenticator(Fixture.AdminUser, Fixture.AdminPassword));
+            .WithAuthenticator(new PasswordAuthenticator(Fixture.AdminUser, Fixture.AdminPassword))
+            .WithSerializer(SystemTextJsonSerializer.Create());
         return await Cluster.ConnectAsync(options);
     }
 
@@ -112,7 +115,7 @@ public sealed class CouchbaseSourceIntegrationSpec(CouchbaseFixture fixture, ITe
         {
             try
             {
-                var result = await cluster.QueryAsync<dynamic>(
+                var result = await cluster.QueryAsync<JsonElement>(
                     $"CREATE PRIMARY INDEX IF NOT EXISTS ON {Qualified(scope, collection)} USING GSI",
                     new QueryOptions().Readonly(false).Timeout(TimeSpan.FromSeconds(10)));
                 await foreach (var _ in result.Rows) { }

@@ -1,7 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
-using Koan.Data.Core.Polymorphism;
-using Newtonsoft.Json;
 
 namespace Koan.Data.Relational.Mapping;
 
@@ -47,15 +47,24 @@ public static class RelationalManagedMapping
     {
         private readonly MappingPath _identity;
         private readonly RelationalStructuredValueCodec _values = new();
-        private readonly JsonSerializerSettings _settings = ComparableScalarEncoding.Apply(new JsonSerializerSettings
+        private readonly JsonSerializerOptions _options = CreateOptions();
+
+        private static JsonSerializerOptions CreateOptions()
         {
-            NullValueHandling = NullValueHandling.Include,
-            // Hydration is store-authoritative (PMC-061). Newtonsoft's default ObjectCreationHandling.Auto
-            // populates an already-populated collection: a materialized instance's constructor-seeded entries
-            // would survive hydration AND gain the stored history on top, so every save/reload cycle duplicated
-            // constructor artifacts (observed as growing "Stage created" transitions on CanonStage receipts).
-            ObjectCreationHandling = ObjectCreationHandling.Replace,
-        });
+            var options = RelationalStructuredValueCodec.ApplyRealConverters(ComparableScalarEncoding.Apply(new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = null,
+                DictionaryKeyPolicy = null,
+                PropertyNameCaseInsensitive = true,
+                DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+                // Hydration is store-authoritative (PMC-061). Replacing collections prevents constructor-seeded
+                // entries from surviving hydration and duplicating on save/reload.
+                PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
+                AllowOutOfOrderMetadataProperties = true,
+            }));
+            options.MakeReadOnly(populateMissingResolver: true);
+            return options;
+        }
 
         public EntityObjectCodec(MappingPath identity)
         {
@@ -75,7 +84,7 @@ public static class RelationalManagedMapping
             if (logical is null) return null;
             if (logical is not TEntity entity)
                 throw new InvalidCastException($"Managed relational storage expected '{typeof(TEntity).FullName}'.");
-            var document = _values.Deserialize(JsonConvert.SerializeObject(entity, entity.GetType(), _settings)) as DataObject
+            var document = _values.Deserialize(JsonSerializer.Serialize(entity, entity.GetType(), _options)) as DataObject
                 ?? throw new InvalidDataException("Managed Entity JSON must be one object.");
             var identityName = _identity.Segments[0];
             return new DataObject(document.Properties.Where(property =>
@@ -87,7 +96,7 @@ public static class RelationalManagedMapping
             if (physical is null) return null;
             if (physical is not DataObject document)
                 throw new InvalidCastException("Managed relational storage expected one structured object.");
-            return JsonConvert.DeserializeObject(_values.Serialize(document), typeof(TEntity), _settings)
+            return JsonSerializer.Deserialize(_values.Serialize(document), typeof(TEntity), _options)
                 ?? throw new InvalidDataException($"Managed Entity JSON could not materialize '{typeof(TEntity).FullName}'.");
         }
     }

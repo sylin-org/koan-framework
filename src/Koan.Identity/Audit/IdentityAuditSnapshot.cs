@@ -1,6 +1,7 @@
+using System.Text.Json;
+using Koan.Core.Json;
 using Koan.Identity.Impersonation;
 using Koan.Identity.Roles;
-using Newtonsoft.Json;
 
 namespace Koan.Identity.Audit;
 
@@ -10,7 +11,7 @@ internal static class IdentityAuditSnapshot
     public static string? Serialize(object? entity, IdentityAuditSnapshotMode mode) => entity switch
     {
         null => null,
-        ExternalIdentityLink link when mode == IdentityAuditSnapshotMode.Full => JsonConvert.SerializeObject(new
+        ExternalIdentityLink link when mode == IdentityAuditSnapshotMode.Full => JsonSerializer.Serialize(new
         {
             link.Id,
             link.IdentityId,
@@ -18,43 +19,43 @@ internal static class IdentityAuditSnapshot
             link.ProviderKeyHash,
             link.CreatedAt,
             ClaimsJson = link.ClaimsJson is null ? null : "[redacted]",
-        }),
-        _ when mode == IdentityAuditSnapshotMode.Full => JsonConvert.SerializeObject(entity),
-        Identity person => JsonConvert.SerializeObject(new
+        }, KoanJson.WireOptions),
+        _ when mode == IdentityAuditSnapshotMode.Full => JsonSerializer.Serialize(entity, entity.GetType(), KoanJson.WireOptions),
+        Identity person => JsonSerializer.Serialize(new
         {
             Status = person.Status.ToString(),
             person.CreatedAt,
             person.UpdatedAt,
-        }),
-        IdentityEmail email => JsonConvert.SerializeObject(new
+        }, KoanJson.WireOptions),
+        IdentityEmail email => JsonSerializer.Serialize(new
         {
             email.Verified,
             email.Primary,
             email.CreatedAt,
-        }),
-        ExternalIdentityLink link => JsonConvert.SerializeObject(new
+        }, KoanJson.WireOptions),
+        ExternalIdentityLink link => JsonSerializer.Serialize(new
         {
             link.Provider,
             link.CreatedAt,
             HasProviderClaims = link.ClaimsJson is not null,
-        }),
-        Session session => JsonConvert.SerializeObject(new
+        }, KoanJson.WireOptions),
+        Session session => JsonSerializer.Serialize(new
         {
             session.Revoked,
             session.RevokedAt,
             session.FirstSeen,
             session.LastActive,
-        }),
-        Role role => JsonConvert.SerializeObject(new
+        }, KoanJson.WireOptions),
+        Role role => JsonSerializer.Serialize(new
         {
             role.Key, role.Name, role.Position, Permissions = role.Permissions.Count, Metadata = role.Metadata.Keys.Order(), role.UpdatedAt,
-        }),
-        RoleMember member => JsonConvert.SerializeObject(new
+        }, KoanJson.WireOptions),
+        RoleMember member => JsonSerializer.Serialize(new
         {
             member.RoleKey,
             member.AddedAt,
-        }),
-        PermissionOverwrite overwrite => JsonConvert.SerializeObject(new
+        }, KoanJson.WireOptions),
+        PermissionOverwrite overwrite => JsonSerializer.Serialize(new
         {
             overwrite.ResourceId,
             SubjectKind = overwrite.SubjectKind.ToString(),
@@ -63,14 +64,14 @@ internal static class IdentityAuditSnapshot
             overwrite.Deny,
             overwrite.ExpiresAt,
             overwrite.UpdatedAt,
-        }),
-        ImpersonationGrant grant => JsonConvert.SerializeObject(new
+        }, KoanJson.WireOptions),
+        ImpersonationGrant grant => JsonSerializer.Serialize(new
         {
             grant.ApprovedAt,
             grant.ExpiresAt,
             grant.Revoked,
             grant.RequestedAt,
-        }),
-        _ => JsonConvert.SerializeObject(new { Entity = entity.GetType().Name }),
+        }, KoanJson.WireOptions),
+        _ => JsonSerializer.Serialize(new { Entity = entity.GetType().Name }, KoanJson.WireOptions),
     };
 }

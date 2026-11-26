@@ -1,8 +1,8 @@
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -40,14 +40,14 @@ public sealed class EntityToolsetSpec : IClassFixture<ToolsetFixture>
     {
         var query = _fx.ResolveToolName("sprocket", EntityEndpointOperationKind.Query);
         var tool = await _fx.GetWireToolAsync(query);
-        tool!["description"]?.Value<string>().Should().Be("Search sprockets by name.",
+        tool!["description"]?.GetValue<string>().Should().Be("Search sprockets by name.",
             "[ToolDescription] overrides the generated template description");
     }
 
     [Fact]
     public async Task A_custom_McpTool_instance_verb_on_a_toolset_is_discovered_and_invoked()
     {
-        var call = await _fx.CallToolAsync("sprocket_echo", new JObject { ["value"] = "hi" });
+        var call = await _fx.CallToolAsync("sprocket_echo", new JsonObject { ["value"] = "hi" });
         McpHarnessFixtureBase.ContentText(call).Should().Be("echo:hi",
             "an instance [McpTool] verb on a toolset is discovered and invoked on a DI-created instance");
     }
@@ -56,13 +56,13 @@ public sealed class EntityToolsetSpec : IClassFixture<ToolsetFixture>
     public async Task A_toolset_only_entity_is_fully_functional_end_to_end()
     {
         var upsert = _fx.ResolveToolName("sprocket", EntityEndpointOperationKind.Upsert);
-        await _fx.CallToolAsync(upsert, new JObject { ["model"] = new JObject { ["id"] = "spr-1", ["name"] = "Cog" } });
+        await _fx.CallToolAsync(upsert, new JsonObject { ["model"] = new JsonObject { ["id"] = "spr-1", ["name"] = "Cog" } });
 
         var collection = _fx.ResolveToolName("sprocket", EntityEndpointOperationKind.Collection);
-        var result = await _fx.CallToolAsync(collection, new JObject());
+        var result = await _fx.CallToolAsync(collection, new JsonObject());
 
-        var items = JArray.Parse(McpHarnessFixtureBase.ContentText(result) ?? "[]");
-        items.OfType<JObject>().Select(i => i["id"]?.Value<string>())
+        var items = JsonNode.Parse(McpHarnessFixtureBase.ContentText(result) ?? "[]")!.AsArray();
+        items.OfType<JsonObject>().Select(i => i["id"]?.GetValue<string>())
             .Should().Contain("spr-1", "a toolset-registered entity runs the same governed endpoint service as a [McpEntity] one");
     }
 }

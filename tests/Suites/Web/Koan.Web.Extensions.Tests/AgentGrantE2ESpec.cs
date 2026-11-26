@@ -2,11 +2,11 @@ using System;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Data.Core;
 using Koan.Web.Authorization;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.Extensions.Tests;
@@ -70,7 +70,7 @@ public sealed class AgentGrantE2ESpec
         // Create a ledger row (write is open); then a non-admin delete is forbidden (remove gates on is:admin).
         var created = await Send(HttpMethod.Post, "/api/ledger", agent, "{\"entry\":\"x\"}");
         created.IsSuccessStatusCode.Should().BeTrue("create is open");
-        var id = (JObject.Parse(await created.Content.ReadAsStringAsync()))["id"]!.Value<string>();
+        var id = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
 
         (await Send(HttpMethod.Delete, $"/api/ledger/{id}", agent)).StatusCode
             .Should().Be(HttpStatusCode.Forbidden, "a non-admin cannot delete (remove: is:admin)");

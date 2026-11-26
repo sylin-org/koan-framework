@@ -3,10 +3,10 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Web.Hooks;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.Extensions.Tests;
@@ -33,9 +33,9 @@ public sealed class FreeTextQuerySpec
         var response = await _fx.Client.GetAsync("/api/trinket?q=" + Uri.EscapeDataString(payload));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var body = JObject.Parse(await response.Content.ReadAsStringAsync());
-        ((string?)body["code"]).Should().Be("web.read.freeTextUnsupported");
-        ((string?)body["message"]).Should().Contain("filter").And.Contain("IRequestOptionsHook");
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+        body["code"]?.GetValue<string>().Should().Be("web.read.freeTextUnsupported");
+        body["message"]?.GetValue<string>().Should().Contain("filter").And.Contain("IRequestOptionsHook");
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public sealed class FreeTextQuerySpec
             new StringContent("{}", Encoding.UTF8, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        ((string?)JObject.Parse(await response.Content.ReadAsStringAsync())["code"]).Should().Be("web.read.freeTextUnsupported");
+        JsonNode.Parse(await response.Content.ReadAsStringAsync())!["code"]?.GetValue<string>().Should().Be("web.read.freeTextUnsupported");
     }
 
     [Fact]
@@ -68,8 +68,8 @@ public sealed class FreeTextQuerySpec
         var response = await _fx.Client.GetAsync("/api/gizmos?q=" + Uri.EscapeDataString("kettle"));
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        var labels = JArray.Parse(await response.Content.ReadAsStringAsync())
-            .Select(item => (string?)(item["label"] ?? item["Label"])).ToList();
+        var labels = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsArray()
+            .Select(item => (item?["label"] ?? item?["Label"])?.GetValue<string>()).ToList();
         labels.Should().BeEquivalentTo("nk007 red kettle", "nk007 green kettle");
     }
 }

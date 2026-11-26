@@ -1,8 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Model;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Tests.Data.Core.Specs.Entities;
@@ -51,13 +51,13 @@ public sealed class EntityRoundTripSymmetrySpec
             Alias = AliasState.Ready
         };
         var json = EntityJsonSerialization.SerializeDocument(source);
-        var document = JObject.Parse(json);
-        document["state"]!.Value<string>().Should().Be("Published");
-        document["state"]!.Type.Should().Be(JTokenType.String);
-        document["optional"]!.Value<string>().Should().Be("Suppressed");
-        document["states"]!.Values<string>().Should().Equal("Published", "Suppressed");
-        document["permissions"]!.Value<string>().Should().Be("Read, Write");
-        document["alias"]!.Value<string>().Should().Be("ready-for-use");
+        var document = JsonNode.Parse(json)!.AsObject();
+        document["state"]!.GetValue<string>().Should().Be("Published");
+        document["state"]!.GetValueKind().Should().Be(JsonValueKind.String);
+        document["optional"]!.GetValue<string>().Should().Be("Suppressed");
+        document["states"]!.AsArray().Select(v => v!.GetValue<string>()).Should().Equal("Published", "Suppressed");
+        document["permissions"]!.GetValue<string>().Should().Be("Read, Write");
+        document["alias"]!.GetValue<string>().Should().Be("ready-for-use");
         Koan.Data.Core.ComparableScalarEncoding.EncodeComparand(State.Published).Should().Be("Published");
         Koan.Data.Core.ComparableScalarEncoding.EncodeComparand(AliasState.Ready).Should().Be("ready-for-use");
         var restored = (EnumOwner)EntityJsonSerialization.DeserializeDocument(json, typeof(EnumOwner));
@@ -72,9 +72,9 @@ public sealed class EntityRoundTripSymmetrySpec
     public void Unnamed_enum_values_cannot_silently_be_written_as_numbers()
     {
         var save = () => EntityJsonSerialization.SerializeDocument(new EnumOwner { State = (State)1234 });
-        save.Should().Throw<JsonSerializationException>();
+        save.Should().Throw<JsonException>();
         var compare = () => Koan.Data.Core.ComparableScalarEncoding.EncodeComparand((State)1234);
-        compare.Should().Throw<JsonSerializationException>();
+        compare.Should().Throw<JsonException>();
     }
 
     private enum State { Draft, Published, Suppressed }
@@ -98,7 +98,7 @@ public sealed class EntityRoundTripSymmetrySpec
         var json = EntityJsonSerialization.SerializeDocument(source);
         var restored = (BucketOwner)EntityJsonSerialization.DeserializeDocument(json, typeof(BucketOwner));
         restored.Buckets["game"].Should().Equal("example");
-        JObject.Parse(json)["buckets"]!["game"].Should().BeOfType<JArray>();
+        JsonNode.Parse(json)!["buckets"]!["game"].Should().BeOfType<JsonArray>();
     }
 
     [Fact]
@@ -109,9 +109,9 @@ public sealed class EntityRoundTripSymmetrySpec
         source.Values["FIRST"] = "distinct";
 
         var json = EntityJsonSerialization.SerializeDocument(source);
-        var document = JObject.Parse(json);
-        document["values"]!["first"]!.Value<string>().Should().Be("lower");
-        document["values"]!["FIRST"]!.Value<string>().Should().Be("distinct", "dictionary keys are data, not field aliases");
+        var document = JsonNode.Parse(json)!.AsObject();
+        document["values"]!["first"]!.GetValue<string>().Should().Be("lower");
+        document["values"]!["FIRST"]!.GetValue<string>().Should().Be("distinct", "dictionary keys are data, not field aliases");
 
         var restored = (KeyedValuesOwner)EntityJsonSerialization.DeserializeDocument(json, typeof(KeyedValuesOwner));
         restored.Values.Should().BeEquivalentTo(new Dictionary<string, string>
@@ -120,10 +120,10 @@ public sealed class EntityRoundTripSymmetrySpec
             ["FIRST"] = "distinct",
         });
 
-        var token = (JObject)EntityJsonSerialization.SerializeDocumentToken(source);
-        token["values"]!["FIRST"]!.Value<string>().Should().Be("distinct");
+        var token = EntityJsonSerialization.SerializeDocumentObject(source);
+        token["values"]!["FIRST"]!.GetValue<string>().Should().Be("distinct");
         var restoredToken = (KeyedValuesOwner)EntityJsonSerialization.DeserializeDocument(
-            token.ToString(), typeof(KeyedValuesOwner));
+            token.ToJsonString(), typeof(KeyedValuesOwner));
         restoredToken.Values.Should().BeEquivalentTo(source.Values);
     }
 
@@ -163,8 +163,8 @@ public sealed class EntityRoundTripSymmetrySpec
         public string Computed => $"{Label}:{Owner}";
     }
 
-    private static readonly JsonSerializerSettings Settings =
-        EntityJsonSerialization.Apply(new JsonSerializerSettings());
+    private static readonly JsonSerializerOptions Options =
+        EntityJsonSerialization.Apply(new JsonSerializerOptions());
 
     [Fact(DisplayName = "state behind a non-public setter survives the round trip")]
     public void Guarded_state_round_trips()
@@ -172,8 +172,8 @@ public sealed class EntityRoundTripSymmetrySpec
         var entity = new Guarded { Id = "guarded-1", Label = "ledger" };
         entity.Claim("canonical-42", 7, "held");
 
-        var restored = JsonConvert.DeserializeObject<Guarded>(
-            JsonConvert.SerializeObject(entity, Settings), Settings)!;
+        var restored = JsonSerializer.Deserialize<Guarded>(
+            JsonSerializer.Serialize(entity, Options), Options)!;
 
         restored.Owner.Should().Be("canonical-42", "persistence restores what persistence wrote");
         restored.Revision.Should().Be(7);
@@ -188,13 +188,13 @@ public sealed class EntityRoundTripSymmetrySpec
         var entity = new Guarded { Id = "guarded-2", Label = "ledger" };
         entity.Claim("canonical-42", 1, null);
 
-        var document = JObject.Parse(JsonConvert.SerializeObject(entity, Settings));
-        document.Property("computed", System.StringComparison.OrdinalIgnoreCase)
-            .Should().NotBeNull("a computed property is still useful to whoever reads the document");
+        var document = JsonNode.Parse(JsonSerializer.Serialize(entity, Options))!.AsObject();
+        document.Any(p => string.Equals(p.Key, "computed", StringComparison.OrdinalIgnoreCase))
+            .Should().BeTrue("a computed property is still useful to whoever reads the document");
 
         // It has no setter, so there is nothing to restore and nothing to lose: it is derived again on read.
         document["computed"] = "tampered";
-        var restored = JsonConvert.DeserializeObject<Guarded>(document.ToString(), Settings)!;
+        var restored = JsonSerializer.Deserialize<Guarded>(document.ToJsonString(), Options)!;
         restored.Computed.Should().Be("ledger:canonical-42");
     }
 }

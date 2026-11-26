@@ -1,10 +1,10 @@
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 using Koan.Mcp.Options;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -35,18 +35,18 @@ public sealed class ExposureEnforcementSpec : IClassFixture<NoneExposureFixture>
     [Fact]
     public async Task An_entity_tool_is_refused_by_name()
     {
-        var call = await _fx.CallToolAsync(_fx.ResolveToolName("marble", EntityEndpointOperationKind.DeleteAll), new JObject());
+        var call = await _fx.CallToolAsync(_fx.ResolveToolName("marble", EntityEndpointOperationKind.DeleteAll), new JsonObject());
 
-        McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToString());
-        call["_meta"]!["errorCode"]!.Value<string>().Should().Be("exposure_mode");
+        McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
+        call["_meta"]!["errorCode"]!.GetValue<string>().Should().Be("exposure_mode");
     }
 
     [Fact]
     public async Task A_custom_verb_is_refused_by_name()
     {
-        var call = await _fx.CallToolAsync("gadget_ping", new JObject());
+        var call = await _fx.CallToolAsync("gadget_ping", new JsonObject());
 
-        McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToString());
-        call["_meta"]!["errorCode"]!.Value<string>().Should().Be("exposure_mode");
+        McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
+        call["_meta"]!["errorCode"]!.GetValue<string>().Should().Be("exposure_mode");
     }
 }

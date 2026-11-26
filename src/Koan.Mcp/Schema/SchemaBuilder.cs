@@ -333,7 +333,7 @@ public sealed class SchemaBuilder
             if (McpFieldPolicy.IsExcludedFromInput(property)) continue;
             var propSchema = CreateSchemaForProperty(property, operation);
             if (propSchema is null) continue;
-            // Honor a Newtonsoft [JsonProperty] rename so the advertised name matches the actual wire name.
+            // Honor a [JsonPropertyName] rename so the advertised name matches the actual wire name.
             var wireName = McpFieldPolicy.ResolveWireName(property);
             props[wireName] = propSchema;
             if (IsRequired(property))
@@ -415,7 +415,9 @@ public sealed class SchemaBuilder
             schema = new JsonObject
             {
                 ["type"] = "string",
-                ["enum"] = new JsonArray(type.GetEnumNames().Select(n => (JsonNode)n).ToArray())
+                ["enum"] = new JsonArray(type.GetEnumNames()
+                    .Select(n => (JsonNode)Koan.Mcp.CustomTools.McpCustomToolRegistry.WireName(type, n))
+                    .ToArray())
             };
         }
         else if (type == typeof(Guid))

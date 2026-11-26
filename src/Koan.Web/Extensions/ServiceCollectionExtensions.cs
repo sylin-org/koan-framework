@@ -4,15 +4,15 @@ using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
-using Newtonsoft.Json.Serialization;
+using System.Reflection;
+using System.Text.Json.Serialization.Metadata;
 using Koan.Core;
+using Koan.Core.Json;
 using Koan.Core.Modules;
+using Koan.Data.Core.Polymorphism;
 using Koan.Web.Endpoints;
 using Koan.Web.Infrastructure;
 using Koan.Web.Options;
-using System.Reflection;
 
 namespace Koan.Web.Extensions;
 
@@ -33,7 +33,6 @@ public static class ServiceCollectionExtensions
 
         // Core web bits expected by Koan Web apps
         services.AddRouting();
-        // Add controllers with NewtonsoftJson for JSON Patch
         services.AddControllers(o =>
         {
             o.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
@@ -45,12 +44,40 @@ public static class ServiceCollectionExtensions
             o.ModelBinderProviders.Insert(o.ModelBinderProviders.ToList().FindIndex(static provider => provider is Microsoft.AspNetCore.Mvc.ModelBinding.Binders.ArrayModelBinderProvider),
                 new Filters.SentEmptyCollectionBinderProvider());
         })
-        .AddNewtonsoftJson(j =>
+        .AddJsonOptions(j =>
         {
-            j.SerializerSettings.ContractResolver = new CamelCasePropertyNamesContractResolver();
-            j.SerializerSettings.NullValueHandling = NullValueHandling.Ignore;
-            j.SerializerSettings.Converters.Add(new StringEnumConverter());
-            j.SerializerSettings.ReferenceLoopHandling = ReferenceLoopHandling.Ignore;
+            var wire = KoanJson.CreateWireOptions();
+            j.JsonSerializerOptions.PropertyNamingPolicy = wire.PropertyNamingPolicy;
+            j.JsonSerializerOptions.DictionaryKeyPolicy = wire.DictionaryKeyPolicy;
+            j.JsonSerializerOptions.PropertyNameCaseInsensitive = wire.PropertyNameCaseInsensitive;
+            j.JsonSerializerOptions.DefaultIgnoreCondition = wire.DefaultIgnoreCondition;
+            j.JsonSerializerOptions.ReferenceHandler = wire.ReferenceHandler;
+            j.JsonSerializerOptions.AllowOutOfOrderMetadataProperties = wire.AllowOutOfOrderMetadataProperties;
+            j.JsonSerializerOptions.PreferredObjectCreationHandling = wire.PreferredObjectCreationHandling;
+
+            foreach (var converter in wire.Converters)
+            {
+                if (!j.JsonSerializerOptions.Converters.Any(c => c.GetType() == converter.GetType()))
+                    j.JsonSerializerOptions.Converters.Add(converter);
+            }
+            if (!j.JsonSerializerOptions.Converters.Any(static c => c is EntityPolymorphicConverterFactory))
+                j.JsonSerializerOptions.Converters.Add(EntityPolymorphicConverterFactory.Instance);
+
+            if (j.JsonSerializerOptions.TypeInfoResolver is null)
+            {
+                var resolver = new DefaultJsonTypeInfoResolver();
+                resolver.Modifiers.Add(KoanJsonModifiers.ApplyBase);
+                j.JsonSerializerOptions.TypeInfoResolver = resolver;
+            }
+            else if (j.JsonSerializerOptions.TypeInfoResolver is DefaultJsonTypeInfoResolver standard
+                     && standard.GetType() == typeof(DefaultJsonTypeInfoResolver))
+            {
+                standard.Modifiers.Add(KoanJsonModifiers.ApplyBase);
+            }
+            else
+            {
+                j.JsonSerializerOptions.TypeInfoResolver = j.JsonSerializerOptions.TypeInfoResolver.WithAddedModifier(KoanJsonModifiers.ApplyBase);
+            }
         });
 
         // ARCH-0142: a principal a web context placed survives WebApplication's own authentication around what an application adds in Program.

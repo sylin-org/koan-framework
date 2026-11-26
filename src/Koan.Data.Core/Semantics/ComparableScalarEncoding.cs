@@ -1,7 +1,8 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
-using Newtonsoft.Json;
 
 namespace Koan.Data.Core;
 
@@ -12,15 +13,9 @@ namespace Koan.Data.Core;
 /// comparand (<see cref="EncodeComparand"/>) use the SAME canonical form, so a pushed comparison compares
 /// like-for-like:
 /// <list type="bullet">
-///   <item><see cref="DateTimeOffset"/> → UTC-normalised fixed-width ISO-8601 TEXT (<c>…Z</c>). The
-///   offset is NOT persisted (DATA-0100); two values with the same instant collapse to the same text, so
-///   equality and range comparison are instant-correct and the text sorts chronologically.</item>
-///   <item><see cref="TimeSpan"/> → <see cref="long"/> ticks (a JSON number); the column is cast to a
-///   numeric type for comparison so it sorts by duration (not by the broken <c>"1.00:00:00"</c> string).</item>
-///   <item><see cref="DateOnly"/> → <c>yyyy-MM-dd</c> TEXT, <see cref="TimeOnly"/> → <c>HH:mm:ss.fffffff</c>
-///   TEXT — both fixed-width and monotonic. Also required because the ADO.NET drivers cannot bind a CLR
-///   <see cref="DateOnly"/>/<see cref="TimeOnly"/> as a parameter at all (they throw); encoding the
-///   comparand to text sidesteps that and matches the stored text.</item>
+///   <item><see cref="DateTimeOffset"/> → UTC-normalised fixed-width ISO-8601 TEXT (<c>…Z</c>).</item>
+///   <item><see cref="TimeSpan"/> → <see cref="long"/> ticks (a JSON number).</item>
+///   <item><see cref="DateOnly"/> → <c>yyyy-MM-dd</c> TEXT, <see cref="TimeOnly"/> → <c>HH:mm:ss.fffffff</c> TEXT.</item>
 /// </list>
 /// </summary>
 public static class ComparableScalarEncoding
@@ -50,123 +45,125 @@ public static class ComparableScalarEncoding
         _ => value,
     };
 
-    // The converters are stateless and thread-safe, so they are shared singletons — re-allocating them on
-    // every settings build would be per-repository-instance waste on the (hot) serialization path. Each
-    // handles BOTH the value type and its Nullable<T> form: a JsonConverter<T> for a value type is NOT
-    // applied to T? members by Newtonsoft, which would silently leave nullable fields on the default
-    // (non-comparable) encoding.
+    // In System.Text.Json, registering a JsonConverter<T> for struct T automatically handles Nullable<T>.
     private static readonly JsonConverter _dateTimeOffset = new DateTimeOffsetUtcConverter();
     private static readonly JsonConverter _timeSpan = new TimeSpanTicksConverter();
     private static readonly JsonConverter _dateOnly = new DateOnlyTextConverter();
     private static readonly JsonConverter _timeOnly = new TimeOnlyTextConverter();
 
-    /// <summary>The shared canonical converters relational adapters add to their JSON settings.</summary>
-    public static JsonConverter[] JsonConverters() => new[] { _dateTimeOffset, _timeSpan, _dateOnly, _timeOnly };
+    /// <summary>The shared canonical converters adapters add to their <see cref="JsonSerializerOptions"/>.</summary>
+    public static JsonConverter[] JsonConverters() => [_dateTimeOffset, _timeSpan, _dateOnly, _timeOnly];
 
     /// <summary>
-    /// The canonical encoding and nothing else: the converters, and the parsing posture they need.
-    ///
-    /// <para>This is what a store needs to write and read the contract's form. <see cref="Apply"/> adds the
-    /// managed-field wiring a store with its own mapping plan also needs; a store that stamps managed fields
-    /// onto the document itself takes this entry point instead, so that neither rule is written twice.</para>
+    /// Registers the canonical temporal converters onto <paramref name="options"/> without adding managed-field or
+    /// polymorphic modifiers.
     /// </summary>
-    public static JsonSerializerSettings ApplyConverters(JsonSerializerSettings settings)
+    public static JsonSerializerOptions ApplyConverters(JsonSerializerOptions options)
     {
-        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(options);
 
-        // Stop Newtonsoft from pre-parsing ISO strings to DateTime BEFORE our converters run. Its default
-        // (DateParseHandling.DateTime) would (a) make DateTimeOffset round-trip depend on the ambient
-        // DateTimeZoneHandling rather than on our explicit UTC parse, and (b) silently coerce string-typed
-        // members whose value merely looks like a date. With None, our converters receive raw string/number
-        // tokens and own all temporal parsing.
-        settings.DateParseHandling = DateParseHandling.None;
-        settings.Converters.Add(_dateTimeOffset);
-        settings.Converters.Add(_timeSpan);
-        settings.Converters.Add(_dateOnly);
-        settings.Converters.Add(_timeOnly);
-        return settings;
+        AddIfMissing(options, _dateTimeOffset);
+        AddIfMissing(options, _timeSpan);
+        AddIfMissing(options, _dateOnly);
+        AddIfMissing(options, _timeOnly);
+        return options;
     }
 
-    /// <summary>Registers the canonical converters onto an adapter's <see cref="JsonSerializerSettings"/>
-    /// (used for both serialize and deserialize), leaving the naming strategy and other settings intact.</summary>
-    public static JsonSerializerSettings Apply(
-        JsonSerializerSettings settings,
+    /// <summary>
+    /// Registers the canonical converters, managed-field modifiers, and Entity-family polymorphism onto
+    /// <paramref name="options"/>, preserving the caller's naming policy.
+    /// </summary>
+    public static JsonSerializerOptions Apply(
+        JsonSerializerOptions options,
         IEnumerable<DataScopeField>? scopeFields = null)
     {
-        ApplyConverters(settings);
-
-        // Serialize-stage managed-field hook (DATA-0105 §3b, Seam 2). Wrap the adapter's existing contract
-        // resolver in the shared ManagedFieldJsonInjector (Koan.Data.Core, ARCH-0103 §9 — lifted here so the JSON-text
-        // KeyValueStore family stamps the same managed keys), preserving its naming strategy (CamelCase on SqlServer;
-        // PascalCase default on SQLite/PG). When no module registers a managed field, the resolver is a pure
-        // pass-through, so real-property serialization stays byte-identical. One shared wiring point for the
-        // whole relational trio (all three call Apply).
-        var naming = (settings.ContractResolver as Newtonsoft.Json.Serialization.DefaultContractResolver)?.NamingStrategy;
-        settings.ContractResolver = new ManagedFieldJsonInjector(scopeFields) { NamingStrategy = naming };
-        return EntityJsonSerialization.Apply(settings);
+        ApplyConverters(options);
+        return EntityJsonSerialization.Apply(options, scopeFields);
     }
 
-    // Non-generic base so CanConvert matches both T and T? (Newtonsoft does not route T? through a
-    // JsonConverter<T>). Null is written/read as JSON null for the nullable form.
-    private abstract class StructConverter<T> : JsonConverter where T : struct
+    private static void AddIfMissing(JsonSerializerOptions options, JsonConverter converter)
     {
-        public override bool CanConvert(Type objectType) => (Nullable.GetUnderlyingType(objectType) ?? objectType) == typeof(T);
+        var converterType = converter.GetType();
+        if (!options.Converters.Any(c => c.GetType() == converterType))
+            options.Converters.Add(converter);
+    }
 
-        public override void WriteJson(JsonWriter writer, object? value, JsonSerializer serializer)
+    private sealed class DateTimeOffsetUtcConverter : JsonConverter<DateTimeOffset>
+    {
+        public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options)
+            => writer.WriteStringValue(Format(value));
+
+        public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            if (value is null) { writer.WriteNull(); return; }
-            WriteValue(writer, (T)value);
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                var raw = reader.GetString()!;
+                return DateTimeOffset.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToUniversalTime();
+            }
+
+            if (reader.TryGetDateTimeOffset(out var dto))
+                return dto.ToUniversalTime();
+
+            throw new JsonException($"Expected DateTimeOffset string token, got '{reader.TokenType}'.");
         }
-
-        public override object? ReadJson(JsonReader reader, Type objectType, object? existingValue, JsonSerializer serializer)
-            => reader.TokenType == JsonToken.Null ? null : ReadValue(reader);
-
-        protected abstract void WriteValue(JsonWriter writer, T value);
-        protected abstract T ReadValue(JsonReader reader);
     }
 
-    private sealed class DateTimeOffsetUtcConverter : StructConverter<DateTimeOffset>
+    private sealed class TimeSpanTicksConverter : JsonConverter<TimeSpan>
     {
-        protected override void WriteValue(JsonWriter writer, DateTimeOffset value) => writer.WriteValue(Format(value));
-        protected override DateTimeOffset ReadValue(JsonReader reader) => reader.Value switch
+        public override void Write(Utf8JsonWriter writer, TimeSpan value, JsonSerializerOptions options)
+            => writer.WriteNumberValue(value.Ticks);
+
+        public override TimeSpan Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            DateTimeOffset dto => dto.ToUniversalTime(),
-            DateTime dt => new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc), TimeSpan.Zero),
-            var v => DateTimeOffset.Parse(v!.ToString()!, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToUniversalTime(),
-        };
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out var ticks))
+                return new TimeSpan(ticks);
+
+            if (reader.TokenType == JsonTokenType.String)
+                return TimeSpan.Parse(reader.GetString()!, CultureInfo.InvariantCulture); // tolerate legacy "1.00:00:00"
+
+            throw new JsonException($"Expected TimeSpan ticks number or string token, got '{reader.TokenType}'.");
+        }
     }
 
-    private sealed class TimeSpanTicksConverter : StructConverter<TimeSpan>
+    private sealed class DateOnlyTextConverter : JsonConverter<DateOnly>
     {
-        protected override void WriteValue(JsonWriter writer, TimeSpan value) => writer.WriteValue(value.Ticks);
-        protected override TimeSpan ReadValue(JsonReader reader) => reader.Value switch
+        public override void Write(Utf8JsonWriter writer, DateOnly value, JsonSerializerOptions options)
+            => writer.WriteStringValue(Format(value));
+
+        public override DateOnly Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            long ticks => new TimeSpan(ticks),
-            int ticks => new TimeSpan(ticks),
-            string s => TimeSpan.Parse(s, CultureInfo.InvariantCulture), // tolerate legacy "1.00:00:00"
-            var v => new TimeSpan(System.Convert.ToInt64(v, CultureInfo.InvariantCulture)),
-        };
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                var raw = reader.GetString()!;
+                if (DateOnly.TryParseExact(raw, DateOnlyFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var exact))
+                    return exact;
+                if (DateOnly.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+                    return parsed;
+                return DateOnly.FromDateTime(DateTime.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+            }
+
+            throw new JsonException($"Expected DateOnly string token, got '{reader.TokenType}'.");
+        }
     }
 
-    private sealed class DateOnlyTextConverter : StructConverter<DateOnly>
+    private sealed class TimeOnlyTextConverter : JsonConverter<TimeOnly>
     {
-        protected override void WriteValue(JsonWriter writer, DateOnly value) => writer.WriteValue(Format(value));
-        protected override DateOnly ReadValue(JsonReader reader) => reader.Value switch
-        {
-            DateTime dt => DateOnly.FromDateTime(dt),
-            DateTimeOffset dto => DateOnly.FromDateTime(dto.Date),
-            var v => DateOnly.Parse(v!.ToString()!, CultureInfo.InvariantCulture), // tolerant of legacy formats
-        };
-    }
+        public override void Write(Utf8JsonWriter writer, TimeOnly value, JsonSerializerOptions options)
+            => writer.WriteStringValue(Format(value));
 
-    private sealed class TimeOnlyTextConverter : StructConverter<TimeOnly>
-    {
-        protected override void WriteValue(JsonWriter writer, TimeOnly value) => writer.WriteValue(Format(value));
-        protected override TimeOnly ReadValue(JsonReader reader) => reader.Value switch
+        public override TimeOnly Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            DateTime dt => TimeOnly.FromDateTime(dt),
-            TimeSpan ts => TimeOnly.FromTimeSpan(ts),
-            var v => TimeOnly.Parse(v!.ToString()!, CultureInfo.InvariantCulture),
-        };
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                var raw = reader.GetString()!;
+                if (TimeOnly.TryParseExact(raw, TimeOnlyFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var exact))
+                    return exact;
+                if (TimeOnly.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+                    return parsed;
+                return TimeOnly.FromDateTime(DateTime.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+            }
+
+            throw new JsonException($"Expected TimeOnly string token, got '{reader.TokenType}'.");
+        }
     }
 }

@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 
@@ -18,6 +18,11 @@ namespace Koan.AI.Connector.Ollama;
 /// </summary>
 internal sealed class OllamaModelManager : IAiModelManager
 {
+    private static readonly JsonSerializerOptions WireJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
     private readonly HttpClient _http;
     private readonly ILogger _logger;
 
@@ -71,7 +76,7 @@ internal sealed class OllamaModelManager : IAiModelManager
 
         _logger.LogInformation("Ollama: deleting model '{Model}'", request.Model);
 
-        var body = JsonConvert.SerializeObject(new { name = request.Model });
+        var body = JsonSerializer.Serialize(new { name = request.Model }, WireJsonOptions);
         using var httpRequest = new HttpRequestMessage(HttpMethod.Delete, "/api/delete")
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
@@ -108,7 +113,7 @@ internal sealed class OllamaModelManager : IAiModelManager
         }
 
         var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var doc = JsonConvert.DeserializeObject<OllamaTagsResponse>(json);
+        var doc = JsonSerializer.Deserialize<OllamaTagsResponse>(json, WireJsonOptions);
 
         return (doc?.models ?? Enumerable.Empty<OllamaTag>())
             .Select(m => new AiModelDescriptor
@@ -146,7 +151,7 @@ internal sealed class OllamaModelManager : IAiModelManager
             payload["insecure"] = true;
         }
 
-        return JsonConvert.SerializeObject(payload);
+        return JsonSerializer.Serialize(payload, WireJsonOptions);
     }
 
     private sealed class OllamaTagsResponse

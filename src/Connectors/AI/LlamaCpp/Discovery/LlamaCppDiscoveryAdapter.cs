@@ -1,9 +1,9 @@
+using System.Text.Json;
 using Koan.AI.Connector.LlamaCpp.Infrastructure;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.AI.Connector.LlamaCpp.Discovery;
 
@@ -60,8 +60,33 @@ internal sealed class LlamaCppDiscoveryAdapter(
     {
         try
         {
-            return JToken.Parse(payload)["data"] is JArray models
-                && models.Any(model => ModelMatches(model?["id"]?.ToString(), requiredModel));
+            using var doc = JsonDocument.Parse(payload);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("data", out var models) ||
+                models.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            foreach (var model in models.EnumerateArray())
+            {
+                if (model.ValueKind == JsonValueKind.Object &&
+                    model.TryGetProperty("id", out var idProp))
+                {
+                    var candidate = idProp.ValueKind switch
+                    {
+                        JsonValueKind.String => idProp.GetString(),
+                        JsonValueKind.Null or JsonValueKind.Undefined => null,
+                        _ => idProp.ToString()
+                    };
+                    if (ModelMatches(candidate, requiredModel))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
         catch
         {

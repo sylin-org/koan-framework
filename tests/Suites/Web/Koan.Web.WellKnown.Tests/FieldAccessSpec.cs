@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Data.Core;
@@ -19,9 +23,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json.Serialization;
 using Xunit;
 
 namespace Koan.Web.WellKnown.Tests;
@@ -62,10 +63,10 @@ public sealed class FieldAccessSpec
         var source = await Seed();
         var response = await Client(host, admin).GetAsync($"/field-access/{route}/{source.Id}");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var value = JObject.Parse(await response.Content.ReadAsStringAsync());
-        value["Name"]!.Value<string>().Should().Be("public-name");
+        var value = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+        value["Name"]!.GetValue<string>().Should().Be("public-name");
         value["name"].Should().BeNull();
-        (value["private_note"] is not null).Should().Be(admin);
+        value.ContainsKey("private_note").Should().Be(admin);
         value["AlwaysHidden"].Should().BeNull();
     }
 
@@ -206,9 +207,9 @@ public sealed class FieldAccessSpec
     {
         using var host = await Start();
         var source = await Seed();
-        var payload = new JObject { ["id"] = source.Id, ["name"] = "custom overwrite" };
+        var payload = new JsonObject { ["id"] = source.Id, ["name"] = "custom overwrite" };
         if (supplyPrivate) payload["private_note"] = "forged-private";
-        using var content = new StringContent(payload.ToString(), System.Text.Encoding.UTF8, "application/json");
+        using var content = new StringContent(payload.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
         var response = await Client(host).PostAsync("/field-access/custom-input", content);
         response.StatusCode.Should().BeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.Forbidden);
         var stored = await FieldAccessWork.Get(source.Id);
@@ -268,8 +269,8 @@ public sealed class FieldAccessSpec
     {
         using var host = await Start();
         var source = await Seed();
-        var body = new JArray(new JObject { ["op"] = operation, ["path"] = path, ["from"] = from, ["value"] = "changed" });
-        using var content = new StringContent(body.ToString(), System.Text.Encoding.UTF8, "application/json-patch+json");
+        var body = new JsonArray(new JsonObject { ["op"] = operation, ["path"] = path, ["from"] = from, ["value"] = "changed" });
+        using var content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json-patch+json");
         var response = await Client(host).PatchAsync("/field-access/" + source.Id, content);
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await FieldAccessWork.Get(source.Id))!.PrivateNote.Should().Be("private-value");
@@ -329,9 +330,9 @@ public sealed class FieldAccessSpec
         client.DefaultRequestHeaders.Add("X-Field-Subject", "operator");
         var response = await client.GetAsync("/field-access/inherited");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var value = JObject.Parse(await response.Content.ReadAsStringAsync());
-        (value["a"]!["secret"] is not null).Should().Be(allowA);
-        (value["b"]!["secret"] is not null).Should().Be(allowB);
+        var value = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+        value["a"]!.AsObject().ContainsKey("secret").Should().Be(allowA);
+        value["b"]!.AsObject().ContainsKey("secret").Should().Be(allowB);
     }
 
     [Theory]
@@ -409,14 +410,14 @@ public sealed class FieldAccessSpec
         using var host = await Start(summaryHook: true);
         var source = await new FieldAccessSummaryEntity { Name = "summary-source" }.Save();
         using var client = Client(host);
-        var summary = JArray.Parse(await client.GetStringAsync("/field-summary"));
-        summary[0]["marker"]!.Value<string>().Should().Be("personalized-summary");
+        var summary = JsonNode.Parse(await client.GetStringAsync("/field-summary"))!.AsArray();
+        summary[0]!["marker"]!.GetValue<string>().Should().Be("personalized-summary");
         var full = await client.GetAsync("/field-summary?view=full");
-        var fullBody = JArray.Parse(await full.Content.ReadAsStringAsync());
-        fullBody[0]["name"]!.Value<string>().Should().Be("summary-source");
-        fullBody[0]["marker"].Should().BeNull();
+        var fullBody = JsonNode.Parse(await full.Content.ReadAsStringAsync())!.AsArray();
+        fullBody[0]!["name"]!.GetValue<string>().Should().Be("summary-source");
+        fullBody[0]!["marker"].Should().BeNull();
         var keyed = await client.GetAsync("/field-summary/" + source.Id);
-        JObject.Parse(await keyed.Content.ReadAsStringAsync())["name"]!.Value<string>().Should().Be("summary-source");
+        JsonNode.Parse(await keyed.Content.ReadAsStringAsync())!["name"]!.GetValue<string>().Should().Be("summary-source");
         keyed.Headers.GetValues("Koan-View").Should().Contain("full");
     }
 
@@ -466,13 +467,13 @@ public sealed class FieldAccessWork : Entity
     [Access(read: "origin:remote")]
     public string RemoteField { get; set; } = "remote-member-value";
     [Access(read: "is:admin", write: "is:admin")]
-    [JsonProperty("private_note")]
+    [JsonPropertyName("private_note")]
     public string PrivateNote { get; set; } = "";
     public FieldAccessDetail Detail { get; set; } = new();
     [Access(write: "is:admin")]
     public FieldAccessDetail? PrivateDetails { get; set; }
     [Access(read: "is:admin", write: "is:admin")]
-    [JsonProperty("public/label")]
+    [JsonPropertyName("public/label")]
     public string AliasedSecret { get; set; } = "slash-private";
     public string AlwaysHidden { get; set; } = "always-hidden";
     public bool ShouldSerializeAlwaysHidden() => false;
@@ -491,11 +492,11 @@ public sealed class FieldAccessController : EntityController<FieldAccessWork>
 {
     [HttpGet("plain-custom-closed")]
     public IActionResult PlainClosed() => new JsonResult(new FieldAccessPlainClosed(),
-        new JsonSerializerSettings { ContractResolver = new FieldAccessCustomResolver() });
+        new JsonSerializerOptions { TypeInfoResolver = new FieldAccessCustomResolver() });
 
     [HttpGet("plain-custom-open")]
     public IActionResult PlainOpen() => new JsonResult(new FieldAccessPlainOpen(),
-        new JsonSerializerSettings { ContractResolver = new FieldAccessCustomResolver() });
+        new JsonSerializerOptions { TypeInfoResolver = new FieldAccessCustomResolver() });
 
     [HttpGet("ignored/{id}")]
     public async Task<IActionResult> Ignored(string id) => Ok(await FieldAccessIgnoredEntity.Get(id));
@@ -510,11 +511,11 @@ public sealed class FieldAccessController : EntityController<FieldAccessWork>
     public IActionResult Ordinary() => Ok(new { Value = "ordinary-value" });
 
     [HttpGet("default-json/{id}")]
-    public async Task<IActionResult> DefaultJson(string id) => new JsonResult(await FieldAccessWork.Get(id), new JsonSerializerSettings());
+    public async Task<IActionResult> DefaultJson(string id) => new JsonResult(await FieldAccessWork.Get(id), new JsonSerializerOptions());
 
     [HttpGet("explicit-default/{id}")]
     public async Task<IActionResult> ExplicitDefault(string id) => new JsonResult(await FieldAccessWork.Get(id),
-        new JsonSerializerSettings { ContractResolver = new DefaultContractResolver() });
+        new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() });
 
     [HttpGet("error")]
     public IActionResult Error() => Problem("The typed response could not be produced.");
@@ -527,7 +528,7 @@ public sealed class FieldAccessController : EntityController<FieldAccessWork>
 
     [HttpGet("json/{id}")]
     public async Task<IActionResult> CustomJson(string id) => new JsonResult(await FieldAccessWork.Get(id),
-        new JsonSerializerSettings { ContractResolver = new CamelCasePropertyNamesContractResolver(), NullValueHandling = NullValueHandling.Include });
+        new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.Never });
 
     [HttpGet("wrapped/{id}")]
     public async Task<IActionResult> Wrapped(string id) => Ok(new FieldAccessWrapper([ (await FieldAccessWork.Get(id))! ]));
@@ -538,7 +539,7 @@ public sealed class FieldAccessController : EntityController<FieldAccessWork>
     [HttpGet("polymorphic-resolver/{id}")]
     public IActionResult PolymorphicResolver(string id) => new JsonResult(
         new { Value = (FieldAccessPublicBase)new FieldAccessDerived { Secret = "private-value" } },
-        new JsonSerializerSettings { ContractResolver = new FieldAccessCustomResolver() });
+        new JsonSerializerOptions { TypeInfoResolver = new FieldAccessCustomResolver() });
 
     [HttpGet("problem-extension/{id}")]
     public async Task<IActionResult> ProblemExtension(string id)
@@ -552,24 +553,24 @@ public sealed class FieldAccessController : EntityController<FieldAccessWork>
     public async Task<IActionResult> DynamicFormatter(string id)
     {
         var result = new ObjectResult(new { First = "public-prefix", Value = (object)(await FieldAccessWork.Get(id))! });
-        result.Formatters.Add(new SystemTextJsonOutputFormatter(new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() }));
+        result.Formatters.Add(new SystemTextJsonOutputFormatter(new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() }));
         return result;
     }
 
     [HttpGet("dynamic-resolver/{id}")]
     public async Task<IActionResult> DynamicResolver(string id) => new JsonResult(
         new { First = "public-prefix", Value = (object)(await FieldAccessWork.Get(id))! },
-        new JsonSerializerSettings { ContractResolver = new FieldAccessCustomResolver() });
+        new JsonSerializerOptions { TypeInfoResolver = new FieldAccessCustomResolver() });
 
     [HttpGet("converter/{id}")]
     public async Task<IActionResult> Converted(string id) => new JsonResult(await FieldAccessWork.Get(id),
-        new JsonSerializerSettings { Converters = { new FieldAccessBypassConverter() } });
+        new JsonSerializerOptions { Converters = { new FieldAccessBypassConverter() } });
 
     [HttpGet("formatter/{id}")]
     public async Task<IActionResult> Formatted(string id)
     {
         var result = new ObjectResult(await FieldAccessWork.Get(id));
-        result.Formatters.Add(new SystemTextJsonOutputFormatter(new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() }));
+        result.Formatters.Add(new SystemTextJsonOutputFormatter(new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() }));
         return result;
     }
 
@@ -579,10 +580,10 @@ public sealed class FieldAccessController : EntityController<FieldAccessWork>
 
 internal sealed class FieldAccessBypassConverter : JsonConverter<FieldAccessWork>
 {
-    public override void WriteJson(JsonWriter writer, FieldAccessWork? value, JsonSerializer serializer)
-        => writer.WriteValue(value?.PrivateNote);
-    public override FieldAccessWork? ReadJson(JsonReader reader, Type objectType, FieldAccessWork? existingValue,
-        bool hasExistingValue, JsonSerializer serializer) => throw new NotSupportedException();
+    public override void Write(Utf8JsonWriter writer, FieldAccessWork value, JsonSerializerOptions options)
+        => writer.WriteStringValue(value.PrivateNote);
+    public override FieldAccessWork? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        => throw new NotSupportedException();
 }
 
 internal sealed class FieldAccessServerFilter : IRequestOptionsHook<FieldAccessWork>
@@ -615,12 +616,12 @@ internal sealed class FieldAccessRawEmit : IEmitHook<FieldAccessWork>
 {
     public int Order => 0;
     public Task<EmitDecision> OnEmitCollection(HookContext<FieldAccessWork> context, object payload)
-        => Task.FromResult<EmitDecision>(EmitDecision.With(JToken.FromObject(payload)));
+        => Task.FromResult<EmitDecision>(EmitDecision.With(JsonSerializer.SerializeToNode(payload)!));
     public Task<EmitDecision> OnEmitModel(HookContext<FieldAccessWork> context, object payload)
-        => Task.FromResult<EmitDecision>(EmitDecision.With(JToken.FromObject(payload)));
+        => Task.FromResult<EmitDecision>(EmitDecision.With(JsonSerializer.SerializeToNode(payload)!));
 }
 
-internal sealed class FieldAccessCustomResolver : DefaultContractResolver { }
+internal sealed class FieldAccessCustomResolver : DefaultJsonTypeInfoResolver { }
 
 public class FieldAccessPublicBase { }
 public sealed class FieldAccessDerived : FieldAccessPublicBase

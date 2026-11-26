@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
@@ -5,14 +9,11 @@ using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json.Serialization;
 
 namespace Koan.Data.Connector.CouchDb.Runtime;
 
 /// <summary>
-/// The entity as a CouchDB document. The default path serializes the whole entity with Newtonsoft —
+/// The entity as a CouchDB document. The default path serializes the whole entity with System.Text.Json —
 /// camelCase properties, framework-managed discriminators injected as top-level fields (so a Mango
 /// selector can enforce row isolation), and the temporal encodings every Koan store shares. The
 /// store's reserved <c>_id</c> carries the identity; <c>_rev</c> never reaches entity state.
@@ -25,7 +26,7 @@ internal sealed class CouchDbEntityPlan<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    private readonly JsonSerializerSettings _json;
+    private readonly JsonSerializerOptions _json;
     private readonly string _identityJsonName;
 
     public CouchDbEntityPlan(IServiceProvider services)
@@ -34,21 +35,19 @@ internal sealed class CouchDbEntityPlan<TEntity, TKey>
         IdentityName = Optimization.IdPropertyName;
         var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         _hasManaged = scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0;
-        var naming = new CamelCaseNamingStrategy();
-        _identityJsonName = naming.GetPropertyName(IdentityName, hasSpecifiedName: false);
-        _json = EntityJsonSerialization.Apply(new JsonSerializerSettings
+        _identityJsonName = JsonNamingPolicy.CamelCase.ConvertName(IdentityName);
+
+        var options = ComparableScalarEncoding.Apply(new JsonSerializerOptions
         {
-            ContractResolver = new ManagedFieldJsonInjector(scope.Fields) { NamingStrategy = naming },
-            DateParseHandling = DateParseHandling.None,
-            NullValueHandling = NullValueHandling.Include,
-            Converters =
-            {
-                new DateTimeOffsetConverter(),
-                new TimeSpanConverter(),
-                new DateOnlyConverter(),
-                new TimeOnlyConverter()
-            }
-        });
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DictionaryKeyPolicy = null,
+            PropertyNameCaseInsensitive = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+            PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
+            AllowOutOfOrderMetadataProperties = true,
+        }, scope.Fields);
+        options.MakeReadOnly(populateMissingResolver: true);
+        _json = options;
     }
 
     private readonly bool _hasManaged;
@@ -76,54 +75,69 @@ internal sealed class CouchDbEntityPlan<TEntity, TKey>
     public static string ManagedFieldPath(string storageName) => $"{ManagedMember}.{storageName}";
 
     /// <summary>The document body for one entity, without the reserved identity key.</summary>
-    public JObject Write(TEntity entity)
+    public JsonObject Write(TEntity entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        var json = JsonConvert.SerializeObject(entity, entity.GetType(), _json);
-        var payload = JObject.Parse(json);
-        var identity = payload.Property(_identityJsonName, StringComparison.OrdinalIgnoreCase)
-            ?? throw new InvalidDataException(
+        var payload = JsonSerializer.SerializeToNode(entity, entity.GetType(), _json) as JsonObject
+            ?? throw new InvalidDataException($"CouchDB serialization of '{typeof(TEntity).FullName}' did not produce an object.");
+        var identityProp = payload.FirstOrDefault(property =>
+            string.Equals(property.Key, _identityJsonName, StringComparison.OrdinalIgnoreCase));
+        if (identityProp.Key is null)
+        {
+            throw new InvalidDataException(
                 $"CouchDB could not locate identity '{IdentityName}' while serializing '{typeof(TEntity).FullName}'.");
-        var body = new JObject(payload.Properties().Where(static property =>
-            !string.Equals(property.Name, "_rev", StringComparison.Ordinal)));
-        body.Remove(identity.Name);
+        }
+        var body = new JsonObject();
+        foreach (var property in payload)
+        {
+            if (string.Equals(property.Key, "_rev", StringComparison.Ordinal)) continue;
+            if (string.Equals(property.Key, identityProp.Key, StringComparison.Ordinal)) continue;
+            body[property.Key] = property.Value?.DeepClone();
+        }
         HoistUnderscoreMembers(body);
         return body;
     }
 
-    private static void HoistUnderscoreMembers(JObject body)
+    private static void HoistUnderscoreMembers(JsonObject body)
     {
-        var reserved = body.Properties()
-            .Where(static property => property.Name.StartsWith("_", StringComparison.Ordinal))
+        var reserved = body
+            .Where(static property => property.Key.StartsWith("_", StringComparison.Ordinal))
+            .Select(static property => property.Key)
             .ToArray();
         if (reserved.Length == 0) return;
-        var koan = body[ManagedMember] as JObject ?? new JObject();
-        foreach (var property in reserved)
+        if (!body.TryGetPropertyValue(ManagedMember, out var existingKoan) || existingKoan is not JsonObject koan)
         {
-            body.Remove(property.Name);
-            koan[property.Name] = property.Value;
+            koan = new JsonObject();
+            body[ManagedMember] = koan;
         }
-        body[ManagedMember] = koan;
+        foreach (var key in reserved)
+        {
+            body.TryGetPropertyValue(key, out var value);
+            body.Remove(key);
+            koan[key] = value;
+        }
     }
 
-    public TEntity Read(JObject document)
+    public TEntity Read(JsonObject document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var payload = (JObject)document.DeepClone();
-        if (payload.TryGetValue(Infrastructure.Constants.Storage.Identity, out var identity))
+        var payload = (JsonObject)document.DeepClone();
+        if (payload.TryGetPropertyValue(Infrastructure.Constants.Storage.Identity, out var identity))
         {
             payload.Remove(Infrastructure.Constants.Storage.Identity);
             payload[_identityJsonName] = identity;
         }
         payload.Remove(Infrastructure.Constants.Storage.Rev);
-        if (payload[ManagedMember] is JObject koan)
+        if (payload.TryGetPropertyValue(ManagedMember, out var koanNode) && koanNode is JsonObject koan)
         {
             payload.Remove(ManagedMember);
-            foreach (var property in koan.Properties())
-                payload[property.Name] = property.Value;
+            foreach (var property in koan.ToArray())
+            {
+                koan.Remove(property.Key);
+                payload[property.Key] = property.Value;
+            }
         }
-        return JsonConvert.DeserializeObject<TEntity>(payload.ToString(Formatting.None), _json)
-            ?? throw new InvalidDataException($"CouchDB returned an empty document for '{typeof(TEntity).FullName}'.");
+        return (TEntity)EntityJsonSerialization.Materialize(payload, typeof(TEntity), _json);
     }
 
     /// <summary>The identity as the store's <c>_id</c> string, in a lossless invariant form.</summary>
@@ -139,86 +153,50 @@ internal sealed class CouchDbEntityPlan<TEntity, TKey>
         (TKey)DocumentValueConversion.ToClr(id, typeof(TKey));
 
     /// <summary>The guard a scoped write must satisfy, evaluated on the stored document.</summary>
-    public bool MatchesWriteGuard(JObject stored)
+    public bool MatchesWriteGuard(JsonObject stored)
     {
         var guard = ManagedFieldWriteScope.Current;
         if (guard is null || guard.Count == 0) return true;
         foreach (var pair in guard)
         {
-            var actual = stored.SelectToken($"{ManagedMember}.{pair.Key}") is JValue value ? value.Value
-                : stored[pair.Key] is JValue direct ? direct.Value
-                : null;
-            var expected = pair.Value;
-            if (!JTokenEquals(actual, expected)) return false;
+            JsonNode? actualNode = null;
+            if (stored.TryGetPropertyValue(ManagedMember, out var koanNode) &&
+                koanNode is JsonObject koan &&
+                koan.TryGetPropertyValue(pair.Key, out var nested))
+            {
+                actualNode = nested;
+            }
+            else if (stored.TryGetPropertyValue(pair.Key, out var direct))
+            {
+                actualNode = direct;
+            }
+
+            if (!JsonNodeEquals(actualNode, pair.Value)) return false;
         }
         return true;
     }
 
-    private static bool JTokenEquals(object? actual, object? expected)
+    private bool JsonNodeEquals(JsonNode? actualNode, object? expected)
     {
-        if (actual is null && expected is null) return true;
-        if (actual is null || expected is null) return false;
-        var expectedToken = expected is JToken token ? token : new JValue(expected);
-        return JToken.DeepEquals(new JValue(actual), expectedToken) ||
-               string.Equals(actual.ToString(), expected.ToString(), StringComparison.Ordinal);
+        if (actualNode is null && expected is null) return true;
+        if (actualNode is null || expected is null) return false;
+        var expectedNode = expected as JsonNode
+            ?? JsonSerializer.SerializeToNode(ComparableScalarEncoding.EncodeComparand(expected), _json);
+        if (JsonNode.DeepEquals(actualNode, expectedNode)) return true;
+
+        var actualString = ScalarString(actualNode);
+        var expectedString = Convert.ToString(expected, CultureInfo.InvariantCulture);
+        return actualString is not null && string.Equals(actualString, expectedString, StringComparison.Ordinal);
     }
 
-    // Temporal converters shared in shape with the Mongo exemplar; the encodings are the DATA-0100 forms.
-    private abstract class StructConverter<T> : JsonConverter where T : struct
+    private static string? ScalarString(JsonNode node) => node.GetValueKind() switch
     {
-        public override bool CanConvert(Type objectType) =>
-            (Nullable.GetUnderlyingType(objectType) ?? objectType) == typeof(T);
-
-        public override void WriteJson(JsonWriter writer, object? value, JsonSerializer serializer)
-        {
-            if (value is null) { writer.WriteNull(); return; }
-            Write(writer, (T)value);
-        }
-
-        public override object? ReadJson(
-            JsonReader reader, Type objectType, object? existingValue, JsonSerializer serializer) =>
-            reader.TokenType == JsonToken.Null ? null : Read(reader.Value);
-
-        protected abstract void Write(JsonWriter writer, T value);
-        protected abstract T Read(object? value);
-    }
-
-    private sealed class DateTimeOffsetConverter : StructConverter<DateTimeOffset>
-    {
-        protected override void Write(JsonWriter writer, DateTimeOffset value) => writer.WriteValue(value.UtcDateTime);
-        protected override DateTimeOffset Read(object? value) => value switch
-        {
-            DateTime dateTime => new DateTimeOffset(
-                dateTime.Kind == DateTimeKind.Unspecified
-                    ? DateTime.SpecifyKind(dateTime, DateTimeKind.Utc)
-                    : dateTime.ToUniversalTime()),
-            _ => DateTimeOffset.Parse(value!.ToString()!, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.RoundtripKind).ToUniversalTime()
-        };
-    }
-
-    private sealed class TimeSpanConverter : StructConverter<TimeSpan>
-    {
-        protected override void Write(JsonWriter writer, TimeSpan value) => writer.WriteValue(value.Ticks);
-        protected override TimeSpan Read(object? value) =>
-            TimeSpan.FromTicks(Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture));
-    }
-
-    private sealed class DateOnlyConverter : StructConverter<DateOnly>
-    {
-        protected override void Write(JsonWriter writer, DateOnly value) =>
-            writer.WriteValue(value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
-        protected override DateOnly Read(object? value) =>
-            DateOnly.ParseExact(value!.ToString()!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    private sealed class TimeOnlyConverter : StructConverter<TimeOnly>
-    {
-        protected override void Write(JsonWriter writer, TimeOnly value) =>
-            writer.WriteValue(value.ToString("HH:mm:ss.fffffff", System.Globalization.CultureInfo.InvariantCulture));
-        protected override TimeOnly Read(object? value) =>
-            TimeOnly.ParseExact(value!.ToString()!, "HH:mm:ss.fffffff", System.Globalization.CultureInfo.InvariantCulture);
-    }
+        JsonValueKind.String => node.GetValue<string>(),
+        JsonValueKind.True => "True",
+        JsonValueKind.False => "False",
+        JsonValueKind.Number => node.ToJsonString(),
+        _ => null
+    };
 }
 
 /// <summary>Conversions between the store's JSON values and CLR forms, without a driver to lean on.</summary>

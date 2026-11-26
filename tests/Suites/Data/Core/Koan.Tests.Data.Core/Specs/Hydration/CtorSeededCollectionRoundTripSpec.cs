@@ -8,11 +8,11 @@ namespace Koan.Tests.Data.Core.Specs.Hydration;
 /// PMC-061. An Entity whose constructor seeds an audit collection (the exact shape of
 /// <c>CanonStage&lt;TModel&gt;</c>'s "Stage created" transition) must keep exactly ONE copy of that
 /// seed across create → persist → reload, no matter how many save/reload cycles it goes through.
-/// Before the fix, hydration deserialized with Newtonsoft's default <c>ObjectCreationHandling.Auto</c>,
-/// which populates the constructor-seeded list by ADDING the stored history on top — so every
+/// Before the fix, hydration deserialized by appending into constructor-seeded lists,
+/// which populated the constructor-seeded list by ADDING the stored history on top — so every
 /// reload duplicated the constructor artifact (observed 3–5 "Stage created" entries per receipt
 /// in the blind capability run). The fix makes hydration store-authoritative:
-/// <c>ObjectCreationHandling.Replace</c> in both the relational entity codec and the shared
+/// <c>JsonObjectCreationHandling.Replace</c> in both the relational entity codec and the shared
 /// document materializer. This spec pins the property on the real SQLite adapter.
 /// </summary>
 public sealed class CtorSeededCollectionRoundTripSpec

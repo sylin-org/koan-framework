@@ -1,17 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Mcp.Hosting;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
 /// <summary>
-/// The STDIO transport frames JSON-RPC with System.Text.Json while every MCP payload is modelled with
-/// Newtonsoft. That seam shipped broken in 1.0.0: STJ could not construct a <c>JObject</c>, so every
-/// <c>tools/call</c> carrying arguments failed with -32602, and serializing one emitted Newtonsoft's
-/// internals instead of the value, collapsing advertised schemas to <c>"properties":[[[[]]]]</c>.
-///
-/// Nothing in the suite reached the wire format, so 80 conformance tests passed over a doorway that no
-/// real MCP client could use. These specs pin the seam itself.
+/// The STDIO transport frames JSON-RPC and MCP payloads with unified System.Text.Json options,
+/// ensuring <see cref="JsonObject"/> schemas and tool-call arguments serialize and round-trip cleanly.
 /// </summary>
 public sealed class StdioWireFormatSpec
 {
@@ -46,15 +41,14 @@ public sealed class StdioWireFormatSpec
     [Fact]
     public void A_json_object_serializes_as_its_value_not_its_internals()
     {
-        var schema = new JObject
+        var schema = new JsonObject
         {
             ["type"] = "object",
-            ["properties"] = new JObject { ["title"] = new JObject { ["type"] = "string" } }
+            ["properties"] = new JsonObject { ["title"] = new JsonObject { ["type"] = "string" } }
         };
 
         var written = JsonSerializer.Serialize(schema, WireOptions());
 
-        // The 1.0.0 defect produced "type":[] and nested empty arrays here.
         Assert.Contains("\"type\":\"object\"", written);
         Assert.Contains("\"title\"", written);
         Assert.DoesNotContain("[[", written);
@@ -63,10 +57,10 @@ public sealed class StdioWireFormatSpec
     [Fact]
     public void A_json_object_round_trips()
     {
-        var original = new JObject { ["tools"] = new JObject { ["listChanged"] = false } };
+        var original = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } };
 
         var written = JsonSerializer.Serialize(original, WireOptions());
-        var read = JsonSerializer.Deserialize<JObject>(written, WireOptions());
+        var read = JsonSerializer.Deserialize<JsonObject>(written, WireOptions());
 
         Assert.NotNull(read);
         Assert.False((bool)read!["tools"]!["listChanged"]!);

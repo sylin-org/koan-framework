@@ -184,8 +184,8 @@ ambiguous local state. ClrFilter remains explicitly opaque and cannot enter a co
 evidence for returned row identities, references, routes, partitions, and scope; it is not
 a reusable permission or provider snapshot-isolation receipt.
 
-ReadEvidence metadata is ignored by System.Text.Json and by serializers honoring IgnoreDataMember,
-including the default Newtonsoft.Json contract. It must not be exposed as application JSON.
+ReadEvidence metadata is ignored by System.Text.Json and by serializers honoring IgnoreDataMember.
+It must not be exposed as application JSON.
 
 ## Conditional mutation guards
 

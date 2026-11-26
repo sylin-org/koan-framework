@@ -1,4 +1,6 @@
 using System.Linq.Expressions;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.KeyValue;
@@ -12,8 +14,6 @@ using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Couchbase.Runtime;
 
@@ -27,6 +27,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
+    private static readonly JsonElement JsonNull = JsonDocument.Parse("null").RootElement.Clone();
     private const int MutationAttempts = 5;
     private const int BulkConcurrency = 16;
     private readonly IServiceProvider _services;
@@ -63,7 +64,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
         {
             using var result = await collection.GetAsync(_entity.Key(id), options => options.CancellationToken(ct))
                 .ConfigureAwait(false);
-            return _entity.Read(Document(result.ContentAs<JObject>()));
+            return _entity.Read(Document(result.ContentAs<JsonObject>()));
         }
         catch (DocumentNotFoundException) { return null; }
     }
@@ -164,7 +165,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
                 return true;
             }
             using var current = await collection.GetAsync(key, options => options.CancellationToken(ct)).ConfigureAwait(false);
-            if (!GuardMatches(Document(current.ContentAs<JObject>()), guard)) return false;
+            if (!GuardMatches(Document(current.ContentAs<JsonObject>()), guard)) return false;
             await collection.RemoveAsync(
                 key,
                 options => options.Cas(current.Cas).Durability(_route.Durability).CancellationToken(ct)).ConfigureAwait(false);
@@ -208,7 +209,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
         try
         {
             using var current = await collection.GetAsync(key, options => options.CancellationToken(ct)).ConfigureAwait(false);
-            var document = Document(current.ContentAs<JObject>());
+            var document = Document(current.ContentAs<JsonObject>());
             var existing = _entity.Read(document);
             if (!predicate(existing) || !GuardMatches(document, ManagedFieldWriteScope.Current)) return false;
             if (_entity.Mapping is null) document = _entity.Write(model);
@@ -266,7 +267,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
             try
             {
                 using var current = await collection.GetAsync(key, options => options.CancellationToken(ct)).ConfigureAwait(false);
-                var document = Document(current.ContentAs<JObject>());
+                var document = Document(current.ContentAs<JsonObject>());
                 if (!GuardMatches(document, guard))
                     throw new InvalidOperationException(
                         $"Rejected a cross-scope write to Couchbase id '{key}'.");
@@ -309,7 +310,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
                         (plan.Limit is null ? "" : " LIMIT " + plan.Limit.Value) +
                         (plan.Offset == 0 ? "" : " OFFSET " + plan.Offset);
         var options = Configure(new QueryOptions(), plan.Parameters, readOnly: true);
-        var result = await target.Cluster.QueryAsync<JObject>(statement, options)
+        var result = await target.Cluster.QueryAsync<JsonObject>(statement, options)
             .ConfigureAwait(false);
         var values = new List<TEntity>();
         await foreach (var row in result.Rows.WithCancellation(ct).ConfigureAwait(false))
@@ -337,7 +338,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
             .ScanConsistency(QueryScanConsistency.RequestPlus)
             .Timeout(_route.QueryTimeout);
         foreach (var parameter in parameters)
-            options.Parameter(parameter.Key, parameter.Value ?? JValue.CreateNull());
+            options.Parameter(parameter.Key, parameter.Value ?? JsonNull);
         return options;
     }
 
@@ -376,17 +377,23 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
 
     private void DemandWrite(string operation) => _route.Plan.Demand(DataOperationEffect.Write, operation);
 
-    private static bool GuardMatches(JObject document, IReadOnlyDictionary<string, object?>? guard)
+    private static bool GuardMatches(JsonObject document, IReadOnlyDictionary<string, object?>? guard)
     {
         if (guard is not { Count: > 0 }) return true;
         foreach (var value in guard)
-            if (!document.TryGetValue(value.Key, StringComparison.Ordinal, out var stored) ||
-                !JToken.DeepEquals(stored, value.Value is null ? JValue.CreateNull() : JToken.FromObject(value.Value)))
+        {
+            if (!document.TryGetPropertyValue(value.Key, out var stored))
                 return false;
+            var expected = value.Value is null
+                ? null
+                : value.Value as JsonNode ?? JsonSerializer.SerializeToNode(value.Value, value.Value.GetType());
+            if (!JsonNode.DeepEquals(stored, expected))
+                return false;
+        }
         return true;
     }
 
-    private static JObject Document(JObject? value) => value
+    private static JsonObject Document(JsonObject? value) => value
         ?? throw new InvalidDataException("Couchbase returned an empty JSON document.");
 
     private sealed class CouchbaseBatch(CouchbaseRepository<TEntity, TKey> repository) : IBatchSet<TEntity, TKey>

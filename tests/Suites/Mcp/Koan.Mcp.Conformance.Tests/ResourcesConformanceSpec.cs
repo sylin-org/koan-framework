@@ -1,12 +1,12 @@
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Mcp;
 using Koan.Mcp.Options;
 using Koan.Mcp.Resources;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -26,13 +26,13 @@ public sealed class ResourcesConformanceSpec : IClassFixture<ConformanceFixture>
     public async Task Resources_list_includes_the_entity_catalog()
     {
         var resources = await _fx.ListResourcesAsync();
-        var uris = resources.OfType<JObject>().Select(r => r["uri"]?.Value<string>()).ToList();
+        var uris = resources.OfType<JsonObject>().Select(r => r["uri"]?.GetValue<string>()).ToList();
 
         uris.Should().Contain(EntityCatalogResourceProvider.ResourceUri,
             "the framework ships the koan://entities introspection resource");
-        var catalog = resources.OfType<JObject>().First(r => r["uri"]?.Value<string>() == EntityCatalogResourceProvider.ResourceUri);
-        catalog["mimeType"]?.Value<string>().Should().Be("application/json");
-        catalog["name"]?.Value<string>().Should().NotBeNullOrEmpty();
+        var catalog = resources.OfType<JsonObject>().First(r => r["uri"]?.GetValue<string>() == EntityCatalogResourceProvider.ResourceUri);
+        catalog["mimeType"]?.GetValue<string>().Should().Be("application/json");
+        catalog["name"]?.GetValue<string>().Should().NotBeNullOrEmpty();
     }
 
     [Fact]
@@ -40,21 +40,21 @@ public sealed class ResourcesConformanceSpec : IClassFixture<ConformanceFixture>
     {
         var contents = await _fx.ReadResourceAsync(EntityCatalogResourceProvider.ResourceUri);
         contents.Should().NotBeNull("koan://entities is readable");
-        contents!["uri"]?.Value<string>().Should().Be(EntityCatalogResourceProvider.ResourceUri);
-        contents["mimeType"]?.Value<string>().Should().Be("application/json");
+        contents!["uri"]?.GetValue<string>().Should().Be(EntityCatalogResourceProvider.ResourceUri);
+        contents["mimeType"]?.GetValue<string>().Should().Be("application/json");
 
-        var doc = JObject.Parse(contents["text"]!.Value<string>()!);
-        var entities = (JArray)doc["entities"]!;
-        var gadget = entities.OfType<JObject>().FirstOrDefault(e => e["name"]?.Value<string>() == "gadget");
+        var doc = JsonNode.Parse(contents["text"]!.GetValue<string>())!.AsObject();
+        var entities = doc["entities"]!.AsArray();
+        var gadget = entities.OfType<JsonObject>().FirstOrDefault(e => e["name"]?.GetValue<string>() == "gadget");
         gadget.Should().NotBeNull("the gadget entity is exposed over MCP and appears in the catalog");
 
-        var verbs = (JArray)gadget!["verbs"]!;
-        verbs.OfType<JObject>().Select(v => v["operation"]?.Value<string>())
+        var verbs = gadget!["verbs"]!.AsArray();
+        verbs.OfType<JsonObject>().Select(v => v["operation"]?.GetValue<string>())
             .Should().Contain("GetById", "the catalog lists the entity's verbs");
 
         // SEC-0017: the raw handler projects for the STDIO principal (anonymous, origin:local), the one its calls run
         // as, so a scope-gated entity it could not call is absent.
-        entities.OfType<JObject>().Select(e => e["name"]?.Value<string>())
+        entities.OfType<JsonObject>().Select(e => e["name"]?.GetValue<string>())
             .Should().NotContain("vault", "an anonymous local caller cannot reach a scope-gated entity");
     }
 
@@ -77,8 +77,8 @@ public sealed class ResourcesConformanceSpec : IClassFixture<ConformanceFixture>
             _fx.Services.GetRequiredService<IServiceScopeFactory>());
 
         var anonymousRemote = new ClaimsPrincipal(new ClaimsIdentity());
-        var doc = JObject.Parse(provider.Read(EntityCatalogResourceProvider.ResourceUri, anonymousRemote)!.Text);
-        var names = ((JArray)doc["entities"]!).OfType<JObject>().Select(e => e["name"]?.Value<string>()).ToList();
+        var doc = JsonNode.Parse(provider.Read(EntityCatalogResourceProvider.ResourceUri, anonymousRemote)!.Text)!.AsObject();
+        var names = doc["entities"]!.AsArray().OfType<JsonObject>().Select(e => e["name"]?.GetValue<string>()).ToList();
 
         names.Should().Contain("gadget", "a public entity is visible to an anonymous remote caller");
         names.Should().NotContain("vault", "a scoped entity is omitted for an unscoped remote caller (walled-means-silent)");

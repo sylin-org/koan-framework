@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Instructions;
@@ -8,9 +10,6 @@ using Koan.Data.Core;
 using Koan.Data.Core.KeyValue;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json.Serialization;
 
 namespace Koan.Data.Connector.Json.Runtime;
 
@@ -20,12 +19,6 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
     where TKey : notnull
 {
     private static readonly Type RootType = EntityRootDescriptor.For(typeof(TEntity)).RootType;
-    private static readonly JsonSerializerSettings Settings = EntityJsonSerialization.Apply(new JsonSerializerSettings
-    {
-        ContractResolver = new CamelCasePropertyNamesContractResolver(),
-        Formatting = Formatting.None,
-        NullValueHandling = NullValueHandling.Include
-    });
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
 
     private readonly JsonRoute _route;
@@ -267,17 +260,17 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
 
         try
         {
-            var array = JArray.Parse(File.ReadAllText(path, Utf8));
+            if (JsonNode.Parse(File.ReadAllText(path, Utf8)) is not JsonArray array)
+                throw new JsonException("JSON store root must be an array.");
             var records = new Dictionary<TKey, string>(array.Count);
-            var serializer = JsonSerializer.Create(Settings);
             foreach (var token in array)
             {
-                if (token is not JObject document)
-                    throw new JsonSerializationException("Every JSON store item must be an object.");
-                var entity = EntityJsonSerialization.MaterializeStored(document, typeof(TEntity), serializer) as TEntity
-                    ?? throw new JsonSerializationException(
+                if (token is not JsonObject document)
+                    throw new JsonException("Every JSON store item must be an object.");
+                var entity = EntityJsonSerialization.MaterializeStored(document, typeof(TEntity)) as TEntity
+                    ?? throw new JsonException(
                         $"A JSON store item is not assignable to '{RootType.FullName}'.");
-                if (!records.TryAdd(entity.Id, document.ToString(Formatting.None)))
+                if (!records.TryAdd(entity.Id, document.ToJsonString()))
                 {
                     throw new InvalidDataException(
                         $"Koan JSON entity file '{path}' contains duplicate identity '{entity.Id}'. " +
@@ -363,21 +356,21 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
 
     private string Encode(KvRecord<TEntity> record)
     {
-        var document = JObject.FromObject(record.Entity, JsonSerializer.Create(Settings));
+        var document = EntityJsonSerialization.SerializeDocumentObject(record.Entity);
         ManagedFieldJsonInjector.InjectManaged(document, record.Managed);
-        return document.ToString(Formatting.None);
+        return document.ToJsonString();
     }
 
     private KvRecord<TEntity> Materialize(string json)
     {
         try
         {
-            var document = JObject.Parse(json);
+            var document = JsonNode.Parse(json) as JsonObject
+                ?? throw new JsonException("JSON record must be an object.");
             var managed = ManagedFieldJsonInjector.ExtractManaged(document, typeof(TEntity), _scopeFields);
             var entity = EntityJsonSerialization.MaterializeStored(
                 document,
-                typeof(TEntity),
-                JsonSerializer.Create(Settings)) as TEntity
+                typeof(TEntity)) as TEntity
                 ?? throw new InvalidDataException(
                     $"JSON record could not materialize Entity root '{RootType.FullName}'.");
             return new KvRecord<TEntity>(entity, managed);

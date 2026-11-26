@@ -42,7 +42,7 @@ public sealed class QueryParseSpecs : IClassFixture<SortWebApplicationFactory>, 
         await SeedAlphaBravoCharlie();
 
         // A JSON array body binds to the [FromBody] object but is not a query object. Before the fix the
-        // bare catch swallowed JObject.Parse and ran the query with DEFAULTS — returning all three widgets.
+        // bare catch swallowed JsonNode.Parse and ran the query with DEFAULTS — returning all three widgets.
         var response = await _client.PostAsJsonAsync("/api/widgets/query", new[] { 1, 2, 3 });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);

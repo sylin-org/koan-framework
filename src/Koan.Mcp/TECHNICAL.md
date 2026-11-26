@@ -87,7 +87,7 @@ one camelCase JSON contract while protocol envelopes retain their specification-
 
 The standard typed application serializer writes enums as member-name strings, including nested
 entities, terminal summaries, relationship graphs, custom-tool results and mutation deltas. Unnamed enum values fail serialization
-instead of emitting a number. The converter applies only to writes: Newtonsoft numeric enum
+instead of emitting a number. The converter applies to writes (refusing unnamed numeric values) while numeric enum
 input remains accepted where existing schema and admission rules permit it. It does not reinterpret numbers
 inside prebuilt JSON or strings, and explicit application converters retain their own contract.
 Conditional field access and stronger MCP exclusions still apply before values reach this serializer.
@@ -110,7 +110,7 @@ MCP consumes Web's operation-bound property `[Access]` policy. It contributes th
 `McpFieldPolicy` input/output exclusions as additional restrictions at preparation, so serialization
 and caller admission cannot disagree about `[McpIgnore]`. The policy has the explicit caller,
 request services, and declared input or actual typed output root. No principal-dependent decisions
-live in `McpContractResolver`, schema caches, or the tool registry.
+live in schema caches or the tool registry.
 The public infrastructure methods `RequestTranslator.Translate` and `ResponseTranslator.Translate`
 return `Task<RequestTranslation>` and `Task<McpToolExecutionResult>` respectively. Direct adapter
 callers await them; the registered executor handles this for normal MCP dispatch.
@@ -126,7 +126,7 @@ checks its actual identity and display source members after option and emit hook
 shape cannot copy an MCP-excluded member into an unannotated display string.
 
 Entity results, typed short-circuit payloads, and custom-tool Task/ValueTask results serialize with
-operation-local Newtonsoft contracts. Custom dispatch owns a DI scope spanning binding, invocation,
+operation-local `System.Text.Json` contracts. Custom dispatch owns a DI scope spanning binding, invocation,
 and output. A supplied typed custom argument is a whole value: it requires replacement permission
 before deserialization, including for omitted or constructor-bound protected members. A policy
 failure does not fall through to the lenient ungoverned argument binder or invoke the tool with a
@@ -142,7 +142,7 @@ Schemas remain structural. Conditional fields are a caller-neutral superset, whi
 MCP input exclusions remain absent from input schemas.
 
 This protects supported typed member contracts, not arbitrary application dataflow. Copying a secret
-into an unannotated view, string, or prebuilt JToken discards its field provenance. Unknown governed
+into an unannotated view, string, or prebuilt `JsonNode` discards its field provenance. Unknown governed
 runtime types and converters that bypass typed policy fail correctively; serialization is completed
 before a tool payload is returned. Custom-tool side effects already executed before output failure
 are not rolled back.

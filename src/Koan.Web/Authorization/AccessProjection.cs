@@ -24,6 +24,6 @@ public static class AccessProjection
         => Activator.CreateInstance(typeof(Envelope<>).MakeGenericType(payload.GetType()), payload, manifest)!;
 
     private sealed record Envelope<T>(
-        [property: Newtonsoft.Json.JsonProperty("items")] T Items,
-        [property: Newtonsoft.Json.JsonProperty("access")] Dictionary<string, object> Access);
+        [property: System.Text.Json.Serialization.JsonPropertyName("items")] T Items,
+        [property: System.Text.Json.Serialization.JsonPropertyName("access")] Dictionary<string, object> Access);
 }

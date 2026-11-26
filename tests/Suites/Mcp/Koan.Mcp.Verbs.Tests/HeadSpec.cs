@@ -1,7 +1,7 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -18,11 +18,11 @@ public sealed class HeadSpec(ForumFixture forum) : IClassFixture<ForumFixture>
     [Fact]
     public async Task An_action_that_declares_only_get_answers_head_as_its_get_with_no_body()
     {
-        var posted = await forum.Route(HttpMethod.Post, "/boards/notices", new JObject { ["text"] = "read by head" }, "mara");
+        var posted = await forum.Route(HttpMethod.Post, "/boards/notices", new JsonObject { ["text"] = "read by head" }, "mara");
         posted.Status.Should().Be(201, posted.ToString());
         using var client = Client();
 
-        foreach (var path in new[] { $"/boards/notices/{JObject.Parse(posted.Text)["id"]}", "/heads/plain", Koan.Web.Infrastructure.KoanWebConstants.Routes.ApiHealth })
+        foreach (var path in new[] { $"/boards/notices/{JsonNode.Parse(posted.Text)!["id"]}", "/heads/plain", Koan.Web.Infrastructure.KoanWebConstants.Routes.ApiHealth })
         {
             using var get = await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, path), Ct);
             using var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, path), Ct);
@@ -49,7 +49,7 @@ public sealed class HeadSpec(ForumFixture forum) : IClassFixture<ForumFixture>
     [Fact]
     public async Task A_read_is_one_tool()
     {
-        var names = (await forum.Tools("mara")).Select(tool => tool["name"]!.Value<string>()!).ToArray();
+        var names = (await forum.Tools("mara")).Select(tool => tool["name"]!.GetValue<string>()).ToArray();
 
         names.Should().Contain(["read_notices", "read_notice"]).And.OnlyHaveUniqueItems();
     }

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Cache.Abstractions;
@@ -6,14 +7,19 @@ using Koan.Cache.Abstractions.Primitives;
 using Koan.Cache.Abstractions.Serialization;
 using Koan.Core.Json;
 using Koan.Data.Core.Polymorphism;
-using Newtonsoft.Json;
 
 namespace Koan.Cache.Serialization;
 
 public sealed class JsonCacheSerializer : ICacheSerializer
 {
-    private static readonly JsonSerializerSettings EntityJsonSettings =
-        EntityJsonSerialization.Apply(new JsonSerializerSettings(JsonDefaults.Settings));
+    private static readonly JsonSerializerOptions EntityJsonOptions = CreateEntityJsonOptions();
+
+    private static JsonSerializerOptions CreateEntityJsonOptions()
+    {
+        var options = EntityJsonSerialization.Apply(KoanJson.CreateWireOptions());
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
 
     public string ContentType => CacheConstants.ContentTypes.Json;
 
@@ -44,7 +50,7 @@ public sealed class JsonCacheSerializer : ICacheSerializer
         }
 
         var actualType = value.GetType();
-        var json = JsonConvert.SerializeObject(value, actualType, EntityJsonSettings);
+        var json = JsonSerializer.Serialize(value, actualType, EntityJsonOptions);
         return ValueTask.FromResult(CacheValue.FromJson(json, runtimeType));
     }
 
@@ -62,7 +68,7 @@ public sealed class JsonCacheSerializer : ICacheSerializer
             return ValueTask.FromResult(default(T));
         }
 
-        var result = JsonConvert.DeserializeObject(text, runtimeType, EntityJsonSettings);
+        var result = JsonSerializer.Deserialize(text, runtimeType, EntityJsonOptions);
         return ValueTask.FromResult((T?)result);
     }
 }

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions.Filtering;
@@ -20,8 +22,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Mongo.Tests.Specs;
 
@@ -42,9 +42,9 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         var client = host.GetTestClient();
         var response = await client.GetAsync($"/counterpart-pages?set={state.Content}&access=true&shape=full");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = JObject.Parse(await response.Content.ReadAsStringAsync());
-        body["items"]!.Select(row => row["id"]!.Value<string>()).Should().Equal("visible");
-        body["access"]!["visible"]!["can"]!.Values<string>().Should().Contain("read");
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+        body["items"]!.AsArray().Select(row => row!["id"]!.GetValue<string>()).Should().Equal("visible");
+        body["access"]!["visible"]!["can"]!.AsArray().Select(item => item!.GetValue<string>()).Should().Contain("read");
         response.Headers.GetValues("X-Total-Count").Should().Equal("1");
         (await client.GetAsync($"/counterpart-pages/hidden?set={state.Content}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.GetAsync($"/counterpart-pages/orphan?set={state.Content}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -53,14 +53,14 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         keyed.Headers.GetValues("Koan-Access").Single().Should().Contain("read");
 
         var collection = await Call(host.Services, EntityEndpointOperationKind.Collection,
-            new JObject { ["set"] = state.Content });
-        collection["isError"]?.Value<bool>().Should().NotBe(true);
-        var rows = JArray.Parse(collection["content"]![0]!["text"]!.Value<string>()!);
-        rows.Select(row => row["id"]!.Value<string>()).Should().Equal("visible");
-        collection.ToString().Should().Contain("read").And.NotContain("Hidden title").And.NotContain("Orphan title");
+            new JsonObject { ["set"] = state.Content });
+        collection["isError"]?.GetValue<bool>().Should().NotBe(true);
+        var rows = JsonNode.Parse(collection["content"]![0]!["text"]!.GetValue<string>()!)!.AsArray();
+        rows.Select(row => row!["id"]!.GetValue<string>()).Should().Equal("visible");
+        collection.ToJsonString().Should().Contain("read").And.NotContain("Hidden title").And.NotContain("Orphan title");
         var missing = await Call(host.Services, EntityEndpointOperationKind.GetById,
-            new JObject { ["id"] = "hidden", ["set"] = state.Content });
-        missing.ToString().Should().NotContain("Hidden title");
+            new JsonObject { ["id"] = "hidden", ["set"] = state.Content });
+        missing.ToJsonString().Should().NotContain("Hidden title");
         missing["_meta"]?["shortCircuit"].Should().NotBeNull();
         await host.StopAsync();
     }
@@ -135,15 +135,15 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
             var client = host.GetTestClient();
             var collection = await client.GetAsync("/counterpart-pages?access=true");
             collection.StatusCode.Should().Be(HttpStatusCode.OK);
-            JObject.Parse(await collection.Content.ReadAsStringAsync())["items"]!
-                .Select(row => row["id"]!.Value<string>()).Should().Contain(id);
+            JsonNode.Parse(await collection.Content.ReadAsStringAsync())!["items"]!.AsArray()
+                .Select(row => row!["id"]!.GetValue<string>()).Should().Contain(id);
             (await client.GetAsync("/counterpart-pages/" + id)).StatusCode.Should().Be(HttpStatusCode.OK);
-            var mcpCollection = await Call(host.Services, EntityEndpointOperationKind.Collection, new JObject());
-            mcpCollection["_meta"]!["shortCircuit"]!.Type.Should().Be(JTokenType.Null);
-            mcpCollection.ToString().Should().Contain(id);
-            var mcpKeyed = await Call(host.Services, EntityEndpointOperationKind.GetById, new JObject { ["id"] = id });
-            mcpKeyed["_meta"]!["shortCircuit"]!.Type.Should().Be(JTokenType.Null);
-            mcpKeyed.ToString().Should().Contain(id);
+            var mcpCollection = await Call(host.Services, EntityEndpointOperationKind.Collection, new JsonObject());
+            mcpCollection["_meta"]!["shortCircuit"].Should().BeNull();
+            mcpCollection.ToJsonString().Should().Contain(id);
+            var mcpKeyed = await Call(host.Services, EntityEndpointOperationKind.GetById, new JsonObject { ["id"] = id });
+            mcpKeyed["_meta"]!["shortCircuit"].Should().BeNull();
+            mcpKeyed.ToJsonString().Should().Contain(id);
         }
         finally
         {
@@ -213,11 +213,11 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         if (authenticated) client.DefaultRequestHeaders.Add("X-Test-Reader", "reader");
         var response = await client.GetAsync($"/counterpart-pages?set={state.Content}&access=true&shape=full&sort=Title&page=1&pageSize=1");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var rest = JObject.Parse(await response.Content.ReadAsStringAsync());
-        rest["items"]!.Select(row => row["id"]!.Value<string>()).Should().Equal("b");
-        rest["items"]!.Select(row => row["label"]!.Value<string>()).Should().Equal("Translated A");
-        rest["items"]!.Select(row => row["personalized"]!.Value<bool>()).Should().OnlyContain(value => value == authenticated);
-        rest["access"]!.Children<JProperty>().Select(item => item.Name).Should().Equal("b");
+        var rest = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+        rest["items"]!.AsArray().Select(row => row!["id"]!.GetValue<string>()).Should().Equal("b");
+        rest["items"]!.AsArray().Select(row => row!["label"]!.GetValue<string>()).Should().Equal("Translated A");
+        rest["items"]!.AsArray().Select(row => row!["personalized"]!.GetValue<bool>()).Should().OnlyContain(value => value == authenticated);
+        rest["access"]!.AsObject().Select(item => item.Key).Should().Equal("b");
         response.Headers.GetValues("X-Total-Count").Should().Equal("2");
         state.MapCalls.Should().Be(1);
         state.TailCalls.Should().Be(0, "source-bound projection is terminal before any mapper output exists");
@@ -226,15 +226,15 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
             authenticated ? "test" : null));
         state.MapCalls = 0;
         var mcp = await Call(host.Services, EntityEndpointOperationKind.Query,
-            new JObject { ["set"] = state.Content, ["filter"] = new JObject(), ["sort"] = "Title", ["page"] = 1, ["pageSize"] = 1 }, principal);
-        mcp["_meta"]!["shortCircuit"]!.Type.Should().Be(JTokenType.Null);
-        var views = JArray.Parse(mcp["content"]![0]!["text"]!.Value<string>()!);
-        views.Select(view => view["id"]!.Value<string>()).Should().Equal("b");
-        views.Select(view => view["label"]!.Value<string>()).Should().Equal("Translated A");
-        mcp["_meta"]!["headers"]!["X-Total-Count"]!.Value<string>().Should().Be("2");
-        mcp["_meta"]!["diagnostics"]!["access"]!.Children<JProperty>().Select(item => item.Name).Should().Equal("b");
-        views.Select(view => view["personalized"]!.Value<bool>()).Should().OnlyContain(value => value == authenticated);
-        mcp.ToString().Should().NotContain("Hidden title");
+            new JsonObject { ["set"] = state.Content, ["filter"] = new JsonObject(), ["sort"] = "Title", ["page"] = 1, ["pageSize"] = 1 }, principal);
+        mcp["_meta"]!["shortCircuit"].Should().BeNull();
+        var views = JsonNode.Parse(mcp["content"]![0]!["text"]!.GetValue<string>()!)!.AsArray();
+        views.Select(view => view!["id"]!.GetValue<string>()).Should().Equal("b");
+        views.Select(view => view!["label"]!.GetValue<string>()).Should().Equal("Translated A");
+        mcp["_meta"]!["headers"]!["X-Total-Count"]!.GetValue<string>().Should().Be("2");
+        mcp["_meta"]!["diagnostics"]!["access"]!.AsObject().Select(item => item.Key).Should().Equal("b");
+        views.Select(view => view!["personalized"]!.GetValue<bool>()).Should().OnlyContain(value => value == authenticated);
+        mcp.ToJsonString().Should().NotContain("Hidden title");
         state.MapCalls.Should().Be(1);
         state.TailCalls.Should().Be(0);
         await host.StopAsync();
@@ -273,12 +273,12 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
             var rest = await host.GetTestClient().GetAsync("/counterpart-pages?set=" + state.Content);
             rest.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
             (await rest.Content.ReadAsStringAsync()).Should().NotContain("mapper exception data");
-            var mcp = await Call(host.Services, EntityEndpointOperationKind.Query, new JObject { ["set"] = state.Content });
-            mcp["_meta"]!["shortCircuit"]!["statusCode"]!.Value<int>().Should().Be(500);
+            var mcp = await Call(host.Services, EntityEndpointOperationKind.Query, new JsonObject { ["set"] = state.Content });
+            mcp["_meta"]!["shortCircuit"]!["statusCode"]!.GetValue<int>().Should().Be(500);
             // SEC-0010: a refusal is a failed tool call carrying a problem object, never an empty success.
-            mcp["isError"]!.Value<bool>().Should().BeTrue();
-            mcp["_meta"]!["errorCode"]!.Value<string>().Should().Be("rejected");
-            mcp["content"]![0]!["text"]!.Value<string>().Should().NotContain("mapper exception data");
+            mcp["isError"]!.GetValue<bool>().Should().BeTrue();
+            mcp["_meta"]!["errorCode"]!.GetValue<string>().Should().Be("rejected");
+            mcp["content"]![0]!["text"]!.GetValue<string>().Should().NotContain("mapper exception data");
             mcp["_meta"]!["diagnostics"]!["access"].Should().BeNull();
         }
         await host.StopAsync();
@@ -293,7 +293,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         await Seed(state, "a", true, "A");
         var response = await host.GetTestClient().GetAsync("/counterpart-pages?set=" + state.Content);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        JArray.Parse(await response.Content.ReadAsStringAsync()).Single()["label"]!.Value<string>().Should().Be("A");
+        JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsArray().Single()!["label"]!.GetValue<string>().Should().Be("A");
         state.MapCalls.Should().Be(1);
         await host.StopAsync();
     }
@@ -310,7 +310,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         var route = $"/counterpart-pages?set={state.Content}&sort=Title";
         var before = await client.GetAsync(route);
         before.StatusCode.Should().Be(HttpStatusCode.OK);
-        JArray.Parse(await before.Content.ReadAsStringAsync()).Select(row => row["id"]!.Value<string>()).Should().Equal("a", "b");
+        JsonNode.Parse(await before.Content.ReadAsStringAsync())!.AsArray().Select(row => row!["id"]!.GetValue<string>()).Should().Equal("a", "b");
         state.Change = "project-after-reorder";
         var rejected = await client.GetAsync(route);
         rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -357,9 +357,9 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         state.ReadDeclarations = 0;
         var response = await host.GetTestClient().GetAsync($"/counterpart-pages?set={state.Content}&access=true");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = JObject.Parse(await response.Content.ReadAsStringAsync());
-        body["items"]!.Select(row => row["id"]!.Value<string>()).Should().BeEquivalentTo("allowed", "owned");
-        body["access"]!.Children<JProperty>().SelectMany(item => item.Value["can"]!.Values<string>())
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+        body["items"]!.AsArray().Select(row => row!["id"]!.GetValue<string>()).Should().BeEquivalentTo("allowed", "owned");
+        body["access"]!.AsObject().SelectMany(item => item.Value!["can"]!.AsArray().Select(v => v!.GetValue<string>()))
             .Should().OnlyContain(verb => verb == "read");
         state.Owner.Should().Be("bob");
         state.Allowed.Should().Equal("later");
@@ -449,7 +449,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
             "delete-many" => async () => { await endpoint.DeleteMany(new() { Context = context, Ids = ["visible"], Set = state.Content }); },
             "delete-query" => async () => { await endpoint.DeleteByQuery(new() { Context = context, Query = "{}", Set = state.Content }); },
             "delete-all" => async () => { await endpoint.DeleteAll(new() { Context = context, Set = state.Content }); },
-            _ => async () => { await endpoint.Patch(new() { Context = context, Id = "visible", Patch = JObject.Parse("{\"title\":\"Changed\"}"), Set = state.Content }); }
+            _ => async () => { await endpoint.Patch(new() { Context = context, Id = "visible", Patch = JsonNode.Parse("{\"title\":\"Changed\"}")!.AsObject(), Set = state.Content }); }
         };
         await action.Should().ThrowAsync<NotSupportedException>().WithMessage("*counterpart*");
         state.MutationHooks.Should().Be(0);
@@ -505,7 +505,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         static int Deleted(EntityEndpointResult result)
         {
             result.ShortCircuitResult.Should().BeNull();
-            return JObject.FromObject(result.Payload!)["deleted"]!.Value<int>();
+            return JsonSerializer.SerializeToNode(result.Payload!)!.AsObject()["deleted"]!.GetValue<int>();
         }
     }
 
@@ -556,7 +556,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
             await new CounterpartPage { Id = id, Published = state.Content == state.Canonical ? published : !published, Title = title, Owner = "replica", ParentId = parentId }.Save();
     }
 
-    private static async Task<JToken> Call(IServiceProvider services, EntityEndpointOperationKind operation, JObject arguments, ClaimsPrincipal? principal = null)
+    private static async Task<JsonNode> Call(IServiceProvider services, EntityEndpointOperationKind operation, JsonObject arguments, ClaimsPrincipal? principal = null)
     {
         using var scope = services.CreateScope();
         var registry = scope.ServiceProvider.GetRequiredService<McpEntityRegistry>();
@@ -565,7 +565,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         var handler = scope.ServiceProvider.GetRequiredService<McpServer>().CreateHandler();
         var result = await handler.CallToolFor(new McpRpcHandler.ToolsCallParams { Name = tool.Name, Arguments = arguments },
             principal ?? new ClaimsPrincipal(new ClaimsIdentity()), default);
-        return JToken.Parse(JsonConvert.SerializeObject(result));
+        return JsonSerializer.SerializeToNode(result)!;
     }
 }
 

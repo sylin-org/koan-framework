@@ -1,6 +1,8 @@
 using System.Collections.Frozen;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
@@ -136,7 +138,7 @@ internal sealed class RedisRepository<TEntity, TKey> :
                 }
                 _ = transaction.StringSetAsync(
                     key,
-                    _entity.Create(model).ToString(Newtonsoft.Json.Formatting.None),
+                    _entity.Create(model).ToJsonString(),
                     RedisExpiry(expiry));
                 members.Add(key.ToString());
             }
@@ -245,11 +247,13 @@ internal sealed class RedisRepository<TEntity, TKey> :
             if (current.IsNull) return false;
             var currentRecord = _entity.ReadRecord(current!);
             if (!predicate(currentRecord.Entity) || !ManagedGuardMatches(currentRecord.Managed)) return false;
-            var document = _entity.Mapping is null ? _entity.Create(model) : Newtonsoft.Json.Linq.JObject.Parse(current!);
+            var document = _entity.Mapping is null
+                ? _entity.Create(model)
+                : JsonNode.Parse((string)current!) as JsonObject ?? throw new JsonException("Redis record must be an object.");
             if (_entity.Mapping is not null) _entity.Apply(document, model, MappingWriteOperation.ConditionalWrite);
             var transaction = _route.Data.CreateTransaction();
             transaction.AddCondition(Condition.StringEqual(key, current));
-            _ = transaction.StringSetAsync(key, document.ToString(Newtonsoft.Json.Formatting.None), RedisExpiry(expiry));
+            _ = transaction.StringSetAsync(key, document.ToJsonString(), RedisExpiry(expiry));
             if (_route.StorageLifecycle == StorageLifecycle.Managed) _ = transaction.SetAddAsync(set.Members, key.ToString());
             if (await transaction.ExecuteAsync().WaitAsync(ct).ConfigureAwait(false)) return true;
         }
@@ -275,17 +279,19 @@ internal sealed class RedisRepository<TEntity, TKey> :
             for (var attempt = 0; attempt < Infrastructure.Constants.MaximumConditionalAttempts; attempt++)
             {
                 var current = await _route.Data.StringGetAsync(key).WaitAsync(ct).ConfigureAwait(false);
-                var document = current.IsNull ? _entity.Create(model) : Newtonsoft.Json.Linq.JObject.Parse(current!);
+                var document = current.IsNull
+                    ? _entity.Create(model)
+                    : JsonNode.Parse((string)current!) as JsonObject ?? throw new JsonException("Redis record must be an object.");
                 if (!current.IsNull) _entity.Apply(document, model, MappingWriteOperation.Update);
                 var transaction = _route.Data.CreateTransaction();
                 transaction.AddCondition(current.IsNull ? Condition.KeyNotExists(key) : Condition.StringEqual(key, current));
-                _ = transaction.StringSetAsync(key, document.ToString(Newtonsoft.Json.Formatting.None), RedisExpiry(expiry));
+                _ = transaction.StringSetAsync(key, document.ToJsonString(), RedisExpiry(expiry));
                 if (_route.StorageLifecycle == StorageLifecycle.Managed) _ = transaction.SetAddAsync(set.Members, key.ToString());
                 if (await transaction.ExecuteAsync().WaitAsync(ct).ConfigureAwait(false)) return;
             }
             throw new InvalidOperationException($"Redis could not commit '{typeof(TEntity).Name}' after concurrent changes.");
         }
-        var json = _entity.Create(model).ToString(Newtonsoft.Json.Formatting.None);
+        var json = _entity.Create(model).ToJsonString();
         if (_route.StorageLifecycle != StorageLifecycle.Managed)
         {
             await _route.Data.StringSetAsync(key, json, RedisExpiry(expiry), ValueCondition.Always).WaitAsync(ct).ConfigureAwait(false);

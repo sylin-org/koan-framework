@@ -58,6 +58,15 @@ public static class EntityTypeCatalog
         return root.HasVariants;
     }
 
+    internal static IReadOnlyList<Type> FamilyTypes(Type rootType)
+    {
+        ArgumentNullException.ThrowIfNull(rootType);
+        rootType = EntityRootDescriptor.For(rootType).RootType;
+        EnsureDiscovered();
+        var root = Roots.GetValue(rootType, static _ => new RootCatalog());
+        return root.LiveTypes();
+    }
+
     private static string? EnsureRegistered(Type entityType) =>
         Registrations.GetValue(entityType, static type => new Registration(type)).Value;
 
@@ -197,6 +206,17 @@ public static class EntityTypeCatalog
             if (_types.TryGetValue(id, out var reference) && reference.TryGetTarget(out type!)) return true;
             type = null!;
             return false;
+        }
+
+        public IReadOnlyList<Type> LiveTypes()
+        {
+            var result = new List<Type>();
+            foreach (var pair in _types)
+            {
+                if (pair.Value.TryGetTarget(out var type))
+                    result.Add(type);
+            }
+            return result;
         }
 
         public void EnsureReflectionFallback(Type rootType)

@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
@@ -24,7 +25,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -120,7 +120,7 @@ public sealed class ApplicationMiddlewareSpec
             using var scope = app.Services.CreateScope();
             var handler = scope.ServiceProvider.GetRequiredService<McpServer>().CreateHandler();
 
-            var result = await handler.CallTool(new McpRpcHandler.ToolsCallParams { Name = "tenant_get", Arguments = new JObject() }, Ct);
+            var result = await handler.CallTool(new McpRpcHandler.ToolsCallParams { Name = "tenant_get", Arguments = new JsonObject() }, Ct);
 
             result.IsError.Should().BeFalse(result.Content[0].Text);
             seen.Should().Be(1);

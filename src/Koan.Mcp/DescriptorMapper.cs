@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Koan.Mcp.Options;
-using Newtonsoft.Json.Linq;
 using Koan.Mcp.Schema;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.Logging;
@@ -77,13 +76,11 @@ public sealed class DescriptorMapper
                 ? overridden
                 : BuildDescription(attribute.Description, operation.Kind, displayName);
 
-            // Convert System.Text.Json.Nodes.JsonObject -> Newtonsoft JObject for unified JSON layer
-            var jSchema = JObject.Parse(jsonSchema.ToJsonString());
             tools.Add(new McpToolDefinition(
                 toolName,
                 displayName,
                 operation.Kind,
-                jSchema,
+                jsonSchema,
                 operation.ReturnsCollection,
                 isMutation,
                 description

@@ -1,6 +1,6 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Koan.Data.Core;
-using Newtonsoft.Json;
 using Xunit;
 
 namespace Koan.Data.Relational.Tests;
@@ -16,14 +16,14 @@ namespace Koan.Data.Relational.Tests;
 /// </summary>
 public sealed class ComparableEncodingToleranceSpec
 {
-    private static readonly JsonSerializerSettings Settings =
-        ComparableScalarEncoding.ApplyConverters(new JsonSerializerSettings());
+    private static readonly JsonSerializerOptions Options =
+        ComparableScalarEncoding.ApplyConverters(new JsonSerializerOptions());
 
     [Fact]
     public void A_duration_reads_back_from_either_form()
     {
-        var legacy = JsonConvert.DeserializeObject<Holder>("""{"Duration":"1.00:00:00"}""", Settings)!;
-        var current = JsonConvert.DeserializeObject<Holder>("""{"Duration":864000000000}""", Settings)!;
+        var legacy = JsonSerializer.Deserialize<Holder>("""{"Duration":"1.00:00:00"}""", Options)!;
+        var current = JsonSerializer.Deserialize<Holder>("""{"Duration":864000000000}""", Options)!;
 
         legacy.Duration.Should().Be(TimeSpan.FromDays(1), "a document written before the contract still reads");
         current.Duration.Should().Be(TimeSpan.FromDays(1));
@@ -32,7 +32,7 @@ public sealed class ComparableEncodingToleranceSpec
     [Fact]
     public void A_duration_is_written_as_ticks()
     {
-        var json = JsonConvert.SerializeObject(new Holder { Duration = TimeSpan.FromDays(1) }, Settings);
+        var json = JsonSerializer.Serialize(new Holder { Duration = TimeSpan.FromDays(1) }, Options);
 
         // A day is 864,000,000,000 ticks. As text "1.00:00:00" sorts below "23:00:00", which is the inversion
         // the contract exists to close; as a number it does not.

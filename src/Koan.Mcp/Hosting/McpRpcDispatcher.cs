@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Security.Claims;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Mcp.Execution;
@@ -11,24 +14,24 @@ using Koan.Web.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Hosting;
 
 /// <summary>
 /// AI-0037 — the transport-agnostic MCP JSON-RPC dispatch core. Owns the method switch
 /// (<c>initialize</c> / <c>tools/list</c> / <c>tools/call</c> / <c>resources/*</c> / <c>ping</c>) AND the
-/// SEC-0004 visibility + access gating, producing a JSON-RPC response <see cref="JObject"/> (or <c>null</c> for a
+/// SEC-0004 visibility + access gating, producing a JSON-RPC response <see cref="JsonObject"/> (or <c>null</c> for a
 /// method that yields no response) from a request envelope + the caller principal. Every HTTP surface routes through
 /// here so the security-sensitive logic cannot drift between transports — the "one projection or it drifts" discipline
 /// (SEC-0004) applied to the transport edge.
 /// </summary>
 public sealed class McpRpcDispatcher
 {
-    private static readonly JsonSerializerSettings SerializerSettings = new()
+    private static readonly JsonSerializerOptions SerializerOptions = new()
     {
-        NullValueHandling = NullValueHandling.Ignore
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        PropertyNameCaseInsensitive = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     private readonly McpEntityRegistry _registry;
@@ -56,7 +59,7 @@ public sealed class McpRpcDispatcher
     /// anonymous caller is a concrete empty principal, never STDIO local-trust) using a per-request
     /// <paramref name="handler"/>. Returns the JSON-RPC response object; the caller routes it to its transport.
     /// </summary>
-    public async Task<JObject?> DispatchAsync(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler, CancellationToken cancellationToken)
+    public async Task<JsonObject?> DispatchAsync(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler, CancellationToken cancellationToken)
     {
         if (handler is null) throw new ArgumentNullException(nameof(handler));
         principal ??= new ClaimsPrincipal();
@@ -81,7 +84,7 @@ public sealed class McpRpcDispatcher
                 case "resources/read":
                     return HandleResourcesRead(envelope, principal, handler);
                 case "ping":
-                    return Wrap(envelope.Id, new JObject());
+                    return Wrap(envelope.Id, new JsonObject());
                 default:
                     return CreateError(envelope.Id, -32601, $"Method '{envelope.Method}' is not supported.");
             }
@@ -97,16 +100,16 @@ public sealed class McpRpcDispatcher
         }
     }
 
-    private async Task<JObject> HandleInitialize(JsonRpcEnvelope envelope, McpRpcHandler handler, CancellationToken cancellationToken)
+    private async Task<JsonObject> HandleInitialize(JsonRpcEnvelope envelope, McpRpcHandler handler, CancellationToken cancellationToken)
     {
-        var parameters = envelope.Params is JObject obj
-            ? obj.ToObject<McpRpcHandler.InitializeParams>(JsonSerializer.Create(SerializerSettings))
+        var parameters = envelope.Params is JsonObject obj
+            ? obj.Deserialize<McpRpcHandler.InitializeParams>(SerializerOptions)
             : null;
         var response = await handler.Initialize(parameters, cancellationToken);
-        return Wrap(envelope.Id, JToken.FromObject(response, JsonSerializer.Create(SerializerSettings)));
+        return Wrap(envelope.Id, JsonSerializer.SerializeToNode(response, SerializerOptions));
     }
 
-    private async Task<JObject> HandleToolsList(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler, CancellationToken cancellationToken)
+    private async Task<JsonObject> HandleToolsList(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler, CancellationToken cancellationToken)
     {
         var response = await handler.ListExposedTools(cancellationToken);
         using var visibility = McpVerbVisibility.For(handler.Services.GetService<IServiceScopeFactory>(), _gateCache, principal);
@@ -119,17 +122,19 @@ public sealed class McpRpcDispatcher
         {
             response = new McpRpcHandler.ToolsListResponse { Tools = filtered.ToArray() };
         }
-        return Wrap(envelope.Id, JToken.FromObject(response, JsonSerializer.Create(SerializerSettings)));
+        return Wrap(envelope.Id, JsonSerializer.SerializeToNode(response, SerializerOptions));
     }
 
-    private async Task<JObject> HandleToolsCall(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler, CancellationToken cancellationToken)
+    private async Task<JsonObject> HandleToolsCall(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler, CancellationToken cancellationToken)
     {
-        if (envelope.Params is not JObject parameters)
+        if (envelope.Params is not JsonObject parameters)
         {
             return CreateError(envelope.Id, -32602, "Expected params object.");
         }
 
-        if (!parameters.TryGetValue("name", StringComparison.OrdinalIgnoreCase, out var nameNode) || nameNode?.Value<string>() is not { Length: > 0 } toolName)
+        if (!McpJson.TryGetProperty(parameters, "name", out _, out var nameNode)
+            || !McpJson.TryGetStrictString(nameNode, out var toolName)
+            || string.IsNullOrEmpty(toolName))
         {
             return CreateError(envelope.Id, -32602, "Missing tool name.");
         }
@@ -142,31 +147,32 @@ public sealed class McpRpcDispatcher
 
         // SEC-0004, ARCH-0141: a tool's authority is the one gate, enforced inside CallToolFor with the threaded
         // principal, so a denial is a failed call and not a transport-edge error.
-        JObject? arguments = null;
-        if (parameters.TryGetValue("arguments", StringComparison.OrdinalIgnoreCase, out var argsNode) && argsNode is JObject argsObj)
+        JsonObject? arguments = null;
+        if (McpJson.TryGetProperty(parameters, "arguments", out _, out var argsNode) && argsNode is JsonObject argsObj)
         {
             arguments = argsObj;
         }
 
         var result = await handler.CallToolFor(new McpRpcHandler.ToolsCallParams { Name = toolName, Arguments = arguments }, principal, cancellationToken);
-        return Wrap(envelope.Id, JToken.FromObject(result, JsonSerializer.Create(SerializerSettings)));
+        return Wrap(envelope.Id, JsonSerializer.SerializeToNode(result, SerializerOptions));
     }
 
     // P1.2: resources are PROJECTED PER GRANT inside the provider — pass the caller principal so List/Read reflect
     // only what this caller may see (no separate visibility filter needed).
-    private JObject HandleResourcesList(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler)
-        => Wrap(envelope.Id, JToken.FromObject(handler.ListResourcesFor(principal), JsonSerializer.Create(SerializerSettings)));
+    private JsonObject HandleResourcesList(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler)
+        => Wrap(envelope.Id, JsonSerializer.SerializeToNode(handler.ListResourcesFor(principal), SerializerOptions));
 
-    private JObject HandleResourcesRead(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler)
+    private JsonObject HandleResourcesRead(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler)
     {
-        if (envelope.Params is not JObject parameters
-            || !parameters.TryGetValue("uri", StringComparison.OrdinalIgnoreCase, out var uriNode)
-            || uriNode?.Value<string>() is not { Length: > 0 } uri)
+        if (envelope.Params is not JsonObject parameters
+            || !McpJson.TryGetProperty(parameters, "uri", out _, out var uriNode)
+            || !McpJson.TryGetStrictString(uriNode, out var uri)
+            || string.IsNullOrEmpty(uri))
         {
             return CreateError(envelope.Id, -32602, "Missing 'uri' parameter.");
         }
 
-        return Wrap(envelope.Id, JToken.FromObject(handler.ReadResourceFor(uri, principal), JsonSerializer.Create(SerializerSettings)));
+        return Wrap(envelope.Id, JsonSerializer.SerializeToNode(handler.ReadResourceFor(uri, principal), SerializerOptions));
     }
 
     // SEC-0011: tools/list must not advertise what the call will deny. A tool is visible iff the authorization ladder its
@@ -188,14 +194,14 @@ public sealed class McpRpcDispatcher
         return false;
     }
 
-    private JObject Wrap(JToken? id, JToken? result)
+    private JsonObject Wrap(JsonNode? id, JsonNode? result)
         => result is null
             ? CreateError(id, -32603, "Failed to serialise response.")
-            : new JObject { ["jsonrpc"] = "2.0", ["id"] = CloneId(id), ["result"] = result };
+            : new JsonObject { ["jsonrpc"] = "2.0", ["id"] = CloneId(id), ["result"] = result };
 
     /// <summary>Build a JSON-RPC error response object (shared by every transport), whose <c>data</c> is the
     /// <see cref="Koan.Web.Controllers.Problem"/> every failure at the edge carries (AI-0042), the one given or the code's own.</summary>
-    public static JObject CreateError(JToken? id, int code, string message, JToken? data = null)
+    public static JsonObject CreateError(JsonNode? id, int code, string message, JsonNode? data = null)
     {
         var status = code switch
         {
@@ -203,9 +209,14 @@ public sealed class McpRpcDispatcher
             -32601 => Microsoft.AspNetCore.Http.StatusCodes.Status404NotFound,
             _ => Microsoft.AspNetCore.Http.StatusCodes.Status500InternalServerError,
         };
-        var error = new JObject { ["code"] = code, ["message"] = message, ["data"] = data ?? Koan.Mcp.CustomTools.ToolAnswers.Json(new Koan.Web.Controllers.Problem(status, message)) };
-        return new JObject { ["jsonrpc"] = "2.0", ["id"] = CloneId(id), ["error"] = error };
+        var error = new JsonObject
+        {
+            ["code"] = code,
+            ["message"] = message,
+            ["data"] = data ?? Koan.Mcp.CustomTools.ToolAnswers.Json(new Koan.Web.Controllers.Problem(status, message))
+        };
+        return new JsonObject { ["jsonrpc"] = "2.0", ["id"] = CloneId(id), ["error"] = error };
     }
 
-    private static JToken? CloneId(JToken? id) => id?.DeepClone();
+    private static JsonNode? CloneId(JsonNode? id) => id?.DeepClone();
 }

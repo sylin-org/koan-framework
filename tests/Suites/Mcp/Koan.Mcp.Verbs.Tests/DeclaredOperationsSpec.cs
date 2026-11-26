@@ -1,5 +1,5 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -15,7 +15,7 @@ public sealed class DeclaredOperationsSpec(ForumFixture forum) : IClassFixture<F
     [Fact]
     public async Task Its_overrides_are_its_tools_and_nothing_else_of_it_is()
     {
-        var names = (await forum.Tools(Mara)).Select(tool => tool["name"]!.Value<string>()!).ToArray();
+        var names = (await forum.Tools(Mara)).Select(tool => tool["name"]!.GetValue<string>()).ToArray();
 
         names.Should().Contain(["read_notices", "read_notice", "post_notice", "edit_notice"]);
         names.Should().NotContain(name => name.StartsWith("notice_", StringComparison.Ordinal), "the entity has no tools of its own on a declared controller");
@@ -25,16 +25,16 @@ public sealed class DeclaredOperationsSpec(ForumFixture forum) : IClassFixture<F
     [Fact]
     public async Task Each_tool_takes_its_route_values_the_members_it_writes_and_its_input()
     {
-        var tools = (await forum.Tools(Mara)).ToDictionary(tool => tool["name"]!.Value<string>()!);
+        var tools = (await forum.Tools(Mara)).ToDictionary(tool => tool["name"]!.GetValue<string>());
 
         Fields(tools["post_notice"]).Should().BeEquivalentTo("id", "text", "where");
-        tools["post_notice"]["inputSchema"]!["required"]!.Values<string>().Should().Equal(["text"], "a member the write cannot do without is required");
-        tools["edit_notice"]["inputSchema"]!["required"]!.Values<string>().Should().Equal(["notice"], "the same member is not required of a write that does not say so");
-        tools["post_notice"]["inputSchema"]!["properties"]!["where"]!["description"]!.Value<string>().Should().Be("The board it goes on; left out, the general board.");
+        tools["post_notice"]["inputSchema"]!["required"]!.AsArray().Select(x => x!.GetValue<string>()).Should().Equal(["text"], "a member the write cannot do without is required");
+        tools["edit_notice"]["inputSchema"]!["required"]!.AsArray().Select(x => x!.GetValue<string>()).Should().Equal(["notice"], "the same member is not required of a write that does not say so");
+        tools["post_notice"]["inputSchema"]!["properties"]!["where"]!["description"]!.GetValue<string>().Should().Be("The board it goes on; left out, the general board.");
         Fields(tools["edit_notice"]).Should().BeEquivalentTo("notice", "text");
         Fields(tools["read_notice"]).Should().BeEquivalentTo("notice");
         Fields(tools["read_notices"]).Should().BeEquivalentTo("on", "after", "size");
-        tools["read_notices"]["inputSchema"]!["properties"]!["size"]!["description"]!.Value<string>().Should().Be("The most rows the page holds, at most 2.");
+        tools["read_notices"]["inputSchema"]!["properties"]!["size"]!["description"]!.GetValue<string>().Should().Be("The most rows the page holds, at most 2.");
     }
 
     /// <summary>DATA-0170: the bound a declared collection's tool states is the one its page is clamped to, on both doors: the
@@ -44,13 +44,13 @@ public sealed class DeclaredOperationsSpec(ForumFixture forum) : IClassFixture<F
     {
         var board = Guid.CreateVersion7().ToString("N");
         foreach (var text in new[] { "a", "b", "c" })
-            (await forum.Route(HttpMethod.Post, "/boards/notices", new JObject { ["text"] = text, ["where"] = board }, Mara)).Status.Should().Be(201);
+            (await forum.Route(HttpMethod.Post, "/boards/notices", new JsonObject { ["text"] = text, ["where"] = board }, Mara)).Status.Should().Be(201);
 
-        var tool = (JObject)(await forum.Call("read_notices", new JObject { ["on"] = board, ["size"] = 3 }, Mara))["structuredContent"]!;
-        var route = JObject.Parse((await forum.Route(HttpMethod.Get, $"/boards/notices?on={board}&size=3", null, Mara)).Text);
+        var tool = (await forum.Call("read_notices", new JsonObject { ["on"] = board, ["size"] = 3 }, Mara))["structuredContent"]!.AsObject();
+        var route = JsonNode.Parse((await forum.Route(HttpMethod.Get, $"/boards/notices?on={board}&size=3", null, Mara)).Text)!.AsObject();
 
         foreach (var page in new[] { tool, route })
-            page["items"]!.Select(notice => notice["text"]!.Value<string>()).Should().Equal(["a", "b"], "the tool states at most 2");
+            page["items"]!.AsArray().Select(notice => notice!["text"]!.GetValue<string>()).Should().Equal(["a", "b"], "the tool states at most 2");
     }
 
     /// <summary>DATA-0170: a declared collection continues from the <c>next</c> its page answered, alike on both doors, and a cursor that
@@ -60,22 +60,22 @@ public sealed class DeclaredOperationsSpec(ForumFixture forum) : IClassFixture<F
     {
         var board = Guid.CreateVersion7().ToString("N");
         foreach (var text in new[] { "c", "a", "b" })
-            (await forum.Route(HttpMethod.Post, "/boards/notices", new JObject { ["text"] = text, ["where"] = board }, Mara)).Status.Should().Be(201);
+            (await forum.Route(HttpMethod.Post, "/boards/notices", new JsonObject { ["text"] = text, ["where"] = board }, Mara)).Status.Should().Be(201);
 
-        var first = await forum.Call("read_notices", new JObject { ["on"] = board }, Mara);
-        var page = (JObject)first["structuredContent"]!;
-        page["items"]!.Select(notice => notice["text"]!.Value<string>()).Should().Equal("a", "b");
-        var next = page["next"]!.Value<string>()!;
+        var first = await forum.Call("read_notices", new JsonObject { ["on"] = board }, Mara);
+        var page = first["structuredContent"]!.AsObject();
+        page["items"]!.AsArray().Select(notice => notice!["text"]!.GetValue<string>()).Should().Equal("a", "b");
+        var next = page["next"]!.GetValue<string>();
 
-        var tool = (JObject)(await forum.Call("read_notices", new JObject { ["on"] = board, ["after"] = next }, Mara))["structuredContent"]!;
-        var route = JObject.Parse((await forum.Route(HttpMethod.Get, $"/boards/notices?on={board}&after={Uri.EscapeDataString(next)}", null, Mara)).Text);
+        var tool = (await forum.Call("read_notices", new JsonObject { ["on"] = board, ["after"] = next }, Mara))["structuredContent"]!.AsObject();
+        var route = JsonNode.Parse((await forum.Route(HttpMethod.Get, $"/boards/notices?on={board}&after={Uri.EscapeDataString(next)}", null, Mara)).Text)!.AsObject();
         foreach (var last in new[] { tool, route })
         {
-            last["items"]!.Select(notice => notice["text"]!.Value<string>()).Should().Equal("c");
-            last["next"]!.Type.Should().Be(JTokenType.Null, "no notice follows the last page");
+            last["items"]!.AsArray().Select(notice => notice!["text"]!.GetValue<string>()).Should().Equal("c");
+            last["next"].Should().BeNull("no notice follows the last page");
         }
 
-        var refused = await forum.Tool("read_notices", new JObject { ["on"] = board, ["after"] = "not-a-cursor" }, Mara);
+        var refused = await forum.Tool("read_notices", new JsonObject { ["on"] = board, ["after"] = "not-a-cursor" }, Mara);
         refused.Status.Should().Be(400);
         refused.Text.Should().StartWith("after:");
     }
@@ -83,24 +83,24 @@ public sealed class DeclaredOperationsSpec(ForumFixture forum) : IClassFixture<F
     [Fact]
     public async Task A_create_answers_alike_on_both_doors_and_its_hook_reads_the_input()
     {
-        var route = await forum.Route(HttpMethod.Post, "/boards/notices", new JObject { ["text"] = "by route", ["where"] = "lost" }, Mara);
-        var tool = await forum.Tool("post_notice", new JObject { ["text"] = "by tool", ["where"] = "lost" }, Mara);
+        var route = await forum.Route(HttpMethod.Post, "/boards/notices", new JsonObject { ["text"] = "by route", ["where"] = "lost" }, Mara);
+        var tool = await forum.Tool("post_notice", new JsonObject { ["text"] = "by tool", ["where"] = "lost" }, Mara);
 
         // WEB-0088: a create answers 201 at the row's address, on both doors.
         route.Status.Should().Be(201, route.ToString());
         tool.Status.Should().Be(201, tool.ToString());
-        foreach (var written in new[] { JObject.Parse(route.Text), JObject.Parse(tool.Text) })
+        foreach (var written in new[] { JsonNode.Parse(route.Text)!.AsObject(), JsonNode.Parse(tool.Text)!.AsObject() })
         {
-            written["board"]!.Value<string>().Should().Be("lost");
-            written["author"]!.Value<string>().Should().Be(Mara);
+            written["board"]!.GetValue<string>().Should().Be("lost");
+            written["author"]!.GetValue<string>().Should().Be(Mara);
         }
     }
 
     [Fact]
     public async Task A_member_outside_the_write_set_is_refused_on_both_doors()
     {
-        var route = await forum.Route(HttpMethod.Post, "/boards/notices", new JObject { ["text"] = "forged", ["author"] = "sam" }, Mara);
-        var tool = await forum.Tool("post_notice", new JObject { ["text"] = "forged", ["author"] = "sam" }, Mara);
+        var route = await forum.Route(HttpMethod.Post, "/boards/notices", new JsonObject { ["text"] = "forged", ["author"] = "sam" }, Mara);
+        var tool = await forum.Tool("post_notice", new JsonObject { ["text"] = "forged", ["author"] = "sam" }, Mara);
 
         route.Status.Should().Be(400);
         tool.Status.Should().Be(400);
@@ -114,29 +114,29 @@ public sealed class DeclaredOperationsSpec(ForumFixture forum) : IClassFixture<F
     [Fact]
     public async Task A_tool_call_tells_its_hooks_the_operation()
     {
-        var posted = await forum.Tool("post_notice", new JObject { ["text"] = "told by a tool" }, Mara);
+        var posted = await forum.Tool("post_notice", new JsonObject { ["text"] = "told by a tool" }, Mara);
         posted.Status.Should().Be(201, posted.ToString());
-        var made = JObject.Parse(posted.Text);
-        made["told"]!.Value<string>().Should().Be("Upsert");
-        var edited = await forum.Tool("edit_notice", new JObject { ["notice"] = made["id"]!.Value<string>(), ["text"] = "told again" }, Mara);
+        var made = JsonNode.Parse(posted.Text)!.AsObject();
+        made["told"]!.GetValue<string>().Should().Be("Upsert");
+        var edited = await forum.Tool("edit_notice", new JsonObject { ["notice"] = made["id"]!.GetValue<string>(), ["text"] = "told again" }, Mara);
         edited.Status.Should().Be(200, edited.ToString());
-        JObject.Parse(edited.Text)["told"]!.Value<string>().Should().Be("Patch");
+        JsonNode.Parse(edited.Text)!["told"]!.GetValue<string>().Should().Be("Patch");
     }
 
     [Fact]
     public async Task A_change_keeps_what_it_leaves_out_on_both_doors()
     {
-        var posted = JObject.Parse((await forum.Route(HttpMethod.Post, "/boards/notices", new JObject { ["text"] = "first", ["where"] = "kept" }, Mara)).Text);
-        var id = posted["id"]!.Value<string>()!;
+        var posted = JsonNode.Parse((await forum.Route(HttpMethod.Post, "/boards/notices", new JsonObject { ["text"] = "first", ["where"] = "kept" }, Mara)).Text)!.AsObject();
+        var id = posted["id"]!.GetValue<string>();
 
-        var route = await forum.Route(HttpMethod.Patch, $"/boards/notices/{id}", new JObject { ["text"] = "second" }, Mara);
+        var route = await forum.Route(HttpMethod.Patch, $"/boards/notices/{id}", new JsonObject { ["text"] = "second" }, Mara);
         route.Status.Should().Be(200, route.ToString());
-        var tool = await forum.Tool("edit_notice", new JObject { ["notice"] = id, ["text"] = "third" }, Mara);
+        var tool = await forum.Tool("edit_notice", new JsonObject { ["notice"] = id, ["text"] = "third" }, Mara);
         tool.Status.Should().Be(200, tool.ToString());
 
-        var read = JObject.Parse((await forum.Tool("read_notice", new JObject { ["notice"] = id }, Mara)).Text);
-        read["text"]!.Value<string>().Should().Be("third");
-        read["board"]!.Value<string>().Should().Be("kept");
+        var read = JsonNode.Parse((await forum.Tool("read_notice", new JsonObject { ["notice"] = id }, Mara)).Text)!.AsObject();
+        read["text"]!.GetValue<string>().Should().Be("third");
+        read["board"]!.GetValue<string>().Should().Be("kept");
     }
 
     [Fact]
@@ -148,20 +148,20 @@ public sealed class DeclaredOperationsSpec(ForumFixture forum) : IClassFixture<F
 
         // A controller with the whole surface refuses one too, on its routes and on the entity's tools.
         var articles = await forum.Route(HttpMethod.Get, "/data/articles?set=audit", null, Mara);
-        var articleTool = await forum.Tool("article_collection", new JObject { ["set"] = "audit" }, Mara);
+        var articleTool = await forum.Tool("article_collection", new JsonObject { ["set"] = "audit" }, Mara);
         articles.Status.Should().Be(400);
         articleTool.Status.Should().Be(400);
         articleTool.Failed.Should().BeTrue();
         articleTool.Text.Should().Contain("This address serves no partition 'audit'.");
 
         // The partition is read as the tool reads it, whatever its case or its kind of value.
-        foreach (var (arguments, named) in new[] { (new JObject { ["Set"] = "audit" }, "audit"), (new JObject { ["set"] = 2024 }, "2024") })
+        foreach (var (arguments, named) in new[] { (new JsonObject { ["Set"] = "audit" }, "audit"), (new JsonObject { ["set"] = 2024 }, "2024") })
         {
             var refused = await forum.Tool("article_collection", arguments, Mara);
-            refused.Status.Should().Be(400, arguments.ToString());
+            refused.Status.Should().Be(400, arguments.ToJsonString());
             refused.Text.Should().Contain($"This address serves no partition '{named}'.");
         }
     }
 
-    private static IEnumerable<string> Fields(JObject tool) => ((JObject)tool["inputSchema"]!["properties"]!).Properties().Select(field => field.Name);
+    private static IEnumerable<string> Fields(JsonObject tool) => tool["inputSchema"]!["properties"]!.AsObject().Select(field => field.Key);
 }

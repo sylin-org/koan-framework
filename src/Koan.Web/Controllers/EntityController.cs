@@ -4,16 +4,16 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.JsonPatch;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using Koan.Core.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Core.Commands;
@@ -124,14 +124,17 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
     /// the words it does not take (WEB-0090); and a value of the declared input that cannot be one. What it admits of the input is what this
     /// request's hooks read.
     /// </summary>
-    private IActionResult? Admit(JObject? body = null, bool bodyIsWords = false)
+    private IActionResult? Admit(JsonObject? body = null, bool bodyIsWords = false)
     {
         var query = HttpContext.Request.Query;
         // Each place a request can name a partition is judged, since a query reads the one its body names over the one its address names.
         if (query.TryGetValue(KoanWebConstants.Query.Set, out var named) && PartitionsAttribute.Refusal(GetType(), named.ToString()) is { } unserved)
             return this.Refused(unserved);
-        if (bodyIsWords && body?[KoanWebConstants.Query.Set] is JValue { Type: JTokenType.String } inBody
-            && PartitionsAttribute.Refusal(GetType(), inBody.ToString()) is { } unservedInBody)
+        if (bodyIsWords && body is not null
+            && body.TryGetPropertyValue(KoanWebConstants.Query.Set, out var inBodyNode)
+            && inBodyNode is JsonValue inBody
+            && inBody.TryGetValue<string>(out var setName)
+            && PartitionsAttribute.Refusal(GetType(), setName) is { } unservedInBody)
             return this.Refused(unservedInBody);
 
         var operation = Operation;
@@ -149,34 +152,77 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
                 foreach (var word in query.Keys)
                     if (!operation.Takes(word)) return this.Refused(EntityOperation.NotTaken(word));
             if (bodyIsWords && body is not null)
-                foreach (var word in body.Properties())
-                    if (!operation.Takes(word.Name)) return this.Refused(EntityOperation.NotTaken(word.Name));
+                foreach (var word in body)
+                    if (!operation.Takes(word.Key)) return this.Refused(EntityOperation.NotTaken(word.Key));
         }
 
         return operation.Input is null ? null : BindInput(operation, body);
     }
 
     /// <summary>The declared input, each member from the body where it names it and otherwise from the query.</summary>
-    private IActionResult? BindInput(EntityOperation operation, JObject? body)
+    private IActionResult? BindInput(EntityOperation operation, JsonObject? body)
     {
         var query = HttpContext.Request.Query;
-        var serializer = JsonSerializer.Create(HttpContext.RequestServices.GetRequiredService<IOptions<MvcNewtonsoftJsonOptions>>().Value.SerializerSettings);
-        var values = new JObject();
+        var options = HttpContext.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions;
+        var values = new JsonObject();
         foreach (var member in operation.InputMembers)
         {
             var name = EntityOperation.WireName(member);
             var many = member.PropertyType != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(member.PropertyType);
-            var token = body?.GetValue(name, StringComparison.OrdinalIgnoreCase)
-                        ?? (query.TryGetValue(name, out var given)
-                            ? many ? new JArray(given.Select(value => (JToken)new JValue(value))) : new JValue(given.ToString())
-                            : null);
-            if (token is null || token.Type == JTokenType.Null) continue;
-            if (EntityOperation.Unfit(name, token, member.PropertyType, serializer) is { } unfit) return this.Refused(unfit);
-            values[member.Name] = token;
+            JsonNode? token = null;
+            if (TryGetPropertyIgnoreCase(body, name, out var bodyToken))
+            {
+                token = bodyToken;
+            }
+            else if (query.TryGetValue(name, out var given))
+            {
+                if (many)
+                {
+                    var array = new JsonArray();
+                    foreach (var value in given) array.Add(JsonValue.Create(value));
+                    token = array;
+                }
+                else
+                {
+                    try
+                    {
+                        token = SentForm.CoerceScalar(given.ToString(), member.PropertyType, options);
+                    }
+                    catch (Exception error) when (error is JsonException or FormatException or InvalidCastException or ArgumentException or OverflowException or NotSupportedException)
+                    {
+                        return this.Refused(EntityOperation.CannotTake(name));
+                    }
+                }
+            }
+
+            if (token is null || token.GetValueKind() == JsonValueKind.Null) continue;
+            if (EntityOperation.Unfit(name, token, member.PropertyType, options) is { } unfit) return this.Refused(unfit);
+            values[member.Name] = token.DeepClone();
         }
 
-        _input = values.ToObject(operation.Input!, serializer);
+        _input = values.Deserialize(operation.Input!, options);
         return null;
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonObject? obj, string name, out JsonNode? value)
+    {
+        if (obj is null)
+        {
+            value = null;
+            return false;
+        }
+        if (obj.TryGetPropertyValue(name, out value))
+            return true;
+        foreach (var kv in obj)
+        {
+            if (string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = kv.Value;
+                return true;
+            }
+        }
+        value = null;
+        return false;
     }
 
     /// <summary>The members a body names that this write writes, or the refusal of the first it does not write (WEB-0087); an input member is
@@ -196,12 +242,12 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
 
     /// <summary>A declared write's members as it sent them (WEB-0088): a page's form as the object of its fields, each typed as the member
     /// it names, or a value that cannot be its member refused with its field; otherwise the JSON body.</summary>
-    private async Task<(JObject? Words, IActionResult? Refused)> Sent(EntityOperation operation, CancellationToken ct)
+    private async Task<(JsonObject? Words, IActionResult? Refused)> Sent(EntityOperation operation, CancellationToken ct)
     {
         if (!HttpContext.Request.HasFormContentType) return (await SentBody(ct), null);
         var form = await HttpContext.Request.ReadFormAsync(ct);
-        var serializer = JsonSerializer.Create(HttpContext.RequestServices.GetRequiredService<IOptions<MvcNewtonsoftJsonOptions>>().Value.SerializerSettings);
-        var (words, unfit) = SentForm.Words(form, operation, serializer);
+        var options = HttpContext.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions;
+        var (words, unfit) = SentForm.Words(form, operation, options);
         return unfit is null ? (words, null) : (null, this.Refused(unfit));
     }
 
@@ -237,7 +283,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
     }
 
     /// <summary>A declared create's body as it was sent, kept readable by its buffering (WEB-0087).</summary>
-    private async Task<JObject?> SentBody(CancellationToken ct)
+    private async Task<JsonObject?> SentBody(CancellationToken ct)
     {
         var body = HttpContext.Request.Body;
         if (!body.CanSeek) throw new InvalidOperationException("A declared create's body was not kept readable after binding.");
@@ -245,7 +291,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         using var reader = new System.IO.StreamReader(body, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
         var raw = await reader.ReadToEndAsync(ct);
         body.Position = 0;
-        return string.IsNullOrWhiteSpace(raw) ? null : JToken.Parse(raw) as JObject;
+        return string.IsNullOrWhiteSpace(raw) ? null : JsonNode.Parse(raw) as JsonObject;
     }
 
     private IActionResult ResolveShortCircuit(EntityEndpointResult result)
@@ -512,14 +558,23 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         // DEFAULTS — silently dropping the filter and returning unfiltered results (200). A non-object body
         // now 400s, page/size mirror the GET-list path (non-coercible -> ignored; negative page rejected),
         // and coercion no longer throws.
-        JObject jobj;
+        JsonObject jobj;
         try
         {
-            if (JToken.Parse(JsonConvert.SerializeObject(body)) is not JObject parsed)
+            JsonNode? parsed = body switch
+            {
+                JsonNode node => node,
+                JsonElement element => JsonNode.Parse(element.GetRawText()),
+                JsonDocument doc => JsonNode.Parse(doc.RootElement.GetRawText()),
+                string text => JsonNode.Parse(text),
+                null => null,
+                _ => JsonSerializer.SerializeToNode(body, body.GetType(), KoanJson.WireOptions)
+            };
+            if (parsed is not JsonObject obj)
             {
                 return BadRequest(new { error = "Request body must be a JSON object." });
             }
-            jobj = parsed;
+            jobj = obj;
         }
         catch (JsonException)
         {
@@ -537,33 +592,32 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             return BadRequest(new { error = ex.Message, field = ex.Field });
         }
         var context = CreateRequestContext(options, ct);
-        if (jobj.TryGetValue("filter", out var f)) filterJson = f.ToString(Formatting.None);
-        if (jobj.TryGetValue("page", out var pageToken) && TryCoerceQueryInt(pageToken, out var pageValue))
+        if (jobj.TryGetPropertyValue("filter", out var f) && f is not null) filterJson = f.ToJsonString();
+        if (jobj.TryGetPropertyValue("page", out var pageToken) && pageToken is not null && TryCoerceQueryInt(pageToken, out var pageValue))
         {
             if (pageValue < 0) return BadRequest(new { error = "page must be >= 0" });
             options.Page = pageValue;
         }
-        if (jobj.TryGetValue("size", out var sizeToken) && TryCoerceQueryInt(sizeToken, out var sizeValue))
+        if (jobj.TryGetPropertyValue("size", out var sizeToken) && sizeToken is not null && TryCoerceQueryInt(sizeToken, out var sizeValue))
         {
             options.PageSize = sizeValue;
         }
-        if (jobj.TryGetValue("set", out var st) && st.Type == JTokenType.String) set = st.ToString();
+        if (jobj.TryGetPropertyValue("set", out var st) && st is JsonValue stVal && stVal.TryGetValue<string>(out var setStr)) set = setStr;
         // ADR-0093: body sort field. Accepts string array of URL-grammar specs (e.g. ["-createdAt", "+title"]).
         // Body sort overrides any ?sort= query-string value to keep the schema unambiguous.
-        if (jobj.TryGetValue("sort", out var sortNode))
+        if (jobj.TryGetPropertyValue("sort", out var sortNode) && sortNode is not null)
         {
             IEnumerable<string>? rawSpecs = null;
-            if (sortNode.Type == JTokenType.Array)
+            if (sortNode is JsonArray sortArray)
             {
-                rawSpecs = sortNode.Children<JToken>()
-                    .Where(t => t.Type == JTokenType.String)
-                    .Select(t => t.Value<string>()!)
-                    .Where(s => !string.IsNullOrWhiteSpace(s));
+                rawSpecs = sortArray
+                    .OfType<JsonValue>()
+                    .Select(v => v.TryGetValue<string>(out var s) ? s : null)
+                    .Where(s => !string.IsNullOrWhiteSpace(s))!;
             }
-            else if (sortNode.Type == JTokenType.String)
+            else if (sortNode is JsonValue sortValue && sortValue.TryGetValue<string>(out var raw) && !string.IsNullOrWhiteSpace(raw))
             {
-                var raw = sortNode.Value<string>();
-                if (!string.IsNullOrWhiteSpace(raw)) rawSpecs = new[] { raw };
+                rawSpecs = new[] { raw };
             }
 
             if (rawSpecs is not null)
@@ -584,10 +638,9 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
                 }
             }
         }
-        if (jobj.TryGetValue("", out var opt) && opt.Type == JTokenType.Object)
+        if (jobj.TryGetPropertyValue("", out var opt) && opt is JsonObject o)
         {
-            var o = (JObject)opt;
-            if (o.TryGetValue("ignoreCase", out var ic) && ic.Type == JTokenType.Boolean && (bool)ic) ignoreCase = true;
+            if (o.TryGetPropertyValue("ignoreCase", out var ic) && ic is JsonValue icVal && icVal.TryGetValue<bool>(out var icBool) && icBool) ignoreCase = true;
         }
 
         var request = new EntityQueryRequest
@@ -613,22 +666,19 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
 
     // Coerce a JSON token to an int for paging without throwing (GET-parity: non-coercible -> ignored,
     // out-of-range integers treated as absent rather than overflowing).
-    private static bool TryCoerceQueryInt(JToken token, out int value)
+    private static bool TryCoerceQueryInt(JsonNode token, out int value)
     {
         value = 0;
-        switch (token.Type)
+        if (token is not JsonValue jv) return false;
+        switch (jv.GetValueKind())
         {
-            case JTokenType.Integer:
-                var l = token.Value<long>();
-                if (l < int.MinValue || l > int.MaxValue) return false;
+            case JsonValueKind.Number:
+                if (!jv.TryGetValue<long>(out var l) || l < int.MinValue || l > int.MaxValue) return false;
                 value = (int)l;
                 return true;
-            case JTokenType.String:
-                return int.TryParse(
-                    token.Value<string>(),
-                    System.Globalization.NumberStyles.Integer,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out value);
+            case JsonValueKind.String:
+                return jv.TryGetValue<string>(out var s)
+                       && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
             default:
                 return false;
         }
@@ -680,14 +730,14 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         if (model is null) return BadRequest(new { error = "Request body is required" });
         // WEB-0087: a declared create only creates, writes what it declares, and takes its input from the same body.
         var operation = Operation;
-        JObject? body = null;
+        JsonObject? body = null;
         IReadOnlyCollection<string>? writes = null;
         if (operation.Declared && (operation.Writes is not null || operation.Input is not null || HttpContext.Request.HasFormContentType))
         {
             var (sent, unfit) = await Sent(operation, ct);
             if (unfit is not null) return unfit;
             body = sent;
-            var written = Written(operation, body?.Properties().Select(member => member.Name) ?? []);
+            var written = Written(operation, body?.Select(member => member.Key) ?? []);
             if (written.Refused is { } stranger) return stranger;
             writes = written.Writes;
         }
@@ -715,26 +765,38 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         if (string.IsNullOrWhiteSpace(raw))
             return BadRequest(new { error = "Request body is required" });
 
-        Newtonsoft.Json.Linq.JObject body;
+        JsonObject body;
         try
         {
-            body = Newtonsoft.Json.Linq.JObject.Parse(raw);
+            if (JsonNode.Parse(raw) is not JsonObject parsed)
+                return BadRequest(new { error = "Invalid PUT body: Request body must be a JSON object." });
+            body = parsed;
         }
         catch (Exception ex)
         {
             return BadRequest(new { error = $"Invalid PUT body: {ex.Message}" });
         }
 
+        var jsonOptions = HttpContext.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions;
+
         // Defense-in-depth, mirroring PATCH: a body that states an id must agree with the route.
-        if (body["id"] is not null)
+        if (body.TryGetPropertyValue("id", out var idNode) && idNode is not null)
         {
-            var bodyId = body["id"]!.ToObject<TKey>();
+            TKey? bodyId;
+            try
+            {
+                bodyId = idNode.Deserialize<TKey>(jsonOptions);
+            }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException)
+            {
+                return BadRequest(new { error = $"Invalid PUT body: {ex.Message}" });
+            }
             if (bodyId is not null && !EqualityComparer<TKey>.Default.Equals(bodyId, id))
             {
                 return Conflict(new { code = Infrastructure.KoanWebConstants.Codes.Put.IdMismatch, message = "Route id does not match body id.", routeId = id, bodyId });
             }
         }
-        body["id"] = JValue.FromObject(id);
+        body["id"] = JsonSerializer.SerializeToNode(id, jsonOptions);
 
         TEntity? model;
         try
@@ -742,8 +804,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             var effective = ContextBuilder.Build(new QueryOptions(), ct, HttpContext);
             var fields = await FieldAccess.Prepare(typeof(TEntity), effective.Services, effective.User, ct);
             fields.DemandReplacement();
-            var settings = HttpContext.RequestServices.GetRequiredService<IOptions<MvcNewtonsoftJsonOptions>>().Value.SerializerSettings;
-            model = body.ToObject<TEntity>(JsonSerializer.Create(fields.CreateSerializerSettings(settings)));
+            model = body.Deserialize<TEntity>(fields.CreateSerializerOptions(jsonOptions));
         }
         catch (UnauthorizedAccessException error)
         {
@@ -805,7 +866,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
     public virtual async Task<IActionResult> Delete([FromRoute] TKey id, CancellationToken ct)
     {
         // WEB-0088: a declared delete sent as a form takes its input from the form's fields, as one sent as a tool takes it from the query.
-        JObject? words = null;
+        JsonObject? words = null;
         if (Operation.Declared && HttpContext.Request.HasFormContentType)
         {
             var (sent, unfit) = await Sent(Operation, ct);
@@ -908,7 +969,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             // WEB-0088: a page's form is the partial JSON object of the members it names, admitted and written as that object would be.
             var (sent, unfit) = await Sent(Operation, ct);
             if (unfit is not null) return unfit;
-            raw = sent!.ToString(Formatting.None);
+            raw = sent!.ToJsonString();
             mediaType = Infrastructure.KoanWebConstants.ContentTypes.ApplicationJson;
         }
         else
@@ -926,51 +987,50 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             mediaType = contentType.Split(';', 2)[0].Trim();
         }
 
-        object patch;
+        object? patch;
         var kind = EntityPatchKind.PartialJson;
         var operation = Operation;
-        JObject? words = null;
+        JsonObject? words = null;
         IReadOnlyCollection<string>? writes = null;
-        JToken? payloadId = null;
+        JsonNode? payloadId = null;
+        var jsonOptions = HttpContext.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions;
         try
         {
             if (string.Equals(mediaType, Infrastructure.KoanWebConstants.ContentTypes.ApplicationJsonPatch, StringComparison.OrdinalIgnoreCase))
             {
-                var doc = string.IsNullOrWhiteSpace(raw)
-                    ? new JsonPatchDocument<TEntity>()
-                    : JsonConvert.DeserializeObject<JsonPatchDocument<TEntity>>(raw)
-                        ?? new JsonPatchDocument<TEntity>();
+                var ops = PatchNormalizer.ParseJsonPatch(raw);
                 // WEB-0087: each operation writes the member its path, and a move's source, begin with.
-                var written = Written(operation, doc.Operations
-                    .SelectMany(change => new[] { change.path, string.Equals(change.op, "move", StringComparison.OrdinalIgnoreCase) ? change.from : null })
-                    .Where(path => !string.IsNullOrEmpty(path)).Select(path => path!.TrimStart('/').Split('/')[0]));
+                var written = Written(operation, ops
+                    .SelectMany(change => new[] { change.Path, string.Equals(change.Op, "move", StringComparison.OrdinalIgnoreCase) ? change.From : null })
+                    .Where(path => !string.IsNullOrEmpty(path))
+                    .Select(path => path!.TrimStart('/').Split('/')[0]));
                 if (written.Refused is { } stranger) return stranger;
-                patch = doc;
+                patch = ops;
                 kind = EntityPatchKind.JsonPatch6902;
             }
             else
             {
-                var token = string.IsNullOrWhiteSpace(raw) ? JValue.CreateNull() : JToken.Parse(raw);
+                var token = string.IsNullOrWhiteSpace(raw) ? null : JsonNode.Parse(raw);
                 // WEB-0088: a declared change refuses a body that cannot bind as its create does, naming the field it could not take.
-                if (operation.Declared && operation.Unfit(token, JsonSerializer.Create(HttpContext.RequestServices
-                        .GetRequiredService<IOptions<MvcNewtonsoftJsonOptions>>().Value.SerializerSettings)) is { } unfit)
+                if (operation.Declared && operation.Unfit(token, jsonOptions) is { } unfit)
                     return this.Refused(unfit);
-                payloadId = token["id"];
+                if (token is JsonObject tokenObj)
+                    tokenObj.TryGetPropertyValue("id", out payloadId);
                 if (operation.Writes is not null || operation.Input is not null)
                 {
                     // WEB-0087: the body names what it writes, and the declared input travels in it beside those members.
-                    if (token is not JObject members) return this.Refused(EntityOperation.NotOneObject);
-                    var written = Written(operation, members.Properties().Select(member => member.Name));
+                    if (token is not JsonObject members) return this.Refused(EntityOperation.NotOneObject);
+                    var written = Written(operation, members.Select(member => member.Key));
                     if (written.Refused is { } stranger) return stranger;
                     writes = written.Writes;
                     words = members;
-                    var kept = (JObject)members.DeepClone();
-                    foreach (var input in members.Properties().Where(member => operation.InputMembers.Any(item => EntityOperation.Named(item, member.Name))))
-                        kept.Remove(input.Name);
+                    var kept = (JsonObject)members.DeepClone();
+                    foreach (var input in members.Where(member => operation.InputMembers.Any(item => EntityOperation.Named(item, member.Key))).ToArray())
+                        kept.Remove(input.Key);
                     token = kept;
                 }
 
-                patch = token!;
+                patch = token;
                 if (string.Equals(mediaType, Infrastructure.KoanWebConstants.ContentTypes.ApplicationMergePatch, StringComparison.OrdinalIgnoreCase))
                     kind = EntityPatchKind.MergePatch7386;
             }
@@ -989,10 +1049,10 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         if (!found) return NotFound();
 
         // Defense-in-depth: an id inside the payload must agree with the row the route names.
-        if (payloadId is not null && payloadId.Type != JTokenType.Null)
+        if (payloadId is not null && payloadId.GetValueKind() != JsonValueKind.Null)
         {
             TKey? stated;
-            try { stated = payloadId.ToObject<TKey>(); }
+            try { stated = payloadId.Deserialize<TKey>(jsonOptions); }
             catch (Exception ex) { return BadRequest(new { error = $"Invalid PATCH body for content type '{mediaType}': {ex.Message}" }); }
             if (stated is not null && !Equals(stated, key))
                 return BadRequest(new { code = Infrastructure.KoanWebConstants.Codes.Patch.IdMismatch, message = "Route id does not match payload id." });
@@ -1004,7 +1064,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         return await PatchNormalized(key, patch, kind, ct, writes);
     }
 
-    private async Task<IActionResult> PatchNormalized(TKey id, object patch, EntityPatchKind kind, CancellationToken ct,
+    private async Task<IActionResult> PatchNormalized(TKey id, object? patch, EntityPatchKind kind, CancellationToken ct,
         IReadOnlyCollection<string>? writes)
     {
         var options = BuildOptions();
@@ -1031,19 +1091,19 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         return Answered(result, created: false);
     }
 
-    private Koan.Data.Abstractions.Instructions.PatchPayload<TKey> NormalizeFromJsonPatch(TKey id, JsonPatchDocument<TEntity> doc)
+    private Koan.Data.Abstractions.Instructions.PatchPayload<TKey> NormalizeFromJsonPatch(TKey id, IReadOnlyList<PatchOp> ops)
     {
         // Delegate to static normalizer for pure patch transformation
-        return PatchNormalizer.NormalizeJsonPatch<TEntity, TKey>(id, doc, BuildPatchOptions());
+        return PatchNormalizer.NormalizeJsonPatch(id, ops, BuildPatchOptions());
     }
 
-    private Koan.Data.Abstractions.Instructions.PatchPayload<TKey> NormalizeFromMergePatch(TKey id, Newtonsoft.Json.Linq.JToken body)
+    private Koan.Data.Abstractions.Instructions.PatchPayload<TKey> NormalizeFromMergePatch(TKey id, JsonNode? body)
     {
         // Delegate to static normalizer for merge patch semantics
         return PatchNormalizer.NormalizeMergePatch(id, body, BuildPatchOptions());
     }
 
-    private Koan.Data.Abstractions.Instructions.PatchPayload<TKey> NormalizeFromPartialJson(TKey id, Newtonsoft.Json.Linq.JToken body)
+    private Koan.Data.Abstractions.Instructions.PatchPayload<TKey> NormalizeFromPartialJson(TKey id, JsonNode? body)
     {
         // Delegate to static normalizer for partial JSON semantics
         return PatchNormalizer.NormalizePartialJson(id, body, BuildPatchOptions());

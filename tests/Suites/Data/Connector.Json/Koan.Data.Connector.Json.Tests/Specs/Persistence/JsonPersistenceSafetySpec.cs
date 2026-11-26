@@ -1,9 +1,10 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Json.Tests.Specs.Persistence;
 
@@ -57,7 +58,7 @@ public sealed class JsonPersistenceSafetySpec
                 candidate.ThrowOnSerialize = true;
 
                 await FluentActions.Invoking(() => candidate.Save())
-                    .Should().ThrowAsync<JsonSerializationException>();
+                    .Should().ThrowAsync<JsonException>();
 
                 (await FailureProbe.Get("one"))!.Value.Should().Be("stable");
             }
@@ -121,9 +122,9 @@ public sealed class JsonPersistenceSafetySpec
             }
 
             var path = Directory.EnumerateFiles(root, "*.json").Should().ContainSingle().Subject;
-            var array = JArray.Parse(await File.ReadAllTextAsync(path));
+            var array = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsArray();
             array.Add(array[0]!.DeepClone());
-            await File.WriteAllTextAsync(path, array.ToString(Formatting.None));
+            await File.WriteAllTextAsync(path, array.ToJsonString());
 
             await using var reader = await Boot(root);
             AppHost.Current = reader.Services;
@@ -202,7 +203,7 @@ public sealed class JsonPersistenceSafetySpec
 
         public string Value
         {
-            get => ThrowOnSerialize ? throw new JsonSerializationException("serialization rejected") : _value;
+            get => ThrowOnSerialize ? throw new JsonException("serialization rejected") : _value;
             set => _value = value;
         }
     }

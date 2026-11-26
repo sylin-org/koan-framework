@@ -32,11 +32,13 @@ source: src/Koan.Core/
   retain the same gate. Semaphore waits, actions and releases run outside that lock. Timeout covers
   acquisition only; cancellation is cooperative inside the action. This does not share action
   results, provide a distributed lease, or fence cache invalidation against an in-flight factory.
-- `Koan.Core.Json.KoanJsonContractResolver`: editor-hidden common Json.NET array construction for
-  concrete additive collections. Existing native constructors, IList and ICollection contracts take
-  precedence. The fallback uses only public parameterless construction and exact `Add(T)`; seeded
-  constructor values require public `Clear()` or fail. Data and Web inherit this logic while retaining
-  their own persistence and operation policy. It does not change global JsonConvert defaults.
+- `Koan.Core.Json.KoanJson`, `JsonDefaults`, `KoanEnumJsonConverterFactory`, and `KoanJsonModifiers`:
+  canonical `System.Text.Json` wire and admission options, enum string encoding (honoring
+  `[JsonStringEnumMemberName]`, `[EnumMember]`, and `[Flags]`), `ShouldSerialize<PropName>()`
+  predicate composition, and additive collection construction for concrete `IEnumerable<T>` types
+  with public parameterless constructor + `Add(T)` (requiring public `Clear()` if constructor-seeded).
+  Data and Web compose their own persistence/admission policies onto these modifiers without changing
+  global `JsonSerializerOptions.Default`.
 - `KoanContext`: one exact-type-keyed immutable context snapshot for the current logical execution
   flow. `Push<T>` and `Suppress<T>` restore the prior snapshot when their scopes are disposed.
 - `IKoanContextCarrier`: a module-owned serializer/restorer for one opaque, versioned context axis.

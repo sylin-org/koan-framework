@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Couchbase;
 using Couchbase.Core.IO.Authentication.Authenticators;
+using Couchbase.Core.IO.Serializers;
 using Koan.Core;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
@@ -46,7 +48,11 @@ internal sealed class CouchbaseDiscoveryAdapter(
     {
         var username = Value(context.Parameters, "username") ?? "Administrator";
         var password = Value(context.Parameters, "password") ?? "password";
-        var options = new ClusterOptions { ConnectionString = Normalize(serviceUrl) };
+        var options = new ClusterOptions
+        {
+            ConnectionString = Normalize(serviceUrl),
+            Serializer = SystemTextJsonSerializer.Create(new JsonSerializerOptions())
+        };
         options.WithAuthenticator(new PasswordAuthenticator(username, password));
         using var cluster = await Cluster.ConnectAsync(options).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();

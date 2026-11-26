@@ -46,7 +46,7 @@ public sealed class NpgsqlDocumentComparisonSpec
     [Fact]
     public void Guid_and_datetime_text_match_what_the_serializer_writes()
     {
-        RelationalDocumentText.Comparand(Customer).Should().Be(Newtonsoft.Json.JsonConvert.SerializeObject(Customer).Trim('"'));
+        RelationalDocumentText.Comparand(Customer).Should().Be(System.Text.Json.JsonSerializer.Serialize(Customer).Trim('"'));
         RelationalDocumentText.Comparand(new DateTime(2026, 3, 1, 9, 30, 0, DateTimeKind.Local))
             .Should().Be("2026-03-01T09:30:00.0000000", "the oracle compares ticks and ignores Kind");
     }

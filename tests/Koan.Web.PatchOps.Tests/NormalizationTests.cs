@@ -1,7 +1,7 @@
-﻿using AwesomeAssertions;
+﻿using System.Text.Json;
+using System.Text.Json.Nodes;
+using AwesomeAssertions;
 using Koan.Data.Abstractions.Instructions;
-using Microsoft.AspNetCore.JsonPatch;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.PatchOps.Tests;
@@ -17,43 +17,46 @@ public class NormalizationTests
     }
 
     // Local normalizer replicating controller semantics without reflection
-    private static PatchPayload<string> NormalizeFromJsonPatch(string id, JsonPatchDocument<DummyEntity> doc)
+    private static PatchPayload<string> NormalizeFromJsonPatch(string id, JsonArray doc)
     {
-        var ops = doc.Operations.Select(o => new PatchOp(
-            o.op,
-            o.path,
-            o.from,
-            o.value is null ? null : JToken.FromObject(o.value)
-        )).ToList();
+        var ops = doc.Select(node =>
+        {
+            var obj = node!.AsObject();
+            return new PatchOp(
+                obj["op"]!.GetValue<string>(),
+                obj["path"]!.GetValue<string>(),
+                obj["from"]?.GetValue<string>(),
+                obj["value"]?.DeepClone());
+        }).ToList();
         return new PatchPayload<string>(id, null, null, "json-patch", ops, new PatchOptions());
     }
 
-    private static PatchPayload<string> NormalizeFromMergePatch(string id, JToken body)
+    private static PatchPayload<string> NormalizeFromMergePatch(string id, JsonNode body)
         => NormalizeObjectToOps(id, body, kindHint: "merge-patch", mergeSemantics: true);
 
-    private static PatchPayload<string> NormalizeFromPartialJson(string id, JToken body)
+    private static PatchPayload<string> NormalizeFromPartialJson(string id, JsonNode body)
         => NormalizeObjectToOps(id, body, kindHint: "partial-json", mergeSemantics: false);
 
-    private static PatchPayload<string> NormalizeObjectToOps(string id, JToken body, string kindHint, bool mergeSemantics)
+    private static PatchPayload<string> NormalizeObjectToOps(string id, JsonNode? body, string kindHint, bool mergeSemantics)
     {
         var ops = new List<PatchOp>();
-        void Walk(JToken token, string basePath)
+        void Walk(JsonNode? token, string basePath)
         {
-            if (token is JObject obj)
+            if (token is JsonObject obj)
             {
-                foreach (var p in obj.Properties())
+                foreach (var p in obj)
                 {
-                    var path = basePath + "/" + p.Name;
-                    if (p.Value.Type == JTokenType.Object)
+                    var path = basePath + "/" + p.Key;
+                    if (p.Value is JsonObject)
                     {
                         Walk(p.Value, path);
                     }
-                    else if (p.Value.Type == JTokenType.Null)
+                    else if (p.Value is null)
                     {
                         if (mergeSemantics)
                             ops.Add(new PatchOp("remove", path, null, null));
                         else
-                            ops.Add(new PatchOp("replace", path, null, JValue.CreateNull()));
+                            ops.Add(new PatchOp("replace", path, null, null));
                     }
                     else
                     {
@@ -64,7 +67,7 @@ public class NormalizationTests
             else
             {
                 // primitives/arrays at root -> replace entire document path
-                ops.Add(new PatchOp("replace", basePath, null, token.DeepClone()));
+                ops.Add(new PatchOp("replace", basePath, null, token?.DeepClone()));
             }
         }
 
@@ -77,10 +80,12 @@ public class NormalizationTests
     [Fact]
     public void JsonPatch_Normalizes_OneToOne()
     {
-        var resolver = new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver();
-        var doc = new JsonPatchDocument<DummyEntity>(new List<Microsoft.AspNetCore.JsonPatch.Operations.Operation<DummyEntity>>(), resolver);
-        doc.Replace(e => e.Name!, "Leo");
-        doc.Remove(e => e.Bio!);
+        var doc = JsonNode.Parse("""
+        [
+            { "op": "replace", "path": "/name", "value": "Leo" },
+            { "op": "remove", "path": "/bio" }
+        ]
+        """)!.AsArray();
         var payload = NormalizeFromJsonPatch("x", doc);
         payload.Ops.Should().HaveCount(2);
         payload.Ops[0].Op.Should().Be("replace");
@@ -92,14 +97,14 @@ public class NormalizationTests
     [Fact]
     public void MergePatch_Normalizes_RemoveAndReplace()
     {
-        var body = JObject.Parse("{ \"name\": \"Leo\", \"bio\": null }");
+        var body = JsonNode.Parse("{ \"name\": \"Leo\", \"bio\": null }")!.AsObject();
         var payload = NormalizeFromMergePatch("x", body);
         payload.Ops.Should().HaveCount(2);
         payload.Ops[0].Op.Should().Be("replace");
         payload.Ops[0].Path.Should().Be("/name");
         payload.Ops[0].Value.Should().NotBeNull();
-        payload.Ops[0].Value!.Type.Should().Be(JTokenType.String);
-        payload.Ops[0].Value!.Value<string>().Should().Be("Leo");
+        payload.Ops[0].Value!.GetValueKind().Should().Be(JsonValueKind.String);
+        payload.Ops[0].Value!.GetValue<string>().Should().Be("Leo");
         payload.Ops[1].Op.Should().Be("remove");
         payload.Ops[1].Path.Should().Be("/bio");
         payload.Ops[1].Value.Should().BeNull();
@@ -108,7 +113,7 @@ public class NormalizationTests
     [Fact]
     public void PartialJson_Normalizes_ReplaceAndNullReplace()
     {
-        var body = JObject.Parse("{ \"name\": \"Leo\", \"bio\": null }");
+        var body = JsonNode.Parse("{ \"name\": \"Leo\", \"bio\": null }")!.AsObject();
         var payload = NormalizeFromPartialJson("x", body);
         payload.Ops.Should().HaveCount(2);
         payload.Ops[0].Op.Should().Be("replace");

@@ -1,7 +1,7 @@
 using System;
+using System.Text.Json;
 using Koan.Cache.Adapter.Redis.Stores;
 using Koan.Core.Json;
-using Newtonsoft.Json;
 using StackExchange.Redis;
 
 namespace Koan.Cache.Adapter.Redis.Serialization;
@@ -11,7 +11,7 @@ internal static class RedisCacheJsonConverter
     public static RedisValue SerializeEnvelope(RedisCacheEnvelope envelope)
     {
         ArgumentNullException.ThrowIfNull(envelope);
-        return JsonConvert.SerializeObject(envelope, JsonDefaults.Settings);
+        return JsonSerializer.Serialize(envelope, JsonDefaults.Options);
     }
 
     public static RedisCacheEnvelope DeserializeEnvelope(RedisValue value)
@@ -23,7 +23,7 @@ internal static class RedisCacheJsonConverter
         if (string.IsNullOrWhiteSpace(json))
             throw new InvalidOperationException("Redis cache entry payload was empty.");
 
-        var envelope = JsonConvert.DeserializeObject<RedisCacheEnvelope>(json, JsonDefaults.Settings);
+        var envelope = JsonSerializer.Deserialize<RedisCacheEnvelope>(json, JsonDefaults.Options);
         return envelope ?? throw new InvalidOperationException("Unable to deserialize Redis cache envelope.");
     }
 }

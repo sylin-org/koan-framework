@@ -1,16 +1,18 @@
 using System.Collections;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
+using Koan.Mcp.Execution;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json.Serialization;
 
 namespace Koan.Mcp.CustomTools;
 
 /// <summary>
 /// What a route tool answers when it succeeds, as its <c>outputSchema</c>: the type the action declares for a success — ASP.NET's own
 /// <c>[ProducesResponseType]</c> with a 2xx status, or the <c>T</c> it returns as <c>ActionResult&lt;T&gt;</c> or plainly — described
-/// as the application's JSON writes it, through its own contract resolver, so a member the JSON leaves out is left out and each
+/// as the application's JSON writes it, through its own <see cref="JsonSerializerOptions"/>, so a member the JSON leaves out is left out and each
 /// member carries its wire name. Only an object is a schema: the specification's clients refuse any other, so an action that
 /// answers a list or declares nothing has none. The schema says what a member holds and never that one must be there, so an
 /// answer that leaves one out, as the JSON leaves out a null, still conforms; a type met twice is described once, under
@@ -18,7 +20,7 @@ namespace Koan.Mcp.CustomTools;
 /// </summary>
 internal static class AnswerSchema
 {
-    public static JObject? Of(ControllerActionDescriptor action, IContractResolver resolver)
+    public static JsonObject? Of(ControllerActionDescriptor action, JsonSerializerOptions options)
     {
         var declared = action.MethodInfo.GetCustomAttributes(inherit: true).OfType<ProducesResponseTypeAttribute>()
             .Where(produced => produced.StatusCode is >= StatusCodes.Status200OK and < StatusCodes.Status300MultipleChoices && produced.Type is { } type && type != typeof(void))
@@ -26,9 +28,13 @@ internal static class AnswerSchema
             .FirstOrDefault() ?? Returned(action.MethodInfo.ReturnType);
         if (declared is null) return null;
 
-        var builder = new Builder(resolver);
+        var effectiveOptions = options.TypeInfoResolver is not null
+            ? options
+            : new JsonSerializerOptions(options) { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+
+        var builder = new Builder(effectiveOptions);
         var schema = builder.Describe(declared, root: true);
-        if (schema["type"]?.Value<string>() != "object") return null;
+        if (McpJson.AsString(schema["type"]) != "object") return null;
         if (builder.Definitions.Count > 0) schema["$defs"] = builder.Definitions;
         return schema;
     }
@@ -46,54 +52,58 @@ internal static class AnswerSchema
         return type;
     }
 
-    private sealed class Builder(IContractResolver resolver)
+    private sealed class Builder(JsonSerializerOptions options)
     {
-        public JObject Definitions { get; } = new();
+        public JsonObject Definitions { get; } = new();
 
         private readonly Dictionary<Type, string> _named = new();
 
-        public JObject Describe(Type type, bool root = false)
+        public JsonObject Describe(Type type, bool root = false)
         {
             var plain = Nullable.GetUnderlyingType(type) ?? type;
             if (plain == typeof(string) || plain == typeof(char) || plain == typeof(Guid) || plain == typeof(DateTime) || plain == typeof(DateTimeOffset)
                 || plain == typeof(DateOnly) || plain == typeof(TimeOnly) || plain == typeof(TimeSpan) || plain == typeof(Uri) || plain.IsEnum)
-                return new JObject { ["type"] = "string" };
-            if (plain == typeof(bool)) return new JObject { ["type"] = "boolean" };
+                return new JsonObject { ["type"] = "string" };
+            if (plain == typeof(bool)) return new JsonObject { ["type"] = "boolean" };
             if (plain == typeof(int) || plain == typeof(long) || plain == typeof(short) || plain == typeof(byte) || plain == typeof(uint) || plain == typeof(ulong))
-                return new JObject { ["type"] = "integer" };
-            if (plain == typeof(float) || plain == typeof(double) || plain == typeof(decimal)) return new JObject { ["type"] = "number" };
+                return new JsonObject { ["type"] = "integer" };
+            if (plain == typeof(float) || plain == typeof(double) || plain == typeof(decimal)) return new JsonObject { ["type"] = "number" };
             if (plain == typeof(object) || plain.IsInterface && !typeof(IEnumerable).IsAssignableFrom(plain) || plain.IsAbstract && !typeof(IEnumerable).IsAssignableFrom(plain)
-                || typeof(JToken).IsAssignableFrom(plain))
-                return new JObject();
+                || typeof(JsonNode).IsAssignableFrom(plain) || plain == typeof(JsonDocument) || plain == typeof(JsonElement))
+                return new JsonObject();
 
-            switch (resolver.ResolveContract(plain))
+            var typeInfo = options.GetTypeInfo(plain);
+            switch (typeInfo.Kind)
             {
-                case JsonDictionaryContract dictionary:
-                    return new JObject { ["type"] = "object", ["additionalProperties"] = Describe(dictionary.DictionaryValueType ?? typeof(object)) };
-                case JsonArrayContract array:
-                    return new JObject { ["type"] = "array", ["items"] = Describe(array.CollectionItemType ?? typeof(object)) };
-                case JsonObjectContract shape:
-                    if (root) return Shape(shape);
+                case JsonTypeInfoKind.Dictionary:
+                    return new JsonObject { ["type"] = "object", ["additionalProperties"] = Describe(typeInfo.ElementType ?? typeof(object)) };
+                case JsonTypeInfoKind.Enumerable:
+                    return new JsonObject { ["type"] = "array", ["items"] = Describe(typeInfo.ElementType ?? typeof(object)) };
+                case JsonTypeInfoKind.Object:
+                    if (root) return Shape(typeInfo);
                     if (!_named.TryGetValue(plain, out var name))
                     {
                         name = Name(plain);
                         _named[plain] = name;
-                        Definitions[name] = new JObject();
-                        Definitions[name] = Shape(shape);
+                        Definitions[name] = new JsonObject();
+                        Definitions[name] = Shape(typeInfo);
                     }
 
-                    return new JObject { ["$ref"] = "#/$defs/" + name };
+                    return new JsonObject { ["$ref"] = "#/$defs/" + name };
                 default:
-                    return new JObject();
+                    return new JsonObject();
             }
         }
 
-        private JObject Shape(JsonObjectContract shape)
+        private JsonObject Shape(JsonTypeInfo shape)
         {
-            var properties = new JObject();
-            foreach (var property in shape.Properties.Where(property => !property.Ignored && property.Readable && property.PropertyName is { Length: > 0 }))
-                properties[property.PropertyName!] = Describe(property.PropertyType ?? typeof(object));
-            return new JObject { ["type"] = "object", ["properties"] = properties };
+            var properties = new JsonObject();
+            foreach (var property in shape.Properties)
+            {
+                if (property.Get is null || property.IsExtensionData || string.IsNullOrEmpty(property.Name)) continue;
+                properties[property.Name] = Describe(property.PropertyType);
+            }
+            return new JsonObject { ["type"] = "object", ["properties"] = properties };
         }
 
         /// <summary>A definition's name: the type's own, its declaring types before it, and a number where two types share it.</summary>

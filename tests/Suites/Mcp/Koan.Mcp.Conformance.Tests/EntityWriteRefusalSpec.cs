@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Commands;
@@ -7,7 +8,6 @@ using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -55,25 +55,25 @@ public sealed class EntityWriteRefusalSpec(PledgeFixture fx) : IClassFixture<Ple
     [Fact]
     public async Task A_refusal_on_a_field_is_a_failed_call_carrying_its_problem()
     {
-        var call = await fx.CallToolAsync(Upsert, new JObject { ["model"] = new JObject { ["title"] = "nul" } });
+        var call = await fx.CallToolAsync(Upsert, new JsonObject { ["model"] = new JsonObject { ["title"] = "nul" } });
 
-        McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToString());
-        call["_meta"]!["status"]!.Value<int>().Should().Be(400);
+        McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
+        call["_meta"]!["status"]!.GetValue<int>().Should().Be(400);
         var problem = call["_meta"]!["problem"]!;
-        problem["kind"]!.Value<string>().Should().Be("invalid");
-        problem["word"]!.Value<string>().Should().Be("invalid");
-        problem["errors"]!["title"]![0]!.Value<string>().Should().Be("A title cannot be that.");
+        problem["kind"]!.GetValue<string>().Should().Be("invalid");
+        problem["word"]!.GetValue<string>().Should().Be("invalid");
+        problem["errors"]!["title"]![0]!.GetValue<string>().Should().Be("A title cannot be that.");
         McpHarnessFixtureBase.ContentText(call).Should().Contain("title: A title cannot be that.");
     }
 
     [Fact]
     public async Task A_refusal_with_its_own_word_keeps_its_status_and_word()
     {
-        var call = await fx.CallToolAsync(Upsert, new JObject { ["model"] = new JObject { ["title"] = "late" } });
+        var call = await fx.CallToolAsync(Upsert, new JsonObject { ["model"] = new JsonObject { ["title"] = "late" } });
 
-        McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToString());
-        call["_meta"]!["status"]!.Value<int>().Should().Be(409);
-        call["_meta"]!["problem"]!["word"]!.Value<string>().Should().Be("too-late");
-        call["_meta"]!["problem"]!["detail"]!.Value<string>().Should().Be("This pledge came too late.");
+        McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
+        call["_meta"]!["status"]!.GetValue<int>().Should().Be(409);
+        call["_meta"]!["problem"]!["word"]!.GetValue<string>().Should().Be("too-late");
+        call["_meta"]!["problem"]!["detail"]!.GetValue<string>().Should().Be("This pledge came too late.");
     }
 }

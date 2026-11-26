@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
-using Newtonsoft.Json;
 
 namespace Koan.Web.Sse;
 
@@ -9,10 +10,18 @@ namespace Koan.Web.Sse;
 /// </summary>
 public static class Sse
 {
-    private static readonly JsonSerializerSettings DefaultSerializer = new()
+    private static readonly JsonSerializerOptions DefaultSerializer = CreateDefaultSerializer();
+
+    private static JsonSerializerOptions CreateDefaultSerializer()
     {
-        NullValueHandling = NullValueHandling.Ignore
-    };
+        var options = new JsonSerializerOptions
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            WriteIndented = false
+        };
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
 
     /// <summary>
     /// Streams typed values as compact JSON frames, text values without quoting, and explicit
@@ -24,7 +33,7 @@ public static class Sse
     public static SseResult Stream<T>(
         IAsyncEnumerable<T> source,
         string? eventName = null,
-        JsonSerializerSettings? serializer = null,
+        JsonSerializerOptions? serializer = null,
         TimeSpan? heartbeat = null,
         TimeSpan? lifetime = null)
     {
@@ -53,7 +62,7 @@ public static class Sse
     private static async IAsyncEnumerable<SseEnvelope> Project<T>(
         IAsyncEnumerable<T> source,
         string? eventName,
-        JsonSerializerSettings serializer,
+        JsonSerializerOptions serializer,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
@@ -74,7 +83,7 @@ public static class Sse
                 continue;
             }
 
-            var payload = JsonConvert.SerializeObject(item, Newtonsoft.Json.Formatting.None, serializer);
+            var payload = JsonSerializer.Serialize(item, serializer);
             yield return new SseEnvelope(eventName, payload);
         }
     }

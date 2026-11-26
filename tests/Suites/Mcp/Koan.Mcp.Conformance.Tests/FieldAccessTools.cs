@@ -1,5 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Koan.Web.Authorization;
-using Newtonsoft.Json;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -65,7 +66,7 @@ public static class FieldAccessTools
         public string Label { get; }
 
         [Access(read: "is:admin", write: "is:admin")]
-        [JsonProperty("operator_code")]
+        [JsonPropertyName("operator_code")]
         public string? OperatorCode { get; }
     }
 
@@ -79,17 +80,16 @@ public static class FieldAccessTools
     {
         public static int Calls;
 
-        public override void WriteJson(JsonWriter writer, DetailContainer? value, JsonSerializer serializer)
+        public override void Write(Utf8JsonWriter writer, DetailContainer value, JsonSerializerOptions options)
         {
             Interlocked.Increment(ref Calls);
-            writer.WriteValue(value!.Value.OperatorCode);
+            writer.WriteStringValue(value.Value.OperatorCode);
         }
 
-        public override DetailContainer? ReadJson(JsonReader reader, Type objectType, DetailContainer? existingValue,
-            bool hasExistingValue, JsonSerializer serializer)
+        public override DetailContainer? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             Interlocked.Increment(ref Calls);
-            return new() { Value = new() { OperatorCode = reader.Value?.ToString() ?? "" } };
+            return new() { Value = new() { OperatorCode = reader.GetString() ?? "" } };
         }
     }
 }

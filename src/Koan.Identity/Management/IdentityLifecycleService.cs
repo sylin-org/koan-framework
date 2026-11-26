@@ -1,4 +1,5 @@
-using Newtonsoft.Json;
+using System.Text.Json;
+using Koan.Core.Json;
 using Koan.Data.Core;
 using Koan.Identity.Erasure;
 using Koan.Identity.Impersonation;
@@ -82,7 +83,7 @@ public sealed class IdentityLifecycleService
         {
             Action = action,
             Target = "Identity/*",
-            After = JsonConvert.SerializeObject(new { succeeded, failed }),
+            After = JsonSerializer.Serialize(new { succeeded, failed }, KoanJson.WireOptions),
         }.Save(ct).ConfigureAwait(false);
 
         return new BulkResult(succeeded, failed);

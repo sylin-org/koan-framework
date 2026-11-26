@@ -1,9 +1,12 @@
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
-using System.Reflection;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Core;
@@ -11,9 +14,6 @@ using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json.Serialization;
 
 namespace Koan.Data.Connector.Couchbase.Runtime;
 
@@ -22,24 +22,34 @@ internal sealed class CouchbaseDocumentPlan<TEntity, TKey>
     where TKey : notnull
 {
     /// <summary>
-    /// Couchbase's own document settings: the framework's, plus DATA-0100's canonical encodings.
+    /// Couchbase's own document options: the framework's, plus DATA-0100's canonical encodings.
     ///
     /// <para>This store orders and filters by reading back what it wrote, so the stored form has to be the
     /// comparable one. Without it a <see cref="TimeSpan"/> is written as .NET spells it, and N1QL then orders
     /// <c>"1.00:00:00"</c> before <c>"23:00:00"</c> — a day ahead of twenty-three hours, which is the exact
     /// inversion the contract exists to close.</para>
     ///
-    /// <para>The settings are Couchbase's rather than the framework's shared document settings because those
+    /// <para>The options are Couchbase's rather than the framework's shared document options because those
     /// are also the on-disk form for the Json and Redis stores, backup archives and cutover evidence. The
     /// contract governs a store that compares what it stored; changing it for stores that do not would rewrite
     /// files nobody asked to migrate.</para>
     /// </summary>
-    private static readonly JsonSerializerSettings DocumentSettings =
-        EntityJsonSerialization.Apply(ComparableScalarEncoding.ApplyConverters(new JsonSerializerSettings
+    private static readonly JsonSerializerOptions DocumentOptions = CreateDocumentOptions();
+
+    private static JsonSerializerOptions CreateDocumentOptions()
+    {
+        var options = ComparableScalarEncoding.Apply(new JsonSerializerOptions
         {
-            ContractResolver = new CamelCasePropertyNamesContractResolver(),
-            NullValueHandling = NullValueHandling.Include
-        }));
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DictionaryKeyPolicy = null,
+            PropertyNameCaseInsensitive = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+            PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
+            AllowOutOfOrderMetadataProperties = true,
+        });
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
 
     private readonly MappingPlan? _mapping;
     private readonly string _identityName;
@@ -61,37 +71,35 @@ internal sealed class CouchbaseDocumentPlan<TEntity, TKey>
     internal MappingPlan? Mapping => _mapping;
     internal StorageAddress? MappedContainer => _mapping?.Container;
 
-    internal JObject Write(TEntity entity)
+    internal JsonObject Write(TEntity entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
         if (_mapping is null)
         {
-            var document = JObject.Parse(JsonConvert.SerializeObject(entity, entity.GetType(), DocumentSettings));
-            ManagedFieldJsonInjector.InjectManaged(document, ManagedFieldWriteScope.Effective);
+            var document = JsonSerializer.SerializeToNode(entity, entity.GetType(), DocumentOptions) as JsonObject
+                ?? throw new InvalidDataException($"Couchbase serialization of '{typeof(TEntity).FullName}' did not produce an object.");
+            ManagedFieldJsonInjector.InjectManaged(document, ManagedFieldWriteScope.Effective, DocumentOptions);
             return document;
         }
 
-        var mapped = new JObject();
+        var mapped = new JsonObject();
         foreach (var value in _mapping.Write(entity).Values)
             Set(mapped, value.Path, ToJson(value.Value));
         return mapped;
     }
 
-    internal void ApplyMappedWrite(JObject target, TEntity entity)
+    internal void ApplyMappedWrite(JsonObject target, TEntity entity)
     {
         if (_mapping is null) throw new InvalidOperationException("Managed Couchbase documents use replacement writes.");
         foreach (var value in _mapping.Write(entity, MappingWriteOperation.Update).Values)
             Set(target, value.Path, ToJson(value.Value));
     }
 
-    internal TEntity Read(JObject document)
+    internal TEntity Read(JsonObject document)
     {
         ArgumentNullException.ThrowIfNull(document);
         if (_mapping is null)
-            return (TEntity)(JsonConvert.DeserializeObject(
-                document.ToString(Formatting.None), typeof(TEntity), DocumentSettings)
-                ?? throw new InvalidDataException(
-                    $"Entity JSON could not materialize '{typeof(TEntity).FullName}'."));
+            return (TEntity)EntityJsonSerialization.Materialize(document, typeof(TEntity), DocumentOptions);
 
         var values = new List<MappedValue>(_mapping.Bindings.Count);
         foreach (var binding in _mapping.Bindings)
@@ -111,7 +119,7 @@ internal sealed class CouchbaseDocumentPlan<TEntity, TKey>
             string value => value,
             Guid value => value.ToString("D"),
             IFormattable value => value.ToString(null, CultureInfo.InvariantCulture),
-            _ => JsonConvert.SerializeObject(id, Formatting.None)
+            _ => JsonSerializer.Serialize(id)
         };
         if (!string.IsNullOrEmpty(text) && Encoding.UTF8.GetByteCount(text) <= Infrastructure.Constants.MaximumKeyBytes)
             return text;
@@ -220,7 +228,7 @@ internal sealed class CouchbaseDocumentPlan<TEntity, TKey>
 
     internal static string EnumOrderValue(string value, Type enumType)
         => $"(CASE {value} {string.Join(" ", EnumStorageEncoding.OrderedValues(enumType).Select(pair =>
-            $"WHEN {JsonConvert.SerializeObject(pair.Key)} THEN {pair.Value.ToString(CultureInfo.InvariantCulture)}"))} ELSE NULL END)";
+            $"WHEN {JsonSerializer.Serialize(pair.Key)} THEN {pair.Value.ToString(CultureInfo.InvariantCulture)}"))} ELSE NULL END)";
 
     /// <summary>Binding name for the array comprehension; prefixed so it cannot collide with a document field.</summary>
     private const string OrderElement = "koan_order_element";
@@ -251,17 +259,17 @@ internal sealed class CouchbaseDocumentPlan<TEntity, TKey>
     }
 
     private static string Camel(string value) =>
-        string.IsNullOrEmpty(value) || char.IsLower(value[0]) ? value : char.ToLowerInvariant(value[0]) + value[1..];
+        string.IsNullOrEmpty(value) ? value : JsonNamingPolicy.CamelCase.ConvertName(value);
 
-    private static void Set(JObject root, PhysicalPath path, JToken value)
+    private static void Set(JsonObject root, PhysicalPath path, JsonNode? value)
     {
         var names = new[] { path.Name }.Concat(path.Segments).ToArray();
-        JObject current = root;
+        JsonObject current = root;
         for (var index = 0; index < names.Length - 1; index++)
         {
-            if (current[names[index]] is not JObject next)
+            if (current[names[index]] is not JsonObject next)
             {
-                next = new JObject();
+                next = new JsonObject();
                 current[names[index]] = next;
             }
             current = next;
@@ -269,27 +277,38 @@ internal sealed class CouchbaseDocumentPlan<TEntity, TKey>
         current[names[^1]] = value;
     }
 
-    private static bool TryGet(JObject root, PhysicalPath path, out JToken value)
+    private static bool TryGet(JsonObject root, PhysicalPath path, out JsonNode? value)
     {
-        JToken? current = root[path.Name];
+        if (!root.TryGetPropertyValue(path.Name, out var current))
+        {
+            value = null;
+            return false;
+        }
         foreach (var segment in path.Segments)
-            current = (current as JObject)?[segment];
-        value = current!;
-        return current is not null;
+        {
+            if (current is not JsonObject obj || !obj.TryGetPropertyValue(segment, out current))
+            {
+                value = null;
+                return false;
+            }
+        }
+        value = current;
+        return true;
     }
 
-    private static JToken ToJson(object? value) => value switch
+    private static JsonNode? ToJson(object? value) => value switch
     {
-        null => JValue.CreateNull(),
-        DataObject data => new JObject(data.Properties.Select(property =>
-            new JProperty(property.Name, ToJson(property.Value)))),
-        DataArray data => new JArray(data.Items.Select(ToJson)),
-        byte[] bytes => new JValue(Convert.ToBase64String(bytes)),
+        null => null,
+        JsonNode node => node.DeepClone(),
+        DataObject data => new JsonObject(data.Properties.Select(property =>
+            KeyValuePair.Create(property.Name, ToJson(property.Value)))),
+        DataArray data => new JsonArray(data.Items.Select(ToJson).ToArray()),
+        byte[] bytes => JsonValue.Create(Convert.ToBase64String(bytes)),
         // A mapped write reaches here after its binding has encoded the value. EncodeComparand transforms only
         // the four types DATA-0100 governs, so a binding that already produced the canonical form passes
         // through untouched and one that left the CLR value is corrected here.
-        _ => JToken.FromObject(ComparableScalarEncoding.EncodeComparand(value)!)
+        _ => JsonSerializer.SerializeToNode(ComparableScalarEncoding.EncodeComparand(value))
     };
 
-    private static object? ToNeutral(JToken value) => CouchbaseNeutralReader.Neutral(value);
+    private static object? ToNeutral(JsonNode? value) => CouchbaseNeutralReader.Neutral(value);
 }

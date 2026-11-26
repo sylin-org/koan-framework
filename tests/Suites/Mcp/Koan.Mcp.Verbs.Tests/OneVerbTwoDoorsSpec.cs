@@ -1,9 +1,11 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
+using Koan.Core.Json;
 using Koan.Data.Core;
 using Koan.Identity.Roles;
 using Koan.Mcp.Hosting;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -20,30 +22,36 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static JObject Replying(string body, object? extra = null)
+    private static JsonObject Replying(string body, object? extra = null)
     {
-        var fields = new JObject { ["body"] = body };
-        if (extra is not null) fields.Merge(JObject.FromObject(extra));
+        var fields = new JsonObject { ["body"] = body };
+        if (extra is not null)
+        {
+            foreach (var (key, value) in JsonSerializer.SerializeToNode(extra)!.AsObject())
+            {
+                fields[key] = value?.DeepClone();
+            }
+        }
         return fields;
     }
 
-    private Task<Answer> ReplyRoute(string place, string topic, JObject fields, string? user)
+    private Task<Answer> ReplyRoute(string place, string topic, JsonObject fields, string? user)
         => forum.Route(HttpMethod.Post, $"/places/{place}/topics/{topic}/replies", fields, user);
 
-    private Task<Answer> ReplyTool(string place, string topic, JObject fields, string? user)
+    private Task<Answer> ReplyTool(string place, string topic, JsonObject fields, string? user)
     {
-        var arguments = (JObject)fields.DeepClone();
+        var arguments = fields.DeepClone().AsObject();
         arguments["place"] = place;
         arguments["topic"] = topic;
         return forum.Tool("reply", arguments, user);
     }
 
-    private Task<Answer> RoleRoute(string person, JObject fields, string? user)
+    private Task<Answer> RoleRoute(string person, JsonObject fields, string? user)
         => forum.Route(HttpMethod.Post, $"/people/{person}/roles", fields, user);
 
-    private Task<Answer> RoleTool(string person, JObject fields, string? user)
+    private Task<Answer> RoleTool(string person, JsonObject fields, string? user)
     {
-        var arguments = (JObject)fields.DeepClone();
+        var arguments = fields.DeepClone().AsObject();
         arguments["person"] = person;
         return forum.Tool("change_role", arguments, user);
     }
@@ -87,14 +95,14 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
         route.Status.Should().Be(201, route.ToString());
         tool.Status.Should().Be(201, tool.ToString());
         tool.Failed.Should().BeFalse();
-        JObject.Parse(tool.Text).Properties().Select(p => p.Name).Should().BeEquivalentTo(JObject.Parse(route.Text).Properties().Select(p => p.Name));
+        JsonNode.Parse(tool.Text)!.AsObject().Select(p => p.Key).Should().BeEquivalentTo(JsonNode.Parse(route.Text)!.AsObject().Select(p => p.Key));
 
         foreach (var (answer, body) in new[] { (route, "through the route"), (tool, "through the tool") })
         {
-            var written = JObject.Parse(answer.Text);
-            written["authorId"]!.Value<string>().Should().Be(Mara);
-            written["topicId"]!.Value<string>().Should().Be("t-open");
-            written["body"]!.Value<string>().Should().Be(body);
+            var written = JsonNode.Parse(answer.Text)!.AsObject();
+            written["authorId"]!.GetValue<string>().Should().Be(Mara);
+            written["topicId"]!.GetValue<string>().Should().Be("t-open");
+            written["body"]!.GetValue<string>().Should().Be(body);
             (await LogOf($"reply:{written["id"]}")).Should().Equal(Mara);
         }
     }
@@ -143,12 +151,18 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task A_forged_author_is_ignored_on_both_doors()
     {
-        var fields = Replying("signed by someone else", new { authorId = Sam, author = Sam, AuthorId = Sam });
+        var fields = new JsonObject
+        {
+            ["body"] = "signed by someone else",
+            ["authorId"] = Sam,
+            ["author"] = Sam,
+            ["AuthorId"] = Sam
+        };
         var route = await ReplyRoute("open", "t-open", fields, Mara);
         var tool = await ReplyTool("open", "t-open", fields, Mara);
 
-        JObject.Parse(route.Text)["authorId"]!.Value<string>().Should().Be(Mara);
-        JObject.Parse(tool.Text)["authorId"]!.Value<string>().Should().Be(Mara);
+        JsonNode.Parse(route.Text)!["authorId"]!.GetValue<string>().Should().Be(Mara);
+        JsonNode.Parse(tool.Text)!["authorId"]!.GetValue<string>().Should().Be(Mara);
         Alike(route, tool);
     }
 
@@ -159,7 +173,7 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
         var route = await ReplyRoute("open", "t-open", fields, Sam);
 
         route.Status.Should().Be(201, route.ToString());
-        JObject.Parse(route.Text)["topicId"]!.Value<string>().Should().Be("t-open");
+        JsonNode.Parse(route.Text)!["topicId"]!.GetValue<string>().Should().Be("t-open");
     }
 
     [Fact]
@@ -167,8 +181,8 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     {
         var replyRoute = await ReplyRoute("open", "t-open", Replying("badly typed", new { notify = "perhaps" }), Mara);
         var replyTool = await ReplyTool("open", "t-open", Replying("badly typed", new { notify = "perhaps" }), Mara);
-        var roleRoute = await RoleRoute(Sam, new JObject { ["role"] = Forum.Member, ["give"] = "banana" }, Steward);
-        var roleTool = await RoleTool(Sam, new JObject { ["role"] = Forum.Member, ["give"] = "banana" }, Steward);
+        var roleRoute = await RoleRoute(Sam, new JsonObject { ["role"] = Forum.Member, ["give"] = "banana" }, Steward);
+        var roleTool = await RoleTool(Sam, new JsonObject { ["role"] = Forum.Member, ["give"] = "banana" }, Steward);
 
         Alike(replyRoute, replyTool);
         Alike(roleRoute, roleTool);
@@ -183,8 +197,8 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task A_required_field_left_out_is_refused_with_its_name_on_both_doors()
     {
-        var route = await RoleRoute(Sam, new JObject { ["give"] = true }, Steward);
-        var tool = await RoleTool(Sam, new JObject { ["give"] = true }, Steward);
+        var route = await RoleRoute(Sam, new JsonObject { ["give"] = true }, Steward);
+        var tool = await RoleTool(Sam, new JsonObject { ["give"] = true }, Steward);
 
         Alike(route, tool);
         route.Status.Should().Be(400);
@@ -219,8 +233,8 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     {
         var locked = (await ReplyRoute("open", "t-locked", Replying("too late"), Mara), await ReplyTool("open", "t-locked", Replying("too late"), Mara));
         var visitor = (await ReplyRoute("open", "t-open", Replying("who am I"), null), await ReplyTool("open", "t-open", Replying("who am I"), null));
-        var notSteward = (await RoleRoute(Sam, new JObject { ["role"] = Forum.Member }, Mara), await RoleTool(Sam, new JObject { ["role"] = Forum.Member }, Mara));
-        var anonymous = (await RoleRoute(Sam, new JObject { ["role"] = Forum.Member }, null), await RoleTool(Sam, new JObject { ["role"] = Forum.Member }, null));
+        var notSteward = (await RoleRoute(Sam, new JsonObject { ["role"] = Forum.Member }, Mara), await RoleTool(Sam, new JsonObject { ["role"] = Forum.Member }, Mara));
+        var anonymous = (await RoleRoute(Sam, new JsonObject { ["role"] = Forum.Member }, null), await RoleTool(Sam, new JsonObject { ["role"] = Forum.Member }, null));
 
         Alike(locked.Item1, locked.Item2);
         locked.Item1.Status.Should().Be(403);
@@ -244,9 +258,9 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task A_role_change_commits_with_its_entry_on_either_door()
     {
-        var route = await RoleRoute("mara", new JObject { ["role"] = Forum.Member }, Steward);
+        var route = await RoleRoute("mara", new JsonObject { ["role"] = Forum.Member }, Steward);
         (await Holds("mara", Forum.Member)).Should().BeTrue(route.ToString());
-        var taken = await RoleTool("mara", new JObject { ["role"] = Forum.Member, ["give"] = false }, Steward);
+        var taken = await RoleTool("mara", new JsonObject { ["role"] = Forum.Member, ["give"] = false }, Steward);
 
         route.Status.Should().Be(200, route.ToString());
         taken.Status.Should().Be(200, taken.ToString());
@@ -263,7 +277,7 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
                      ("ice", Forum.Member, 409, "conflict"),      // refuses after the role is added
                  })
         {
-            var fields = new JObject { ["role"] = role };
+            var fields = new JsonObject { ["role"] = role };
             var route = await RoleRoute(person, fields, Steward);
             var tool = await RoleTool(person, fields, Steward);
 
@@ -275,7 +289,7 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
         }
 
         // Nothing about the cause crosses either door.
-        (await RoleTool("sam", new JObject { ["role"] = Forum.Doomed }, Steward)).Text.Should().NotContain("fell over");
+        (await RoleTool("sam", new JsonObject { ["role"] = Forum.Doomed }, Steward)).Text.Should().NotContain("fell over");
     }
 
     [Fact]
@@ -288,7 +302,7 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
                      ("steward", Forum.Member, Steward, 403),  // the actor is the target
                  })
         {
-            var fields = new JObject { ["role"] = role };
+            var fields = new JsonObject { ["role"] = role };
             var route = await RoleRoute(person, fields, actor);
             Alike(route, await RoleTool(person, fields, actor));
             route.Status.Should().Be(status, route.ToString());
@@ -298,7 +312,7 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task The_tool_list_hides_what_is_knowable_and_keeps_what_only_a_resource_decides()
     {
-        string[] Names(JObject[] tools) => tools.Select(tool => tool["name"]!.Value<string>()!).ToArray();
+        string[] Names(JsonObject[] tools) => tools.Select(tool => tool["name"]!.GetValue<string>()).ToArray();
 
         var visitor = Names(await forum.Tools(null));
         var person = Names(await forum.Tools(Sam));
@@ -317,13 +331,13 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task A_hidden_tool_answers_a_direct_call_as_its_route_does()
     {
-        var route = await forum.Route(HttpMethod.Post, "/admin/sweep", new JObject(), Sam);
-        var tool = await forum.Tool("admin_sweep_post", new JObject(), Sam);
+        var route = await forum.Route(HttpMethod.Post, "/admin/sweep", new JsonObject(), Sam);
+        var tool = await forum.Tool("admin_sweep_post", new JsonObject(), Sam);
         Alike(route, tool);
         route.Status.Should().Be(403);
 
-        var allowedRoute = await forum.Route(HttpMethod.Post, "/admin/sweep", new JObject(), "root;role=admin");
-        var allowedTool = await forum.Tool("admin_sweep_post", new JObject(), "root;role=admin");
+        var allowedRoute = await forum.Route(HttpMethod.Post, "/admin/sweep", new JsonObject(), "root;role=admin");
+        var allowedTool = await forum.Tool("admin_sweep_post", new JsonObject(), "root;role=admin");
         Alike(allowedRoute, allowedTool);
         allowedRoute.Status.Should().Be(200);
     }
@@ -332,13 +346,13 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     public async Task The_applications_own_rule_answers_a_call_per_resource()
     {
         var open = await forum.Route(HttpMethod.Get, "/places/open/census?limit=3", null, Sam);
-        var openTool = await forum.Tool("places_census_get", new JObject { ["place"] = "open", ["limit"] = 3 }, Sam);
+        var openTool = await forum.Tool("places_census_get", new JsonObject { ["place"] = "open", ["limit"] = 3 }, Sam);
         var sealedRoute = await forum.Route(HttpMethod.Get, "/places/sealed/census", null, Sam);
-        var sealedTool = await forum.Tool("places_census_get", new JObject { ["place"] = "sealed" }, Sam);
+        var sealedTool = await forum.Tool("places_census_get", new JsonObject { ["place"] = "sealed" }, Sam);
 
         open.Status.Should().Be(200, open.ToString());
         openTool.Status.Should().Be(200, openTool.ToString());
-        JObject.Parse(openTool.Text)["limit"]!.Value<int>().Should().Be(3, "a query field reached the action from the tool's arguments");
+        JsonNode.Parse(openTool.Text)!["limit"]!.GetValue<int>().Should().Be(3, "a query field reached the action from the tool's arguments");
         Alike(sealedRoute, sealedTool);
         sealedRoute.Status.Should().Be(404);
     }
@@ -350,7 +364,7 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
         var unreadable = await forum.Form("/places/open/topics/t-open/replies", new() { ["body"] = "bad form", ["notify"] = "perhaps" }, Mara);
 
         form.Status.Should().Be(201, form.ToString());
-        JObject.Parse(form.Text)["parentId"]!.Value<string>().Should().Be("someone");
+        JsonNode.Parse(form.Text)!["parentId"]!.GetValue<string>().Should().Be("someone");
         unreadable.Text.Should().Contain("notify");
     }
 
@@ -358,52 +372,52 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     public async Task A_tool_says_what_its_input_is_from_the_one_definition()
     {
         var tools = await forum.Tools(Steward);
-        var reply = tools.Single(tool => tool["name"]!.Value<string>() == "reply");
-        var input = (JObject)reply["inputSchema"]!["properties"]!;
+        var reply = tools.Single(tool => tool["name"]!.GetValue<string>() == "reply");
+        var input = reply["inputSchema"]!["properties"]!.AsObject();
 
-        reply["description"]!.Value<string>().Should().Be("Reply in a Topic.");
-        input.Properties().Select(p => p.Name).Should().BeEquivalentTo("place", "topic", "body", "parent", "notify", "id", "tone", "meant");
-        input["meant"]!["enum"]!.Values<string>().Should().Equal(["everyone", "author"], "a closed choice lists its words, and a null among them only says it may be left out");
-        input["body"]!["description"]!.Value<string>().Should().Be("The reply, in plain words.");
-        input["notify"]!["type"]!.Value<string>().Should().Be("boolean");
-        reply["inputSchema"]!["required"]!.Values<string>().Should().BeEquivalentTo("place", "topic");
-        input.Properties().Select(p => p.Name).Should().NotContain("authorId");
+        reply["description"]!.GetValue<string>().Should().Be("Reply in a Topic.");
+        input.Select(p => p.Key).Should().BeEquivalentTo("place", "topic", "body", "parent", "notify", "id", "tone", "meant");
+        input["meant"]!["enum"]!.AsArray().Select(x => x!.GetValue<string>()).Should().Equal(["everyone", "author"], "a closed choice lists its words, and a null among them only says it may be left out");
+        input["body"]!["description"]!.GetValue<string>().Should().Be("The reply, in plain words.");
+        input["notify"]!["type"]!.GetValue<string>().Should().Be("boolean");
+        reply["inputSchema"]!["required"]!.AsArray().Select(x => x!.GetValue<string>()).Should().BeEquivalentTo("place", "topic");
+        input.Select(p => p.Key).Should().NotContain("authorId");
 
-        var role = tools.Single(tool => tool["name"]!.Value<string>() == "change_role");
-        role["inputSchema"]!["required"]!.Values<string>().Should().BeEquivalentTo("person", "role");
+        var role = tools.Single(tool => tool["name"]!.GetValue<string>() == "change_role");
+        role["inputSchema"]!["required"]!.AsArray().Select(x => x!.GetValue<string>()).Should().BeEquivalentTo("person", "role");
 
-        var read = tools.Single(tool => tool["name"]!.Value<string>() == "people_roles_of");
-        read["annotations"]!["readOnlyHint"]!.Value<bool>().Should().BeTrue();
+        var read = tools.Single(tool => tool["name"]!.GetValue<string>() == "people_roles_of");
+        read["annotations"]!["readOnlyHint"]!.GetValue<bool>().Should().BeTrue();
     }
 
-    private async Task<JToken> Stdio(string name, JObject arguments)
+    private async Task<JsonNode> Stdio(string name, JsonObject arguments)
     {
         using var scope = forum.Services.CreateScope();
         var handler = scope.ServiceProvider.GetRequiredService<McpServer>().CreateHandler();
         var result = await handler.CallTool(new McpRpcHandler.ToolsCallParams { Name = name, Arguments = arguments }, Ct);
-        return JToken.Parse(Newtonsoft.Json.JsonConvert.SerializeObject(result));
+        return JsonSerializer.SerializeToNode(result, KoanJson.WireOptions)!;
     }
 
     [Fact]
     public async Task Over_stdio_a_route_tool_answers_with_no_request_around_it_and_origin_local_admits_only_stdio()
     {
         var visitor = await Stdio("reply", Replying("from the pipe", new { place = "open", topic = "t-open" }));
-        visitor["isError"]!.Value<bool>().Should().BeTrue(visitor.ToString());
-        visitor["content"]![0]!["text"]!.Value<string>().Should().Be(Reply.SignIn.Text);
+        visitor["isError"]!.GetValue<bool>().Should().BeTrue(visitor.ToJsonString());
+        visitor["content"]![0]!["text"]!.GetValue<string>().Should().Be(Reply.SignIn.Text);
 
-        var local = await Stdio("local_check_post", new JObject());
-        local["isError"]?.Value<bool>().Should().NotBe(true, local.ToString());
+        var local = await Stdio("local_check_post", new JsonObject());
+        local["isError"]?.GetValue<bool>().Should().NotBe(true, local.ToJsonString());
 
-        (await forum.Route(HttpMethod.Post, "/local/check", new JObject(), Mara)).Status.Should().Be(403);
-        var remote = await forum.Tool("local_check_post", new JObject(), Mara);
+        (await forum.Route(HttpMethod.Post, "/local/check", new JsonObject(), Mara)).Status.Should().Be(403);
+        var remote = await forum.Tool("local_check_post", new JsonObject(), Mara);
         remote.Status.Should().Be(403, "a tool call over HTTP keeps the origin it came from");
     }
 
     [Fact]
     public async Task What_success_answers_stays_the_actions_and_the_tool_reports_it()
     {
-        var route = await forum.Route(HttpMethod.Post, "/places/open/visits", new JObject(), Mara);
-        var tool = await forum.Tool("places_visits_post", new JObject { ["place"] = "open" }, Mara);
+        var route = await forum.Route(HttpMethod.Post, "/places/open/visits", new JsonObject(), Mara);
+        var tool = await forum.Tool("places_visits_post", new JsonObject { ["place"] = "open" }, Mara);
 
         route.Status.Should().Be(303, route.ToString());
         route.Location.Should().Be("/places/open");
@@ -413,11 +427,11 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task A_delete_carries_its_body_and_its_query_where_the_action_takes_them()
     {
-        var tool = await forum.Tool("places_visits_forget", new JObject { ["place"] = "open", ["role"] = "gone", ["count"] = 2 }, Mara);
+        var tool = await forum.Tool("places_visits_forget", new JsonObject { ["place"] = "open", ["role"] = "gone", ["count"] = 2 }, Mara);
         tool.Status.Should().Be(200, tool.ToString());
-        var said = JObject.Parse(tool.Text);
-        said["count"]!.Value<int>().Should().Be(2);
-        said["role"]!.Value<string>().Should().Be("gone");
+        var said = JsonNode.Parse(tool.Text)!.AsObject();
+        said["count"]!.GetValue<int>().Should().Be(2);
+        said["role"]!.GetValue<string>().Should().Be("gone");
     }
 
     /// <summary>SEC-0039: the tool door answers a refused credential before any tool runs, as the route does before its action.</summary>
@@ -446,22 +460,22 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task A_tool_controller_over_an_entity_exposes_its_operations_and_its_own_actions()
     {
-        var names = (await forum.Tools(Mara)).Select(tool => tool["name"]!.Value<string>()!).ToArray();
+        var names = (await forum.Tools(Mara)).Select(tool => tool["name"]!.GetValue<string>()).ToArray();
         names.Should().Contain("article_collection", "the entity's operations are the entity's own tools");
         names.Should().Contain("article_upsert");
         names.Should().Contain("data_articles_words_count", "the route with the particle in lower-case words");
         names.Should().Contain("data_articles_retitle_post");
 
-        var upsert = await forum.Tool("article_upsert", new JObject { ["model"] = new JObject { ["id"] = "a1", ["title"] = "two words" } }, Mara);
+        var upsert = await forum.Tool("article_upsert", new JsonObject { ["model"] = new JsonObject { ["id"] = "a1", ["title"] = "two words" } }, Mara);
         upsert.Failed.Should().BeFalse(upsert.ToString());
 
         var route = await forum.Route(HttpMethod.Get, "/data/articles/a1/words", null, Mara);
-        var tool = await forum.Tool("data_articles_words_count", new JObject { ["id"] = "a1" }, Mara);
+        var tool = await forum.Tool("data_articles_words_count", new JsonObject { ["id"] = "a1" }, Mara);
         Alike(route, tool);
-        JObject.Parse(route.Text)["words"]!.Value<int>().Should().Be(2);
+        JsonNode.Parse(route.Text)!["words"]!.GetValue<int>().Should().Be(2);
 
         var missingRoute = await forum.Route(HttpMethod.Get, "/data/articles/nope/words", null, Mara);
-        var missingTool = await forum.Tool("data_articles_words_count", new JObject { ["id"] = "nope" }, Mara);
+        var missingTool = await forum.Tool("data_articles_words_count", new JsonObject { ["id"] = "nope" }, Mara);
         missingRoute.Status.Should().Be(404);
         missingTool.Status.Should().Be(404);
         missingTool.Kind.Should().Be("absent");
@@ -470,9 +484,9 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task A_body_bound_by_an_api_controller_refuses_a_bad_value_with_its_field_named_on_both_doors()
     {
-        var fields = new JObject { ["title"] = "new", ["tries"] = "several" };
+        var fields = new JsonObject { ["title"] = "new", ["tries"] = "several" };
         var route = await forum.Route(HttpMethod.Post, "/data/articles/a2/retitle", fields, Mara);
-        var arguments = (JObject)fields.DeepClone();
+        var arguments = fields.DeepClone().AsObject();
         arguments["id"] = "a2";
         var tool = await forum.Tool("data_articles_retitle_post", arguments, Mara);
 
@@ -487,8 +501,8 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
 
     private async Task<(Answer Route, Answer Tool)> Both(string path, string tool, string? user)
     {
-        var route = await forum.Route(HttpMethod.Post, path, new JObject(), user);
-        var called = await forum.Tool(tool, new JObject(), user);
+        var route = await forum.Route(HttpMethod.Post, path, new JsonObject(), user);
+        var called = await forum.Tool(tool, new JsonObject(), user);
         Alike(route, called);
         return (route, called);
     }
@@ -529,8 +543,8 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task The_list_hides_what_a_callers_claims_answer_and_keeps_what_a_policy_handler_would_decide()
     {
-        var sam = (await forum.Tools(Sam)).Select(tool => tool["name"]!.Value<string>()).ToArray();
-        var keeper = (await forum.Tools(Keeper)).Select(tool => tool["name"]!.Value<string>()).ToArray();
+        var sam = (await forum.Tools(Sam)).Select(tool => tool["name"]!.GetValue<string>()).ToArray();
+        var keeper = (await forum.Tools(Keeper)).Select(tool => tool["name"]!.GetValue<string>()).ToArray();
 
         sam.Should().NotContain("shelf_own_post").And.NotContain("shelf_inherited_post").And.NotContain("ledger_inherited_post").And.NotContain("stack_roles");
         sam.Should().Contain("shelf_open_post", "[AllowAnonymous] on the action");
@@ -543,28 +557,28 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     public async Task A_route_constraint_answers_as_it_does_on_http()
     {
         (await forum.Route(HttpMethod.Get, "/fidelity/files/..%2Fsecret", null, Sam)).Status.Should().Be(404);
-        var tool = await forum.Tool("file_get", new JObject { ["name"] = "../secret" }, Sam);
+        var tool = await forum.Tool("file_get", new JsonObject { ["name"] = "../secret" }, Sam);
         tool.Status.Should().Be(404, tool.ToString());
         tool.Kind.Should().Be("absent");
-        Alike(await forum.Route(HttpMethod.Get, "/fidelity/files/good", null, Sam), await forum.Tool("file_get", new JObject { ["name"] = "good" }, Sam));
+        Alike(await forum.Route(HttpMethod.Get, "/fidelity/files/good", null, Sam), await forum.Tool("file_get", new JsonObject { ["name"] = "good" }, Sam));
     }
 
     [Fact]
     public async Task Each_shape_of_input_an_action_takes_works_on_the_tool()
     {
-        Alike(await forum.Route(HttpMethod.Get, "/fidelity/pages", null, Sam), await forum.Tool("page_get", new JObject(), Sam));
-        Alike(await forum.Route(HttpMethod.Get, "/fidelity/pages/3", null, Sam), await forum.Tool("page_get", new JObject { ["page"] = 3 }, Sam));
-        Alike(await forum.Route(HttpMethod.Get, "/fidelity/search?q=hello", null, Sam), await forum.Tool("search_get", new JObject { ["q"] = "hello" }, Sam));
+        Alike(await forum.Route(HttpMethod.Get, "/fidelity/pages", null, Sam), await forum.Tool("page_get", new JsonObject(), Sam));
+        Alike(await forum.Route(HttpMethod.Get, "/fidelity/pages/3", null, Sam), await forum.Tool("page_get", new JsonObject { ["page"] = 3 }, Sam));
+        Alike(await forum.Route(HttpMethod.Get, "/fidelity/search?q=hello", null, Sam), await forum.Tool("search_get", new JsonObject { ["q"] = "hello" }, Sam));
 
-        var many = await forum.Tool("many_post", new JObject { ["items"] = new JArray("a", "b") }, Sam);
+        var many = await forum.Tool("many_post", new JsonObject { ["items"] = new JsonArray("a", "b") }, Sam);
         many.Status.Should().Be(200, many.ToString());
-        JObject.Parse(many.Text)["count"]!.Value<int>().Should().Be(2);
-        var text = await forum.Tool("text_post", new JObject { ["text"] = "hi" }, Sam);
+        JsonNode.Parse(many.Text)!["count"]!.GetValue<int>().Should().Be(2);
+        var text = await forum.Tool("text_post", new JsonObject { ["text"] = "hi" }, Sam);
         text.Status.Should().Be(200, text.ToString());
-        JObject.Parse(text.Text)["text"]!.Value<string>().Should().Be("hi");
+        JsonNode.Parse(text.Text)!["text"]!.GetValue<string>().Should().Be("hi");
 
-        var search = (await forum.Tools(Sam)).Single(tool => tool["name"]!.Value<string>() == "search_get");
-        ((JObject)search["inputSchema"]!["properties"]!).Properties().Select(field => field.Name).Should().Equal("q");
+        var search = (await forum.Tools(Sam)).Single(tool => tool["name"]!.GetValue<string>() == "search_get");
+        search["inputSchema"]!["properties"]!.AsObject().Select(field => field.Key).Should().Equal("q");
     }
 
     [Fact]
@@ -575,11 +589,11 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
         {
             TenantMiddleware.AccessorAfterMcp = null;
             var route = await forum.Route(HttpMethod.Get, "/fidelity/tenant", null, Sam);
-            var tool = await forum.Tool("tenant_get", new JObject(), Sam);
+            var tool = await forum.Tool("tenant_get", new JsonObject(), Sam);
 
             Alike(route, tool);
-            JObject.Parse(tool.Text)["scoped"]!.Value<string>().Should().Be("acme");
-            JObject.Parse(tool.Text)["item"]!.Value<string>().Should().Be("acme");
+            JsonNode.Parse(tool.Text)!["scoped"]!.GetValue<string>().Should().Be("acme");
+            JsonNode.Parse(tool.Text)!["item"]!.GetValue<string>().Should().Be("acme");
             TenantMiddleware.AccessorAfterMcp.Should().Be("present");
         }
         finally
@@ -591,19 +605,19 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task A_rate_limit_on_a_route_binds_its_tool()
     {
-        var route = await forum.Route(HttpMethod.Post, "/fidelity/limited", new JObject(), Sam);
-        var tool = await forum.Tool("limited_post", new JObject(), Sam);
+        var route = await forum.Route(HttpMethod.Post, "/fidelity/limited", new JsonObject(), Sam);
+        var tool = await forum.Tool("limited_post", new JsonObject(), Sam);
 
         route.Status.Should().Be(200, "the one permit of the window");
         tool.Status.Should().Be(429, "the same limit counted the route's call");
         tool.Failed.Should().BeTrue();
-        (await forum.Route(HttpMethod.Post, "/fidelity/limited", new JObject(), Sam)).Status.Should().Be(429);
+        (await forum.Route(HttpMethod.Post, "/fidelity/limited", new JsonObject(), Sam)).Status.Should().Be(429);
     }
 
     [Fact]
     public async Task A_failure_downstream_of_the_action_is_a_failed_call_and_names_nothing()
     {
-        var tool = await forum.Tool("timeout_post", new JObject(), Sam);
+        var tool = await forum.Tool("timeout_post", new JsonObject(), Sam);
         tool.Failed.Should().BeTrue();
         tool.Kind.Should().Be("failed");
         tool.Text.Should().NotContain("secret");
@@ -612,15 +626,15 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task A_rehearsal_is_gated_as_a_call_is()
     {
-        var denied = await forum.Tool("admin_sweep_post", new JObject { ["dry_run"] = true }, Sam);
+        var denied = await forum.Tool("admin_sweep_post", new JsonObject { ["dry_run"] = true }, Sam);
         denied.Failed.Should().BeTrue(denied.ToString());
         denied.Kind.Should().Be("gated");
 
-        var asked = await forum.Tool("admin_sweep_post", new JObject { ["dry_run"] = true }, "root;role=admin");
+        var asked = await forum.Tool("admin_sweep_post", new JsonObject { ["dry_run"] = true }, "root;role=admin");
         asked.Failed.Should().BeFalse(asked.ToString());
         asked.Text.Should().StartWith("Not executed.");
 
-        var unprivileged = await forum.Tool("shelf_own_post", new JObject { ["dry_run"] = true }, Sam);
+        var unprivileged = await forum.Tool("shelf_own_post", new JsonObject { ["dry_run"] = true }, Sam);
         unprivileged.Failed.Should().BeTrue("ASP.NET's declaration answers a rehearsal too: {0}", unprivileged);
     }
 
@@ -632,8 +646,8 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
 
         hidden.Should().Be(missing);
         hidden.Status.Should().Be(404);
-        Alike(hidden, await forum.Tool("places_census_get", new JObject { ["place"] = "sealed" }, Sam));
-        Alike(missing, await forum.Tool("places_census_get", new JObject { ["place"] = "nowhere" }, Sam));
+        Alike(hidden, await forum.Tool("places_census_get", new JsonObject { ["place"] = "sealed" }, Sam));
+        Alike(missing, await forum.Tool("places_census_get", new JsonObject { ["place"] = "nowhere" }, Sam));
     }
 
     [Theory]
@@ -643,7 +657,7 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [InlineData("cat_get", "rest", "../secret")]
     public async Task A_dot_segment_never_reaches_an_action_as_http_cannot_deliver_one(string tool, string field, string value)
     {
-        var answer = await forum.Tool(tool, new JObject { [field] = value }, Sam);
+        var answer = await forum.Tool(tool, new JsonObject { [field] = value }, Sam);
 
         answer.Status.Should().Be(404, answer.ToString());
         answer.Kind.Should().Be("absent");
@@ -653,24 +667,24 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
     [Fact]
     public async Task A_catch_all_keeps_its_slashes_and_a_dot_within_a_name_is_a_name()
     {
-        Alike(await forum.Route(HttpMethod.Get, "/fidelity/cat/a/b.txt", null, Sam), await forum.Tool("cat_get", new JObject { ["rest"] = "a/b.txt" }, Sam));
-        Alike(await forum.Route(HttpMethod.Get, "/fidelity/names/..x", null, Sam), await forum.Tool("name_get", new JObject { ["name"] = "..x" }, Sam));
+        Alike(await forum.Route(HttpMethod.Get, "/fidelity/cat/a/b.txt", null, Sam), await forum.Tool("cat_get", new JsonObject { ["rest"] = "a/b.txt" }, Sam));
+        Alike(await forum.Route(HttpMethod.Get, "/fidelity/names/..x", null, Sam), await forum.Tool("name_get", new JsonObject { ["name"] = "..x" }, Sam));
     }
 
     [Fact]
     public async Task An_empty_route_value_is_refused_and_a_call_reaches_the_action_it_named()
     {
-        var empty = await forum.Tool("item_archive", new JObject { ["id"] = "" }, Sam);
+        var empty = await forum.Tool("item_archive", new JsonObject { ["id"] = "" }, Sam);
         empty.Status.Should().Be(400, empty.ToString());
         empty.Text.Should().StartWith("id:");
 
-        var named = await forum.Tool("item_update", new JObject { ["id"] = "special" }, Sam);
+        var named = await forum.Tool("item_update", new JsonObject { ["id"] = "special" }, Sam);
         named.Status.Should().Be(200, named.ToString());
-        JObject.Parse(named.Text)["ran"]!.Value<string>().Should().Be("update", "the action named, though the bare address is another action's");
-        JObject.Parse((await forum.Route(HttpMethod.Post, "/fidelity/items/special", new JObject(), Sam)).Text)["ran"]!.Value<string>().Should().Be("special");
+        JsonNode.Parse(named.Text)!["ran"]!.GetValue<string>().Should().Be("update", "the action named, though the bare address is another action's");
+        JsonNode.Parse((await forum.Route(HttpMethod.Post, "/fidelity/items/special", new JsonObject(), Sam)).Text)!["ran"]!.GetValue<string>().Should().Be("special");
 
-        var unmatched = await forum.Tool("item_archive", new JObject { ["id"] = "x" }, Sam);
-        JObject.Parse(unmatched.Text)["ran"]!.Value<string>().Should().Be("archive");
+        var unmatched = await forum.Tool("item_archive", new JsonObject { ["id"] = "x" }, Sam);
+        JsonNode.Parse(unmatched.Text)!["ran"]!.GetValue<string>().Should().Be("archive");
     }
 
     [Fact]
@@ -680,40 +694,39 @@ public sealed class OneVerbTwoDoorsSpec(ForumFixture forum) : IClassFixture<Foru
         const string utc = "2026-11-01T10:00:00Z";
 
         Alike(await forum.Route(HttpMethod.Get, $"/fidelity/since?since={utc}&label={utc}", null, Sam),
-            await forum.Tool("since_get", new JObject { ["since"] = utc, ["label"] = utc }, Sam));
-        Alike(await forum.Route(HttpMethod.Get, $"/fidelity/at/{Uri.EscapeDataString(utc)}", null, Sam), await forum.Tool("at_get", new JObject { ["at"] = utc }, Sam));
+            await forum.Tool("since_get", new JsonObject { ["since"] = utc, ["label"] = utc }, Sam));
+        Alike(await forum.Route(HttpMethod.Get, $"/fidelity/at/{Uri.EscapeDataString(utc)}", null, Sam), await forum.Tool("at_get", new JsonObject { ["at"] = utc }, Sam));
 
-        var body = await forum.RawBody("echo_post", new JObject { ["body"] = instant }, Sam);
+        var body = await forum.RawBody("echo_post", new JsonObject { ["body"] = instant }, Sam);
         body.Should().Contain(instant, "the argument arrived as sent: {0}", body);
-        var call = await forum.Call("echo_post", new JObject { ["body"] = instant }, Sam);
-        call["content"]![0]!["text"]!.Value<string>().Should().Contain(instant);
+        var call = await forum.Call("echo_post", new JsonObject { ["body"] = instant }, Sam);
+        call["content"]![0]!["text"]!.GetValue<string>().Should().Contain(instant);
 
-        var stamp = await forum.RawBody("stamp_get", new JObject(), Sam);
-        var parsed = new Newtonsoft.Json.JsonTextReader(new StringReader(stamp)) { DateParseHandling = Newtonsoft.Json.DateParseHandling.None };
-        var result = JToken.ReadFrom(parsed)["result"]!;
-        JToken.ReadFrom(new Newtonsoft.Json.JsonTextReader(new StringReader(result["content"]![0]!["text"]!.Value<string>()!)) { DateParseHandling = Newtonsoft.Json.DateParseHandling.None })["at"]!.Value<string>().Should().Be(instant);
-        result["structuredContent"]!["at"]!.Value<string>().Should().Be(instant);
+        var stamp = await forum.RawBody("stamp_get", new JsonObject(), Sam);
+        var result = JsonNode.Parse(stamp)!["result"]!;
+        JsonNode.Parse(result["content"]![0]!["text"]!.GetValue<string>())!["at"]!.GetValue<string>().Should().Be(instant);
+        result["structuredContent"]!["at"]!.GetValue<string>().Should().Be(instant);
     }
 
     [Fact]
     public async Task Only_an_object_is_structured_and_the_text_carries_the_rest()
     {
-        var list = await forum.Call("list_get", new JObject(), Sam);
-        list["content"]![0]!["text"]!.Value<string>().Should().Be("[1,2,3]");
+        var list = await forum.Call("list_get", new JsonObject(), Sam);
+        list["content"]![0]!["text"]!.GetValue<string>().Should().Be("[1,2,3]");
         list["structuredContent"].Should().BeNull();
 
-        var person = await forum.Call("whoami_get", new JObject(), Sam);
-        person["structuredContent"]!["id"]!.Value<string>().Should().Be(Sam);
+        var person = await forum.Call("whoami_get", new JsonObject(), Sam);
+        person["structuredContent"]!["id"]!.GetValue<string>().Should().Be(Sam);
     }
 
     [Fact]
     public async Task A_redirect_says_where_it_went_in_the_text_and_the_structured_answer()
     {
-        var sent = await forum.Call("places_visits_post", new JObject { ["place"] = "open" }, Mara);
+        var sent = await forum.Call("places_visits_post", new JsonObject { ["place"] = "open" }, Mara);
 
-        sent["isError"]?.Value<bool>().Should().NotBe(true);
-        sent["content"]![0]!["text"]!.Value<string>().Should().Contain("/places/open");
-        sent["structuredContent"]!["location"]!.Value<string>().Should().Be("/places/open");
-        sent["structuredContent"]!["status"]!.Value<int>().Should().Be(303);
+        sent["isError"]?.GetValue<bool>().Should().NotBe(true);
+        sent["content"]![0]!["text"]!.GetValue<string>().Should().Contain("/places/open");
+        sent["structuredContent"]!["location"]!.GetValue<string>().Should().Be("/places/open");
+        sent["structuredContent"]!["status"]!.GetValue<int>().Should().Be(303);
     }
 }

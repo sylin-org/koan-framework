@@ -6,10 +6,11 @@ using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
@@ -29,6 +30,12 @@ internal sealed class LMStudioAdapter :
     IAsyncAdapterInitializer,
     IDisposable
 {
+    private static readonly JsonSerializerOptions WireJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
     private readonly HttpClient _http;
     private readonly ILogger _logger;
     private readonly LMStudioOptions _options;
@@ -110,7 +117,7 @@ internal sealed class LMStudioAdapter :
             response.EnsureSuccessStatusCode();
         }
 
-        var doc = JsonConvert.DeserializeObject<ChatCompletionResponse>(body)
+        var doc = JsonSerializer.Deserialize<ChatCompletionResponse>(body, WireJsonOptions)
                   ?? throw new InvalidOperationException("LM Studio returned an empty response.");
 
         var first = doc.choices?.FirstOrDefault();
@@ -184,7 +191,7 @@ internal sealed class LMStudioAdapter :
 
         using var message = new HttpRequestMessage(HttpMethod.Post, Constants.Discovery.EmbeddingsPath)
         {
-            Content = new StringContent(JsonConvert.SerializeObject(payload), Encoding.UTF8, "application/json")
+            Content = new StringContent(JsonSerializer.Serialize(payload, WireJsonOptions), Encoding.UTF8, "application/json")
         };
 
         AttachAuth(message);
@@ -197,7 +204,7 @@ internal sealed class LMStudioAdapter :
             response.EnsureSuccessStatusCode();
         }
 
-        var doc = JsonConvert.DeserializeObject<EmbeddingResponse>(body)
+        var doc = JsonSerializer.Deserialize<EmbeddingResponse>(body, WireJsonOptions)
                   ?? throw new InvalidOperationException("LM Studio returned an empty embedding response.");
 
         var vectors = doc.data?.Select(d => d.embedding?.ToArray() ?? []).ToList() ?? new List<float[]>();
@@ -263,7 +270,7 @@ internal sealed class LMStudioAdapter :
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync(ct);
 
-        var doc = JsonConvert.DeserializeObject<ModelsResponse>(body);
+        var doc = JsonSerializer.Deserialize<ModelsResponse>(body, WireJsonOptions);
         if (doc?.data is null)
         {
             return [];
@@ -573,15 +580,18 @@ internal sealed class LMStudioAdapter :
             {
                 foreach (var kvp in vendorOptions)
                 {
+                    if (kvp.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+                    {
+                        content.Remove(kvp.Key);
+                        continue;
+                    }
+
                     content[kvp.Key] = kvp.Value;
                 }
             }
         }
 
-        return JsonConvert.SerializeObject(content, new JsonSerializerSettings
-        {
-            NullValueHandling = NullValueHandling.Ignore
-        });
+        return JsonSerializer.Serialize(content, WireJsonOptions);
     }
 
     private static object MapMessage(AiMessage message)
@@ -646,7 +656,7 @@ internal sealed class LMStudioAdapter :
                 ChatCompletionChunk? chunk = null;
                 try
                 {
-                    chunk = JsonConvert.DeserializeObject<ChatCompletionChunk>(payload);
+                    chunk = JsonSerializer.Deserialize<ChatCompletionChunk>(payload, WireJsonOptions);
                 }
                 catch (JsonException ex)
                 {

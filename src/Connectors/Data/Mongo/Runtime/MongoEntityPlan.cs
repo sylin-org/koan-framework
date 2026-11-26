@@ -1,7 +1,12 @@
+using System.Collections;
 using System.Globalization;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
-using System.Reflection;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Core;
@@ -11,9 +16,6 @@ using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json.Serialization;
 
 namespace Koan.Data.Connector.Mongo.Runtime;
 
@@ -21,12 +23,12 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    // The strategy the serializer names document fields with. Query, sort and order paths resolve each segment through
-    // it, so a filter addresses the field the document actually holds: Newtonsoft lower-cases a whole leading capital
-    // run, so ISBN is stored as "isbn" and IPAddress as "ipAddress", not "iSBN" and "iPAddress" (NK-029).
-    private static readonly CamelCaseNamingStrategy Naming = new();
+    // The naming policy the serializer names document fields with. Query, sort and order paths resolve each segment
+    // through it, so a filter addresses the field the document actually holds: STJ CamelCase lower-cases a whole
+    // leading capital run, so ISBN is stored as "isbn" and IPAddress as "ipAddress", not "iSBN" and "iPAddress" (NK-029).
     private readonly MappingPlan? _mapping;
-    private readonly JsonSerializerSettings _json;
+    private readonly JsonSerializerOptions _json;
+    private readonly JsonSerializerOptions _writeMetadata;
     private readonly string _identityJsonName;
 
     public MongoEntityPlan(IServiceProvider services, string source, MappingPlan? mapping)
@@ -41,20 +43,36 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
                 "Explicit MongoDB maps cannot preserve framework-managed row fields. Use a managed map or a separate source/container axis.");
 
         ScopeFields = scope.Fields.Select(static field => field.StorageName).ToArray();
-        _identityJsonName = Naming.GetPropertyName(IdentityName, hasSpecifiedName: false);
-        _json = EntityJsonSerialization.Apply(new JsonSerializerSettings
+        _identityJsonName = Stored(IdentityName);
+
+        var readOptions = ComparableScalarEncoding.Apply(new JsonSerializerOptions
         {
-            ContractResolver = new ManagedFieldJsonInjector(scope.Fields) { NamingStrategy = Naming },
-            DateParseHandling = DateParseHandling.None,
-            NullValueHandling = NullValueHandling.Include,
-            Converters =
-            {
-                new DateTimeOffsetConverter(),
-                new TimeSpanConverter(),
-                new DateOnlyConverter(),
-                new TimeOnlyConverter()
-            }
-        });
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DictionaryKeyPolicy = null,
+            PropertyNameCaseInsensitive = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+            PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
+            AllowOutOfOrderMetadataProperties = true,
+        }, scope.Fields);
+        readOptions.MakeReadOnly(populateMissingResolver: true);
+        _json = readOptions;
+
+        var writeMetadata = ComparableScalarEncoding.Apply(new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DictionaryKeyPolicy = null,
+            PropertyNameCaseInsensitive = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+            PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
+            AllowOutOfOrderMetadataProperties = true,
+        }, scope.Fields);
+        for (var i = writeMetadata.Converters.Count - 1; i >= 0; i--)
+        {
+            if (writeMetadata.Converters[i] is EntityPolymorphicConverterFactory)
+                writeMetadata.Converters.RemoveAt(i);
+        }
+        writeMetadata.MakeReadOnly(populateMissingResolver: true);
+        _writeMetadata = writeMetadata;
     }
 
     public StorageOptimizationInfo Optimization { get; }
@@ -80,18 +98,20 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
             return mappedDocument;
         }
 
-        // Retain CLR numeric widths, decimal precision and binary/date tokens through BSON conversion.
-        // A JSON text round-trip erases those distinctions before MongoValues can preserve them.
-        using var writer = new JTokenWriter();
-        JsonSerializer.Create(_json).Serialize(writer, entity, entity.GetType());
-        var payload = writer.Token as JObject
+        // Build BsonDocument directly from STJ JsonTypeInfo metadata so DateTimeOffset, decimal, byte[], and TimeSpan
+        // retain their native BSON types instead of being flattened through a JSON string round-trip.
+        var document = ToBson(entity) as BsonDocument
             ?? throw new InvalidDataException($"MongoDB serialization of '{typeof(TEntity).FullName}' did not produce an object.");
-        var identity = payload.Property(_identityJsonName, StringComparison.OrdinalIgnoreCase)
-            ?? throw new InvalidDataException(
+
+        var identityElement = document.FirstOrDefault(e =>
+            string.Equals(e.Name, _identityJsonName, StringComparison.OrdinalIgnoreCase));
+        if (identityElement.Name is null)
+        {
+            throw new InvalidDataException(
                 $"MongoDB could not locate identity '{IdentityName}' while serializing '{typeof(TEntity).FullName}'.");
-        var document = MongoValues.FromJson(payload).AsBsonDocument;
-        document.Remove(identity.Name);
-        document[Infrastructure.Constants.Storage.Identity] = MongoValues.FromJson(identity.Value);
+        }
+        document.Remove(identityElement.Name);
+        document[Infrastructure.Constants.Storage.Identity] = identityElement.Value;
         return document;
     }
 
@@ -127,14 +147,14 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
             return _mapping.Hydrate<TEntity>(values);
         }
 
-        var payload = (JObject)MongoValues.ToJson(document);
-        if (payload.TryGetValue(Infrastructure.Constants.Storage.Identity, out var identity))
+        var payload = MongoValues.ToJsonNode(document) as JsonObject
+            ?? throw new InvalidDataException($"MongoDB returned an empty document for '{typeof(TEntity).FullName}'.");
+        if (payload.TryGetPropertyValue(Infrastructure.Constants.Storage.Identity, out var identity))
         {
             payload.Remove(Infrastructure.Constants.Storage.Identity);
             payload[_identityJsonName] = identity;
         }
-        return (TEntity)(payload.ToObject(typeof(TEntity), JsonSerializer.Create(_json))
-            ?? throw new InvalidDataException($"MongoDB returned an empty document for '{typeof(TEntity).FullName}'."));
+        return (TEntity)EntityJsonSerialization.Materialize(payload, typeof(TEntity), _json);
     }
 
     public FilterDefinition<BsonDocument> Identity(TKey id)
@@ -292,7 +312,7 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
     }
 
     /// <summary>The field name the serializer writes for a CLR member name.</summary>
-    private static string Stored(string member) => Naming.GetPropertyName(member, hasSpecifiedName: false);
+    private static string Stored(string member) => JsonNamingPolicy.CamelCase.ConvertName(member);
 
     /// <summary>The first-letter-only spelling index keys had before DATA-0145; kept to recognize them.</summary>
     private static string LegacyIndexName(string value) =>
@@ -300,64 +320,166 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
             ? value
             : char.ToLowerInvariant(value[0]) + value[1..];
 
-    private abstract class StructConverter<T> : JsonConverter where T : struct
+    private BsonValue ToBson(object? value)
     {
-        public override bool CanConvert(Type objectType) =>
-            (Nullable.GetUnderlyingType(objectType) ?? objectType) == typeof(T);
-
-        public override void WriteJson(JsonWriter writer, object? value, Newtonsoft.Json.JsonSerializer serializer)
+        switch (value)
         {
-            if (value is null) { writer.WriteNull(); return; }
-            Write(writer, (T)value);
+            case null:
+                return BsonNull.Value;
+            case BsonValue bson:
+                return bson;
+            case string text:
+                return new BsonString(text);
+            case char character:
+                return new BsonString(character.ToString());
+            case bool flag:
+                return new BsonBoolean(flag);
+            case byte number:
+                return new BsonInt32(number);
+            case sbyte number:
+                return new BsonInt32(number);
+            case short number:
+                return new BsonInt32(number);
+            case ushort number:
+                return new BsonInt32(number);
+            case int number:
+                return new BsonInt32(number);
+            case uint number when number <= int.MaxValue:
+                return new BsonInt32((int)number);
+            case uint number:
+                return new BsonInt64(number);
+            case long number:
+                return new BsonInt64(number);
+            case ulong number when number <= long.MaxValue:
+                return new BsonInt64((long)number);
+            case ulong number:
+                return new BsonString(number.ToString(CultureInfo.InvariantCulture));
+            case float number:
+                return new BsonDouble(number);
+            case double number:
+                return new BsonDouble(number);
+            case decimal number:
+                return new BsonDecimal128(number);
+            case DateTimeOffset dto:
+                return new BsonDateTime(dto.UtcDateTime);
+            case DateTime dt:
+                return new BsonDateTime(dt.ToUniversalTime());
+            case DateOnly dateOnly:
+                return new BsonString(ComparableScalarEncoding.Format(dateOnly));
+            case TimeOnly timeOnly:
+                return new BsonString(ComparableScalarEncoding.Format(timeOnly));
+            case TimeSpan timeSpan:
+                return new BsonInt64(timeSpan.Ticks);
+            case Guid guid:
+                return new BsonString(guid.ToString("D"));
+            case Uri uri:
+                return new BsonString(uri.OriginalString);
+            case byte[] bytes:
+                return new BsonBinaryData(bytes);
+            case Enum enumeration:
+                return new BsonString(EnumStorageEncoding.Format(enumeration));
+            case JsonNode node:
+                return MongoValues.FromJsonNode(node);
+            case JsonElement element:
+                return MongoValues.FromJsonElement(element);
         }
 
-        public override object? ReadJson(
-            JsonReader reader,
-            Type objectType,
-            object? existingValue,
-            Newtonsoft.Json.JsonSerializer serializer) =>
-            reader.TokenType == JsonToken.Null ? null : Read(reader.Value);
+        var runtimeType = value.GetType();
+        var typeInfo = _writeMetadata.GetTypeInfo(runtimeType);
 
-        protected abstract void Write(JsonWriter writer, T value);
-        protected abstract T Read(object? value);
-    }
-
-    private sealed class DateTimeOffsetConverter : StructConverter<DateTimeOffset>
-    {
-        protected override void Write(JsonWriter writer, DateTimeOffset value) =>
-            writer.WriteValue(value.UtcDateTime);
-
-        protected override DateTimeOffset Read(object? value) => value switch
+        if (typeInfo.Kind == JsonTypeInfoKind.Object)
         {
-            DateTime dateTime => new DateTimeOffset(
-                dateTime.Kind == DateTimeKind.Unspecified
-                    ? DateTime.SpecifyKind(dateTime, DateTimeKind.Utc)
-                    : dateTime.ToUniversalTime()),
-            _ => DateTimeOffset.Parse(value!.ToString()!, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
-                .ToUniversalTime()
-        };
+            var doc = new BsonDocument();
+            var isPoly = EntityRootDescriptor.TryFor(runtimeType, out var descriptor) &&
+                         (descriptor.IsVariant || EntityTypeCatalog.HasVariants(descriptor.RootType));
+            if (isPoly)
+                doc[EntityFamilyStorage.TypeField] = new BsonString(EntityTypeCatalog.TypeId(runtimeType));
+
+            foreach (var prop in typeInfo.Properties)
+            {
+                if (prop.Get is null) continue;
+                if (prop.IsExtensionData)
+                {
+                    MergeExtensionData(doc, prop.Get(value));
+                    continue;
+                }
+
+                if (isPoly && string.Equals(prop.Name, EntityFamilyStorage.TypeField, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var propValue = prop.Get(value);
+                if (prop.ShouldSerialize is not null && !prop.ShouldSerialize(value, propValue))
+                    continue;
+
+                if (prop.CustomConverter is not null)
+                {
+                    var node = propValue is null
+                        ? null
+                        : JsonSerializer.SerializeToNode(propValue, prop.PropertyType, _writeMetadata);
+                    doc[prop.Name] = MongoValues.FromJsonNode(node);
+                }
+                else
+                {
+                    doc[prop.Name] = ToBson(propValue);
+                }
+            }
+
+            return doc;
+        }
+
+        if (typeInfo.Kind == JsonTypeInfoKind.Dictionary || value is IDictionary)
+        {
+            if (value is IDictionary dict)
+            {
+                var doc = new BsonDocument();
+                foreach (DictionaryEntry entry in dict)
+                    doc[DictionaryKey(entry.Key)] = ToBson(entry.Value);
+                return doc;
+            }
+            return MongoValues.FromJsonNode(JsonSerializer.SerializeToNode(value, runtimeType, _writeMetadata));
+        }
+
+        if (typeInfo.Kind == JsonTypeInfoKind.Enumerable || value is IEnumerable)
+        {
+            var array = new BsonArray();
+            foreach (var item in (IEnumerable)value)
+                array.Add(ToBson(item));
+            return array;
+        }
+
+        return MongoValues.FromJsonNode(JsonSerializer.SerializeToNode(value, runtimeType, _writeMetadata));
     }
 
-    private sealed class TimeSpanConverter : StructConverter<TimeSpan>
+    private void MergeExtensionData(BsonDocument doc, object? ext)
     {
-        protected override void Write(JsonWriter writer, TimeSpan value) => writer.WriteValue(value.Ticks);
-        protected override TimeSpan Read(object? value) =>
-            TimeSpan.FromTicks(Convert.ToInt64(value, CultureInfo.InvariantCulture));
+        if (ext is null) return;
+        switch (ext)
+        {
+            case JsonObject jsonObj:
+                foreach (var kvp in jsonObj)
+                    doc[kvp.Key] = MongoValues.FromJsonNode(kvp.Value);
+                break;
+            case IDictionary dict:
+                foreach (DictionaryEntry entry in dict)
+                    doc[DictionaryKey(entry.Key)] = ToBson(entry.Value);
+                break;
+            case IEnumerable<KeyValuePair<string, JsonElement>> jePairs:
+                foreach (var kvp in jePairs)
+                    doc[kvp.Key] = MongoValues.FromJsonElement(kvp.Value);
+                break;
+            case IEnumerable<KeyValuePair<string, object?>> objPairs:
+                foreach (var kvp in objPairs)
+                    doc[kvp.Key] = ToBson(kvp.Value);
+                break;
+        }
     }
 
-    private sealed class DateOnlyConverter : StructConverter<DateOnly>
+    private static string DictionaryKey(object key) => key switch
     {
-        protected override void Write(JsonWriter writer, DateOnly value) =>
-            writer.WriteValue(value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        protected override DateOnly Read(object? value) =>
-            DateOnly.ParseExact(value!.ToString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-    }
-
-    private sealed class TimeOnlyConverter : StructConverter<TimeOnly>
-    {
-        protected override void Write(JsonWriter writer, TimeOnly value) =>
-            writer.WriteValue(value.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture));
-        protected override TimeOnly Read(object? value) =>
-            TimeOnly.ParseExact(value!.ToString()!, "HH:mm:ss.fffffff", CultureInfo.InvariantCulture);
-    }
+        string text => text,
+        Enum enumeration => EnumStorageEncoding.Format(enumeration),
+        Guid guid => guid.ToString("D"),
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? "",
+        _ => key.ToString() ?? ""
+    };
 }

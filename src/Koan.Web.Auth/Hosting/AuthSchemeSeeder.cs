@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -12,7 +13,6 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json.Linq;
 using Koan.Web.Auth.Domain;
 using Koan.Web.Auth.Extensions;
 using Koan.Web.Auth.Infrastructure;
@@ -144,7 +144,7 @@ internal static class AuthSchemeSeeder
             OnCreatingTicket = async ctx =>
             {
                 var json = "{}";
-                var user = new JObject();
+                var user = new JsonObject();
                 if (!string.IsNullOrEmpty(ctx.Options.UserInformationEndpoint))
                 {
                     using var req = new HttpRequestMessage(HttpMethod.Get, ctx.Options.UserInformationEndpoint);
@@ -152,7 +152,7 @@ internal static class AuthSchemeSeeder
                     using var resp = await ctx.Backchannel.SendAsync(req, ctx.HttpContext.RequestAborted);
                     resp.EnsureSuccessStatusCode();
                     json = await resp.Content.ReadAsStringAsync(ctx.HttpContext.RequestAborted);
-                    user = JObject.Parse(json);
+                    user = JsonNode.Parse(json) as JsonObject ?? new JsonObject();
                 }
                 ApplyClaims(ctx.Identity!, user, cfg);
                 await LoginArrival.Arrive(ctx.HttpContext, ctx.Properties, Login(ctx.Scheme.Name, user, json));
@@ -240,7 +240,7 @@ internal static class AuthSchemeSeeder
             {
                 if (ctx.Principal?.Identity is not ClaimsIdentity identity) return;
                 var json = ctx.User.RootElement.GetRawText();
-                var user = JObject.Parse(json);
+                var user = JsonNode.Parse(json) as JsonObject ?? new JsonObject();
                 ApplyClaims(identity, user, cfg);
                 await LoginArrival.Arrive(ctx.HttpContext, ctx.Properties, Login(ctx.Scheme.Name, user, json));
             },
@@ -261,11 +261,11 @@ internal static class AuthSchemeSeeder
     /// reads as its own (<c>koan*</c>); <see cref="ProviderClaimPolicy"/> then strips reserved roles at the cookie.
     /// Fail-closed: a missing identifier does NOT mint a synthetic "user" id (that collapsed anonymous logins).
     /// </summary>
-    private static void ApplyClaims(ClaimsIdentity identity, JObject user, ProviderOptions cfg)
+    private static void ApplyClaims(ClaimsIdentity identity, JsonObject user, ProviderOptions cfg)
     {
-        var sub = (string?)user["sub"] ?? (string?)user["id"];
-        var name = (string?)user["name"] ?? (string?)user["username"];
-        var avatar = (string?)user["avatar"] ?? (string?)user["picture"];
+        var sub = GetString(user, "sub") ?? GetString(user, "id");
+        var name = GetString(user, "name") ?? GetString(user, "username");
+        var avatar = GetString(user, "avatar") ?? GetString(user, "picture");
 
         if (string.IsNullOrWhiteSpace(sub))
         {
@@ -281,10 +281,11 @@ internal static class AuthSchemeSeeder
             identity.AddClaim(new Claim("avatar", avatar));
 
         // Userinfo is the provider's latest word on its email, and id_token claims arrived before it.
-        if (user[SignInProof.EmailVerifiedClaim] is JValue verified)
+        if (user.TryGetPropertyValue(SignInProof.EmailVerifiedClaim, out var verifiedNode) && verifiedNode is JsonValue verified)
         {
             foreach (var stale in identity.FindAll(SignInProof.EmailVerifiedClaim).ToArray()) identity.TryRemoveClaim(stale);
-            if (string.Equals(verified.ToString(), "true", StringComparison.OrdinalIgnoreCase))
+            if ((verified.TryGetValue<bool>(out var b) && b)
+                || (verified.TryGetValue<string>(out var s) && string.Equals(s, "true", StringComparison.OrdinalIgnoreCase)))
                 identity.AddClaim(new Claim(SignInProof.EmailVerifiedClaim, "true"));
         }
 
@@ -300,9 +301,9 @@ internal static class AuthSchemeSeeder
     }
 
     /// <summary>The login a provider's userinfo vouches for. Fail-closed: userinfo with no identifier signs no one in.</summary>
-    private static ExternalIdentity Login(string provider, JObject user, string claimsJson)
+    private static ExternalIdentity Login(string provider, JsonObject user, string claimsJson)
     {
-        var sub = (string?)user["sub"] ?? (string?)user["id"];
+        var sub = GetString(user, "sub") ?? GetString(user, "id");
         if (string.IsNullOrWhiteSpace(sub))
         {
             throw new InvalidOperationException(
@@ -316,6 +317,12 @@ internal static class AuthSchemeSeeder
             ProviderKeyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sub))),
             ClaimsJson = claimsJson
         };
+    }
+
+    private static string? GetString(JsonObject obj, string key)
+    {
+        if (!obj.TryGetPropertyValue(key, out var node) || node is null) return null;
+        return node is JsonValue jv && jv.TryGetValue<string>(out var s) ? s : node.ToString();
     }
 
     /// <summary>

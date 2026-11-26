@@ -1,9 +1,9 @@
 using Koan.Data.Core;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -28,12 +28,12 @@ public sealed class RequestTextHookSpec : IClassFixture<QueryTextFixture>
         ]);
         var tool = _fx.ResolveToolName("ticket", EntityEndpointOperationKind.Collection);
 
-        var call = await _fx.CallToolAsync(tool, new JObject { ["q"] = "printer" });
+        var call = await _fx.CallToolAsync(tool, new JsonObject { ["q"] = "printer" });
 
-        McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToString());
-        McpHarnessFixtureBase.IsShortCircuited(call).Should().BeFalse(call.ToString());
-        var titles = JToken.Parse(McpHarnessFixtureBase.ContentText(call)!)
-            .Select(item => item["title"]!.Value<string>()).ToList();
+        McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToJsonString());
+        McpHarnessFixtureBase.IsShortCircuited(call).Should().BeFalse(call.ToJsonString());
+        var titles = JsonNode.Parse(McpHarnessFixtureBase.ContentText(call)!)!.AsArray()
+            .Select(item => item!["title"]!.GetValue<string>()).ToList();
         titles.Should().BeEquivalentTo("printer on fire", "printer out of paper");
     }
 }

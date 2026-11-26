@@ -1,36 +1,55 @@
-using System.Numerics;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.Scope;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Relational;
 
 /// <summary>One relational-family conversion between Data's structured value algebra and JSON storage.</summary>
 public sealed class RelationalStructuredValueCodec
 {
-    private readonly JsonSerializer _serializer;
+    private readonly JsonSerializerOptions _options;
 
     public RelationalStructuredValueCodec(IEnumerable<DataScopeField>? scopeFields = null)
     {
-        var settings = ComparableScalarEncoding.Apply(new JsonSerializerSettings(), scopeFields);
-        _serializer = JsonSerializer.Create(settings);
+        var options = ApplyRealConverters(ComparableScalarEncoding.Apply(new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = null,
+            DictionaryKeyPolicy = null,
+            PropertyNameCaseInsensitive = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+            PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
+            AllowOutOfOrderMetadataProperties = true,
+        }, scopeFields));
+        options.MakeReadOnly(populateMissingResolver: true);
+        _options = options;
+    }
+
+    internal static JsonSerializerOptions ApplyRealConverters(JsonSerializerOptions options)
+    {
+        if (!options.Converters.Any(static c => c is WholeRealDoubleConverter))
+            options.Converters.Add(new WholeRealDoubleConverter());
+        if (!options.Converters.Any(static c => c is WholeRealSingleConverter))
+            options.Converters.Add(new WholeRealSingleConverter());
+        return options;
     }
 
     public string Serialize(object? value, bool includeManagedFields = false)
     {
-        var token = ToToken(value);
-        if (includeManagedFields && token is JObject item && ManagedFieldWriteScope.Effective is { } managed)
+        var node = ToNode(value);
+        if (includeManagedFields && node is JsonObject item && ManagedFieldWriteScope.Effective is { } managed)
         {
             foreach (var pair in managed)
             {
                 EntityFamilyStorage.EnsureFieldAvailable(pair.Key, "A framework-managed field");
-                item[pair.Key] = ToToken(pair.Value);
+                item[pair.Key] = ToNode(pair.Value);
             }
         }
-        return token.ToString(Formatting.None);
+        return node?.ToJsonString(_options) ?? "null";
     }
 
     public object? Deserialize(object? value)
@@ -38,9 +57,8 @@ public sealed class RelationalStructuredValueCodec
         if (value is null or DBNull) return null;
         var json = value as string ?? value.ToString()
             ?? throw new InvalidDataException("The relational provider returned an empty structured value.");
-        using var text = new StringReader(json);
-        using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None };
-        return FromToken(JToken.ReadFrom(reader));
+        using var document = JsonDocument.Parse(json);
+        return FromElement(document.RootElement);
     }
 
     public static object? ReadPath(object? root, IReadOnlyList<string> segments)
@@ -59,40 +77,81 @@ public sealed class RelationalStructuredValueCodec
         return current;
     }
 
-    private JToken ToToken(object? value) => value switch
+    private JsonNode? ToNode(object? value) => value switch
     {
-        null => JValue.CreateNull(),
+        null => null,
+        JsonNode node => node.DeepClone(),
         DataObject item => ToObject(item),
-        DataArray array => new JArray(array.Items.Select(ToToken)),
-        byte[] bytes => new JValue(Convert.ToBase64String(bytes)),
-        _ => JToken.FromObject(value, _serializer)
+        DataArray array => new JsonArray(array.Items.Select(ToNode).ToArray()),
+        byte[] bytes => JsonValue.Create(Convert.ToBase64String(bytes)),
+        _ => JsonSerializer.SerializeToNode(value, value.GetType(), _options)
     };
 
-    private JObject ToObject(DataObject value)
+    private JsonObject ToObject(DataObject value)
     {
-        var result = new JObject();
+        var result = new JsonObject();
         foreach (var property in value.Properties)
         {
             if (result.ContainsKey(property.Name))
                 throw new InvalidDataException($"JSON storage cannot preserve duplicate property '{property.Name}'.");
-            result[property.Name] = ToToken(property.Value);
+            result[property.Name] = ToNode(property.Value);
         }
         return result;
     }
 
-    private static object? FromToken(JToken token) => token.Type switch
+    private static object? FromElement(JsonElement element) => element.ValueKind switch
     {
-        JTokenType.Null or JTokenType.Undefined => null,
-        JTokenType.Boolean => token.Value<bool>(),
-        // A whole number past a long is a large double a store printed without its exponent (PostgreSQL's jsonb).
-        JTokenType.Integer => token is JValue { Value: BigInteger big } ? (object)(double)big : token.Value<long>(),
-        // A real number stays a double, and a decimal member reads its digits where its type is known (DATA-0164).
-        JTokenType.Float => token.Value<double>(),
-        JTokenType.String => token.Value<string>(),
-        JTokenType.Bytes => token.Value<byte[]>(),
-        JTokenType.Array => new DataArray(token.Children().Select(FromToken)),
-        JTokenType.Object => new DataObject(((JObject)token).Properties()
-            .Select(property => new DataProperty(property.Name, FromToken(property.Value)))),
-        _ => token.ToString(Formatting.None)
+        JsonValueKind.Null or JsonValueKind.Undefined => null,
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        // A whole number past a long (or a real number) becomes double; decimal members read digits where typed (DATA-0164).
+        JsonValueKind.Number => element.TryGetInt64(out var integer) ? (object)integer : element.GetDouble(),
+        JsonValueKind.String => element.GetString(),
+        JsonValueKind.Array => new DataArray(element.EnumerateArray().Select(FromElement)),
+        JsonValueKind.Object => new DataObject(element.EnumerateObject()
+            .Select(property => new DataProperty(property.Name, FromElement(property.Value)))),
+        _ => element.GetRawText()
     };
+
+    private sealed class WholeRealDoubleConverter : JsonConverter<double>
+    {
+        public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => reader.GetDouble();
+
+        public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+        {
+            if (!double.IsFinite(value))
+            {
+                writer.WriteNumberValue(value);
+                return;
+            }
+
+            var text = value.ToString("R", CultureInfo.InvariantCulture);
+            if (text.IndexOfAny(['.', 'E', 'e']) < 0)
+                writer.WriteRawValue(text + ".0", skipInputValidation: true);
+            else
+                writer.WriteNumberValue(value);
+        }
+    }
+
+    private sealed class WholeRealSingleConverter : JsonConverter<float>
+    {
+        public override float Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => reader.GetSingle();
+
+        public override void Write(Utf8JsonWriter writer, float value, JsonSerializerOptions options)
+        {
+            if (!float.IsFinite(value))
+            {
+                writer.WriteNumberValue(value);
+                return;
+            }
+
+            var text = value.ToString("R", CultureInfo.InvariantCulture);
+            if (text.IndexOfAny(['.', 'E', 'e']) < 0)
+                writer.WriteRawValue(text + ".0", skipInputValidation: true);
+            else
+                writer.WriteNumberValue(value);
+        }
+    }
 }

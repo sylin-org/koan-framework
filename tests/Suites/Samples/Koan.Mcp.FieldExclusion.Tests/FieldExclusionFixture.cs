@@ -1,8 +1,11 @@
 using System;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Core;
+using Koan.Core.Json;
 using Koan.Mcp;
 using Koan.Mcp.Hosting;
 using Koan.Mcp.Options;
@@ -11,8 +14,6 @@ using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.FieldExclusion.Tests;
 
@@ -60,18 +61,18 @@ public class FieldExclusionFixture : TestHostFixtureBase
     }
 
     /// <summary>Invokes an MCP tool through the real handler and returns the serialized CallToolResult.</summary>
-    public async Task<JToken> CallToolAsync(string toolName, JObject? arguments, CancellationToken ct = default)
+    public async Task<JsonNode> CallToolAsync(string toolName, JsonObject? arguments, CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
         var handler = server.CreateHandler();
         var callParams = new McpRpcHandler.ToolsCallParams { Name = toolName, Arguments = arguments };
         var result = await handler.CallTool(callParams, ct);
-        return JToken.Parse(JsonConvert.SerializeObject(result));
+        return JsonSerializer.SerializeToNode(result, KoanJson.WireOptions)!;
     }
 
-    /// <summary>Returns the input schema (JObject) for a tool, read straight from the registry.</summary>
-    public JObject GetToolInputSchema(string toolName)
+    /// <summary>Returns the input schema (JsonObject) for a tool, read straight from the registry.</summary>
+    public JsonObject GetToolInputSchema(string toolName)
     {
         var registry = Services.GetRequiredService<McpEntityRegistry>();
         foreach (var registration in registry.Registrations)

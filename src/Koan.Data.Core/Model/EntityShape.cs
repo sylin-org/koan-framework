@@ -385,7 +385,7 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
     {
         ArgumentNullException.ThrowIfNull(partial);
         var applicator = new Patch.PartialJsonApplicator<TEntity>(
-            Newtonsoft.Json.Linq.JToken.FromObject(partial),
+            partial,
             nulls ?? PartialJsonNullPolicy.SetNull);
         return Data<TEntity, TKey>.PatchCopy(Coerce(id), applicator.ApplyToCopy, ct);
     }
@@ -394,7 +394,7 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
     {
         ArgumentNullException.ThrowIfNull(delta);
         var applicator = new Patch.MergePatchApplicator<TEntity>(
-            Newtonsoft.Json.Linq.JToken.FromObject(delta),
+            delta,
             nulls ?? MergePatchNullPolicy.SetDefault);
         return Data<TEntity, TKey>.PatchCopy(Coerce(id), applicator.ApplyToCopy, ct);
     }

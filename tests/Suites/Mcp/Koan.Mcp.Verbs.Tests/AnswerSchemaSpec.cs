@@ -1,9 +1,9 @@
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using AwesomeAssertions;
 using Koan.Web.Attributes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -32,8 +32,8 @@ public sealed class AnswersController : ControllerBase
 /// success carries that shape as its structured content.</summary>
 public sealed class AnswerSchemaSpec(ForumFixture host) : IClassFixture<ForumFixture>
 {
-    private async Task<JObject?> Output(string tool)
-        => (await host.Tools("mara")).Single(item => item["name"]!.Value<string>() == tool)["outputSchema"] as JObject;
+    private async Task<JsonObject?> Output(string tool)
+        => (await host.Tools("mara")).Single(item => item["name"]!.GetValue<string>() == tool)["outputSchema"] as JsonObject;
 
     [Theory]
     [InlineData("answers_declared")]
@@ -43,12 +43,12 @@ public sealed class AnswerSchemaSpec(ForumFixture host) : IClassFixture<ForumFix
         var schema = await Output(tool);
 
         schema.Should().NotBeNull();
-        schema!["type"]!.Value<string>().Should().Be("object");
-        var properties = (JObject)schema["properties"]!;
-        properties.Properties().Select(property => property.Name).Should().BeEquivalentTo(["title", "count", "tags", "next"], "a member the JSON never writes is no member of the answer");
-        properties["count"]!["type"]!.Value<string>().Should().Be("integer");
-        properties["tags"]!["items"]!["type"]!.Value<string>().Should().Be("string");
-        properties["next"]!["$ref"]!.Value<string>().Should().Be("#/$defs/Card", "a type met again is described once");
+        schema!["type"]!.GetValue<string>().Should().Be("object");
+        var properties = schema["properties"]!.AsObject();
+        properties.Select(property => property.Key).Should().BeEquivalentTo(["title", "count", "tags", "next"], "a member the JSON never writes is no member of the answer");
+        properties["count"]!["type"]!.GetValue<string>().Should().Be("integer");
+        properties["tags"]!["items"]!["type"]!.GetValue<string>().Should().Be("string");
+        properties["next"]!["$ref"]!.GetValue<string>().Should().Be("#/$defs/Card", "a type met again is described once");
         schema["required"].Should().BeNull("an answer that leaves out a null still conforms");
     }
 
@@ -61,9 +61,9 @@ public sealed class AnswerSchemaSpec(ForumFixture host) : IClassFixture<ForumFix
     [Fact]
     public async Task A_success_carries_its_answer_as_structured_content()
     {
-        var result = await host.Call("answers_declared", new JObject(), "mara");
+        var result = await host.Call("answers_declared", new JsonObject(), "mara");
 
-        result["structuredContent"]!["title"]!.Value<string>().Should().Be("A card");
-        ((JObject)result["structuredContent"]!).ContainsKey("secret").Should().BeFalse();
+        result["structuredContent"]!["title"]!.GetValue<string>().Should().Be("A card");
+        result["structuredContent"]!.AsObject().ContainsKey("secret").Should().BeFalse();
     }
 }

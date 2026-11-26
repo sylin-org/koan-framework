@@ -2,6 +2,10 @@ using System.Collections;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Koan.Core.Json;
 using Koan.Web.Attributes;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
@@ -12,7 +16,6 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing.Patterns;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.CustomTools;
 
@@ -28,25 +31,26 @@ namespace Koan.Mcp.CustomTools;
 internal static class RouteTools
 {
     /// <summary>The tools of every [Tool] route; <paramref name="pagination"/> is the host's page bounds, which a declared collection's
-    /// <c>size</c> states as REST clamps it, and <paramref name="resolver"/> the contract the application's JSON writes its answers by,
+    /// <c>size</c> states as REST clamps it, and <paramref name="jsonOptions"/> the contract the application's JSON writes its answers by,
     /// which a route's declared answer is described through.</summary>
     public static IEnumerable<McpCustomTool> Discover(IActionDescriptorCollectionProvider actions, PaginationSafetyBounds pagination, bool addressed = false,
-        Newtonsoft.Json.Serialization.IContractResolver? resolver = null)
+        JsonSerializerOptions? jsonOptions = null)
     {
         var exposed = actions.ActionDescriptors.Items.OfType<ControllerActionDescriptor>()
             .Where(action => ToolAttribute.Exposes(action.MethodInfo, action.ControllerTypeInfo))
             .ToList();
+        var options = jsonOptions ?? KoanJson.WireOptions;
         // [HttpGet] and [HttpHead] on one action make two descriptors of one read, and that is one tool.
         return exposed.Where(action => !(Answers(action, HttpMethods.Head) && exposed.Any(other => other.MethodInfo == action.MethodInfo
                 && other.AttributeRouteInfo?.Template == action.AttributeRouteInfo?.Template && Answers(other, HttpMethods.Get))))
-            .Select(action => Build(action, pagination, addressed, resolver ?? new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver()));
+            .Select(action => Build(action, pagination, addressed, options));
     }
 
     private static bool Answers(ControllerActionDescriptor action, string method)
         => action.ActionConstraints?.OfType<HttpMethodActionConstraint>().FirstOrDefault()?.HttpMethods.FirstOrDefault() is { } first
            && string.Equals(first, method, StringComparison.OrdinalIgnoreCase);
 
-    private static McpCustomTool Build(ControllerActionDescriptor action, PaginationSafetyBounds pagination, bool addressed, Newtonsoft.Json.Serialization.IContractResolver resolver)
+    private static McpCustomTool Build(ControllerActionDescriptor action, PaginationSafetyBounds pagination, bool addressed, JsonSerializerOptions jsonOptions)
     {
         var where = $"{action.ControllerTypeInfo.Name}.{action.MethodInfo.Name}";
         if (action.AttributeRouteInfo?.Template is not { } template)
@@ -65,7 +69,7 @@ internal static class RouteTools
         // What a route's method promises, and nothing it does not. Whether a POST only adds, or reaches beyond the application, is the action's to say: the specification reads a hint left out as "it may", and a false one here would tell every client that follows it something untrue.
         var stated = attribute?.Stated ?? default;
         var forAll = action.ControllerTypeInfo.GetCustomAttribute<ToolAttribute>(inherit: false)?.Stated ?? default;
-        var output = AnswerSchema.Of(action, resolver);
+        var output = AnswerSchema.Of(action, jsonOptions);
         return McpCustomToolRegistry.Assemble(name, description ?? $"{method} /{template}", schema, action.MethodInfo, !isGet,
             readOnly: isGet,
             destructive: isGet ? false : stated.Destructive ?? forAll.Destructive ?? (HttpMethods.IsDelete(method) ? true : null),
@@ -79,11 +83,11 @@ internal static class RouteTools
     private static string Derive(RoutePattern pattern, string particle)
         => ToolName.Of(pattern.PathSegments.SelectMany(segment => segment.Parts).OfType<RoutePatternLiteralPart>().Select(part => part.Content).Append(particle));
 
-    private static (JObject Schema, IReadOnlySet<string> Query, string? BodyField, bool TakesAddress) Input(ControllerActionDescriptor action, RoutePattern pattern, string method, string where, PaginationSafetyBounds pagination, bool addressed)
+    private static (JsonObject Schema, IReadOnlySet<string> Query, string? BodyField, bool TakesAddress) Input(ControllerActionDescriptor action, RoutePattern pattern, string method, string where, PaginationSafetyBounds pagination, bool addressed)
     {
         var template = action.AttributeRouteInfo!.Template!;
-        var properties = new JObject();
-        var required = new JArray();
+        var properties = new JsonObject();
+        var required = new JsonArray();
         var query = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string? bodyField = null;
         var routed = pattern.Parameters.ToDictionary(parameter => parameter.Name, StringComparer.OrdinalIgnoreCase);
@@ -101,7 +105,7 @@ internal static class RouteTools
             if (described is not null) schema["description"] = described.Description;
             // A closed choice the action declares with [AllowedValues] is listed as the words it takes; a null among them only says it may be left out.
             if (sources.SelectMany(source => source.GetCustomAttributes(typeof(AllowedValuesAttribute), true)).OfType<AllowedValuesAttribute>().FirstOrDefault() is { } allowed)
-                schema["enum"] = new JArray(allowed.Values.OfType<object>().Select(value => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? ""));
+                schema["enum"] = new JsonArray(allowed.Values.OfType<object>().Select(value => (JsonNode?)(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "")).ToArray());
             if (asQuery && IsComplex(type))
                 throw new InvalidOperationException($"{where} reads '{name}', a nested object, from its query, which a tool call cannot carry. Flatten it, or take it from the body.");
             properties[name] = schema;
@@ -138,7 +142,7 @@ internal static class RouteTools
                     var argument = constructor?.GetParameters().FirstOrDefault(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase));
                     ICustomAttributeProvider[] sources = argument is null ? [property] : [property, argument];
                     var named = sources.SelectMany(s => s.GetCustomAttributes(true)).OfType<IModelNameProvider>().FirstOrDefault(n => n.Name is { Length: > 0 })?.Name
-                                ?? property.GetCustomAttribute<Newtonsoft.Json.JsonPropertyAttribute>()?.PropertyName ?? Camel(property.Name);
+                                ?? property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? Camel(property.Name);
                     var needed = sources.Any(s => s.IsDefined(typeof(RequiredAttribute), true))
                                  || (source == BindingSource.Body && operation?.WritesRequired.Contains(property.Name) == true);
                     Field(named, property.PropertyType, sources, needed, AsQuery(source));
@@ -181,7 +185,7 @@ internal static class RouteTools
             Field(parameter.Name, typeof(string), [], IsRequired(parameter), asQuery: false);
         // A route value nothing describes is described by where it stands in the route.
         foreach (var parameter in pattern.Parameters)
-            if (properties[parameter.Name] is JObject value && value["description"] is null)
+            if (properties[parameter.Name] is JsonObject value && value["description"] is null)
                 value["description"] = $"The {{{parameter.Name}}} of the address /{template.TrimStart('/')}, as a reading names it.";
 
         // Where the application reads by address, a route with values takes its address alone: one field that names what it acts on at once,
@@ -199,10 +203,16 @@ internal static class RouteTools
             foreach (var parameter in pattern.Parameters)
             {
                 properties.Remove(parameter.Name);
-                if (required.FirstOrDefault(name => string.Equals(name.Value<string>(), parameter.Name, StringComparison.OrdinalIgnoreCase)) is { } listed)
-                    required.Remove(listed);
+                for (var i = required.Count - 1; i >= 0; i--)
+                {
+                    if (Execution.McpJson.TryGetStrictString(required[i], out var reqName)
+                        && string.Equals(reqName, parameter.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        required.RemoveAt(i);
+                    }
+                }
             }
-            properties[AddressReader.Field] = new JObject
+            properties[AddressReader.Field] = new JsonObject
             {
                 ["type"] = "string",
                 ["description"] = $"The address of what this acts on, /{subject}, as a reading gives it: an absolute URL of this place, or its path."
@@ -211,7 +221,7 @@ internal static class RouteTools
         }
 
         // A route offers no rehearsal, because its effects are the action's and all it could ever say is that it cannot. One asked for anyway is still answered without running the action.
-        var result = new JObject { ["type"] = "object", ["properties"] = properties };
+        var result = new JsonObject { ["type"] = "object", ["properties"] = properties };
         if (required.Count > 0) result["required"] = required;
         return (result, query, bodyField, takesAddress);
     }

@@ -47,7 +47,7 @@ public sealed class OidcDiscoveryController(IOptionsSnapshot<TestProviderOptions
     {
         if (!opts.Value.IsActive(env)) return NotFound();
         var jwk = jwt.GetPublicJwk();
-        // Project to explicit lower-case JWK members (Newtonsoft would otherwise PascalCase the JsonWebKey).
+        // Project to explicit lower-case JWK members (default camelCase would otherwise leave multi-case JWK names or extra properties).
         return Ok(new { keys = new[] { new { kty = jwk.Kty, use = jwk.Use, alg = jwk.Alg, kid = jwk.Kid, crv = jwk.Crv, x = jwk.X, y = jwk.Y } } });
     }
 

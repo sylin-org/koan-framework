@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Core.Json;
 using Koan.Mcp;
 using Koan.Mcp.Hosting;
 using Koan.Mcp.Options;
@@ -17,8 +20,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.TestKit;
@@ -118,69 +119,69 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
     /// <summary>A plain REST client against the same host — used to seed/verify entities out of band.</summary>
     public HttpClient CreateClient() => _client ?? throw new InvalidOperationException("MCP harness not initialized.");
 
-    /// <summary>Lists tools through the real RPC handler (the `tools/list` wire shape) as a JArray.</summary>
-    public async Task<JArray> ListToolsAsync(CancellationToken ct = default)
+    /// <summary>Lists tools through the real RPC handler (the `tools/list` wire shape) as a JsonArray.</summary>
+    public async Task<JsonArray> ListToolsAsync(CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
         var handler = server.CreateHandler();
         var response = await handler.ListTools(ct);
-        var json = JToken.Parse(JsonConvert.SerializeObject(response));
-        return json["tools"] as JArray ?? new JArray();
+        var json = JsonSerializer.SerializeToNode(response, KoanJson.WireOptions)!;
+        return json["tools"] as JsonArray ?? new JsonArray();
     }
 
     /// <summary>The `tools/list` tool object whose <c>name</c> matches, as serialized over the wire.</summary>
-    public async Task<JObject?> GetWireToolAsync(string toolName, CancellationToken ct = default)
+    public async Task<JsonObject?> GetWireToolAsync(string toolName, CancellationToken ct = default)
     {
         var tools = await ListToolsAsync(ct);
-        return tools.OfType<JObject>().FirstOrDefault(t =>
-            string.Equals(t["name"]?.Value<string>(), toolName, StringComparison.OrdinalIgnoreCase));
+        return tools.OfType<JsonObject>().FirstOrDefault(t =>
+            string.Equals(t["name"]?.GetValue<string>(), toolName, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Lists MCP resources through the real RPC handler (the `resources/list` wire shape).</summary>
-    public async Task<JArray> ListResourcesAsync(CancellationToken ct = default)
+    public async Task<JsonArray> ListResourcesAsync(CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
         var handler = server.CreateHandler();
         var response = await handler.ListResources(ct);
-        var json = JToken.Parse(JsonConvert.SerializeObject(response));
-        return json["resources"] as JArray ?? new JArray();
+        var json = JsonSerializer.SerializeToNode(response, KoanJson.WireOptions)!;
+        return json["resources"] as JsonArray ?? new JsonArray();
     }
 
     /// <summary>Reads an MCP resource by uri through the real RPC handler; returns the first contents block.</summary>
-    public async Task<JObject?> ReadResourceAsync(string uri, CancellationToken ct = default)
+    public async Task<JsonObject?> ReadResourceAsync(string uri, CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
         var handler = server.CreateHandler();
         var result = await handler.ReadResource(new McpRpcHandler.ReadResourceParams { Uri = uri }, ct);
-        var json = JToken.Parse(JsonConvert.SerializeObject(result));
-        return (json["contents"] as JArray)?.OfType<JObject>().FirstOrDefault();
+        var json = JsonSerializer.SerializeToNode(result, KoanJson.WireOptions)!;
+        return (json["contents"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault();
     }
 
     /// <summary>Invokes an MCP tool through the real RPC handler and returns the serialized CallToolResult.
     /// Anonymous — the raw-handler path (STDIO-equivalent), the SEC-0004 STDIO local-trust default.</summary>
-    public async Task<JToken> CallToolAsync(string toolName, JObject? arguments, CancellationToken ct = default)
+    public async Task<JsonNode> CallToolAsync(string toolName, JsonObject? arguments, CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
         var handler = server.CreateHandler();
         var callParams = new McpRpcHandler.ToolsCallParams { Name = toolName, Arguments = arguments };
         var result = await handler.CallTool(callParams, ct);
-        return JToken.Parse(JsonConvert.SerializeObject(result));
+        return JsonSerializer.SerializeToNode(result, KoanJson.WireOptions)!;
     }
 
     /// <summary>SEC-0004 §3.3 — invokes an MCP tool AS <paramref name="user"/> (the HTTP/SSE-with-identity path,
     /// via <c>CallToolFor</c>), so the data-layer gate / constrain / projection evaluate against this caller.</summary>
-    public async Task<JToken> CallToolAsAsync(string toolName, JObject? arguments, ClaimsPrincipal user, CancellationToken ct = default)
+    public async Task<JsonNode> CallToolAsAsync(string toolName, JsonObject? arguments, ClaimsPrincipal user, CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
         var handler = server.CreateHandler();
         var callParams = new McpRpcHandler.ToolsCallParams { Name = toolName, Arguments = arguments };
         var result = await handler.CallToolFor(callParams, user, ct);
-        return JToken.Parse(JsonConvert.SerializeObject(result));
+        return JsonSerializer.SerializeToNode(result, KoanJson.WireOptions)!;
     }
 
     /// <summary>Builds an authenticated test principal carrying the given space-delimited <c>scope</c> claim and roles.</summary>
@@ -195,11 +196,11 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
     /// <summary>True when a CallToolResult carries a short circuit in <c>_meta.shortCircuit</c>: a Forbid/Challenge denial
     /// or a refusal status, which SEC-0010 also flags <c>isError</c> with a stable <c>_meta.errorCode</c>; null = the
     /// endpoint ran the call.</summary>
-    public static bool IsShortCircuited(JToken callResult)
-        => callResult["_meta"]?["shortCircuit"] is { Type: not JTokenType.Null and not JTokenType.None };
+    public static bool IsShortCircuited(JsonNode callResult)
+        => callResult["_meta"]?["shortCircuit"] is not null;
 
-    /// <summary>Returns the input schema (JObject) for a tool, read straight from the registry.</summary>
-    public JObject GetToolInputSchema(string toolName)
+    /// <summary>Returns the input schema (JsonObject) for a tool, read straight from the registry.</summary>
+    public JsonObject GetToolInputSchema(string toolName)
     {
         var registry = Services.GetRequiredService<McpEntityRegistry>();
         foreach (var registration in registry.Registrations)
@@ -236,8 +237,8 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
     }
 
     /// <summary>The first text content block of a CallToolResult (the serialized payload), if present.</summary>
-    public static string? ContentText(JToken callResult) => callResult["content"]?[0]?["text"]?.Value<string>();
+    public static string? ContentText(JsonNode callResult) => callResult["content"]?[0]?["text"]?.GetValue<string>();
 
     /// <summary>True when the CallToolResult is flagged as an error.</summary>
-    public static bool IsError(JToken callResult) => callResult["isError"]?.Value<bool>() ?? false;
+    public static bool IsError(JsonNode callResult) => callResult["isError"]?.GetValue<bool>() ?? false;
 }

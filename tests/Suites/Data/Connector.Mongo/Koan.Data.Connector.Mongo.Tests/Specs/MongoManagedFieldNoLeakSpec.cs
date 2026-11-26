@@ -4,7 +4,7 @@ namespace Koan.Data.Connector.Mongo.Tests.Specs;
 
 /// <summary>
 /// MongoDB derivation of the managed-field isolation oracle (<see cref="ManagedFieldNoLeak"/>, DATA-0105 §3b /
-/// ARCH-0079) — the tenancy substrate proven on the real Mongo adapter (the first bare-store / non-Newtonsoft
+/// ARCH-0079) — the tenancy substrate proven on the real Mongo adapter (the first bare-store / direct BSON
 /// realization): the invisible discriminator is injected as a BSON element, filtered via the shared
 /// <c>FieldPathResolver</c> (no Mongo-specific read branch), and the conflict-aware <c>ReplaceOne</c> rejects a
 /// cross-scope id-keyed overwrite (the filtered upsert hits an E11000 duplicate _id). Isolation · IDOR · takeover

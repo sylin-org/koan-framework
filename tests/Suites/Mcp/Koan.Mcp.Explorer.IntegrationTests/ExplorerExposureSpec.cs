@@ -3,12 +3,12 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Explorer.IntegrationTests;
@@ -37,14 +37,14 @@ public sealed class ExplorerExposureSpec : IClassFixture<CodeExposureExplorerFix
             .First(t => t.Operation == EntityEndpointOperationKind.Collection).Name;
         var req = new HttpRequestMessage(HttpMethod.Post, "/mcp/explorer/call")
         {
-            Content = new StringContent(new JObject { ["name"] = name, ["arguments"] = new JObject() }.ToString(), Encoding.UTF8, "application/json")
+            Content = new StringContent(new JsonObject { ["name"] = name, ["arguments"] = new JsonObject() }.ToJsonString(), Encoding.UTF8, "application/json")
         };
         req.Headers.TryAddWithoutValidation(TestAuthHandler.HeaderName, "role=user");
 
         var res = await _client.SendAsync(req, Ct);
 
         res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await res.Content.ReadAsStringAsync(Ct));
-        JObject.Parse(await res.Content.ReadAsStringAsync(Ct))["error"]!.Value<string>().Should().Be("exposure_mode");
+        JsonNode.Parse(await res.Content.ReadAsStringAsync(Ct))!["error"]!.GetValue<string>().Should().Be("exposure_mode");
     }
 
     [Fact]
@@ -55,8 +55,8 @@ public sealed class ExplorerExposureSpec : IClassFixture<CodeExposureExplorerFix
         var res = await _client.SendAsync(req, Ct);
         res.EnsureSuccessStatusCode();
 
-        var map = JObject.Parse(await res.Content.ReadAsStringAsync(Ct));
-        ((JArray)map["entities"]!).Should().BeEmpty();
-        ((JArray)map["customTools"]!).Should().BeEmpty();
+        var map = JsonNode.Parse(await res.Content.ReadAsStringAsync(Ct))!.AsObject();
+        map["entities"]!.AsArray().Should().BeEmpty();
+        map["customTools"]!.AsArray().Should().BeEmpty();
     }
 }

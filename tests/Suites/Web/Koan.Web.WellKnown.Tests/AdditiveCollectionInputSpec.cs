@@ -1,10 +1,12 @@
 using System.Collections;
-using System.Buffers;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Core;
+using Koan.Core.Json;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Web.Authorization;
@@ -19,11 +21,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.ObjectPool;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json.Serialization;
 using Xunit;
 
 namespace Koan.Web.WellKnown.Tests;
@@ -31,7 +29,7 @@ namespace Koan.Web.WellKnown.Tests;
 public sealed class AdditiveCollectionInputSpec
 {
     [Fact]
-    public async Task Ordinary_custom_Newtonsoft_formatter_keeps_its_reader_behavior()
+    public async Task Ordinary_custom_STJ_formatter_keeps_its_reader_behavior()
     {
         using var host = await Start(customFormatter: true);
         using var client = host.GetTestClient();
@@ -40,7 +38,7 @@ public sealed class AdditiveCollectionInputSpec
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Headers.TryGetValues("X-Collection-Reader", out var marker).Should().BeTrue();
         marker.Should().Equal("custom");
-        JObject.Parse(await response.Content.ReadAsStringAsync())["native"]!.Values<string>()
+        JsonNode.Parse(await response.Content.ReadAsStringAsync())!["native"]!.AsArray().Select(n => n!.GetValue<string>())
             .Should().Equal("formatter-value");
     }
 
@@ -53,12 +51,12 @@ public sealed class AdditiveCollectionInputSpec
         var response = await client.PostAsync("/collection-input/plain", content);
         var wire = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.OK, "{0}", wire);
-        var value = JObject.Parse(wire);
-        value["buckets"]!["tags"]!.Values<string>().Should().Equal("supplied");
-        value["buckets"]!["empty"]!.Should().BeOfType<JArray>().Which.Should().BeEmpty();
-        value["native"]!.Values<string>().Should().Equal("native");
-        value["privateSetter"]!.Value<string>().Should().Be("constructor-owned");
-        value.Properties().Should().NotContain(property => property.Name == "_type");
+        var value = JsonNode.Parse(wire)!.AsObject();
+        value["buckets"]!["tags"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal("supplied");
+        value["buckets"]!["empty"]!.Should().BeOfType<JsonArray>().Which.Should().BeEmpty();
+        value["native"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal("native");
+        value["privateSetter"]!.GetValue<string>().Should().Be("constructor-owned");
+        value.Select(property => property.Key).Should().NotContain("_type");
     }
 
     [Theory]
@@ -72,13 +70,13 @@ public sealed class AdditiveCollectionInputSpec
         var seed = await new CollectionInputEntity { Name = "prior" }.Save();
         using var client = host.GetTestClient();
         if (admin) client.DefaultRequestHeaders.Add("X-Collection-Role", "admin");
-        var body = new JObject
+        var body = new JsonObject
         {
             ["id"] = seed.Id, ["name"] = "updated",
-            ["privateBuckets"] = new JObject { ["tags"] = new JArray("private-supplied"), ["empty"] = new JArray() },
+            ["privateBuckets"] = new JsonObject { ["tags"] = new JsonArray("private-supplied"), ["empty"] = new JsonArray() },
             ["privateSetter"] = "forged"
         };
-        using var content = Body(body.ToString());
+        using var content = Body(body.ToJsonString());
         var response = put
             ? await client.PutAsync("/collection-input/entities/" + seed.Id, content)
             : await client.PostAsync("/collection-input/entities", content);
@@ -92,7 +90,7 @@ public sealed class AdditiveCollectionInputSpec
         {
             stored.PrivateBuckets["tags"].Should().Equal("private-supplied");
             stored.PrivateBuckets["empty"].Should().BeEmpty();
-            JObject.Parse(wire)["privateBuckets"]!["tags"]!.Values<string>().Should().Equal("private-supplied");
+            JsonNode.Parse(wire)!["privateBuckets"]!["tags"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal("private-supplied");
         }
         else
         {
@@ -119,10 +117,9 @@ public sealed class AdditiveCollectionInputSpec
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "admin")], "test"));
         var fields = await FieldAccess.Prepare(typeof(CollectionInputEntity), host.Services, principal);
         fields.DemandReplacement();
-        var serializer = JsonSerializer.Create(fields.CreateSerializerSettings(new JsonSerializerSettings
-        { ContractResolver = new CamelCasePropertyNamesContractResolver() }));
-        var model = JObject.Parse("""{"privateBuckets":{"tags":["typed"]},"privateSetter":"forged"}""")
-            .ToObject<CollectionInputEntity>(serializer)!;
+        var options = fields.CreateSerializerOptions(KoanJson.CreateWireOptions());
+        var model = JsonSerializer.Deserialize<CollectionInputEntity>(
+            """{"privateBuckets":{"tags":["typed"]},"privateSetter":"forged"}""", options)!;
         model.PrivateBuckets["tags"].Should().Equal("typed");
         model.PrivateSetter.Should().Be("constructor-owned");
     }
@@ -162,23 +159,25 @@ public sealed class AdditiveCollectionInputSpec
     }
 }
 
-internal sealed class CollectionInputFormatterSetup(IOptions<MvcNewtonsoftJsonOptions> json,
-    ObjectPoolProvider pools, ILoggerFactory logs) : IConfigureOptions<MvcOptions>
+internal sealed class CollectionInputFormatterSetup : IConfigureOptions<MvcOptions>
 {
     public void Configure(MvcOptions options)
     {
         for (var index = 0; index < options.InputFormatters.Count; index++)
-            if (options.InputFormatters[index] is NewtonsoftJsonInputFormatter and not NewtonsoftJsonPatchInputFormatter)
-                options.InputFormatters[index] = new CollectionInputFormatter(
-                    logs.CreateLogger<NewtonsoftJsonInputFormatter>(), json.Value.SerializerSettings,
-                    ArrayPool<char>.Shared, pools, options, json.Value);
+            if (options.InputFormatters[index] is SystemTextJsonInputFormatter)
+                options.InputFormatters[index] = new CollectionInputFormatter();
     }
 }
 
-internal sealed class CollectionInputFormatter(ILogger logger, JsonSerializerSettings settings,
-    ArrayPool<char> chars, ObjectPoolProvider pools, MvcOptions mvc, MvcNewtonsoftJsonOptions json)
-    : NewtonsoftJsonInputFormatter(logger, settings, chars, pools, mvc, json)
+internal sealed class CollectionInputFormatter : TextInputFormatter
 {
+    public CollectionInputFormatter()
+    {
+        SupportedMediaTypes.Add("application/json");
+        SupportedEncodings.Add(Encoding.UTF8);
+        SupportedEncodings.Add(Encoding.Unicode);
+    }
+
     public override Task<InputFormatterResult> ReadRequestBodyAsync(InputFormatterContext context, Encoding encoding)
     {
         context.HttpContext.Response.Headers["X-Collection-Reader"] = "custom";

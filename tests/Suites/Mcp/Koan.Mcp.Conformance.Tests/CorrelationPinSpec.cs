@@ -1,9 +1,9 @@
 using Koan.Web.Authorization;
 using System.Security.Claims;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Mcp.Execution;
 using Koan.Web.Endpoints;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -19,24 +19,24 @@ public sealed class CorrelationPinSpec : IClassFixture<ConformanceFixture>
 
     public CorrelationPinSpec(ConformanceFixture fx) => _fx = fx;
 
-    private async Task<string?> CorrelationOf(JObject? arguments)
+    private async Task<string?> CorrelationOf(JsonObject? arguments)
     {
         var tool = _fx.ResolveToolName("gadget", EntityEndpointOperationKind.Collection);
         var result = await _fx.CallToolAsync(tool, arguments);
-        return result["_meta"]?["diagnostics"]?["correlationId"]?.Value<string>();
+        return result["_meta"]?["diagnostics"]?["correlationId"]?.GetValue<string>();
     }
 
     [Fact]
     public async Task A_client_supplied_pin_is_accepted_and_echoed()
     {
-        var corr = await CorrelationOf(new JObject { ["correlationId"] = "client-pin-123" });
+        var corr = await CorrelationOf(new JsonObject { ["correlationId"] = "client-pin-123" });
         corr.Should().Be("client-pin-123", "a client-owned correlation id is accepted opaque and echoed for stitching");
     }
 
     [Fact]
     public async Task A_pin_is_minted_when_the_client_supplies_none()
     {
-        var corr = await CorrelationOf(new JObject());
+        var corr = await CorrelationOf(new JsonObject());
         corr.Should().NotBeNullOrEmpty("the server mints a correlation id when none is supplied");
         corr!.Length.Should().Be(32, "a minted pin is a GUIDv7 'n' string (StringId.New)");
     }

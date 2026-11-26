@@ -4,7 +4,8 @@
 
 This assembly is the inert compile-time boundary between the Koan AI runtime, optional providers, projections, and
 libraries. It owns no `KoanModule`, service registration, hosted service, client, transport, or provider election.
-Its only external dependency is Newtonsoft.Json for the existing `AiPromptOptions` extension-data contract.
+It carries no external package dependencies beyond `Sylin.Koan.AI.Contracts.Shared`, using `System.Text.Json`
+for the `AiPromptOptions` extension-data contract.
 
 ## Contract groups
 
@@ -41,5 +42,5 @@ that functional Data concern.
 - Streaming implementations must propagate cancellation and may produce partial output before a provider failure.
 - Prompts, media, tool arguments, and model output can contain sensitive data; contracts provide no automatic
   redaction or policy enforcement.
-- `AiPromptOptions.VendorOptions` exposes Newtonsoft `JToken` values. New operation-specific options use ordinary
+- `AiPromptOptions.VendorOptions` exposes `System.Text.Json` `JsonElement` values. New operation-specific options use ordinary
   object dictionaries; consumers must not assume the two bags are interchangeable.

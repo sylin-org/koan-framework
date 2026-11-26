@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json.Nodes;
 using Koan.Core;
 using Koan.Mcp.CustomTools;
 using Koan.Mcp.Hosting;
@@ -8,7 +9,6 @@ using Koan.Mcp.Options;
 using Koan.Web.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Resources;
 
@@ -52,11 +52,11 @@ public sealed class McpSurfaceProjector
     }
 
     /// <summary>Project the per-caller surface document for <paramref name="user"/>.</summary>
-    public JObject Project(ClaimsPrincipal? user)
+    public JsonObject Project(ClaimsPrincipal? user)
     {
         var app = KoanEnv.CurrentSnapshot.Application;
 
-        var entities = new JArray();
+        var entities = new JsonArray();
         // SEC-0014: under an exposure mode that does not expose tools the caller's client sees none, so neither does
         // the console.
         var toolsExposed = McpExposure.ExposesTools(McpExposure.Resolve(_serverOptions.Value));
@@ -66,13 +66,13 @@ public sealed class McpSurfaceProjector
             : [];
         foreach (var (registration, verbs, doors) in visible)
         {
-            var tools = new JArray();
+            var tools = new JsonArray();
             foreach (var verb in verbs)
             {
                 tools.Add(ToolJson(McpRpcHandler.ToolDescriptor.From(registration, verb)));
             }
 
-            var entity = new JObject
+            var entity = new JsonObject
             {
                 ["name"] = registration.DisplayName,
                 ["description"] = registration.Attribute.Description,
@@ -83,18 +83,18 @@ public sealed class McpSurfaceProjector
             // a Wall leaves no trace (privilege non-enumeration).
             if (doors.Count > 0)
             {
-                entity["doors"] = new JArray(doors.Select(door => new JObject
+                entity["doors"] = new JsonArray(doors.Select(door => (JsonNode?)new JsonObject
                 {
                     ["name"] = door.Tool.Name,
                     ["operation"] = door.Tool.Operation.ToString(),
                     ["needs"] = door.Needs,
-                }));
+                }).ToArray());
             }
 
             entities.Add(entity);
         }
 
-        var customTools = new JArray();
+        var customTools = new JsonArray();
         foreach (var tool in toolsExposed ? CustomToolProjection.Visible(_customTools, _serverOptions.Value, visibility).GetAwaiter().GetResult() : [])
         {
             customTools.Add(ToolJson(McpRpcHandler.ToolDescriptor.FromCustom(tool)));
@@ -105,21 +105,21 @@ public sealed class McpSurfaceProjector
         using (var scope = _scopes?.CreateScope())
             instructions = Koan.Mcp.Hosting.McpInstructions.Of(scope?.ServiceProvider, options, default).GetAwaiter().GetResult();
 
-        return new JObject
+        return new JsonObject
         {
-            ["identity"] = new JObject
+            ["identity"] = new JsonObject
             {
                 ["name"] = app.Name,
                 ["code"] = app.Code,
                 ["description"] = app.Description,
                 ["contactEmail"] = app.ContactEmail,
                 ["supportUrl"] = app.SupportUrl,
-                ["tags"] = new JArray(app.Tags),
+                ["tags"] = new JsonArray(app.Tags.Select(t => (JsonNode?)t).ToArray()),
             },
             // WEB-0072 P2: the LLM-facing guidance the initialize handshake returns — surfaced so the console can
             // show "what the agent is told" (and a developer can tune it).
             ["instructions"] = instructions,
-            ["transport"] = new JObject
+            ["transport"] = new JsonObject
             {
                 ["stdio"] = options.EnableStdioTransport,
                 ["streamableHttp"] = options.EnableStreamableHttpTransport,
@@ -130,11 +130,11 @@ public sealed class McpSurfaceProjector
         };
     }
 
-    // DeepClone the schema/annotation JObjects: the registry shares one instance per tool, and a JToken may not
+    // DeepClone the schema/annotation JsonObjects: the registry shares one instance per tool, and a JsonNode may not
     // be parented twice — cloning keeps the registry's structure intact while we compose the document.
-    private static JObject ToolJson(McpRpcHandler.ToolDescriptor descriptor)
+    private static JsonObject ToolJson(McpRpcHandler.ToolDescriptor descriptor)
     {
-        var o = new JObject
+        var o = new JsonObject
         {
             ["name"] = descriptor.Name,
             ["description"] = descriptor.Description,

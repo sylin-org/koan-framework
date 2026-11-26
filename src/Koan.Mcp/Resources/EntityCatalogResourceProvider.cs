@@ -2,17 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json.Nodes;
+using Koan.Mcp.Execution;
 using Koan.Web.Authorization;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Resources;
 
 /// <summary>
 /// P1.2 — the built-in <c>koan://entities</c> introspection resource: the catalog of MCP-projected
 /// entities and their verbs, PROJECTED PER GRANT. Each entity's verbs are filtered through the SAME
-/// data-layer <c>[Access]</c> gate the endpoint service enforces (via <see cref="Koan.Mcp.Execution.McpEntityGate"/>),
+/// data-layer <c>[Access]</c> gate the endpoint service enforces (via <see cref="McpEntityGate"/>),
 /// and an entity with no caller-visible verb is omitted entirely (walled-means-silent) — the same projection the
 /// tool surface enforces, now readable as a resource rather than inferred from the tool list.
 /// </summary>
@@ -64,10 +64,10 @@ public sealed class EntityCatalogResourceProvider : IMcpResourceProvider
             return null;
         }
 
-        var entities = new JArray();
+        var entities = new JsonArray();
 
         // Shared per-grant projection (null principal = local-trust full; concrete principal = per grant).
-        using var visibility = Koan.Mcp.Execution.McpVerbVisibility.For(_scopes, _gateCache, user);
+        using var visibility = McpVerbVisibility.For(_scopes, _gateCache, user);
         var visible = EntityProjection.Visible(_registry, _gateCache, visibility, user).GetAwaiter().GetResult();
 
         // AN7: edges are governed at the catalog level by target-type visibility — an edge pointing at a
@@ -80,16 +80,16 @@ public sealed class EntityCatalogResourceProvider : IMcpResourceProvider
 
         foreach (var (registration, verbs, doors) in visible)
         {
-            var entity = new JObject
+            var entity = new JsonObject
             {
                 ["name"] = registration.DisplayName,
                 ["description"] = registration.Attribute.Description,
-                ["verbs"] = new JArray(verbs.Select(tool => new JObject
+                ["verbs"] = new JsonArray(verbs.Select(tool => (JsonNode?)new JsonObject
                 {
                     ["name"] = tool.Name,
                     ["operation"] = tool.Operation.ToString(),
                     ["isMutation"] = tool.IsMutation
-                })),
+                }).ToArray()),
                 // AN7: the navigable graph — edges as routes (target + via field), never verbs.
                 ["edges"] = EntityEdgeProjection.For(registration.EntityType, _metadata, visibleByType)
             };
@@ -98,18 +98,18 @@ public sealed class EntityCatalogResourceProvider : IMcpResourceProvider
             // entirely (no `doors` key) unless the [Door] entity has at least one — a Wall leaves no trace.
             if (doors.Count > 0)
             {
-                entity["doors"] = new JArray(doors.Select(door => new JObject
+                entity["doors"] = new JsonArray(doors.Select(door => (JsonNode?)new JsonObject
                 {
                     ["name"] = door.Tool.Name,
                     ["operation"] = door.Tool.Operation.ToString(),
                     ["needs"] = door.Needs
-                }));
+                }).ToArray());
             }
 
             entities.Add(entity);
         }
 
-        var document = new JObject { ["entities"] = entities };
-        return new McpResourceContents(ResourceUri, "application/json", document.ToString(Formatting.None));
+        var document = new JsonObject { ["entities"] = entities };
+        return new McpResourceContents(ResourceUri, "application/json", McpJson.ToCompactJson(document));
     }
 }

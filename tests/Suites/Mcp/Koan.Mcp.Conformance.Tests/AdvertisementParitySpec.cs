@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Data.Core;
@@ -12,7 +13,6 @@ using Koan.Web.Authorization;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -38,17 +38,17 @@ internal static class Advertised
     {
         var dispatcher = fx.Services.GetRequiredService<McpRpcDispatcher>();
         var handler = fx.Services.GetRequiredService<McpServer>().CreateHandler();
-        var response = await dispatcher.DispatchAsync(new JsonRpcEnvelope("2.0", "tools/list", new JObject(), 1), principal, handler, CancellationToken.None);
-        return ((JArray)response!["result"]!["tools"]!).Select(t => t["name"]!.Value<string>()!).ToArray();
+        var response = await dispatcher.DispatchAsync(new JsonRpcEnvelope("2.0", "tools/list", new JsonObject(), 1), principal, handler, CancellationToken.None);
+        return response!["result"]!["tools"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).ToArray();
     }
 
     public static string[] CatalogVerbs(McpHarnessFixtureBase fx, string entity, ClaimsPrincipal principal)
     {
         var handler = fx.Services.GetRequiredService<McpServer>().CreateHandler();
         var read = handler.ReadResourceFor(EntityCatalogResourceProvider.ResourceUri, principal);
-        var doc = JObject.Parse(read.Contents.Single().Text);
-        var found = ((JArray)doc["entities"]!).OfType<JObject>().FirstOrDefault(e => e["name"]?.Value<string>() == entity);
-        return found is null ? [] : ((JArray)found["verbs"]!).Select(v => v["operation"]!.Value<string>()!).ToArray();
+        var doc = JsonNode.Parse(read.Contents.Single().Text)!.AsObject();
+        var found = doc["entities"]!.AsArray().OfType<JsonObject>().FirstOrDefault(e => e["name"]?.GetValue<string>() == entity);
+        return found is null ? [] : found["verbs"]!.AsArray().Select(v => v!["operation"]!.GetValue<string>()).ToArray();
     }
 
     public static ClaimsPrincipal Agent(string subject, params string[] roles)
@@ -75,7 +75,7 @@ public sealed class ForbidDefaultParitySpec : IClassFixture<ForbidDefaultFixture
         var caller = Advertised.Agent("parity-forbidden");
         var collection = _fx.ResolveToolName("parity-plain", EntityEndpointOperationKind.Collection);
 
-        var call = await _fx.CallToolAsAsync(collection, new JObject(), caller);
+        var call = await _fx.CallToolAsAsync(collection, new JsonObject(), caller);
         McpHarnessFixtureBase.IsError(call).Should().BeTrue("the default decision forbids an undeclared verb: {0}", call);
 
         (await Advertised.Tools(_fx, caller)).Should().NotContain(collection, "tools/list must not advertise a verb the call denies");
@@ -102,7 +102,7 @@ public sealed class GrantParitySpec : IClassFixture<GrantParityFixture>
         await grant.Save();
         try
         {
-            var call = await _fx.CallToolAsAsync(collection, new JObject(), caller);
+            var call = await _fx.CallToolAsAsync(collection, new JsonObject(), caller);
             McpHarnessFixtureBase.IsError(call).Should().BeFalse("the grant admits the read: {0}", call);
 
             (await Advertised.Tools(_fx, caller)).Should().Contain(collection, "the verb the grant unlocks is listed");

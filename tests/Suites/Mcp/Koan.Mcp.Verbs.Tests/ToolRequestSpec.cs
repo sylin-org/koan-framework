@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Security.Trust.Issuer;
 using Koan.Web.Attributes;
@@ -8,7 +9,6 @@ using Koan.Web.Auth.Extensions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -76,15 +76,15 @@ public sealed class ToolRequestSpec(ForumFixture host) : IClassFixture<ForumFixt
     [InlineData("{\"permissions\":[]}", 0, null, 0)] // a parameter that is itself a collection binds empty whenever it is left out, as ASP.NET binds it
     public async Task An_empty_array_binds_empty_and_is_not_a_field_left_out_on_either_door(string body, int? permissions, int? others, int? plain)
     {
-        var route = await host.Route(HttpMethod.Post, "/request-spec/lists", JObject.Parse(body), "bob");
-        var tool = await host.Tool("request_lists", JObject.Parse(body), "bob");
+        var route = await host.Route(HttpMethod.Post, "/request-spec/lists", JsonNode.Parse(body)!.AsObject(), "bob");
+        var tool = await host.Tool("request_lists", JsonNode.Parse(body)!.AsObject(), "bob");
 
         foreach (var answer in new[] { route, tool })
         {
-            var read = JObject.Parse(answer.Text);
-            (read["permissions"]?.Value<int?>()).Should().Be(permissions, answer.ToString());
-            (read["others"]?.Value<int?>()).Should().Be(others, answer.ToString());
-            (read["plain"]?.Value<int?>()).Should().Be(plain, answer.ToString());
+            var read = JsonNode.Parse(answer.Text)!.AsObject();
+            (read["permissions"]?.GetValue<int?>()).Should().Be(permissions, answer.ToString());
+            (read["others"]?.GetValue<int?>()).Should().Be(others, answer.ToString());
+            (read["plain"]?.GetValue<int?>()).Should().Be(plain, answer.ToString());
         }
     }
 
@@ -95,14 +95,14 @@ public sealed class ToolRequestSpec(ForumFixture host) : IClassFixture<ForumFixt
     [InlineData("{\"words\":\"x\"}", null, null)]
     public async Task An_empty_array_binds_empty_where_the_field_has_a_default_on_either_door(string body, int? permissions, int? others)
     {
-        var route = await host.Route(HttpMethod.Post, "/request-spec/optional-lists", JObject.Parse(body), "bob");
-        var tool = await host.Tool("request_optional_lists", JObject.Parse(body), "bob");
+        var route = await host.Route(HttpMethod.Post, "/request-spec/optional-lists", JsonNode.Parse(body)!.AsObject(), "bob");
+        var tool = await host.Tool("request_optional_lists", JsonNode.Parse(body)!.AsObject(), "bob");
 
         foreach (var answer in new[] { route, tool })
         {
-            var read = JObject.Parse(answer.Text);
-            (read["permissions"]?.Value<int?>()).Should().Be(permissions, answer.ToString());
-            (read["others"]?.Value<int?>()).Should().Be(others, answer.ToString());
+            var read = JsonNode.Parse(answer.Text)!.AsObject();
+            (read["permissions"]?.GetValue<int?>()).Should().Be(permissions, answer.ToString());
+            (read["others"]?.GetValue<int?>()).Should().Be(others, answer.ToString());
         }
     }
 
@@ -149,7 +149,7 @@ public sealed class ToolRequestSpec(ForumFixture host) : IClassFixture<ForumFixt
     [InlineData("/request-spec/limited-body", "request_limited_body")]
     public async Task A_body_past_the_limit_is_413_in_koans_refusal_on_either_door(string path, string name)
     {
-        var body = new JObject { ["words"] = new string('x', 500) };
+        var body = new JsonObject { ["words"] = new string('x', 500) };
 
         var route = await host.Route(HttpMethod.Post, path, body, "bob");
         var tool = await host.Tool(name, body, "bob");
@@ -166,12 +166,12 @@ public sealed class ToolRequestSpec(ForumFixture host) : IClassFixture<ForumFixt
         using var client = Plain();
         using var head = new HttpRequestMessage(HttpMethod.Head, "/request-spec/both");
 
-        var names = (await host.Tools("bob")).Select(tool => tool["name"]!.Value<string>()).ToArray();
+        var names = (await host.Tools("bob")).Select(tool => tool["name"]!.GetValue<string>()).ToArray();
         using var answered = await client.SendAsync(head, Ct);
 
-        names.Where(name => name!.StartsWith("request_spec_both", StringComparison.Ordinal)).Should().Equal("request_spec_both_get");
+        names.Where(name => name.StartsWith("request_spec_both", StringComparison.Ordinal)).Should().Equal("request_spec_both_get");
         answered.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await host.Tool("request_spec_both_get", new JObject(), "bob")).Failed.Should().BeFalse();
+        (await host.Tool("request_spec_both_get", new JsonObject(), "bob")).Failed.Should().BeFalse();
     }
 }
 
@@ -228,7 +228,7 @@ public abstract class StaleCookieSpecBase(ResourceEdgeFixture host)
     {
         var tool = await Read("/fidelity/whoami", cookie);
         tool.Status.Should().Be(HttpStatusCode.OK, tool.Text);
-        JObject.Parse(tool.Text)["id"]?.Value<string>().Should().BeNull();
+        JsonNode.Parse(tool.Text)!["id"]?.GetValue<string>().Should().BeNull();
         var entity = await Read("/data/articles", cookie);
         entity.Status.Should().Be(HttpStatusCode.OK, entity.Text);
     }
@@ -240,7 +240,7 @@ public abstract class StaleCookieSpecBase(ResourceEdgeFixture host)
 
         var read = await Read("/fidelity/whoami", cookie);
 
-        JObject.Parse(read.Text)["id"]!.Value<string>().Should().StartWith("stale-");
+        JsonNode.Parse(read.Text)!["id"]!.GetValue<string>().Should().StartWith("stale-");
     }
 
     [Fact]
@@ -268,7 +268,7 @@ public abstract class StaleCookieSpecBase(ResourceEdgeFixture host)
     [Fact]
     public async Task A_stale_cookie_on_a_gated_route_is_asked_to_sign_in_as_a_visitor_is()
     {
-        var visitor = await host.Route(HttpMethod.Post, "/ledger/inherited", new JObject(), null);
+        var visitor = await host.Route(HttpMethod.Post, "/ledger/inherited", new JsonObject(), null);
         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new Uri(host.BaseUrl) };
         using var request = new HttpRequestMessage(HttpMethod.Post, "/ledger/inherited") { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
         request.Headers.TryAddWithoutValidation("Cookie", $"{Session}=not-a-cookie");
@@ -342,7 +342,7 @@ public sealed class UnaddressedPagesSpec(UnaddressedFixture host) : IClassFixtur
 
         (await client.GetAsync("/request-spec/signin?subject=bob", ct)).StatusCode.Should().Be(HttpStatusCode.OK);
         using var page = await client.GetAsync("/fidelity/whoami", ct);
-        JObject.Parse(await page.Content.ReadAsStringAsync(ct))["id"]!.Value<string>().Should().Be("bob");
+        JsonNode.Parse(await page.Content.ReadAsStringAsync(ct))!["id"]!.GetValue<string>().Should().Be("bob");
     }
 }
 
@@ -374,12 +374,12 @@ public sealed class RejectedCredentialAtTheEdgeSpec(ResourceEdgeFixture host) : 
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<HttpResponseMessage> Mcp(string method, JObject parameters, string header, string value)
+    private async Task<HttpResponseMessage> Mcp(string method, JsonObject parameters, string header, string value)
     {
         using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new Uri(host.BaseUrl) };
         using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
-            Content = new StringContent(new JObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = method, ["params"] = parameters }.ToString(), Encoding.UTF8, "application/json"),
+            Content = new StringContent(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = method, ["params"] = parameters }.ToJsonString(), Encoding.UTF8, "application/json"),
         };
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Accept.ParseAdd("text/event-stream");
@@ -393,7 +393,7 @@ public sealed class RejectedCredentialAtTheEdgeSpec(ResourceEdgeFixture host) : 
     public async Task A_rejected_bearer_is_401_at_the_edge_as_on_the_route(string method, string? tool)
     {
         var route = await host.Route(HttpMethod.Get, "/data/articles", null, "Bearer not-a-token");
-        using var edge = await Mcp(method, tool is null ? new JObject() : new JObject { ["name"] = tool, ["arguments"] = new JObject() }, "Authorization", "Bearer not-a-token");
+        using var edge = await Mcp(method, tool is null ? new JsonObject() : new JsonObject { ["name"] = tool, ["arguments"] = new JsonObject() }, "Authorization", "Bearer not-a-token");
 
         route.Status.Should().Be(401);
         edge.StatusCode.Should().Be(HttpStatusCode.Unauthorized, await edge.Content.ReadAsStringAsync(Ct));
@@ -403,7 +403,7 @@ public sealed class RejectedCredentialAtTheEdgeSpec(ResourceEdgeFixture host) : 
     [Fact]
     public async Task A_session_cookie_that_no_longer_holds_is_still_a_visitor_at_the_edge()
     {
-        using var edge = await Mcp("tools/call", new JObject { ["name"] = "whoami_get", ["arguments"] = new JObject() }, "Cookie", ".AspNetCore.Koan.cookie=not-a-cookie");
+        using var edge = await Mcp("tools/call", new JsonObject { ["name"] = "whoami_get", ["arguments"] = new JsonObject() }, "Cookie", ".AspNetCore.Koan.cookie=not-a-cookie");
 
         edge.StatusCode.Should().Be(HttpStatusCode.OK);
         (await edge.Content.ReadAsStringAsync(Ct)).Should().NotContain("\"isError\":true");

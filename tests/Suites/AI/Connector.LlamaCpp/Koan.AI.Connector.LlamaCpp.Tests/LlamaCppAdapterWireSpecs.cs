@@ -1,12 +1,12 @@
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.AI.Connector.LlamaCpp.Options;
 using Koan.AI.Contracts.Models;
 using Koan.Core.Adapters;
 using Microsoft.Extensions.Logging.Abstractions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.AI.Connector.LlamaCpp.Tests;
@@ -59,10 +59,10 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
 
         var request = _fixture.Requests.Single(r => r.Path == "/v1/chat/completions");
         request.Authorization.Should().Be("Bearer secret-key");
-        var payload = JObject.Parse(request.Body);
-        payload.Value<bool>("stream").Should().BeFalse();
-        payload.Value<string>("model").Should().Be(LlamaServerWireFixture.ModelId);
-        payload["messages"]!.Value<JArray>()!.Should().HaveCount(1);
+        var payload = JsonNode.Parse(request.Body)!.AsObject();
+        payload["stream"]!.GetValue<bool>().Should().BeFalse();
+        payload["model"]!.GetValue<string>().Should().Be(LlamaServerWireFixture.ModelId);
+        payload["messages"]!.AsArray().Should().HaveCount(1);
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
 
         text.ToString().Should().Be("Hello pong: stream");
         var request = _fixture.Requests.Where(r => r.Path == "/v1/chat/completions").Last();
-        JObject.Parse(request.Body).Value<bool>("stream").Should().BeTrue();
+        JsonNode.Parse(request.Body)!["stream"]!.GetValue<bool>().Should().BeTrue();
     }
 
     [Fact]
@@ -165,8 +165,8 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
 
         var request = _fixture.Requests.Single(r => r.Path == "/v1/embeddings");
         request.Authorization.Should().Be("Bearer embed-key");
-        var payload = JObject.Parse(request.Body);
-        payload["input"]!.Value<JArray>()!.Should().HaveCount(2);
+        var payload = JsonNode.Parse(request.Body)!.AsObject();
+        payload["input"]!.AsArray().Should().HaveCount(2);
     }
 
     [Fact]

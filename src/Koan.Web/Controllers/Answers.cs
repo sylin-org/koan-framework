@@ -225,9 +225,28 @@ public static class Answers
     /// <summary>What a request whose binding failed answers: a body past its route's limit is too large, since ASP.NET's form provider
     /// reports one as a model error and its length says which it was; otherwise each field binding could not take.</summary>
     internal static IActionResult Unbound(HttpContext http, ModelStateDictionary state)
-        => http.Request.ContentLength > http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize
-            ? TooLarge()
-            : new Problem(StatusCodes.Status400BadRequest, Errors: new ValidationProblemDetails(state).Errors.AsReadOnly()).ToResult();
+    {
+        if (http.Request.ContentLength > http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize)
+            return TooLarge();
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var (key, messages) in new ValidationProblemDetails(state).Errors)
+        {
+            var camel = CamelPath(key);
+            errors[camel] = errors.TryGetValue(camel, out var existing)
+                ? [.. existing, .. messages]
+                : messages;
+        }
+        return new Problem(StatusCodes.Status400BadRequest, Errors: errors.AsReadOnly()).ToResult();
+    }
+
+    private static string CamelPath(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return key;
+        if (!key.Contains('.', StringComparison.Ordinal))
+            return System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(key);
+        return string.Join('.', key.Split('.').Select(static segment =>
+            segment.Length == 0 ? segment : System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(segment)));
+    }
 
     private static void Log(HttpContext http, Exception cause)
         => http.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(Answers))

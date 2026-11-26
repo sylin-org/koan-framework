@@ -1,7 +1,7 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Web.Attributes;
 using Microsoft.AspNetCore.Mvc;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -48,8 +48,8 @@ public sealed class StatedForAllController : ControllerBase
 /// <summary>A tool says what it does: what it states first, then what its method promises, and nothing the framework cannot know, which the specification reads as "it may".</summary>
 public sealed class ToolAnnotationsSpec(ForumFixture host) : IClassFixture<ForumFixture>
 {
-    private async Task<JObject> Annotations(string tool)
-        => (JObject)(await host.Tools("mara")).Single(item => item["name"]!.Value<string>() == tool)["annotations"]!;
+    private async Task<JsonObject> Annotations(string tool)
+        => (await host.Tools("mara")).Single(item => item["name"]!.GetValue<string>() == tool)["annotations"]!.AsObject();
 
     [Theory]
     [InlineData("effects_read", true, false, true, false)]
@@ -66,10 +66,10 @@ public sealed class ToolAnnotationsSpec(ForumFixture host) : IClassFixture<Forum
     {
         var annotations = await Annotations(tool);
 
-        annotations["readOnlyHint"]!.Value<bool>().Should().Be(readOnly);
-        (annotations["destructiveHint"] is { } said ? said.Value<bool>() : (bool?)null).Should().Be(destructive, "a hint not known is left out, not guessed false");
-        annotations["idempotentHint"]!.Value<bool>().Should().Be(idempotent);
-        (annotations["openWorldHint"] is { } open ? open.Value<bool>() : (bool?)null).Should().Be(openWorld, "a hint not known is left out, not guessed false");
+        annotations["readOnlyHint"]!.GetValue<bool>().Should().Be(readOnly);
+        (annotations["destructiveHint"] is { } said ? said.GetValue<bool>() : (bool?)null).Should().Be(destructive, "a hint not known is left out, not guessed false");
+        annotations["idempotentHint"]!.GetValue<bool>().Should().Be(idempotent);
+        (annotations["openWorldHint"] is { } open ? open.GetValue<bool>() : (bool?)null).Should().Be(openWorld, "a hint not known is left out, not guessed false");
     }
 
     /// <summary>What a client's permission prompt shows, where neither a route nor a paragraph helps the person reading it.</summary>
@@ -78,22 +78,22 @@ public sealed class ToolAnnotationsSpec(ForumFixture host) : IClassFixture<Forum
     [InlineData("effects_post_elsewhere", "Effects post elsewhere")]
     [InlineData("reply", "Reply")]
     public async Task A_person_reads_a_title_made_from_the_name(string tool, string title)
-        => (await Annotations(tool))["title"]!.Value<string>().Should().Be(title);
+        => (await Annotations(tool))["title"]!.GetValue<string>().Should().Be(title);
 
     /// <summary>A route offers no rehearsal: all it could say is that it cannot, on every mutating tool an agent is shown.</summary>
     [Fact]
     public async Task A_route_does_not_offer_what_it_cannot_do()
     {
-        var post = (await host.Tools("mara")).Single(item => item["name"]!.Value<string>() == "effects_post");
+        var post = (await host.Tools("mara")).Single(item => item["name"]!.GetValue<string>() == "effects_post");
 
-        ((JObject)post["inputSchema"]!["properties"]!).ContainsKey("dry_run").Should().BeFalse();
+        post["inputSchema"]!["properties"]!.AsObject().ContainsKey("dry_run").Should().BeFalse();
     }
 
     /// <summary>A client that asks anyway, from an old list or a habit, must not have the action run for real.</summary>
     [Fact]
     public async Task A_rehearsal_asked_for_anyway_still_runs_nothing()
     {
-        var answer = await host.Tool("effects_post", new JObject { ["dry_run"] = true }, "mara");
+        var answer = await host.Tool("effects_post", new JsonObject { ["dry_run"] = true }, "mara");
 
         answer.Text.Should().Contain("Not executed");
     }

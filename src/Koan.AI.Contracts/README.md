@@ -58,7 +58,7 @@ boundary.
 - An `AiCapability` value describes support; it does not guarantee that a model is installed, reachable, or healthy.
 - Adapter implementations are expected to be concurrency-safe and to honor cancellation, but those guarantees belong
   to the implementation selected at runtime.
-- Vendor option bags are intentionally provider-specific and carry Newtonsoft JSON tokens. They are not portable
+- Vendor option bags are intentionally provider-specific and carry `System.Text.Json` `JsonElement` values. They are not portable
   across providers, and a bag written for one says nothing about another.
 - `Sylin.Koan.AI.Contracts.Shared` is a separate, dependency-free lifecycle vocabulary. It is not required for the
   core inference adapter boundary.

@@ -1,11 +1,11 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.AI.Connector.LlamaCpp.Tests;
@@ -58,13 +58,13 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
         app.MapPost("/v1/chat/completions", async (HttpContext context) =>
         {
             var body = await new StreamReader(context.Request.Body, Encoding.UTF8).ReadToEndAsync(context.RequestAborted);
-            var payload = JObject.Parse(body);
+            var payload = JsonNode.Parse(body)!.AsObject();
             _requests.Add(new RecordedRequest(
                 context.Request.Path,
                 body,
                 context.Request.Headers.Authorization.ToString()));
 
-            var requestedModel = payload.Value<string>("model");
+            var requestedModel = payload["model"]?.GetValue<string>();
             if (requestedModel is not null && !string.Equals(requestedModel, ModelId, StringComparison.OrdinalIgnoreCase))
             {
                 return Results.Json(new
@@ -73,9 +73,8 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
                 }, statusCode: 404);
             }
 
-            var lastUser = payload["messages"]?.LastOrDefault(m => m.Value<string>("role") == "user")?
-                .Value<string>("content") ?? "";
-            if (payload.Value<bool>("stream") == true)
+            var lastUser = payload["messages"]?.AsArray().LastOrDefault(m => m?["role"]?.GetValue<string>() == "user")?["content"]?.GetValue<string>() ?? "";
+            if (payload["stream"]?.GetValue<bool>() == true)
             {
                 context.Response.StatusCode = (int)HttpStatusCode.OK;
                 context.Response.ContentType = "text/event-stream";
@@ -86,47 +85,51 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
 
                 foreach (var delta in new[] { "Hello", " ", "pong:", " ", lastUser })
                 {
-                    var frame = new JObject
+                    var frame = new JsonObject
                     {
                         ["id"] = "chatcmpl-1",
                         ["object"] = "chat.completion.chunk",
                         ["model"] = ModelId,
-                        ["choices"] = new JArray { new JObject
+                        ["choices"] = new JsonArray
                         {
-                            ["index"] = 0,
-                            ["delta"] = new JObject { ["content"] = delta }
-                        } }
+                            new JsonObject
+                            {
+                                ["index"] = 0,
+                                ["delta"] = new JsonObject { ["content"] = delta }
+                            }
+                        }
                     };
-                    await context.Response.WriteAsync($"data: {frame.ToString(Newtonsoft.Json.Formatting.None)}\n\n", context.RequestAborted);
+                    await context.Response.WriteAsync($"data: {frame.ToJsonString()}\n\n", context.RequestAborted);
                 }
 
                 await context.Response.WriteAsync("data: [DONE]\n\n", context.RequestAborted);
                 return Results.Empty;
             }
 
-            var completion = new JObject
+            var completion = new JsonObject
             {
                 ["id"] = "chatcmpl-1",
                 ["object"] = "chat.completion",
                 ["created"] = 1_900_000_000L,
                 ["model"] = ModelId,
-                ["choices"] = new JArray { new JObject
+                ["choices"] = new JsonArray
                 {
-                    ["index"] = 0,
-                    ["message"] = new JObject { ["role"] = "assistant", ["content"] = $"pong: {lastUser}" },
-                    ["finish_reason"] = "stop"
-                } },
-                ["usage"] = new JObject { ["prompt_tokens"] = 1, ["completion_tokens"] = 1, ["total_tokens"] = 2 }
+                    new JsonObject
+                    {
+                        ["index"] = 0,
+                        ["message"] = new JsonObject { ["role"] = "assistant", ["content"] = $"pong: {lastUser}" },
+                        ["finish_reason"] = "stop"
+                    }
+                },
+                ["usage"] = new JsonObject { ["prompt_tokens"] = 1, ["completion_tokens"] = 1, ["total_tokens"] = 2 }
             };
-            // Kestrel's Results.Json serializes with System.Text.Json, which mangles JToken graphs;
-            // llama-server speaks plain JSON, so the fixture serializes with Newtonsoft and returns text.
-            return Results.Text(completion.ToString(Newtonsoft.Json.Formatting.None), "application/json");
+            return Results.Text(completion.ToJsonString(), "application/json");
         });
 
         app.MapPost("/v1/embeddings", async (HttpContext context) =>
         {
             var body = await new StreamReader(context.Request.Body, Encoding.UTF8).ReadToEndAsync(context.RequestAborted);
-            var payload = JObject.Parse(body);
+            var payload = JsonNode.Parse(body)!.AsObject();
             _requests.Add(new RecordedRequest(
                 context.Request.Path,
                 body,
@@ -140,19 +143,19 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
                 }, statusCode: 400);
             }
 
-            var input = payload["input"] as JArray ?? new JArray();
-            var embedding = new JObject
+            var input = payload["input"] as JsonArray ?? new JsonArray();
+            var embedding = new JsonObject
             {
                 ["object"] = "list",
                 ["model"] = ModelId,
-                ["data"] = new JArray(input.Select((_, index) => new JObject
+                ["data"] = new JsonArray(input.Select((_, index) => (JsonNode)new JsonObject
                 {
                     ["object"] = "embedding",
                     ["index"] = index,
-                    ["embedding"] = new JArray(EmbeddingVector(index).Select(v => (JToken)new JValue(v)))
-                }))
+                    ["embedding"] = new JsonArray(EmbeddingVector(index).Select(v => (JsonNode)JsonValue.Create(v)!).ToArray())
+                }).ToArray())
             };
-            return Results.Text(embedding.ToString(Newtonsoft.Json.Formatting.None), "application/json");
+            return Results.Text(embedding.ToJsonString(), "application/json");
         });
 
         _app = app;

@@ -1,7 +1,7 @@
 namespace SnapVault.Controllers;
 
 // Request bodies for the studio mutation surface. Property names are PascalCase; Koan.Web's
-// CamelCasePropertyNamesContractResolver serializes/binds them as camelCase, matching the SPA contract
+// System.Text.Json camelCase policy serializes/binds them as camelCase, matching the SPA contract
 // (e.g. { photoIds, isFavorite }).
 
 /// <summary>Set a photo's rating from zero to five.</summary>
