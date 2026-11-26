@@ -16,7 +16,8 @@ internal sealed record TransferPlace(
     string? Store,
     string Container,
     DataRouteBinding? Binding,
-    IDataAdapterFactory Factory)
+    IDataAdapterFactory Factory,
+    string Partition = "")
 {
     /// <summary>The place as a transfer result reports it.</summary>
     public TransferEndpoint Endpoint => new(Source, Provider, Container);
@@ -28,11 +29,12 @@ internal sealed record TransferPlace(
         var decision = AdapterResolver.ResolveDecisionForEntity<TEntity>(services, sources);
         var store = decision.Factory.ResolveStoreIdentity(services, decision.Source)
                     ?? decision.Binding?.Plan.ConnectionIdentity;
+        var partition = NormalizePartition(EntityContext.Current?.Partition);
         var container = decision.Factory.ResolveStorage(
             typeof(TEntity),
-            EntityContext.Current?.Partition,
+            partition.Length == 0 ? null : partition,
             services);
-        return new TransferPlace(decision.Adapter, decision.Source, store, container, decision.Binding, decision.Factory);
+        return new TransferPlace(decision.Adapter, decision.Source, store, container, decision.Binding, decision.Factory, partition);
     }
 
     /// <summary>
@@ -50,7 +52,8 @@ internal sealed record TransferPlace(
         switch (await StoreMarkers.Compare(Factory, Source, other.Factory, other.Source, services, ct).ConfigureAwait(false))
         {
             case StoreKinship.Same:
-                return !string.Equals(Container, other.Container, StringComparison.OrdinalIgnoreCase);
+                return !string.Equals(Container, other.Container, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(NormalizePartition(Partition), NormalizePartition(other.Partition), StringComparison.OrdinalIgnoreCase);
             case StoreKinship.Different:
                 return true;
         }
@@ -72,5 +75,9 @@ internal sealed record TransferPlace(
     public bool IsSameAs(TransferPlace other)
         => string.Equals(Provider, other.Provider, StringComparison.OrdinalIgnoreCase)
            && string.Equals(Container, other.Container, StringComparison.OrdinalIgnoreCase)
+           && string.Equals(NormalizePartition(Partition), NormalizePartition(other.Partition), StringComparison.OrdinalIgnoreCase)
            && (Store is null || other.Store is null || string.Equals(Store, other.Store, StringComparison.Ordinal));
+
+    private static string NormalizePartition(string? partition)
+        => string.IsNullOrWhiteSpace(partition) ? string.Empty : partition.Trim();
 }

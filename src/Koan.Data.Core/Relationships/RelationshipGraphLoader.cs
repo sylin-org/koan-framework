@@ -13,7 +13,6 @@ internal sealed class RelationshipGraphLoader(
     IRelationshipMetadata metadata,
     IRelationshipQueryExecutor executor)
 {
-    private static readonly MethodInfo LoadParentEdgeMethod = GetGenericMethod(nameof(LoadParentEdge));
     private static readonly MethodInfo LoadChildEdgeMethod = GetGenericMethod(nameof(LoadChildEdge));
 
     public async IAsyncEnumerable<RelationshipGraph<TEntity>> Load<TEntity, TKey>(
@@ -69,21 +68,35 @@ internal sealed class RelationshipGraphLoader(
             Children = new Dictionary<string, Dictionary<string, IReadOnlyList<object>>>()
         }).ToArray();
 
-        foreach (var (propertyName, parentType) in metadata.GetParentRelationships(typeof(TEntity)))
+        var shape = EntityShape<TEntity>.Current;
+        foreach (var edge in shape.ParentEdges)
         {
-            var property = GetReadableProperty(typeof(TEntity), propertyName);
-            var parentIds = entities
-                .Select(entity => ReadKey<TEntity, TKey>(entity, property))
-                .Where(static key => key.HasValue)
-                .Select(static key => key.Value)
-                .Distinct()
-                .ToArray();
-            var parents = await InvokeParentEdge<TKey>(parentType, parentIds, ct).ConfigureAwait(false);
+            EnsureKeyType(edge.ParentType, typeof(TKey));
+            var keys = new List<object>(entities.Count);
+            var rowKeys = new object?[entities.Count];
+            for (var index = 0; index < entities.Count; index++)
+            {
+                var value = edge.GetKeyBoxed(entities[index]);
+                if (value is null) continue;
+                if (value is not TKey typedKey)
+                {
+                    throw new InvalidOperationException(
+                        $"Relationship property '{typeof(TEntity).Name}.{edge.PropertyName}' has key type " +
+                        $"'{value.GetType().Name}', but {typeof(TEntity).Name} uses '{typeof(TKey).Name}'. " +
+                        "Use the same key type for both sides of a Koan relationship.");
+                }
+                rowKeys[index] = typedKey;
+                keys.Add(typedKey);
+            }
+
+            var parents = keys.Count == 0
+                ? new Dictionary<object, object>()
+                : await edge.LoadByKeysAsync(keys, ct).ConfigureAwait(false);
 
             for (var index = 0; index < entities.Count; index++)
             {
-                var key = ReadKey<TEntity, TKey>(entities[index], property);
-                graphs[index].Parents[propertyName] = key.HasValue && parents.TryGetValue(key.Value, out var parent)
+                var key = rowKeys[index];
+                graphs[index].Parents[edge.PropertyName] = key is not null && parents.TryGetValue(key, out var parent)
                     ? parent
                     : null;
             }
@@ -118,19 +131,6 @@ internal sealed class RelationshipGraphLoader(
         return graphs;
     }
 
-    private async Task<IReadOnlyDictionary<TKey, object?>> InvokeParentEdge<TKey>(
-        Type parentType,
-        IReadOnlyCollection<TKey> parentIds,
-        CancellationToken ct)
-        where TKey : notnull
-    {
-        EnsureKeyType(parentType, typeof(TKey));
-        var task = (Task<IReadOnlyDictionary<TKey, object?>>)LoadParentEdgeMethod
-            .MakeGenericMethod(parentType, typeof(TKey))
-            .Invoke(this, [parentIds, ct])!;
-        return await task.ConfigureAwait(false);
-    }
-
     private async Task<IReadOnlyDictionary<TKey, IReadOnlyList<object>>> InvokeChildEdge<TEntity, TKey>(
         Type childType,
         IReadOnlyCollection<TKey> parentIds,
@@ -145,24 +145,6 @@ internal sealed class RelationshipGraphLoader(
             .MakeGenericMethod(typeof(TEntity), childType, typeof(TKey))
             .Invoke(this, [parentIds, referenceProperty, policy, ct])!;
         return await task.ConfigureAwait(false);
-    }
-
-    private async Task<IReadOnlyDictionary<TKey, object?>> LoadParentEdge<TParent, TKey>(
-        IReadOnlyCollection<TKey> parentIds,
-        CancellationToken ct)
-        where TParent : class, IEntity<TKey>
-        where TKey : notnull
-    {
-        if (parentIds.Count == 0)
-        {
-            return new Dictionary<TKey, object?>();
-        }
-
-        var parents = await Data<TParent, TKey>.GetMany(parentIds, ct).ConfigureAwait(false);
-        return parents
-            .Where(static parent => parent is not null)
-            .Cast<TParent>()
-            .ToDictionary(static parent => parent.Id, static parent => (object?)parent);
     }
 
     private async Task<IReadOnlyDictionary<TKey, IReadOnlyList<object>>> LoadChildEdge<TParent, TChild, TKey>(
@@ -184,35 +166,6 @@ internal sealed class RelationshipGraphLoader(
             static pair => (IReadOnlyList<object>)pair.Value.Cast<object>().ToArray());
     }
 
-    private static OptionalKey<TKey> ReadKey<TEntity, TKey>(TEntity entity, PropertyInfo property)
-        where TEntity : class
-        where TKey : notnull
-    {
-        var value = property.GetValue(entity);
-        if (value is null)
-        {
-            return default;
-        }
-
-        return value is TKey key
-            ? new OptionalKey<TKey>(key)
-            : throw new InvalidOperationException(
-                $"Relationship property '{typeof(TEntity).Name}.{property.Name}' has key type " +
-                $"'{property.PropertyType.Name}', but {typeof(TEntity).Name} uses '{typeof(TKey).Name}'. " +
-                "Use the same key type for both sides of a Koan relationship.");
-    }
-
-    private static PropertyInfo GetReadableProperty(Type entityType, string propertyName)
-    {
-        var property = entityType.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance)
-            ?? throw new InvalidOperationException(
-                $"Relationship property '{entityType.Name}.{propertyName}' was not found.");
-        return property.CanRead
-            ? property
-            : throw new InvalidOperationException(
-                $"Relationship property '{entityType.Name}.{propertyName}' is not readable.");
-    }
-
     private static MethodInfo GetGenericMethod(string name)
         => typeof(RelationshipGraphLoader).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
            ?? throw new MissingMethodException(typeof(RelationshipGraphLoader).FullName, name);
@@ -229,11 +182,5 @@ internal sealed class RelationshipGraphLoader(
                 $"Relationship entity '{relatedType.Name}' does not use the source key type '{keyType.Name}'. " +
                 "Koan direct relationships currently require the same key type on both sides.");
         }
-    }
-
-    private readonly record struct OptionalKey<TKey>(TKey Value)
-        where TKey : notnull
-    {
-        public bool HasValue { get; } = true;
     }
 }

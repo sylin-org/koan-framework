@@ -3,6 +3,7 @@ using Koan.Communication.Semantics;
 using Koan.Core.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
+using Koan.Data.Core.Transactions;
 
 namespace Koan.Communication.Runtime;
 
@@ -76,7 +77,7 @@ internal sealed class EventCoordinator(
             if (EntityContext.UncommittedScope is { } scope)
             {
                 var copies = await operation.AwaitCommit(source, ct).ConfigureAwait(false);
-                scope.AfterCommit(token => Publish<TEntity, TEvent>(
+                EventCommitOutbox.For(scope).Enqueue(token => Publish<TEntity, TEvent>(
                     CommunicationOperation.Copies<TEntity>(copies), hasDetails, detailsPayload, route, contract, new CommunicationOperation(route), capturedContext, token));
                 return new EventAcceptance(operation.Snapshot());
             }
@@ -204,4 +205,45 @@ internal sealed class EventCoordinator(
             new EventAcceptance(operation.Snapshot()),
             error,
             ct);
+
+    private sealed class EventCommitOutbox
+    {
+        private static readonly object ResourceKey = new();
+
+        private readonly object _gate = new();
+        private readonly List<Func<CancellationToken, Task>> _pending = new();
+
+        private EventCommitOutbox() { }
+
+        public static EventCommitOutbox For(ITransactionCoordinator scope)
+            => scope.GetOrAddCommitResource(ResourceKey, static coordinator =>
+            {
+                var outbox = new EventCommitOutbox();
+                coordinator.AfterCommit(outbox.Flush);
+                return outbox;
+            });
+
+        public void Enqueue(Func<CancellationToken, Task> publish)
+        {
+            lock (_gate)
+            {
+                _pending.Add(publish);
+            }
+        }
+
+        private async Task Flush(CancellationToken ct)
+        {
+            Func<CancellationToken, Task>[] batch;
+            lock (_gate)
+            {
+                batch = [.. _pending];
+                _pending.Clear();
+            }
+
+            foreach (var publish in batch)
+            {
+                await publish(ct).ConfigureAwait(false);
+            }
+        }
+    }
 }

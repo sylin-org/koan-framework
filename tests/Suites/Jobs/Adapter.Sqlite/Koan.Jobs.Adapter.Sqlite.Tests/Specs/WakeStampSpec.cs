@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Koan.Jobs.TestKit;
 using Xunit;

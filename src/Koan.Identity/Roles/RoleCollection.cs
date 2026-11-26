@@ -21,8 +21,9 @@ namespace Koan.Identity.Roles;
 /// that bag can meet there. Roles stand in one order (<see cref="Role.Position"/>), kept dense as roles are defined,
 /// moved and deleted, and a bag manages the roles below its highest one (<see cref="Manages"/>).
 /// </summary>
-public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> options, IIdentityActorAccessor? actor = null)
+public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> options, IIdentityActorAccessor? actor = null, RoleEventCatalog? events = null)
 {
+    private RoleEventCatalog Events => events ?? RoleEventRegistry.Current();
     private readonly RoleOptions _options = RoleContract.Validate(options.Value);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _overwriteLock = new(1, 1);
@@ -147,7 +148,7 @@ public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> opti
                 $"({RoleOptions.SectionPath}:{nameof(RoleOptions.MaxRolesPerPerson)}). Remove one of their roles, or raise the bound.");
 
         var context = Context(role, role, personId, RoleChangePhase.Before, ct);
-        await RoleEventRegistry.Before(RoleEventKind.MemberAdding, context);
+        await Events.Before(RoleEventKind.MemberAdding, context);
         var member = new RoleMember { Id = id, RoleKey = roleKey, PersonId = personId, AddedAt = DateTimeOffset.UtcNow, AddedBy = actor?.CurrentActorSubject };
         using (RoleMutationGuard.Allow<RoleMember>(id, EntityLifecycleOperation.Upsert)) member = await member.Save(ct);
         Invalidate(() => bags.Invalidate(personId));
@@ -168,7 +169,7 @@ public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> opti
         var member = Exact(await RoleMember.Get(RoleMember.KeyFor(roleKey, personId), ct), roleKey, personId);
         if (member is null) return false;
         var context = await RoleReads.ExactRole(roleKey, ct) is { } role ? Context(role, role, personId, RoleChangePhase.Before, ct) : null;
-        if (context is not null) await RoleEventRegistry.Before(RoleEventKind.MemberRemoving, context);
+        if (context is not null) await Events.Before(RoleEventKind.MemberRemoving, context);
         using (RoleMutationGuard.Allow<RoleMember>(member.Id, EntityLifecycleOperation.Remove)) await member.Remove(ct);
         Invalidate(() => bags.Invalidate(personId));
         if (context is not null) await Published(RoleEventKind.MemberRemoved, token => context with { Phase = RoleChangePhase.After, CancellationToken = token }, ct);
@@ -210,10 +211,10 @@ public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> opti
         await using var overwriteGate = await EnterOverwrites(ct);
         var current = await RoleReads.ExactRole(roleKey, ct); if (current is null) return false;
         var before = Context(current, current, null, RoleChangePhase.Before, ct);
-        await RoleEventRegistry.Before(RoleEventKind.RoleDeleting, before);
+        await Events.Before(RoleEventKind.RoleDeleting, before);
         var implicitRole = RoleContract.IsImplicitRole(roleKey);
         if (!implicitRole)
-            await EachOverwriteOf(roleKey, row => RoleEventRegistry.Before(RoleEventKind.OverwriteRemoving, Removal(row, ct)), ct);
+            await EachOverwriteOf(roleKey, row => Events.Before(RoleEventKind.OverwriteRemoving, Removal(row, ct)), ct);
 
         if (current.Permissions.Count > 0)
         {
@@ -405,7 +406,7 @@ public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> opti
     private async Task<PermissionOverwrite> SaveOverwrite(PermissionOverwrite? previous, PermissionOverwrite next, CancellationToken ct)
     {
         var context = new OverwriteChangeContext(previous, next, actor?.CurrentActorSubject, RoleChangePhase.Before, ct);
-        await RoleEventRegistry.Before(RoleEventKind.OverwriteChanging, context);
+        await Events.Before(RoleEventKind.OverwriteChanging, context);
         using (RoleMutationGuard.Allow<PermissionOverwrite>(next.Id, EntityLifecycleOperation.Upsert)) next = await next.Save(ct);
         var saved = next;
         Invalidate(() => bags.InvalidateOverwrite(saved));
@@ -417,7 +418,7 @@ public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> opti
     private async Task RemoveOverwrite(PermissionOverwrite current, CancellationToken ct)
     {
         var context = Removal(current, ct);
-        await RoleEventRegistry.Before(RoleEventKind.OverwriteRemoving, context);
+        await Events.Before(RoleEventKind.OverwriteRemoving, context);
         using (RoleMutationGuard.Allow<PermissionOverwrite>(current.Id, EntityLifecycleOperation.Remove)) await current.Remove(ct);
         Invalidate(() => bags.InvalidateOverwrite(current));
         await Published(RoleEventKind.OverwriteRemoved, token => context with { Phase = RoleChangePhase.After, CancellationToken = token }, ct);
@@ -464,10 +465,10 @@ public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> opti
         next.Position = placement;
         if (previous is not null && Equivalent(previous, next)) return previous;
         var context = Context(previous ?? next, next, null, RoleChangePhase.Before, ct);
-        await RoleEventRegistry.Before(beforeKind, context);
+        await Events.Before(beforeKind, context);
         var permissionsChanged = previous is not null && !previous.Permissions.SequenceEqual(next.Permissions, StringComparer.Ordinal);
         var alsoPermissions = permissionsChanged && beforeKind == RoleEventKind.RoleChanging;
-        if (alsoPermissions) await RoleEventRegistry.Before(RoleEventKind.PermissionsChanging, context);
+        if (alsoPermissions) await Events.Before(RoleEventKind.PermissionsChanging, context);
         var placed = previous?.Position != next.Position;
         if (placed && roleKey != RoleTokens.Everyone) await Shift(previous?.Position, next.Position, ct);
         using (RoleMutationGuard.Allow<Role>(next.Id, EntityLifecycleOperation.Upsert)) next = await next.Save(ct);
@@ -549,9 +550,9 @@ public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> opti
     /// has a transaction to decide in. Inside an open hold it joins. Outside any scope, on a route that offers holds, it is
     /// a short hold of its own, which queues with the others, so it never decides beside one. Elsewhere it runs as it is.
     /// </summary>
-    private static async Task<T> Change<T>(Func<Task<T>> change, CancellationToken ct)
+    private async Task<T> Change<T>(Func<Task<T>> change, CancellationToken ct)
     {
-        RoleEventRegistry.DemandMutationAllowed();
+        Events.DemandMutationAllowed();
         if (EntityContext.CurrentTransaction is { } scope)
         {
             if (RoleReads.OpenHold is null)
@@ -593,9 +594,10 @@ public sealed class RoleCollection(RoleBagCache bags, IOptions<RoleOptions> opti
     /// </summary>
     private ValueTask Published<TContext>(RoleEventKind kind, Func<CancellationToken, TContext> context, CancellationToken ct)
     {
-        if (RoleReads.OpenHold is not { } hold) return RoleEventRegistry.After(kind, context(ct));
+        if (RoleReads.OpenHold is not { } hold) return Events.After(kind, context(ct));
         _ = HeldInvalidations(hold);
-        hold.AfterCommit(token => RoleEventRegistry.After(kind, context(token)).AsTask());
+        var catalog = Events;
+        hold.AfterCommit(token => catalog.After(kind, context(token)).AsTask());
         return ValueTask.CompletedTask;
     }
 

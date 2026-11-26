@@ -143,6 +143,10 @@ internal sealed class DataJobLedger : IJobLedger
             else
             {
                 var stored = await JobRecord.Get(record.Id, ct);
+                if (stored is not null)
+                {
+                    JobStateMachine.DemandLedgerUpdate(stored.Status, record.Status);
+                }
                 landed = stored is not null && stored.Revision == read;
                 if (landed) await JobRecord.Upsert(record, ct);
             }
@@ -338,6 +342,7 @@ internal sealed class DataJobLedger : IJobLedger
 
     public async Task<bool> Update(JobRecord record, CancellationToken ct)
     {
+        JobStateMachine.DemandTransitionsValid(record);
         using var storageScope = JobsStorageScope.Enter();
         if (!await ReplaceAtRevision(record, record.Revision, ct)) return false;
         // A write deferred to a transaction's commit is read from the ledger instead.
@@ -609,8 +614,7 @@ internal sealed class DataJobLedger : IJobLedger
     {
         r.Attempt++;
         r.ReleaseCoalesceSlot();   // a claimed job no longer takes submissions (JOBS-0006 trailing edge)
-        r.Transitions.Add(new JobTransition { At = now, From = r.Status, To = JobStatus.Running, Note = $"claimed by {owner}" });
-        r.Status = JobStatus.Running;
+        JobStateMachine.Transition(r, JobStatus.Running, now, $"claimed by {owner}");
         r.Owner = owner;
         r.LeaseUntil = leaseUntil;
         // PMC-056: the claim consumes the reservation cookie (if this hand held one).

@@ -24,6 +24,7 @@ internal sealed class JobOrchestrator
     private readonly IServiceScopeFactory _scopes;
     private readonly IReadOnlyList<IJobPoolResolver> _poolResolvers;
     private readonly JobsContextPlan _contextPlan;
+    private readonly JobEventCatalog _events;
 
     private readonly string _owner = Guid.CreateVersion7().ToString("N");
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _lanes = new(StringComparer.Ordinal);
@@ -35,7 +36,7 @@ internal sealed class JobOrchestrator
     public JobOrchestrator(
         IJobLedger ledger, JobTypeRegistry registry, IOptions<JobsOptions> options,
         TimeProvider clock, ILogger<JobOrchestrator> logger, IServiceScopeFactory scopes,
-        IEnumerable<IJobPoolResolver> poolResolvers, JobsContextPlan contextPlan)
+        IEnumerable<IJobPoolResolver> poolResolvers, JobsContextPlan contextPlan, JobEventCatalog? events = null)
     {
         _ledger = ledger;
         _registry = registry;
@@ -45,6 +46,7 @@ internal sealed class JobOrchestrator
         _scopes = scopes;
         _poolResolvers = poolResolvers.ToList();
         _contextPlan = contextPlan;
+        _events = events ?? JobEventRegistry.Current();
         _metrics = new JobMetricsRecorder(_options.MetricsEnabled, _owner, _clock);
 
         // PMC-056 corrective boundary: an inline host executes jobs on the caller — there is no fleet roster to
@@ -221,6 +223,8 @@ internal sealed class JobOrchestrator
         }
         using var _data = dataScope;
         using var _ambient = ambientScope;
+        using var scope = _scopes.CreateScope();
+        using var hostScope = Koan.Core.Hosting.App.AppHost.PushScope(scope.ServiceProvider);
 
         object? workItem;
         try { workItem = await binding.Load(rec.WorkId, workerCt); }
@@ -239,8 +243,6 @@ internal sealed class JobOrchestrator
         _running[rec.Id] = linked;
         if (rec.CancelRequestedAt is not null) { try { linked.Cancel(); } catch (ObjectDisposedException) { } }
 
-        using var scope = _scopes.CreateScope();
-        using var hostScope = Koan.Core.Hosting.App.AppHost.PushScope(scope.ServiceProvider);
         Task PersistProgress(string jobId, double fraction, string? message, CancellationToken ct)
             => run.Write(r =>
             {
@@ -373,7 +375,7 @@ internal sealed class JobOrchestrator
     /// on it, and a throwing observer can never affect settlement.</summary>
     private void Notify(string workType, JobEventKind kind, object? model, JobRecord rec, string? error = null)
     {
-        try { JobEventRegistry.Publish(workType, kind, model, rec, error); }
+        try { _events.Publish(workType, kind, model, rec, error); }
         catch (Exception ex) { _logger.LogDebug(ex, "Job lifecycle observer for {WorkType} threw; treated as consumed.", rec.WorkType); }
     }
 
@@ -951,10 +953,7 @@ internal sealed class JobOrchestrator
     };
 
     private static void SetStatus(JobRecord r, JobStatus to, DateTimeOffset at, string? note)
-    {
-        r.Transitions.Add(new JobTransition { At = at, From = r.Status, To = to, Note = note });
-        r.Status = to;
-    }
+        => JobStateMachine.Transition(r, to, at, note);
 
     /// <summary>Absolute expiry for a terminal row (§20.4): <c>now + window</c>, or null when the window is disabled
     /// (≤ 0) so the row is retained indefinitely.</summary>

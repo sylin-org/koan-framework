@@ -43,6 +43,7 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
     private DataRouteHold? _routeHold;
     private Timer? _holdLimit;
     private readonly Dictionary<Sequence, long> _sequences = new();
+    private readonly Dictionary<object, object> _commitResources = new();
     // A sequence this hold numbered anywhere but its default store, whose head it therefore does not raise.
     private HashSet<Sequence>? _unheaded;
     private readonly SemaphoreSlim _sequenceTurn = new(1, 1);
@@ -95,6 +96,22 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
         ArgumentNullException.ThrowIfNull(action);
         ThrowIfCompleted();
         lock (_afterCommit) _afterCommit.Add(action);
+    }
+
+    public TState GetOrAddCommitResource<TState>(object key, Func<ITransactionCoordinator, TState> factory)
+        where TState : class
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(factory);
+        lock (_lock)
+        {
+            if (_commitResources.TryGetValue(key, out var existing))
+                return (TState)existing;
+            var created = factory(this)
+                ?? throw new InvalidOperationException($"Commit resource factory for key '{key}' returned null.");
+            _commitResources[key] = created;
+            return created;
+        }
     }
 
     /// <summary>One route a held transaction covers, and what it is held through.</summary>
@@ -732,81 +749,89 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
 
     private async Task ExecuteOperations(AtomicRoute? scope, CancellationToken ct)
     {
-        // The scope's context is cleared below so an operation does not track itself, and a native transaction is still open around it.
-        if (scope is not null) Dispatching.Value = this;
-        var executedAdapters = new List<string>();
-        var completedOperations = 0;
-
-        // Temporarily clear transaction context to prevent recursion when operations execute
-        var savedContext = EntityContext.Current;
-        var clearedContext = savedContext != null
-            ? new EntityContext.ContextState(
-                source: savedContext.Source,
-                adapter: savedContext.Adapter,
-                partition: savedContext.Partition,
-                transaction: null)  // Clear transaction
-            : null;
-
-        using var _ = clearedContext != null
-            ? EntityContext.With(
-                source: clearedContext.Source,
-                adapter: clearedContext.Adapter,
-                partition: clearedContext.Partition,
-                preserveTransaction: false)
-            : null;
-
-        // Call order, not adapter groups (NK-047). The cancellation check sits inside the try, so a cancelled
-        // commit reports the operations already durable instead of zero.
-        foreach (var operation in _operations)
+        // The scope's context is cleared below so an operation does not track itself, while UncommittedScope stays visible across both atomic and sequential commits.
+        var previousDispatching = Dispatching.Value;
+        Dispatching.Value = this;
+        try
         {
-            var adapter = operation.GetAdapterHint();
-            try
-            {
-                ct.ThrowIfCancellationRequested();
-                await operation.Execute(ct).ConfigureAwait(false);
-                completedOperations++;
-                if (!executedAdapters.Contains(adapter)) executedAdapters.Add(adapter);
-            }
-            catch (Exception ex) when (scope is not null)
-            {
-                // Inside a native transaction nothing is durable yet: disposing the scope without a commit rolls back
-                // every operation dispatched so far, this one included.
-                _logger.LogError(ex,
-                    "Transaction '{TransactionName}' operation failed on route '{Source}' ({Adapter}); the native transaction rolls back",
-                    Name,
-                    scope.Source,
-                    scope.Adapter);
+            var executedAdapters = new List<string>();
+            var completedOperations = 0;
 
-                throw new TransactionException(
-                    $"Atomic commit '{Name}' failed on operation {completedOperations + 1} of {_operations.Count}; " +
-                    "its native transaction was rolled back and nothing is durable.",
-                    Name,
-                    adapter,
-                    completedOperationCount: 0,
-                    DataCommitOutcome.NotCommitted,
-                    ex);
-            }
-            catch (Exception ex)
-            {
-                // Critical: earlier operations are durable, this and later ones are not dispatched.
-                _logger.LogError(ex,
-                    "Transaction '{TransactionName}' operation failed on adapter '{Adapter}'. " +
-                    "Adapters with completed operations: {CompletedAdapters}",
-                    Name,
-                    adapter,
-                    string.Join(", ", executedAdapters));
+            // Temporarily clear transaction context to prevent recursion when operations execute
+            var savedContext = EntityContext.Current;
+            var clearedContext = savedContext != null
+                ? new EntityContext.ContextState(
+                    source: savedContext.Source,
+                    adapter: savedContext.Adapter,
+                    partition: savedContext.Partition,
+                    transaction: null)  // Clear transaction
+                : null;
 
-                throw new TransactionException(
-                    $"Deferred coordination '{Name}' failed after {completedOperations} completed operation(s). " +
-                    "Its commit outcome is unknown and it will not be replayed.",
-                    Name,
-                    adapter,
-                    completedOperations,
-                    DataCommitOutcome.Unknown,
-                    ex);
+            using var _ = clearedContext != null
+                ? EntityContext.With(
+                    source: clearedContext.Source,
+                    adapter: clearedContext.Adapter,
+                    partition: clearedContext.Partition,
+                    preserveTransaction: false)
+                : null;
+
+            // Call order, not adapter groups (NK-047). The cancellation check sits inside the try, so a cancelled
+            // commit reports the operations already durable instead of zero.
+            foreach (var operation in _operations)
+            {
+                var adapter = operation.GetAdapterHint();
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await operation.Execute(ct).ConfigureAwait(false);
+                    completedOperations++;
+                    if (!executedAdapters.Contains(adapter)) executedAdapters.Add(adapter);
+                }
+                catch (Exception ex) when (scope is not null)
+                {
+                    // Inside a native transaction nothing is durable yet: disposing the scope without a commit rolls back
+                    // every operation dispatched so far, this one included.
+                    _logger.LogError(ex,
+                        "Transaction '{TransactionName}' operation failed on route '{Source}' ({Adapter}); the native transaction rolls back",
+                        Name,
+                        scope.Source,
+                        scope.Adapter);
+
+                    throw new TransactionException(
+                        $"Atomic commit '{Name}' failed on operation {completedOperations + 1} of {_operations.Count}; " +
+                        "its native transaction was rolled back and nothing is durable.",
+                        Name,
+                        adapter,
+                        completedOperationCount: 0,
+                        DataCommitOutcome.NotCommitted,
+                        ex);
+                }
+                catch (Exception ex)
+                {
+                    // Critical: earlier operations are durable, this and later ones are not dispatched.
+                    _logger.LogError(ex,
+                        "Transaction '{TransactionName}' operation failed on adapter '{Adapter}'. " +
+                        "Adapters with completed operations: {CompletedAdapters}",
+                        Name,
+                        adapter,
+                        string.Join(", ", executedAdapters));
+
+                    throw new TransactionException(
+                        $"Deferred coordination '{Name}' failed after {completedOperations} completed operation(s). " +
+                        "Its commit outcome is unknown and it will not be replayed.",
+                        Name,
+                        adapter,
+                        completedOperations,
+                        DataCommitOutcome.Unknown,
+                        ex);
+                }
             }
+            _activity?.SetTag("transaction.operation_count", completedOperations);
         }
-        _activity?.SetTag("transaction.operation_count", completedOperations);
+        finally
+        {
+            Dispatching.Value = previousDispatching;
+        }
     }
 
     private void ThrowIfCompleted()

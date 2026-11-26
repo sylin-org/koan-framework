@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Media.Abstractions.Recipes;
 using Koan.Media.Core.Recipes;
 using Koan.Media.Web.Controllers;

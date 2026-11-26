@@ -4,6 +4,7 @@ using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Lifecycle;
+using Koan.Data.Core.Pipeline;
 
 namespace Koan.Data.Core;
 
@@ -212,9 +213,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             var adds = addContexts.Count == 0 ? _adds : addContexts.Select(context => context.Current).ToList();
             var updates = updateContexts.Count == 0 ? _updates : updateContexts.Select(context => context.Current).ToList();
 
-            // A batch is still an Entity write: apply the same compiled identity/timestamp contributors as Upsert.
-            foreach (var entity in adds) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); }
-            foreach (var entity in updates) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); }
+            // A batch is still an Entity write: apply the same compiled identity/timestamp contributors and validation as Upsert.
+            foreach (var entity in adds) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); _outer.ValidateModel(entity); }
+            foreach (var entity in updates) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); _outer.ValidateModel(entity); }
 
             // Field transform (ARCH-0098 Blocker 1): the native batch persists transformed CLONES, so a batch write —
             // unlike a [Timestamp] stamp — never lands plaintext at rest. The caller's add/update instances stay plaintext.
@@ -284,11 +285,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 _outer.PropagateGeneratedIdentity(updates[i], updatePayloads[i]);
 
             var completedRemoves = removeContexts;
+            BatchItemResult[]? completeNativeItems = null;
             if (nativeCapabilities.HasFlag(BatchExecutionCapabilities.CompleteItemOutcomes) && !lowerSoftDeletes)
             {
                 ValidateCompleteOutcomes(result, adds.Count, updates.Count, deletes.Count);
                 var byNativeIndex = new BatchItemResult[result.Items.Count];
                 foreach (var item in result.Items) byNativeIndex[item.Index] = item;
+                completeNativeItems = byNativeIndex;
                 // A dispatched delete the store reports Missing (removed concurrently) removed nothing, so its
                 // AfterRemove does not run — the single Delete completes only when the row was removed.
                 if (removeContexts.Count != 0)
@@ -352,6 +355,35 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                         DataCommitOutcome.Unknown);
                 foreach (var context in completedRemoves)
                     await lifecycle.CompleteRemove(context);
+            }
+
+            if (_outer._changeSinks.Length > 0 && !Transfers.TransferFidelityScope.IsExact)
+            {
+                for (var i = 0; i < adds.Count; i++)
+                {
+                    if (completeNativeItems is null || completeNativeItems[i].Outcome == BatchItemOutcome.Applied)
+                        await _outer.NotifyChanged(EntityChangeKind.Upserted, adds[i].Id, adds[i], scope, ct);
+                }
+
+                for (var i = 0; i < updates.Count; i++)
+                {
+                    if (completeNativeItems is null || completeNativeItems[adds.Count + i].Outcome == BatchItemOutcome.Applied)
+                        await _outer.NotifyChanged(EntityChangeKind.Upserted, updates[i].Id, updates[i], scope, ct);
+                }
+
+                if (removeContexts.Count != 0)
+                {
+                    foreach (var context in completedRemoves)
+                        await _outer.NotifyChanged(EntityChangeKind.Deleted, context.Current.Id, context.Current, scope, ct);
+                }
+                else if (result.Deleted > 0)
+                {
+                    for (var i = 0; i < deletes.Count; i++)
+                    {
+                        if (completeNativeItems is null || completeNativeItems[adds.Count + updates.Count + i].Outcome == BatchItemOutcome.Applied)
+                            await _outer.NotifyChanged(EntityChangeKind.Deleted, deletes[i], null, scope, ct);
+                    }
+                }
             }
 
             return EntityContext.Current?.TransactionCoordinator is { IsHeld: true }

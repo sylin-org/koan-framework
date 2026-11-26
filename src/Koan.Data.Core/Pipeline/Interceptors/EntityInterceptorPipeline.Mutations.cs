@@ -128,12 +128,128 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         CancellationToken ct)
     {
         WritePlanFor(model).ApplyAll(model);
+        ValidateModel(model);
+
+        var token = VersionTokenFor(model);
+        if (token is not null)
+            return await PersistVersionedUpsert(model, token, scope, ct).ConfigureAwait(false);
+
         var transformContext = TransformContextFor(scope);
         var payload = WritePayload(model, in transformContext);
         if (ReferenceEquals(payload, model)) return await PersistUpsert(model, scope, ct);
         var persisted = await PersistUpsert(payload, scope, ct).ConfigureAwait(false);
         PropagateGeneratedIdentity(model, persisted);
         return model;
+    }
+
+    private static (bool IsInitial, object? Expected, object Next) AdvanceVersionToken(
+        Model.VersionTokenSpec token,
+        object model)
+    {
+        var current = token.GetBoxed(model);
+        if (token.PropertyType == typeof(long))
+        {
+            var value = current is long l ? l : 0L;
+            return value <= 0
+                ? (true, value, 1L)
+                : (false, value, checked(value + 1L));
+        }
+
+        if (token.PropertyType == typeof(int))
+        {
+            var value = current is int i ? i : 0;
+            return value <= 0
+                ? (true, value, 1)
+                : (false, value, checked(value + 1));
+        }
+
+        var text = current as string;
+        return string.IsNullOrEmpty(text)
+            ? (true, current, Guid.CreateVersion7().ToString("N"))
+            : (false, text, Guid.CreateVersion7().ToString("N"));
+    }
+
+    private async Task<TEntity> PersistVersionedUpsert(
+        TEntity model,
+        Model.VersionTokenSpec token,
+        DataScopeBinding scope,
+        CancellationToken ct)
+    {
+        var (isInitial, expected, next) = AdvanceVersionToken(token, model);
+        if (!isInitial)
+        {
+            var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
+            if (!capabilities.Has(DataCaps.Write.ConditionalReplace) ||
+                _inner is not IConditionalWriteRepository<TEntity, TKey> cas)
+            {
+                throw new NotSupportedException(
+                    $"Entity '{typeof(TEntity).Name}' uses [Version] optimistic concurrency, " +
+                    $"but adapter '{_inner.GetType().Name}' does not announce '{DataCaps.Write.ConditionalReplace.Id}'.");
+            }
+
+            token.SetBoxed(model, next);
+            var transformContext = TransformContextFor(scope);
+            var payload = WritePayload(model, in transformContext);
+
+            var versionGuard = Filter.Eq(token.PropertyName, expected);
+            var readScope = ReadScopeFilter(scope);
+            var guard = readScope is not null && !Filter.HasCounterpart(readScope)
+                ? Filter.All(versionGuard, readScope)
+                : versionGuard;
+
+            var values = CurrentManagedValues(scope);
+            bool replaced;
+            try
+            {
+                if (values is null)
+                {
+                    replaced = await cas.ConditionalReplaceAsync(payload, guard, ct);
+                }
+                else
+                {
+                    using (ManagedFieldWriteScope.Enter(values))
+                        replaced = await cas.ConditionalReplaceAsync(payload, guard, ct);
+                }
+            }
+            catch (Exception error) when (UniqueConflict(error, out var conflict))
+            {
+                token.SetBoxed(model, expected);
+                throw conflict;
+            }
+            catch
+            {
+                token.SetBoxed(model, expected);
+                throw;
+            }
+
+            if (!replaced)
+            {
+                token.SetBoxed(model, expected);
+                throw new Commands.Refusal(Commands.Reason.Conflict(
+                    "concurrency",
+                    $"Concurrency conflict on '{typeof(TEntity).Name}' ({token.PropertyName}={expected})."));
+            }
+
+            if (!ReferenceEquals(payload, model))
+                PropagateGeneratedIdentity(model, payload);
+            return model;
+        }
+
+        token.SetBoxed(model, next);
+        try
+        {
+            var transformContext = TransformContextFor(scope);
+            var payload = WritePayload(model, in transformContext);
+            if (ReferenceEquals(payload, model)) return await PersistUpsert(model, scope, ct);
+            var persisted = await PersistUpsert(payload, scope, ct).ConfigureAwait(false);
+            PropagateGeneratedIdentity(model, persisted);
+            return model;
+        }
+        catch
+        {
+            token.SetBoxed(model, expected);
+            throw;
+        }
     }
 
     private async Task<int> PersistPreparedMany(
@@ -146,6 +262,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             ct.ThrowIfCancellationRequested();
             WritePlanFor(model).ApplyAll(model);
+            ValidateModel(model);
         }
 
         var transformContext = TransformContextFor(scope);
@@ -196,11 +313,16 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity upsert", ct);
         var scope = operationScope.Scope;
         if (Lifecycle is not { HasUpsert: true })
-            return await PersistPreparedUpsert(model, scope, ct);
+        {
+            var saved = await PersistPreparedUpsert(model, scope, ct);
+            await NotifyChanged(EntityChangeKind.Upserted, saved.Id, saved, scope, ct);
+            return saved;
+        }
 
         var context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, scope, token), ct);
         var persisted = await PersistPreparedUpsert(context.Current, scope, ct);
         await Lifecycle.CompleteUpsert(context, persisted);
+        await NotifyChanged(EntityChangeKind.Upserted, context.Current.Id, context.Current, scope, ct);
         return context.Current;
     }
 
@@ -225,6 +347,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             context = await Lifecycle.BeginUpsert(model, _ => new ValueTask<TEntity?>((TEntity?)null), ct);
         var current = context?.Current ?? model;
         WritePlanFor(current).ApplyAll(current);
+        ValidateModel(current);
         var submittedKey = current.Id;
         var transformContext = TransformContextFor(operationScope.Scope);
         var payload = WritePayload(current, in transformContext);
@@ -264,6 +387,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (!EqualityComparer<TKey>.Default.Equals(current.Id, result.Key))
             SetEntityIdentity(current, result.Key);
         if (context is not null) await Lifecycle!.CompleteUpsert(context, current);
+        await NotifyChanged(EntityChangeKind.Upserted, current.Id, current, operationScope.Scope, ct);
         return InScope(result with { Entity = current });
     }
 
@@ -294,6 +418,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, scope, token), ct);
         var current = context?.Current ?? model;
         WritePlanFor(current).ApplyAll(current);
+        ValidateModel(current);
         var submittedKey = current.Id;
         var transformContext = TransformContextFor(scope);
         var payload = WritePayload(current, in transformContext);
@@ -336,6 +461,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
 
         if (context is not null) await Lifecycle!.CompleteUpsert(context, current);
+        await NotifyChanged(EntityChangeKind.Upserted, current.Id, current, scope, ct);
         return InScope(result with { Entity = current });
     }
 
@@ -359,6 +485,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             return new MutationResult<TEntity, TKey>(
                 id, MutationOutcome.Conflict, current, DataCommitOutcome.NotCommitted);
         if (context is not null) await Lifecycle!.CompleteRemove(context);
+        await NotifyChanged(EntityChangeKind.Deleted, current.Id, current, scope, ct);
         return InScope(new MutationResult<TEntity, TKey>(
             current.Id, MutationOutcome.Deleted, current, DataCommitOutcome.Committed));
     }
@@ -383,9 +510,14 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             await PersistPreparedMany(persisted, scope, ct);
             for (var i = 0; i < contexts.Count; i++)
                 await Lifecycle.CompleteUpsert(contexts[i], persisted[i]);
+            foreach (var item in persisted)
+                await NotifyChanged(EntityChangeKind.Upserted, item.Id, item, scope, ct);
             return persisted.Count;
         }
-        return await PersistPreparedMany(list, scope, ct);
+        var count = await PersistPreparedMany(list, scope, ct);
+        foreach (var item in list)
+            await NotifyChanged(EntityChangeKind.Upserted, item.Id, item, scope, ct);
+        return count;
     }
 
     public async Task<bool> Delete(TKey id, CancellationToken ct = default)
@@ -393,13 +525,21 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete", ct);
         var scope = operationScope.Scope;
         if (Lifecycle is not { HasRemove: true })
-            return await DeleteWithoutLifecycle(id, scope, ct);
+        {
+            var deleted = await DeleteWithoutLifecycle(id, scope, ct);
+            if (deleted) await NotifyChanged(EntityChangeKind.Deleted, id, null, scope, ct);
+            return deleted;
+        }
 
         var entity = await ReadOne(id, scope, ct);
         if (entity is null) return false;
         var context = await Lifecycle.BeginRemove(entity, ct);
         var removed = await DeleteWithoutLifecycle(context.Current.Id, scope, ct);
-        if (removed) await Lifecycle.CompleteRemove(context);
+        if (removed)
+        {
+            await Lifecycle.CompleteRemove(context);
+            await NotifyChanged(EntityChangeKind.Deleted, context.Current.Id, context.Current, scope, ct);
+        }
         return removed;
     }
 
@@ -454,7 +594,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         var completed = new List<EntityLifecycleContext<TEntity>>(contexts.Count);
         var deleted = await DeleteManyWithoutLifecycle(
-            contexts.Select(context => context.Current.Id).ToArray(), scope, ct);
+            contexts.Select(context => context.Current.Id).ToArray(), scope, ct, notifyChanges: false);
         if (deleted != contexts.Count)
             throw new BulkMutationReceiptRejectedException(
                 typeof(TEntity).FullName ?? typeof(TEntity).Name,
@@ -463,23 +603,39 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 DataCommitOutcome.Unknown);
         completed.AddRange(contexts);
         foreach (var context in completed)
+        {
             await Lifecycle!.CompleteRemove(context);
+            await NotifyChanged(EntityChangeKind.Deleted, context.Current.Id, context.Current, scope, ct);
+        }
         return completed.Count;
     }
 
     private async Task<int> DeleteManyWithoutLifecycle(
         IReadOnlyList<TKey> idList,
         DataScopeBinding scope,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool notifyChanges = true)
     {
         var managed = ReadScopeFilter(scope);
         var ov = _deleteOverride;   // mass delete: no batch hard-delete exists, so the override always applies
         if (ov is not null)
         {
             var soft = await ScopedRows(idList, Filter.And(managed, _notYetDeleted)!, ct);
-            return await OverrideUpsertMany(soft, ov, scope, ct);
+            var softDeleted = await OverrideUpsertMany(soft, ov, scope, ct);
+            if (notifyChanges)
+            {
+                foreach (var row in soft)
+                    await NotifyChanged(EntityChangeKind.Deleted, row.Id, row, scope, ct);
+            }
+            return softDeleted;
         }
-        return await PhysicalDeleteMany(idList, managed, ct);
+        var deleted = await PhysicalDeleteMany(idList, managed, ct);
+        if (notifyChanges && deleted > 0)
+        {
+            foreach (var id in idList)
+                await NotifyChanged(EntityChangeKind.Deleted, id, null, scope, ct);
+        }
+        return deleted;
     }
 
     /// <summary>Removes the rows among <paramref name="idList"/> the read scope can see, physically: an identity-only
@@ -616,6 +772,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         var current = context?.Current ?? model;
         WritePlanFor(current).ApplyAll(current);
+        ValidateModel(current);
         var transformContext = TransformContextFor(operationScope.Scope);
         var payload = WritePayload(current, in transformContext);
         if (current.GetType() != typeof(TEntity) || payload.GetType() != typeof(TEntity))
@@ -633,6 +790,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         catch (Exception error) when (UniqueConflict(error, out var conflict)) { throw conflict; }
         if (replaced && context is not null)
             await Lifecycle!.CompleteUpsert(context, current);
+        if (replaced)
+            await NotifyChanged(EntityChangeKind.Upserted, current.Id, current, operationScope.Scope, ct);
         return replaced;
     }
 
@@ -677,6 +836,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         ct.ThrowIfCancellationRequested();
         var deleted = await conditional.ConditionalDeleteAsync(id, scope is null ? frozen : Filter.All(frozen, scope), ct);
         if (deleted && context is not null) await Lifecycle!.CompleteRemove(context);
+        if (deleted) await NotifyChanged(EntityChangeKind.Deleted, entity.Id, entity, operationScope.Scope, ct);
         return deleted;
     }
 

@@ -372,12 +372,9 @@ public readonly struct AnalyticsSurface<TEntity, TKey>
 /// </summary>
 public static class AnalyticsGapLog
 {
-    private static readonly AnalyticsRecipeGapLog Log = new();
+    public static void Record(string name) => AnalyticsCatalog.CurrentRegistry.RecordGap(name);
 
-    public static void Record(string name) => Log.Record(name);
+    public static int TotalCount => AnalyticsCatalog.CurrentRegistry.GapTotalCount;
 
-    public static int TotalCount => Log.TotalCount;
-
-    public static IReadOnlyList<(string Name, DateTimeOffset At)> Recent(int take = 20) => Log.Recent(take);
-
+    public static IReadOnlyList<(string Name, DateTimeOffset At)> Recent(int take = 20) => AnalyticsCatalog.CurrentRegistry.RecentGaps(take);
 }

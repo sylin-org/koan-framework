@@ -1,7 +1,7 @@
 using Koan.Canon;
-using Koan.Canon;
 using Koan.Canon.Internal;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Core.Model;
 
 namespace Koan.Tests.Canon.Unit.Specs.Runtime;
 

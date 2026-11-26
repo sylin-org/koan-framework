@@ -95,6 +95,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private readonly DataOperationHorizon? _operationHorizon;
     private readonly DataRouteBinding? _routeBinding;
     private readonly Func<DataRouteBinding?>? _resolveRoute;
+    private readonly IEntityChangeSink[] _changeSinks;
+    private readonly bool _isProviderGeneratedId;
+    private readonly bool _streamsChanges;
 
     public EntityInterceptorPipeline(
         IDataRepository<TEntity, TKey> inner,
@@ -106,7 +109,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         DataSourcePlan? sourcePlan = null,
         DataOperationHorizon? operationHorizon = null,
         DataRouteBinding? routeBinding = null,
-        Func<DataRouteBinding?>? resolveRoute = null)
+        Func<DataRouteBinding?>? resolveRoute = null,
+        IEntityChangeSink[]? changeSinks = null,
+        bool isProviderGeneratedId = false)
     {
         _inner = inner;
         _guards = guards ?? Array.Empty<IStorageGuard>();
@@ -121,6 +126,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _operationHorizon = operationHorizon;
         _routeBinding = routeBinding;
         _resolveRoute = resolveRoute;
+        _changeSinks = changeSinks ?? Array.Empty<IEntityChangeSink>();
+        _isProviderGeneratedId = isProviderGeneratedId;
+        _streamsChanges = Model.EntityShape<TEntity>.Current.StreamsChanges;
         _idField = AggregateMetadata.GetIdSpec(typeof(TEntity))?.Prop.Name ?? "Id";
         _identitySlice = new Lazy<int>(() => Math.Max(1,
             DataCaps.Describe(_inner, _inner.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter)?.MaximumSetMembers

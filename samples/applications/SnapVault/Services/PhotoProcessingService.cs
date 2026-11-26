@@ -9,6 +9,7 @@ using Koan.Core;
 using Koan.AI.Contracts.Options;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Data.Vector;
 using Koan.Media;
 using Koan.Media.Core.Extensions;

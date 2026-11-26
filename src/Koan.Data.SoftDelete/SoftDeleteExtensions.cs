@@ -1,9 +1,9 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
-using Koan.Data.Core.Model;
+using Koan.Data.SoftDelete;
 
-namespace Koan.Data.SoftDelete;
+namespace Koan.Data.Core.Model;
 
 /// <summary>
 /// The soft-delete entity verbs (ARCH-0101 §6 — modules extend the entity surface via C# 14 extension members):

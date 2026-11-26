@@ -5,6 +5,7 @@ using Koan.Core;
 using Koan.Core.Diagnostics;
 using Koan.Core.Observability.Health;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Microsoft.Extensions.DependencyInjection;
 using OrderIntake.Domain;

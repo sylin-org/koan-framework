@@ -7,12 +7,13 @@ using Koan.Storage;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Extensions;
 using Koan.Storage.Keys;
+using Koan.Storage.Model;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Koan.Storage.Model;
-
-/// <summary>Base class for storage-backed entities with static creation and key-access extensions.</summary>
-public abstract class StorageEntity : Entity, IStorageObject
+namespace Koan.Storage.Model
+{
+    /// <summary>Base class for storage-backed entities with static creation and key-access extensions.</summary>
+    public abstract class StorageEntity : Entity, IStorageObject
 {
     // IStorageObject properties (minimal baseline, derived types may add more fields)
     public string Key { get; set; } = "";
@@ -219,60 +220,64 @@ public abstract class StorageEntity : Entity, IStorageObject
         return inst;
     }
 }
+}
 
-/// <summary>C# 14 static storage operations for every <see cref="StorageEntity"/> subtype.</summary>
-public static class StorageEntityExtensions
+namespace Koan.Data.Core.Model
 {
-    extension<TEntity>(TEntity) where TEntity : StorageEntity, new()
+    /// <summary>C# 14 static storage operations for every <see cref="StorageEntity"/> subtype.</summary>
+    public static class StorageEntityExtensions
     {
-        public static async Task<TEntity> CreateTextFile(string name, string content, string? contentType = "text/plain; charset=utf-8", CancellationToken ct = default)
+        extension<TEntity>(TEntity) where TEntity : StorageEntity, new()
         {
-            using var _scope = StorageScope.For(typeof(TEntity));
-            var (profile, container) = StorageEntity.ResolveBinding(typeof(TEntity));
-            var obj = await StorageEntity.Storage().CreateTextFile(name, content, contentType, profile, container, ct);
-            return StorageEntity.Hydrate<TEntity>(obj, name);
+            public static async Task<TEntity> CreateTextFile(string name, string content, string? contentType = "text/plain; charset=utf-8", CancellationToken ct = default)
+            {
+                using var _scope = StorageScope.For(typeof(TEntity));
+                var (profile, container) = StorageEntity.ResolveBinding(typeof(TEntity));
+                var obj = await StorageEntity.Storage().CreateTextFile(name, content, contentType, profile, container, ct);
+                return StorageEntity.Hydrate<TEntity>(obj, name);
+            }
+
+            public static async Task<TEntity> Create<TDoc>(string name, TDoc value, JsonSerializerOptions? options = null, string contentType = "application/json; charset=utf-8", CancellationToken ct = default)
+            {
+                using var _scope = StorageScope.For(typeof(TEntity));
+                var (profile, container) = StorageEntity.ResolveBinding(typeof(TEntity));
+                var obj = await StorageEntity.Storage().CreateJson(name, value, options, profile, container, contentType, ct);
+                return StorageEntity.Hydrate<TEntity>(obj, name);
+            }
+
+            public static async Task<TEntity> Create(string name, ReadOnlyMemory<byte> bytes, string? contentType = "application/octet-stream", CancellationToken ct = default)
+            {
+                using var _scope = StorageScope.For(typeof(TEntity));
+                var (profile, container) = StorageEntity.ResolveBinding(typeof(TEntity));
+                var obj = await StorageEntity.Storage().Create(name, bytes, contentType, profile, container, ct);
+                return StorageEntity.Hydrate<TEntity>(obj, name);
+            }
+
+            // Convenience overload to ensure byte[] goes to binary path (not JSON generic)
+            public static async Task<TEntity> Create(string name, byte[] bytes, string? contentType = "application/octet-stream", CancellationToken ct = default)
+            {
+                using var _scope = StorageScope.For(typeof(TEntity));
+                var (profile, container) = StorageEntity.ResolveBinding(typeof(TEntity));
+                var obj = await StorageEntity.Storage().Create(name, (ReadOnlyMemory<byte>)bytes, contentType, profile, container, ct);
+                return StorageEntity.Hydrate<TEntity>(obj, name);
+            }
+
+            public static Task<TEntity> Onboard(string name, Stream content, string? contentType = null, CancellationToken ct = default)
+                => StorageEntity.OnboardCore<TEntity>(name, content, contentType, ct);
+
+            // Static key-first helpers (DX): operate by key using type-level binding
+            public static Task<Stream> OpenRead(string key, CancellationToken ct = default)
+                => StorageEntity.OpenReadCore<TEntity>(key, ct);
+
+            public static Task<(Stream Stream, long? Length)> OpenReadRange(string key, long? from = null, long? to = null, CancellationToken ct = default)
+                => StorageEntity.OpenReadRangeCore<TEntity>(key, from, to, ct);
+
+            public static Task<ObjectStat?> Head(string key, CancellationToken ct = default)
+                => StorageEntity.HeadCore<TEntity>(key, ct);
+
+            /// <summary>Lightweight key-addressed storage reference: <c>Model.Ref(key).ReadAllText()</c>.</summary>
+            public static TEntity Ref(string key, string? name = null)
+                => StorageEntity.RefCore<TEntity>(key, name);
         }
-
-        public static async Task<TEntity> Create<TDoc>(string name, TDoc value, JsonSerializerOptions? options = null, string contentType = "application/json; charset=utf-8", CancellationToken ct = default)
-        {
-            using var _scope = StorageScope.For(typeof(TEntity));
-            var (profile, container) = StorageEntity.ResolveBinding(typeof(TEntity));
-            var obj = await StorageEntity.Storage().CreateJson(name, value, options, profile, container, contentType, ct);
-            return StorageEntity.Hydrate<TEntity>(obj, name);
-        }
-
-        public static async Task<TEntity> Create(string name, ReadOnlyMemory<byte> bytes, string? contentType = "application/octet-stream", CancellationToken ct = default)
-        {
-            using var _scope = StorageScope.For(typeof(TEntity));
-            var (profile, container) = StorageEntity.ResolveBinding(typeof(TEntity));
-            var obj = await StorageEntity.Storage().Create(name, bytes, contentType, profile, container, ct);
-            return StorageEntity.Hydrate<TEntity>(obj, name);
-        }
-
-        // Convenience overload to ensure byte[] goes to binary path (not JSON generic)
-        public static async Task<TEntity> Create(string name, byte[] bytes, string? contentType = "application/octet-stream", CancellationToken ct = default)
-        {
-            using var _scope = StorageScope.For(typeof(TEntity));
-            var (profile, container) = StorageEntity.ResolveBinding(typeof(TEntity));
-            var obj = await StorageEntity.Storage().Create(name, (ReadOnlyMemory<byte>)bytes, contentType, profile, container, ct);
-            return StorageEntity.Hydrate<TEntity>(obj, name);
-        }
-
-        public static Task<TEntity> Onboard(string name, Stream content, string? contentType = null, CancellationToken ct = default)
-            => StorageEntity.OnboardCore<TEntity>(name, content, contentType, ct);
-
-        // Static key-first helpers (DX): operate by key using type-level binding
-        public static Task<Stream> OpenRead(string key, CancellationToken ct = default)
-            => StorageEntity.OpenReadCore<TEntity>(key, ct);
-
-        public static Task<(Stream Stream, long? Length)> OpenReadRange(string key, long? from = null, long? to = null, CancellationToken ct = default)
-            => StorageEntity.OpenReadRangeCore<TEntity>(key, from, to, ct);
-
-        public static Task<ObjectStat?> Head(string key, CancellationToken ct = default)
-            => StorageEntity.HeadCore<TEntity>(key, ct);
-
-        /// <summary>Lightweight key-addressed storage reference: <c>Model.Ref(key).ReadAllText()</c>.</summary>
-        public static TEntity Ref(string key, string? name = null)
-            => StorageEntity.RefCore<TEntity>(key, name);
     }
 }

@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -9,7 +10,9 @@ using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
+using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core.Optimization;
@@ -28,6 +31,20 @@ public sealed record EntityStorageBinding(
     string? Name,
     string? Namespace,
     StorageNamingStyle? NamingStyle);
+
+/// <summary>Compiled metadata and batched parent loader for a <see cref="ParentAttribute"/> property.</summary>
+public sealed record CompiledParentEdge(
+    string PropertyName,
+    Type ParentType,
+    Func<object, object?> GetKeyBoxed,
+    Func<IEnumerable, CancellationToken, Task<IReadOnlyDictionary<object, object>>> LoadByKeysAsync);
+
+/// <summary>Compiled metadata and accessors for an optimistic concurrency token property.</summary>
+public sealed record VersionTokenSpec(
+    string PropertyName,
+    Type PropertyType,
+    Func<object, object?> GetBoxed,
+    Action<object, object?> SetBoxed);
 
 /// <summary>
 /// Non-key-generic runtime operations bridge for a concrete <see cref="IEntity"/> type.
@@ -123,6 +140,10 @@ public interface IEntityOperations<TEntity>
     Task<RelationshipGraph<TEntity>> LoadRelatives(TEntity entity, RelationshipQueryPolicy policy, CancellationToken ct = default);
     Task<IReadOnlyList<RelationshipGraph<TEntity>>> LoadRelativesMany(IEnumerable<TEntity> entities, RelationshipQueryPolicy policy, CancellationToken ct = default);
     IAsyncEnumerable<RelationshipGraph<TEntity>> LoadRelativesStream(IAsyncEnumerable<TEntity> entities, RelationshipQueryPolicy policy, CancellationToken ct = default);
+
+    Task<IReadOnlyList<LexicalMatch<object>>> LexicalSearchBoxed(LexicalQuery query, Filter? scope = null, CancellationToken ct = default);
+    Task<long> LexicalRebuild(CancellationToken ct = default);
+    Task<LexicalIndexStatus> LexicalStatus(CancellationToken ct = default);
 }
 
 internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>
@@ -506,6 +527,21 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
         return loader.Load<TEntity, TKey>(source, policy, ct);
     }
 
+    public async Task<IReadOnlyList<LexicalMatch<object>>> LexicalSearchBoxed(
+        LexicalQuery query,
+        Filter? scope = null,
+        CancellationToken ct = default)
+    {
+        var matches = await Data<TEntity, TKey>.LexicalSearch(query, scope, ct).ConfigureAwait(false);
+        return matches.Select(static match => new LexicalMatch<object>(match.Id, match.Score, match.Snippet)).ToArray();
+    }
+
+    public Task<long> LexicalRebuild(CancellationToken ct = default)
+        => Data<TEntity, TKey>.LexicalRebuild(ct);
+
+    public Task<LexicalIndexStatus> LexicalStatus(CancellationToken ct = default)
+        => Data<TEntity, TKey>.LexicalStatus(ct);
+
     private static IEnumerable<TEntity> GuardNonNull(IEnumerable<TEntity> entities)
     {
         foreach (var entity in entities)
@@ -584,6 +620,9 @@ public abstract class EntityShape
     private readonly Lazy<LexicalSpec?> _lexicalSpec;
     private readonly Lazy<ClassifiedPropertyBag> _classifiedFields;
     private readonly Lazy<StorageOptimizationInfo> _storageOptimization;
+    private readonly Lazy<IReadOnlyList<CompiledParentEdge>> _parentEdges;
+    private readonly Lazy<EntityValidationPlan> _validationPlan;
+    private readonly Lazy<VersionTokenSpec?> _versionToken;
 
     private protected EntityShape(Type entityType)
     {
@@ -622,6 +661,7 @@ public abstract class EntityShape
             attrs.Any(static attr => string.Equals(attr.GetType().FullName, "Koan.Data.SoftDelete.SoftDeleteAttribute", StringComparison.Ordinal));
         IsAudited = attrs.Any(static attr =>
             string.Equals(attr.GetType().FullName, "Koan.Web.Authorization.AuditAttribute", StringComparison.Ordinal));
+        StreamsChanges = entityType.IsDefined(typeof(StreamChangesAttribute), inherit: true);
 
         _indexes = new Lazy<IReadOnlyList<IndexSpec>>(() => IndexMetadata.GetIndexes(EntityType));
         _projectedProperties = new Lazy<IReadOnlyList<ProjectedProperty>>(() => ProjectionResolver.Get(EntityType));
@@ -629,6 +669,10 @@ public abstract class EntityShape
         _classifiedFields = new Lazy<ClassifiedPropertyBag>(() => new ClassifiedPropertyBag(EntityType));
         _storageOptimization = new Lazy<StorageOptimizationInfo>(() =>
             StorageOptimizationExtensions.GetStorageOptimization(EntityType, KeyType));
+        _parentEdges = new Lazy<IReadOnlyList<CompiledParentEdge>>(() => BuildParentEdges(EntityType));
+        _validationPlan = new Lazy<EntityValidationPlan>(() =>
+            EntityValidationPlan.Compile(EntityType, IdPropertyName, CompileGetter));
+        _versionToken = new Lazy<VersionTokenSpec?>(() => BuildVersionToken(EntityType));
     }
 
     public Type EntityType { get; }
@@ -647,12 +691,16 @@ public abstract class EntityShape
     public EntityStorageBinding? StorageBinding { get; }
     public bool IsSoftDelete { get; }
     public bool IsAudited { get; }
+    public bool StreamsChanges { get; }
 
     public StorageOptimizationInfo StorageOptimization => _storageOptimization.Value;
     public IReadOnlyList<IndexSpec> Indexes => _indexes.Value;
     public IReadOnlyList<ProjectedProperty> ProjectedProperties => _projectedProperties.Value;
     public LexicalSpec? LexicalSpec => _lexicalSpec.Value;
     public ClassifiedPropertyBag ClassifiedFields => _classifiedFields.Value;
+    public IReadOnlyList<CompiledParentEdge> ParentEdges => _parentEdges.Value;
+    internal EntityValidationPlan ValidationPlan => _validationPlan.Value;
+    public VersionTokenSpec? VersionToken => _versionToken.Value;
 
     public static EntityShape For(Type entityType)
     {
@@ -861,6 +909,8 @@ public abstract class EntityShape
 
     internal abstract Task<object?> GetBoxedUntyped(object id, CancellationToken ct = default);
 
+    internal abstract Task<IReadOnlyDictionary<object, object>> LoadByKeysUntyped(IEnumerable keys, CancellationToken ct = default);
+
     internal abstract Task<IReadOnlyList<TChild>> LoadChildrenUntyped<TChild>(
         IEntity parent,
         string referenceProperty,
@@ -932,6 +982,68 @@ public abstract class EntityShape
 
         return static _ => { };
     }
+
+    private static IReadOnlyList<CompiledParentEdge> BuildParentEdges(Type entityType)
+    {
+        var edges = new List<CompiledParentEdge>();
+        foreach (var prop in entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!prop.CanRead || prop.GetIndexParameters().Length > 0) continue;
+            var attr = prop.GetCustomAttribute<ParentAttribute>(inherit: true);
+            if (attr is null) continue;
+
+            var getter = CompileGetter(entityType, prop);
+            var parentType = attr.ParentType;
+            edges.Add(new CompiledParentEdge(
+                prop.Name,
+                parentType,
+                getter,
+                (keys, ct) => For(parentType).LoadByKeysUntyped(keys, ct)));
+        }
+
+        return edges.AsReadOnly();
+    }
+
+    private static VersionTokenSpec? BuildVersionToken(Type entityType)
+    {
+        PropertyInfo? tokenProp = null;
+        foreach (var prop in entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (prop.GetIndexParameters().Length > 0) continue;
+            var hasVersion = prop.IsDefined(typeof(VersionAttribute), inherit: true)
+                || prop.IsDefined(typeof(ConcurrencyTokenAttribute), inherit: true)
+                || prop.IsDefined(typeof(ConcurrencyCheckAttribute), inherit: true);
+            if (!hasVersion) continue;
+
+            if (tokenProp is not null)
+                throw new InvalidOperationException(
+                    $"Entity '{entityType.FullName}' declares multiple [Version]/[ConcurrencyCheck] properties ('{tokenProp.Name}' and '{prop.Name}'). Only one concurrency token property is supported.");
+            tokenProp = prop;
+        }
+
+        if (tokenProp is null) return null;
+
+        if (tokenProp.PropertyType != typeof(long)
+            && tokenProp.PropertyType != typeof(int)
+            && tokenProp.PropertyType != typeof(string))
+        {
+            throw new InvalidOperationException(
+                $"Concurrency token property '{entityType.Name}.{tokenProp.Name}' has unsupported type '{tokenProp.PropertyType.Name}'. Supported types are long, int, and string.");
+        }
+
+        var setter = CompileSetter(entityType, tokenProp)
+            ?? throw new InvalidOperationException(
+                $"Concurrency token property '{entityType.Name}.{tokenProp.Name}' must declare a setter.");
+        if (!tokenProp.CanRead)
+            throw new InvalidOperationException(
+                $"Concurrency token property '{entityType.Name}.{tokenProp.Name}' must be readable.");
+
+        return new VersionTokenSpec(
+            tokenProp.Name,
+            tokenProp.PropertyType,
+            CompileGetter(entityType, tokenProp),
+            setter);
+    }
 }
 
 /// <summary>Typed compiled shape for <typeparamref name="TEntity"/>.</summary>
@@ -953,6 +1065,42 @@ public sealed class EntityShape<TEntity> : EntityShape
 
     internal override async Task<object?> GetBoxedUntyped(object id, CancellationToken ct = default)
         => await Ops.GetBoxed(id, ct).ConfigureAwait(false);
+
+    internal override async Task<IReadOnlyDictionary<object, object>> LoadByKeysUntyped(IEnumerable keys, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        var distinct = new List<object?>();
+        var seen = new HashSet<object>();
+        foreach (var key in keys)
+        {
+            if (key is null) continue;
+            var coerced = CoerceKeyObject(key);
+            if (seen.Add(coerced))
+            {
+                distinct.Add(coerced);
+            }
+        }
+
+        if (distinct.Count == 0)
+        {
+            return new Dictionary<object, object>();
+        }
+
+        var rows = await Ops.All(
+            QueryDefinition.All.Where(Filter.In(IdPropertyName, distinct)),
+            ct).ConfigureAwait(false);
+        var map = new Dictionary<object, object>(rows.Count);
+        foreach (var row in rows)
+        {
+            var id = GetIdBoxed(row);
+            if (id is not null)
+            {
+                map[id] = row;
+            }
+        }
+
+        return map;
+    }
 
     internal override Task<IReadOnlyList<TChild>> LoadChildrenUntyped<TChild>(
         IEntity parent,

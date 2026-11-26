@@ -1,3 +1,4 @@
+using Koan.Data.Core.Model;
 using Koan.Jobs.TestKit;
 
 namespace Koan.Jobs.Tests;

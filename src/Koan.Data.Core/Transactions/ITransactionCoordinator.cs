@@ -41,6 +41,12 @@ public interface ITransactionCoordinator
     void AfterCommit(Func<CancellationToken, Task> action);
 
     /// <summary>
+    /// Gets or creates a commit-scoped state resource keyed by <paramref name="key"/> for the lifetime of this coordinator.
+    /// </summary>
+    TState GetOrAddCommitResource<TState>(object key, Func<ITransactionCoordinator, TState> factory)
+        where TState : class;
+
+    /// <summary>
     /// Track an entity save operation for deferred execution.
     /// </summary>
     void TrackSave<TEntity, TKey>(TEntity entity, EntityContext.ContextState context)

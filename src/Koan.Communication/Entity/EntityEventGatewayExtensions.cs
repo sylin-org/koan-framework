@@ -1,5 +1,6 @@
 using Koan.Communication;
 using Koan.Data.Abstractions;
+using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Model;
@@ -18,5 +19,36 @@ public static class EntityEventGatewayExtensions
         /// <summary>The type-scoped event gateway: subscribe to business events on this Entity kind
         /// with inline lambdas instead of handler classes. Must be called before the host starts.</summary>
         public static EventGateway<T> EventGateway => default;
+    }
+}
+
+/// <summary>
+/// Declarative lifecycle event emission helpers on <see cref="EntityLifecycleBuilder{TEntity}"/> so
+/// entities inside <c>IConfiguredEntity.Configure()</c> can emit domain events on commit through
+/// <c>Events.Raise</c> and the transaction outbox.
+/// </summary>
+public static class EntityLifecycleEventExtensions
+{
+    extension<TEntity>(EntityLifecycleBuilder<TEntity> lifecycle) where TEntity : class, IEntity
+    {
+        /// <summary>Emit a payloadless <typeparamref name="TEvent"/> after every committed upsert of <typeparamref name="TEntity"/>.</summary>
+        public EntityLifecycleBuilder<TEntity> Emits<TEvent>(string? channel = null)
+            where TEvent : class
+            => lifecycle.AfterUpsert(async ctx =>
+                await ctx.Current.Events.Raise<TEvent>(ctx.CancellationToken, channel).ConfigureAwait(false));
+
+        /// <summary>Emit a <typeparamref name="TEvent"/> built from the upserted entity snapshot after commit (returning null skips emission).</summary>
+        public EntityLifecycleBuilder<TEntity> Emits<TEvent>(Func<TEntity, TEvent?> factory, string? channel = null)
+            where TEvent : class
+        {
+            ArgumentNullException.ThrowIfNull(factory);
+            return lifecycle.AfterUpsert(async ctx =>
+            {
+                if (factory(ctx.Current) is { } details)
+                {
+                    await ctx.Current.Events.Raise(details, ctx.CancellationToken, channel).ConfigureAwait(false);
+                }
+            });
+        }
     }
 }

@@ -22,12 +22,13 @@ internal sealed class JobScheduler
     private readonly JobsOptions _options;
     private readonly TimeProvider _clock;
     private readonly ILogger<JobScheduler> _logger;
+    private readonly JobScheduleCatalog _schedules;
     private readonly Dictionary<(string Type, string Action), DateTimeOffset> _lastRun = new();
     private readonly Dictionary<(string Type, string Action), string> _continuousRun = new();
     private readonly ConcurrentDictionary<string, CronExpression?> _cronCache = new(StringComparer.Ordinal);
 
     public JobScheduler(IJobCoordinator coordinator, IJobLedger ledger, JobTypeRegistry registry, JobOrchestrator orchestrator,
-        IOptions<JobsOptions> options, TimeProvider clock, ILogger<JobScheduler> logger)
+        IOptions<JobsOptions> options, TimeProvider clock, ILogger<JobScheduler> logger, JobScheduleCatalog? schedules = null)
     {
         _coordinator = coordinator;
         _ledger = ledger;
@@ -36,6 +37,7 @@ internal sealed class JobScheduler
         _options = options.Value;
         _clock = clock;
         _logger = logger;
+        _schedules = schedules ?? JobScheduleRegistry.Current();
     }
 
     /// <summary>Reclaim Running jobs whose lease lapsed (the reaper).</summary>
@@ -72,7 +74,7 @@ internal sealed class JobScheduler
     {
         foreach (var action in binding.ScheduledActions(_options))
             yield return (binding.WorkType, action.Action, action.Schedule!);
-        foreach (var (action, expression) in JobScheduleRegistry.For(binding.ClrType))
+        foreach (var (action, expression) in _schedules.For(binding.ClrType))
             yield return (binding.WorkType, action, expression);
     }
 

@@ -1,4 +1,5 @@
 using Koan.Core.Hosting.App;
+using Koan.Data.Core.Model;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Canon.Unit.Specs.Runtime;

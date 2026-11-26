@@ -1,6 +1,7 @@
 using Koan.GoldenJourney.Domain;
 using Koan.GoldenJourney.Infrastructure;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Microsoft.AspNetCore.Mvc;
 

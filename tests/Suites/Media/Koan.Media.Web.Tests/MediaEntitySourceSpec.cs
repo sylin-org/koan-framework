@@ -8,6 +8,7 @@ using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Media;
 using Koan.Media.Abstractions.Recipes;
 using Koan.Media.Web.Routing;

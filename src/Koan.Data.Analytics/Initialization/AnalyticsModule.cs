@@ -13,6 +13,7 @@ public sealed class AnalyticsModule : KoanModule
 {
     public override void Register(IServiceCollection services)
     {
+        AnalyticsCatalog.EnsureAttached(services);
         services.AddKoanOptions<AnalyticsOptions>(Constants.Section);
         services.AddSingleton<Runtime.AnalyticsProjectionRefresher>();
         services.AddHostedService<Runtime.AnalyticsProjectionRefreshLoop>();
@@ -24,7 +25,8 @@ public sealed class AnalyticsModule : KoanModule
         // travels transitively (the connectors implement the analytics composer contract), so mere
         // presence proves nothing; a DECLARED question with no elected engine is what must refuse, and
         // the refusal names the exact package that provides one (DATA-0123).
-        if (AnalyticsCatalog.Count == 0) return Task.CompletedTask;
+        var hostCount = services.GetService<AnalyticsCatalogRegistry>()?.Count ?? 0;
+        if (hostCount == 0 && AnalyticsCatalog.FallbackCount == 0) return Task.CompletedTask;
 
         var engines = services.GetServices<IAnalyticsEngine>().ToList();
         if (engines.Count == 0)

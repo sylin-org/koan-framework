@@ -3,6 +3,7 @@ using Koan.Communication.Adapters;
 using Koan.Communication.Runtime;
 using Koan.Communication.Signals;
 using Koan.Communication.Semantics;
+using Koan.Core.Hosting.Registry;
 using Koan.Core.Modules;
 using Koan.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,12 +37,17 @@ public static class CommunicationServiceCollectionExtensions
                     $"{int.MaxValue} milliseconds.")
                 .ValidateOnStart();
 
-            var handlers = CommunicationHandlerCatalog.FromDiscovery();
-            services.TryAddSingleton(handlers);
-            foreach (var handlerType in handlers.HandlerTypes)
+            EventSubscriptionRegistry.EnsureAttached(services);
+            foreach (var handlerType in KoanRegistry.GetDiscoveredImplementors(typeof(IReceiveEntity), services)
+                         .Concat(KoanRegistry.GetDiscoveredImplementors(typeof(IHandleEntityEvent), services))
+                         .Where(static type => type is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false })
+                         .Distinct())
             {
                 services.TryAdd(ServiceDescriptor.Scoped(handlerType, handlerType));
             }
+            services.TryAddScoped(typeof(LambdaEventAdapter<,>), typeof(LambdaEventAdapter<,>));
+            services.TryAddSingleton(sp =>
+                CommunicationHandlerCatalog.FromDiscovery(sp.GetRequiredService<EventSubscriptionCatalog>()));
 
             services.TryAddSingleton<CommunicationIngress>();
             ScopeParticipation.Declare(
