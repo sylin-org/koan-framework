@@ -32,6 +32,7 @@ public abstract class MediaEntity : StorageEntity, IMediaObject
         {
             ent.Tags = tags;
         }
+        await ent.Save(ct);
         return ent;
     }
 
@@ -47,11 +48,11 @@ public abstract class MediaEntity : StorageEntity, IMediaObject
 
         using var stream = new MemoryStream(bytes);
         var entity = await UploadCore<TEntity>(stream, sha, contentType, tags, ct);
-        if (!string.IsNullOrEmpty(name))
+        if (!string.IsNullOrEmpty(name) && !string.Equals(entity.Name, name, StringComparison.Ordinal))
         {
             entity.Name = name;
+            await entity.Save(ct);
         }
-        await entity.Save(ct);
         return entity;
     }
 

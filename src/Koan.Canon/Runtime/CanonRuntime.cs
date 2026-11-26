@@ -95,7 +95,7 @@ internal sealed class CanonRuntime : ICanonRuntime
                 Detail = detail
             };
 
-            return new CanonizationResult<T>(entity, CanonizationOutcome.Parked, metadata.Clone(), new[] { stageEvent }, reprojectionTriggered: false, distributionSkipped: true);
+            return NotifyOutcome(new CanonizationResult<T>(entity, CanonizationOutcome.Parked, metadata.Clone(), new[] { stageEvent }, reprojectionTriggered: false, distributionSkipped: true));
         }
 
         if (descriptor is null || !descriptor.HasSteps)
@@ -103,7 +103,7 @@ internal sealed class CanonRuntime : ICanonRuntime
             entity.Metadata = metadata.Clone();
             var directCanonical = await _persistence.PersistCanonicalAsync(entity, cancellationToken);
             var directMetadata = directCanonical.Metadata.Clone();
-            return new CanonizationResult<T>(directCanonical, CanonizationOutcome.Canonized, directMetadata, [], effectiveOptions.ForceRebuild, effectiveOptions.SkipDistribution);
+            return NotifyOutcome(new CanonizationResult<T>(directCanonical, CanonizationOutcome.Canonized, directMetadata, [], effectiveOptions.ForceRebuild, effectiveOptions.SkipDistribution));
         }
 
         var events = new List<CanonizationEvent>(descriptor.Phases.Count);
@@ -151,13 +151,13 @@ internal sealed class CanonRuntime : ICanonRuntime
                 }
 
                 entity.Metadata = context.Metadata.Clone();
-                return new CanonizationResult<T>(
+                return NotifyOutcome(new CanonizationResult<T>(
                     entity,
                     terminal,
                     context.Metadata.Clone(),
                     events,
                     reprojectionTriggered: false,
-                    distributionSkipped: true);
+                    distributionSkipped: true));
             }
 
         }
@@ -172,6 +172,7 @@ internal sealed class CanonRuntime : ICanonRuntime
         try
         {
             canonical = await _persistence.PersistCanonicalAsync(entity, cancellationToken);
+            await CommitSupersededAsync(context, canonical.Id, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -211,7 +212,40 @@ internal sealed class CanonRuntime : ICanonRuntime
                 exception);
         }
 
-        return new CanonizationResult<T>(canonical, outcome, resultMetadata, events, reprojectionTriggered, effectiveOptions.SkipDistribution);
+        return NotifyOutcome(new CanonizationResult<T>(canonical, outcome, resultMetadata, events, reprojectionTriggered, effectiveOptions.SkipDistribution));
+    }
+
+    private static CanonizationResult<T> NotifyOutcome<T>(CanonizationResult<T> result)
+        where T : CanonEntity, new()
+    {
+        CanonGatewayHolder<T>.Instance.RaiseOutcome(result);
+        return result;
+    }
+
+    private static async Task CommitSupersededAsync<T>(
+        CanonPipelineContext<T> context,
+        string winnerId,
+        CancellationToken cancellationToken)
+        where T : CanonEntity, new()
+    {
+        if (!context.TryGetItem(DefaultMatchingContributor<T>.SupersededIdsContextKey, out string[]? supersededIds)
+            || supersededIds is null
+            || supersededIds.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var loserId in supersededIds)
+        {
+            var loser = await context.Persistence.GetCanonicalAsync<T>(loserId, cancellationToken);
+            if (loser is null || loser.State.Lifecycle == CanonLifecycle.Superseded)
+            {
+                continue;
+            }
+
+            loser.MarkSuperseded(winnerId, "identity-union");
+            await context.Persistence.PersistCanonicalAsync(loser, cancellationToken);
+        }
     }
 
     private static InvalidOperationException CommitFailure(

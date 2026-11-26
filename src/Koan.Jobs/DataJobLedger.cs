@@ -28,6 +28,7 @@ internal sealed class DataJobLedger : IJobLedger
     // proportions under skewed multi-node feed are out of scope here; if ever needed, use node-sharded batched state
     // (the JobMetric pattern), never a per-claim shared write.
     private readonly Dictionary<string, double> _virtual = new(StringComparer.Ordinal);
+    private readonly Lock _virtualGate = new();
     private readonly Func<string, double> _weight;
     private readonly IReadOnlyList<IDataFailureClassifier> _classifiers;
     private readonly JobCompletions? _completions;
@@ -293,7 +294,13 @@ internal sealed class DataJobLedger : IJobLedger
         // changed since — claimed, reserved, cancelled — never lands. Tried in lane-fair order (WFQ over the per-node
         // virtual time): a loss on the fairest lane's head falls through to the next-fairest lane rather than wasting the
         // poll.
-        foreach (var lane in LaneFairSelector.Order(heads.Keys, _virtual))
+        IReadOnlyList<string> orderedLanes;
+        lock (_virtualGate)
+        {
+            orderedLanes = LaneFairSelector.Order(heads.Keys, _virtual);
+        }
+
+        foreach (var lane in orderedLanes)
         {
             var candidate = heads[lane];
 
@@ -314,7 +321,11 @@ internal sealed class DataJobLedger : IJobLedger
             Mark(candidate, owner, now, leaseUntil);
             if (await ReplaceAtRevision(candidate, read, ct))
             {
-                _virtual[lane] = LaneFairSelector.Charged(_virtual.GetValueOrDefault(lane), _weight(lane));
+                var weight = _weight(lane);
+                lock (_virtualGate)
+                {
+                    _virtual[lane] = LaneFairSelector.Charged(_virtual.GetValueOrDefault(lane), weight);
+                }
                 return candidate;
             }
 

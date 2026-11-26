@@ -62,6 +62,20 @@ internal sealed class MediaAnalysisState<TEntity> : Entity
         var entityType = typeof(TEntity).Name;
         return $"media-analysis:{entityType}:{entityId}";
     }
+
+    internal static MediaAnalysisStatus EvaluateOverallStatus(IReadOnlyDictionary<MediaAnalysis, ModeStatus> results)
+    {
+        if (results.Count == 0)
+            return MediaAnalysisStatus.Completed;
+
+        var allCompleted = results.Values.All(m => m.Completed);
+        if (allCompleted)
+            return MediaAnalysisStatus.Completed;
+
+        return results.Values.Any(m => m.Completed)
+            ? MediaAnalysisStatus.PartiallyCompleted
+            : MediaAnalysisStatus.Failed;
+    }
 }
 
 /// <summary>

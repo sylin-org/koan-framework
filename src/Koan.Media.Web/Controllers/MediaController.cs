@@ -177,135 +177,148 @@ public sealed class MediaController : ControllerBase
             });
         }
 
-        // 4) Resolve source bytes
-        var handle = await _source.OpenAsync(id, ct).ConfigureAwait(false);
-        if (handle is null) return NotFound(new { error = $"Media '{id}' not found." });
+        // 4) Resolve source metadata (stream-free HEAD before any OpenAsync)
+        var head = await _source.HeadAsync(id, ct).ConfigureAwait(false);
+        if (head is null) return NotFound(new { error = $"Media '{id}' not found." });
 
-        var disposeHandle = true;
-        try
+        var effectiveRecipe = parseResult.Recipe;
+
+        // 4a) No-transform fast path. When the URL carries no recipe
+        // name, no mutator query params, and the parsed recipe has
+        // no AllowedOutputFormats negotiation surface, there is
+        // literally nothing for the pipeline to do - skip the
+        // decode-and-encode entirely and stream the source bytes
+        // verbatim with their stored ContentType. This is what
+        // makes `/media/{id}` work for non-image content
+        // (video, archives, ...) without the image pipeline
+        // throwing MediaDecodeException; a recipe URL still routes
+        // through the pipeline below and will surface a typed
+        // error for non-image sources requested through an
+        // image-transform recipe.
+        //
+        // "No transforms" here means: no AllowedOutputFormats
+        // negotiation surface AND the recipe's step list is either
+        // empty OR contains only the implicit format-preserving
+        // EncodeStep that MediaRecipeBuilder.Build() injects when
+        // the caller didn't declare one (EncodeStep with
+        // Format: null). Any other step (Resize from ?w=, Shape,
+        // Sample, etc.) means a real transform was requested.
+        //
+        // ETag keys raw responses under a "raw" suffix so a cached
+        // raw byte response can't poison a future recipe response
+        // at the same source id.
+        var hasOnlyImplicitEncode = effectiveRecipe.Steps.Length == 0
+            || (effectiveRecipe.Steps.Length == 1
+                && effectiveRecipe.Steps[0] is EncodeStep es
+                && es.Format is null);
+        if (hasOnlyImplicitEncode
+            && effectiveRecipe.AllowedOutputFormats.IsDefaultOrEmpty)
         {
-            var effectiveRecipe = parseResult.Recipe;
-
-            // 4a) No-transform fast path. When the URL carries no recipe
-            // name, no mutator query params, and the parsed recipe has
-            // no AllowedOutputFormats negotiation surface, there is
-            // literally nothing for the pipeline to do - skip the
-            // decode-and-encode entirely and stream the source bytes
-            // verbatim with their stored ContentType. This is what
-            // makes `/media/{id}` work for non-image content
-            // (video, archives, ...) without the image pipeline
-            // throwing MediaDecodeException; a recipe URL still routes
-            // through the pipeline below and will surface a typed
-            // error for non-image sources requested through an
-            // image-transform recipe.
-            //
-            // "No transforms" here means: no AllowedOutputFormats
-            // negotiation surface AND the recipe's step list is either
-            // empty OR contains only the implicit format-preserving
-            // EncodeStep that MediaRecipeBuilder.Build() injects when
-            // the caller didn't declare one (EncodeStep with
-            // Format: null). Any other step (Resize from ?w=, Shape,
-            // Sample, etc.) means a real transform was requested.
-            //
-            // ETag keys raw responses under a "raw" suffix so a cached
-            // raw byte response can't poison a future recipe response
-            // at the same source id.
-            var hasOnlyImplicitEncode = effectiveRecipe.Steps.Length == 0
-                || (effectiveRecipe.Steps.Length == 1
-                    && effectiveRecipe.Steps[0] is EncodeStep es
-                    && es.Format is null);
-            if (hasOnlyImplicitEncode
-                && effectiveRecipe.AllowedOutputFormats.IsDefaultOrEmpty)
-            {
-                var rawEtag = BuildETag(handle.ContentHashHex, "raw");
-                Response.Headers[HttpHeaderNames.CacheControl] = _options.DefaultCacheControl;
-                if (MatchesIfNoneMatch(rawEtag))
-                {
-                    return NotModified(rawEtag, handle.LastModified);
-                }
-                if (IsUnsatisfiedNonSeekableRange(handle.Bytes))
-                {
-                    return NonSeekableRangeProblem();
-                }
-
-                // FileStreamResult's executor owns and disposes the stream after the action returns.
-                // MediaSourceHandle owns no resource beyond that stream, so transfer ownership here.
-                disposeHandle = false;
-                return StreamResult(handle.Bytes, handle.ContentType, rawEtag, handle.LastModified);
-            }
-
-            // Per MEDIA-0009 §d/e: when the recipe declares an
-            // AllowedOutputFormats allowlist and the seed wasn't a
-            // format-shortcut URL, negotiate the output format from the
-            // request's Accept header against the encoder registry, then
-            // inject the negotiated slug as a synthetic EncodeAs step.
-            // The fingerprint is computed AFTER injection so the cache
-            // key naturally folds in the negotiated format — two
-            // (source, recipe) pairs with different Accept headers
-            // produce distinct cache entries with no cross-format
-            // poisoning.
-            var negotiationHappened = false;
-            if (!seedIsFormatShortcut
-                && !effectiveRecipe.AllowedOutputFormats.IsDefaultOrEmpty
-                && effectiveRecipe.AllowedOutputFormats.Length > 0)
-            {
-                var acceptHeader = Request.Headers.TryGetValue(HeaderNames.Accept, out var rawAccept)
-                    ? rawAccept.ToString()
-                    : null;
-                var negotiated = FormatNegotiator.Negotiate(
-                    effectiveRecipe.AllowedOutputFormats,
-                    acceptHeader,
-                    sourceFormat: string.Empty);
-                effectiveRecipe = InjectSyntheticEncode(effectiveRecipe, negotiated);
-                negotiationHappened = true;
-            }
-
-            var fingerprint = effectiveRecipe.Fingerprint();
-            var etag = BuildETag(handle.ContentHashHex, fingerprint);
+            var rawEtag = BuildETag(head.ContentHashHex, "raw");
             Response.Headers[HttpHeaderNames.CacheControl] = _options.DefaultCacheControl;
-
-            // A matching validator is representation identity, so it can short-circuit before a derivative lookup
-            // or render. Preserve the existing cache diagnostic while leaving range/If-Range execution to MVC for
-            // requests that actually need a body.
-            if (MatchesIfNoneMatch(etag))
+            if (MatchesIfNoneMatch(rawEtag))
             {
-                ApplyDiagnostics(seedRecipe, effectiveRecipe, fingerprint, sourceFormat: null,
-                    output: null, ignored: parseResult.IgnoredParams, fromCache: "hit");
-                return NotModified(etag, handle.LastModified);
+                return NotModified(rawEtag, head.LastModified);
+            }
+            if (HttpMethods.IsHead(Request.Method) && head.ContentLength is { } rawLength)
+            {
+                return HeadResult(head.ContentType, rawLength, rawEtag, head.LastModified);
             }
 
-            // 5b) Storage-backed derivation lookup — serve a previously persisted
-            // render and skip the resize/re-encode pipeline. Per MEDIA-0007 the
-            // derivation lives under the same storage profile as the source,
-            // keyed by (sourceId, recipeFingerprint).
-            var derivation = await _source
-                .OpenDerivationAsync(id, fingerprint, ct)
+            var rawHandle = await _source.OpenAsync(id, ct).ConfigureAwait(false);
+            if (rawHandle is null) return NotFound(new { error = $"Media '{id}' not found." });
+            if (IsUnsatisfiedNonSeekableRange(rawHandle.Bytes))
+            {
+                await rawHandle.DisposeAsync().ConfigureAwait(false);
+                return NonSeekableRangeProblem();
+            }
+
+            // FileStreamResult's executor owns and disposes the stream after the action returns.
+            // MediaSourceHandle owns no resource beyond that stream, so transfer ownership here.
+            return StreamResult(rawHandle.Bytes, rawHandle.ContentType, rawEtag, rawHandle.LastModified);
+        }
+
+        // Per MEDIA-0009 §d/e: when the recipe declares an
+        // AllowedOutputFormats allowlist and the seed wasn't a
+        // format-shortcut URL, negotiate the output format from the
+        // request's Accept header against the encoder registry, then
+        // inject the negotiated slug as a synthetic EncodeAs step.
+        // The fingerprint is computed AFTER injection so the cache
+        // key naturally folds in the negotiated format — two
+        // (source, recipe) pairs with different Accept headers
+        // produce distinct cache entries with no cross-format
+        // poisoning.
+        var negotiationHappened = false;
+        if (!seedIsFormatShortcut
+            && !effectiveRecipe.AllowedOutputFormats.IsDefaultOrEmpty
+            && effectiveRecipe.AllowedOutputFormats.Length > 0)
+        {
+            var acceptHeader = Request.Headers.TryGetValue(HeaderNames.Accept, out var rawAccept)
+                ? rawAccept.ToString()
+                : null;
+            var negotiated = FormatNegotiator.Negotiate(
+                effectiveRecipe.AllowedOutputFormats,
+                acceptHeader,
+                sourceFormat: string.Empty);
+            effectiveRecipe = InjectSyntheticEncode(effectiveRecipe, negotiated);
+            negotiationHappened = true;
+        }
+
+        var fingerprint = effectiveRecipe.Fingerprint();
+        var etag = BuildETag(head.ContentHashHex, fingerprint);
+        Response.Headers[HttpHeaderNames.CacheControl] = _options.DefaultCacheControl;
+
+        // A matching validator is representation identity, so it can short-circuit before a derivative lookup
+        // or render. Preserve the existing cache diagnostic while leaving range/If-Range execution to MVC for
+        // requests that actually need a body.
+        if (MatchesIfNoneMatch(etag))
+        {
+            ApplyDiagnostics(seedRecipe, effectiveRecipe, fingerprint, sourceFormat: null,
+                output: null, ignored: parseResult.IgnoredParams, fromCache: "hit");
+            return NotModified(etag, head.LastModified);
+        }
+
+        if (HttpMethods.IsHead(Request.Method))
+        {
+            var derivationHead = await _source
+                .HeadDerivationAsync(id, fingerprint, ct)
                 .ConfigureAwait(false);
-            if (derivation is not null)
+            if (derivationHead is { ContentLength: { } cachedLength })
             {
                 Response.Headers[HttpHeaderNames.CacheControl] = _options.DefaultCacheControl;
                 ApplyDiagnostics(seedRecipe, effectiveRecipe, fingerprint,
                     sourceFormat: null, output: null,
                     ignored: parseResult.IgnoredParams, fromCache: "hit");
-                if (IsUnsatisfiedNonSeekableRange(derivation.Bytes))
-                {
-                    await derivation.DisposeAsync().ConfigureAwait(false);
-                    return NonSeekableRangeProblem();
-                }
+                return HeadResult(derivationHead.ContentType, cachedLength, etag, head.LastModified);
+            }
+        }
 
-                return StreamResult(derivation.Bytes, derivation.ContentType, etag, handle.LastModified);
+        // 5b) Storage-backed derivation lookup — serve a previously persisted
+        // render and skip the resize/re-encode pipeline without opening the source stream.
+        var derivation = await _source
+            .OpenDerivationAsync(id, fingerprint, ct)
+            .ConfigureAwait(false);
+        if (derivation is not null)
+        {
+            Response.Headers[HttpHeaderNames.CacheControl] = _options.DefaultCacheControl;
+            ApplyDiagnostics(seedRecipe, effectiveRecipe, fingerprint,
+                sourceFormat: null, output: null,
+                ignored: parseResult.IgnoredParams, fromCache: "hit");
+            if (IsUnsatisfiedNonSeekableRange(derivation.Bytes))
+            {
+                await derivation.DisposeAsync().ConfigureAwait(false);
+                return NonSeekableRangeProblem();
             }
 
-            // 6) Run pipeline. Per MEDIA-0008 the encoder writes through
-            // the pipeline's streaming terminal — WriteToAsync — instead
-            // of materialising a full byte buffer. Storage write-through
-            // still consumes bytes today (its contract predates MEDIA-0008),
-            // so we tee the encode through a MemoryStream and reuse the
-            // captured buffer for the response body. The streaming win is
-            // realised immediately at the encoder boundary; the controller-level
-            // tee will be replaced with a temp-file/Stream contract in a
-            // follow-up ADR once IMediaSource.TryStoreDerivationAsync
-            // accepts a writer instead of a MediaOutput.
+            return StreamResult(derivation.Bytes, derivation.ContentType, etag, head.LastModified);
+        }
+
+        // 6) Cache miss: open source bytes and run pipeline.
+        var handle = await _source.OpenAsync(id, ct).ConfigureAwait(false);
+        if (handle is null) return NotFound(new { error = $"Media '{id}' not found." });
+
+        await using (handle.ConfigureAwait(false))
+        {
             MediaOutput output;
             byte[] capturedBytes;
             try
@@ -389,13 +402,23 @@ public sealed class MediaController : ControllerBase
 
             return ContentResult(capturedBytes, bufferedOutput.ContentType, etag, handle.LastModified);
         }
-        finally
+    }
+
+    private IActionResult HeadResult(
+        string contentType,
+        long contentLength,
+        string etag,
+        DateTimeOffset? lastModified)
+    {
+        Response.Headers[HttpHeaderNames.AcceptRanges] = "bytes";
+        Response.Headers[HeaderNames.ETag] = etag;
+        if (lastModified is { } value)
         {
-            if (disposeHandle)
-            {
-                await handle.DisposeAsync().ConfigureAwait(false);
-            }
+            Response.Headers[HeaderNames.LastModified] = value.ToString("R");
         }
+        Response.ContentType = contentType;
+        Response.ContentLength = contentLength;
+        return Ok();
     }
 
     private FileStreamResult StreamResult(

@@ -17,8 +17,14 @@ if (-not (Test-Path -LiteralPath $tocPath)) {
     throw 'docs/toc.yml is missing.'
 }
 
+$deletedPaths = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($deleted in @(git -C $root ls-files --deleted --)) {
+    [void]$deletedPaths.Add($deleted.Replace('\', '/'))
+}
+
 $trackedPaths = @(git -C $root ls-files --cached --others --exclude-standard --) |
-    ForEach-Object { $_.Replace('\', '/') }
+    ForEach-Object { $_.Replace('\', '/') } |
+    Where-Object { -not $deletedPaths.Contains($_) }
 if ($LASTEXITCODE -ne 0) {
     throw 'Unable to enumerate repository-tracked paths.'
 }

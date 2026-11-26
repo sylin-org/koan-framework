@@ -14,9 +14,30 @@ namespace Koan.Storage.Core.Tests.Specs;
 public sealed class StorageRoutingPlanSpec
 {
     [Fact]
-    public void No_profiles_fail_with_a_correction()
+    public void No_profiles_and_no_local_provider_fail_with_a_correction()
     {
-        var act = () => Compile(new StorageOptions(), new LocalProvider());
+        var act = () => Compile(new StorageOptions());
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*no profiles*Configure at least one*");
+    }
+
+    [Fact]
+    public void Empty_profiles_with_local_provider_synthesizes_default_local_profile()
+    {
+        using var plan = Compile(new StorageOptions(), new LocalProvider());
+
+        plan.DefaultProfile.Should().Be("default");
+        var resolved = plan.Resolve("", "");
+        resolved.Container.Should().Be("default");
+        resolved.Route.Provider.Name.Should().Be("local-low");
+        resolved.Route.Receipt.Reason.Should().Be("implicit-local-default");
+    }
+
+    [Fact]
+    public void Empty_profiles_fail_when_implicit_local_default_is_disallowed()
+    {
+        var act = () => Compile(new StorageOptions(), allowImplicitLocalDefault: false, new LocalProvider());
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*no profiles*Configure at least one*");
@@ -177,10 +198,18 @@ public sealed class StorageRoutingPlanSpec
     }
 
     private static StorageRoutingPlan Compile(StorageOptions options, params IStorageProvider[] providers)
+        => Compile(options, allowImplicitLocalDefault: true, providers);
+
+    private static StorageRoutingPlan Compile(
+        StorageOptions options,
+        bool allowImplicitLocalDefault,
+        params IStorageProvider[] providers)
         => new(
             Microsoft.Extensions.Options.Options.Create(options),
             new StorageProviderCatalog(providers),
-            NullLogger<StorageRoutingPlan>.Instance);
+            NullLogger<StorageRoutingPlan>.Instance,
+            references: null,
+            allowImplicitLocalDefault: allowImplicitLocalDefault);
 
     private static StorageOptions Profile(
         string? provider = null,

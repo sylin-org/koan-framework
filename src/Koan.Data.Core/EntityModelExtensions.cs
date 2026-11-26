@@ -210,7 +210,7 @@ public static class EntityModelExtensions
         public static Task<bool> UpsertIfChanged(TEntity model, CancellationToken ct = default)
             => EntityShape<TEntity>.Current.Ops.UpsertIfChanged(model, ct);
 
-        /// <summary>Partitioned form of <see cref="UpsertIfChanged(TEntity, CancellationToken)"/>.</summary>
+        /// <summary>Partitioned form of <c>UpsertIfChanged(TEntity, CancellationToken)</c>.</summary>
         public static Task<bool> UpsertIfChanged(TEntity model, string partition, CancellationToken ct = default)
             => EntityShape<TEntity>.Current.Ops.UpsertIfChanged(model, partition, ct);
 

@@ -116,8 +116,8 @@ internal sealed class JobCoordinator : IJobCoordinator
         {
             // Re-establish the terminal's captured logical context for deferred source enumeration and every
             // work-item save. A source cannot accidentally make one submission drift onto the worker flow's axes.
-            using var dataScope = KoanContext.Push(scope.DataContext);
             using var contextScope = _contextPlan.RestoreForSubmit(typeof(T), scope.Carrier);
+            using var dataScope = KoanContext.Push(scope.DataContext);
             await foreach (var workItem in workItems.WithCancellation(ct).ConfigureAwait(false))
             {
                 enumerating = false;
@@ -293,8 +293,8 @@ internal sealed class JobCoordinator : IJobCoordinator
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(workItem);
-        using var dataScope = KoanContext.Push(scope.DataContext);
         using var contextScope = _contextPlan.RestoreForSubmit(workItem.GetType(), scope.Carrier);
+        using var dataScope = KoanContext.Push(scope.DataContext);
         var route = JobDataRoute.From(scope.DataContext);
         var binding = _registry.Require(workItem.GetType().FullName!);
         var policy = binding.ResolvePolicy(action, _options);

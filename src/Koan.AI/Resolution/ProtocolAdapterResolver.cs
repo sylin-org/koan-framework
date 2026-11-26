@@ -13,6 +13,9 @@ internal static class ProtocolAdapterResolver
 {
     private const string MemberSeparator = "::";
 
+    /// <param name="adapters">The registered AI adapters.</param>
+    /// <param name="sources">The registered AI sources.</param>
+    /// <param name="capability">The capability name being resolved.</param>
     /// <param name="source">The explicit source, else the scoped one, as merged by the caller; null when none is in play.</param>
     public static TAdapter Resolve<TAdapter>(
         IAiAdapterRegistry adapters,

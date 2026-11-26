@@ -33,19 +33,9 @@ public sealed class CanonModule : KoanModule
         SeedStageJobs();
 
         // The stage receipts are jobs (canon-rides-jobs), but their closed job types cannot ride
-        // KoanRegistry discovery: registry statics are rebuilt per boot AFTER module registration,
-        // and open generics are never discovered anyway. So Canon owns the registry factory: built
-        // from the composition plan (which survives), not from KoanRegistry. RemoveAll makes this
-        // deterministic regardless of module registration order.
-        services.RemoveAll<JobTypeRegistry>();
-        services.AddSingleton<JobTypeRegistry>(static sp =>
-        {
-            var plan = sp.GetRequiredService<CanonCompositionPlan>();
-            var stageJobTypes = plan.Models
-                .Select(static model => typeof(CanonStage<>).MakeGenericType(model.ModelType))
-                .ToArray();
-            return new JobTypeRegistry(stageJobTypes);
-        });
+        // open-generic KoanRegistry discovery cleanly in all host orders. Contribute them additively
+        // through IJobTypeContributor so application IKoanJob<T> types and CanonStage<TModel> coexist.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IJobTypeContributor, CanonStageJobContributor>());
 
         services.AddCanonRuntime();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, CanonHoldsHealthContributor>());
@@ -114,5 +104,11 @@ public sealed class CanonModule : KoanModule
             "No rollback, blind-retry safety, durable replay, or automatic recovery.",
             Infrastructure.Constants.Diagnostics.CapabilityReason,
             source: "Koan.Canon");
+    }
+
+    private sealed class CanonStageJobContributor(CanonCompositionPlan plan) : IJobTypeContributor
+    {
+        public IEnumerable<Type> GetWorkTypes(IServiceProvider services)
+            => plan.Models.Select(static model => typeof(CanonStage<>).MakeGenericType(model.ModelType));
     }
 }

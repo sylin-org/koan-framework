@@ -60,7 +60,23 @@ public static class EntityAi
 
         using (metadata.Source is not null ? Client.Scope(embed: metadata.Source) : null)
         {
-            return await Client.EmbedResult(text, ct);
+            if (metadata.Model is null)
+            {
+                return await Client.EmbedResult(text, ct);
+            }
+
+            var response = await Client.Embed(new Koan.AI.Contracts.Models.AiEmbeddingsRequest
+            {
+                Input = [text],
+                Model = metadata.Model
+            }, ct);
+            var vector = response.Vectors.FirstOrDefault() ?? [];
+            return new Koan.AI.Contracts.Models.EmbedResult
+            {
+                Vector = vector,
+                Model = response.Model,
+                Dimension = vector.Length
+            };
         }
     }
 

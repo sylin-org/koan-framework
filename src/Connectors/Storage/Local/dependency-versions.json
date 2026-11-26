@@ -1,5 +1,5 @@
 {
-  "Sylin.Koan.Storage": "1.0.45",
-  "Sylin.Koan.Storage.Abstractions": "1.0.32",
-  "$transitive": "252F05584F166C286C49AA267140803C395530E56AEC93423C1BE835993A3A3C"
+  "Sylin.Koan.Storage": "1.0.52",
+  "Sylin.Koan.Storage.Abstractions": "1.0.37",
+  "$transitive": "7648811B0B93971A1391A223880688BCE19A945BF0C9320C0E2BBE054CBA310D"
 }

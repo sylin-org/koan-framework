@@ -21,6 +21,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Koan.AI.Initialization;
 using Koan.Core.Ordering;
 using Koan.Data.Core;  // For .Save() extension method
+using Koan.Jobs;
 
 namespace Koan.Data.AI.Initialization;
 
@@ -35,6 +36,9 @@ namespace Koan.Data.AI.Initialization;
 public sealed class DataAiModule : KoanModule
 {
     private const string ContextCaptureOperation = "embedding job context capture";
+    private const string MediaContextCaptureOperation = "media analysis job context capture";
+    private const string MediaAnalysisResultsContextKey = "koan:data:ai:media-analysis-results";
+    private const string MediaAnalysisPriorStateContextKey = "koan:data:ai:media-analysis-prior-state";
 
     public override void Register(IServiceCollection services)
     {
@@ -106,8 +110,9 @@ public sealed class DataAiModule : KoanModule
             }
         }
 
-        // Register MediaAnalysisWorker as a hosted service
-        services.AddHostedService<Workers.MediaAnalysisWorker>();
+        // Ensure Koan.Jobs is wired and contribute async [Embedding] / [MediaAnalysis] work types.
+        services.AddKoanJobs();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IJobTypeContributor, DataAiJobTypeContributor>());
 
         // Register MediaAnalysisOptions configuration
         services.AddOptions<Options.MediaAnalysisOptions>()
@@ -318,72 +323,156 @@ public sealed class DataAiModule : KoanModule
 
     private static void RegisterMediaAnalysisHook<TEntity>()
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
-        => Koan.Data.Core.Model.EntityShape<TEntity>.Current.Lifecycle.AfterUpsert(MediaAnalysisHookAsync<TEntity>);
+    {
+        var lifecycle = Koan.Data.Core.Model.EntityShape<TEntity>.Current.Lifecycle;
+        lifecycle.BeforeUpsert(MediaAnalysisBeforeUpsertAsync<TEntity>);
+        lifecycle.AfterUpsert(MediaAnalysisAfterUpsertAsync<TEntity>);
+    }
 
     /// <summary>
-    /// Entity lifecycle hook that triggers media analysis after upsert.
-    /// Detects byte[] content changes, checks version, and queues or executes analysis.
+    /// Runs synchronous <c>[MediaAnalysis(Async = false)]</c> before persistence so analyzed properties
+    /// are mutated on <c>ctx.Current</c> ahead of the single entity write (never re-saving in <c>AfterUpsert</c>).
     /// </summary>
-    private static async ValueTask MediaAnalysisHookAsync<TEntity>(Koan.Data.Core.Lifecycle.EntityLifecycleContext<TEntity> ctx)
+    private static async ValueTask<Koan.Data.Core.Lifecycle.EntityLifecycleResult> MediaAnalysisBeforeUpsertAsync<TEntity>(
+        Koan.Data.Core.Lifecycle.EntityLifecycleContext<TEntity> ctx)
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
     {
-        var entity = ctx.Current;
+        if (MediaAnalysisReentrancyGuard.IsSuppressed)
+            return ctx.Proceed();
+
         var metadata = MediaAnalysisMetadata.Resolve<TEntity>();
-        if (metadata == null) return;
+        if (metadata is null || metadata.Async)
+            return ctx.Proceed();
 
-        // Load or create state
-        var stateId = MediaAnalysisState<TEntity>.MakeId(entity.Id);
-        var state = await MediaAnalysisState<TEntity>.Get(stateId, ctx.CancellationToken);
+        var entity = ctx.Current;
+        MediaAnalysisState<TEntity>? state = null;
+        if (!string.IsNullOrWhiteSpace(entity.Id))
+        {
+            var stateId = MediaAnalysisState<TEntity>.MakeId(entity.Id);
+            state = await MediaAnalysisState<TEntity>.Get(stateId, ctx.CancellationToken);
+            if (state is not null && state.AnalyzedVersion >= metadata.Version && state.Status == MediaAnalysisStatus.Completed)
+                return ctx.Proceed();
+        }
 
-        // Skip if version hasn't bumped and already analyzed
-        if (state != null && state.AnalyzedVersion >= metadata.Version && state.Status == MediaAnalysisStatus.Completed)
+        var bytes = EntityAi.ExtractBytes(entity);
+        if (bytes is null || bytes.Length == 0)
+            return ctx.Proceed();
+
+        var results = await Workers.MediaAnalysisExecutor.Execute(entity, metadata, bytes, ctx.CancellationToken);
+        ctx.Items[MediaAnalysisResultsContextKey] = results;
+        ctx.Items[MediaAnalysisPriorStateContextKey] = state;
+        return ctx.Proceed();
+    }
+
+    /// <summary>
+    /// Persists <see cref="MediaAnalysisState{TEntity}"/> after upsert for synchronous analysis, or queues
+    /// a <see cref="MediaAnalysisJob{TEntity}"/> through <c>Koan.Jobs</c> for asynchronous analysis.
+    /// </summary>
+    private static async ValueTask MediaAnalysisAfterUpsertAsync<TEntity>(
+        Koan.Data.Core.Lifecycle.EntityLifecycleContext<TEntity> ctx)
+        where TEntity : class, Koan.Data.Abstractions.IEntity<string>
+    {
+        if (MediaAnalysisReentrancyGuard.IsSuppressed)
             return;
 
-        if (metadata.Async)
+        var metadata = MediaAnalysisMetadata.Resolve<TEntity>();
+        if (metadata is null)
+            return;
+
+        var entity = ctx.Current;
+        var stateId = MediaAnalysisState<TEntity>.MakeId(entity.Id);
+
+        if (!metadata.Async)
         {
-            // Queue for background processing
-            var newState = new MediaAnalysisState<TEntity>
+            if (!ctx.Items.TryGetValue(MediaAnalysisResultsContextKey, out var rawResults)
+                || rawResults is not Dictionary<Attributes.MediaAnalysis, ModeStatus> results)
+            {
+                return;
+            }
+
+            ctx.Items.TryGetValue(MediaAnalysisPriorStateContextKey, out var priorRaw);
+            var priorState = priorRaw as MediaAnalysisState<TEntity>;
+            var completedState = new MediaAnalysisState<TEntity>
             {
                 Id = stateId,
                 EntityId = entity.Id,
-                Status = MediaAnalysisStatus.Queued,
-                AnalyzedVersion = 0, // Will be set on completion
-                AttemptCount = state?.AttemptCount ?? 0,
+                Status = MediaAnalysisState<TEntity>.EvaluateOverallStatus(results),
+                AnalyzedVersion = metadata.Version,
+                AttemptCount = (priorState?.AttemptCount ?? 0) + 1,
+                LastAttemptAt = DateTimeOffset.UtcNow,
+                CompletedAt = DateTimeOffset.UtcNow,
+                ModeStatuses = results,
             };
-            await newState.Save(ctx.CancellationToken);
+            await completedState.Save(ctx.CancellationToken);
             return;
         }
 
-        // Synchronous processing — extract bytes, run analysis, save
-        var bytes = EntityAi.ExtractBytes<TEntity>(entity);
-        if (bytes == null || bytes.Length == 0) return;
+        var state = await MediaAnalysisState<TEntity>.Get(stateId, ctx.CancellationToken);
+        if (state is not null && state.AnalyzedVersion >= metadata.Version && state.Status == MediaAnalysisStatus.Completed)
+            return;
 
-        var results = await Workers.MediaAnalysisExecutor.Execute(entity, metadata, bytes, ctx.CancellationToken);
-
-        // Save entity with analysis results written by executor
-        await entity.Save(ctx.CancellationToken);
-
-        // Update state with completion info
-        var allCompleted = results.Values.All(m => m.Completed);
-        var anyCompleted = results.Values.Any(m => m.Completed);
-        var overallStatus = allCompleted
-            ? MediaAnalysisStatus.Completed
-            : anyCompleted
-                ? MediaAnalysisStatus.PartiallyCompleted
-                : MediaAnalysisStatus.Failed;
-
-        var completedState = new MediaAnalysisState<TEntity>
+        var queuedState = new MediaAnalysisState<TEntity>
         {
             Id = stateId,
             EntityId = entity.Id,
-            Status = overallStatus,
-            AnalyzedVersion = metadata.Version,
-            AttemptCount = (state?.AttemptCount ?? 0) + 1,
-            LastAttemptAt = DateTimeOffset.UtcNow,
-            CompletedAt = DateTimeOffset.UtcNow,
-            ModeStatuses = results,
+            Status = MediaAnalysisStatus.Queued,
+            AnalyzedVersion = 0,
+            AttemptCount = state?.AttemptCount ?? 0,
         };
-        await completedState.Save(ctx.CancellationToken);
+        await queuedState.Save(ctx.CancellationToken);
+
+        await QueueMediaAnalysisJobAsync(entity, metadata.Version, ctx.CancellationToken);
+    }
+
+    private static async ValueTask QueueMediaAnalysisJobAsync<TEntity>(
+        TEntity entity,
+        int targetVersion,
+        CancellationToken ct)
+        where TEntity : class, Koan.Data.Abstractions.IEntity<string>
+    {
+        var mediaOptions = AppHost.Current?.GetService(typeof(IOptions<Options.MediaAnalysisOptions>)) as IOptions<Options.MediaAnalysisOptions>;
+        if (mediaOptions is { Value.Enabled: false })
+            return;
+
+        var registry = AppHost.GetRequiredService<KoanContextCarrierRegistry>(MediaContextCaptureOperation);
+        var ambient = registry.Capture();
+        var carrierBag = ambient is null ? null : new Dictionary<string, string>(ambient);
+
+        var jobId = MediaAnalysisJob<TEntity>.MakeId(entity.Id, carrierBag);
+        var existingJob = await MediaAnalysisJob<TEntity>.Get(jobId, ct);
+
+        MediaAnalysisJob<TEntity> job;
+        if (existingJob is not null)
+        {
+            existingJob.TargetVersion = targetVersion;
+            existingJob.AmbientCarrier = carrierBag;
+            existingJob.Status = MediaAnalysisStatus.Queued;
+            existingJob.Error = null;
+            existingJob.CompletedAt = null;
+            await existingJob.Save(ct);
+            job = existingJob;
+        }
+        else
+        {
+            job = new MediaAnalysisJob<TEntity>
+            {
+                Id = jobId,
+                EntityId = entity.Id,
+                TargetVersion = targetVersion,
+                Status = MediaAnalysisStatus.Queued,
+                CreatedAt = DateTimeOffset.UtcNow,
+                AmbientCarrier = carrierBag,
+            };
+        }
+
+        if (AppHost.Current?.GetService(typeof(IJobCoordinator)) is IJobCoordinator coordinator)
+        {
+            await coordinator.SubmitAsync(job, "", null, ct);
+        }
+        else if (existingJob is null)
+        {
+            await job.Save(ct);
+        }
     }
 
     /// <summary>
@@ -434,6 +523,12 @@ public sealed class DataAiModule : KoanModule
         var ambient = registry.Capture();
         var carrierBag = ambient is null ? null : new Dictionary<string, string>(ambient);
 
+        var workerOptions = AppHost.Current?.GetService(typeof(IOptions<EmbeddingWorkerOptions>)) as IOptions<EmbeddingWorkerOptions>;
+        var coordinator = workerOptions is { Value.Enabled: false }
+            ? null
+            : AppHost.Current?.GetService(typeof(IJobCoordinator)) as IJobCoordinator;
+        var submitViaJobs = coordinator is not null;
+
         // Check if job already exists for this entity
         var jobId = EmbedJob<TEntity>.MakeId(entity.Id, carrierBag);
         var existingJob = await EmbedJob<TEntity>.Get(jobId, ct);
@@ -449,6 +544,10 @@ public sealed class DataAiModule : KoanModule
                 // Reset retry count if content changed
                 existingJob.RetryCount = 0;
                 existingJob.Error = null;
+                existingJob.NextRetryAt = null;
+                existingJob.Owner = null;
+                existingJob.LeaseUntil = null;
+                existingJob.IsJobsManaged = submitViaJobs;
 
                 // If job was completed/failed, reset to pending
                 if (existingJob.Status != EmbedJobStatus.Pending &&
@@ -460,6 +559,10 @@ public sealed class DataAiModule : KoanModule
                 }
 
                 await existingJob.Save(ct);
+                if (coordinator is not null)
+                {
+                    await coordinator.SubmitAsync(existingJob, "", null, ct);
+                }
             }
             // If signature unchanged and job is pending/processing, do nothing
             return;
@@ -473,10 +576,36 @@ public sealed class DataAiModule : KoanModule
             ContentSignature = signature,
             Status = EmbedJobStatus.Pending,
             CreatedAt = DateTimeOffset.UtcNow,
-            AmbientCarrier = carrierBag
+            AmbientCarrier = carrierBag,
+            IsJobsManaged = submitViaJobs,
         };
 
-        await job.Save(ct);
+        if (coordinator is not null)
+        {
+            await coordinator.SubmitAsync(job, "", null, ct);
+        }
+        else
+        {
+            await job.Save(ct);
+        }
+    }
+
+    private sealed class DataAiJobTypeContributor : IJobTypeContributor
+    {
+        public IEnumerable<Type> GetWorkTypes(IServiceProvider services)
+        {
+            foreach (var entityType in EmbeddingRegistry.AsyncEntityTypes)
+            {
+                if (Koan.Data.Core.Model.EntityShape.TryFor(entityType, out var shape) && shape.KeyType == typeof(string))
+                    yield return typeof(EmbedJob<>).MakeGenericType(entityType);
+            }
+
+            foreach (var entityType in MediaAnalysisRegistry.AsyncEntityTypes)
+            {
+                if (Koan.Data.Core.Model.EntityShape.TryFor(entityType, out var shape) && shape.KeyType == typeof(string))
+                    yield return typeof(MediaAnalysisJob<>).MakeGenericType(entityType);
+            }
+        }
     }
 
 }

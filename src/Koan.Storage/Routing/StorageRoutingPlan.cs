@@ -1,5 +1,7 @@
+using Koan.Core.Composition;
 using Koan.Core.Providers;
 using Koan.Storage.Abstractions;
+using Koan.Storage.Infrastructure;
 using Koan.Storage.Options;
 using Koan.Storage.Replication;
 using Microsoft.Extensions.Logging;
@@ -16,47 +18,79 @@ internal sealed class StorageRoutingPlan : IDisposable
     public StorageRoutingPlan(
         IOptions<StorageOptions> options,
         StorageProviderCatalog providers,
-        ILogger<StorageRoutingPlan> logger)
+        ILogger<StorageRoutingPlan> logger,
+        KoanApplicationReferenceManifest? references = null)
+        : this(options, providers, logger, references, allowImplicitLocalDefault: true)
+    {
+    }
+
+    internal StorageRoutingPlan(
+        IOptions<StorageOptions> options,
+        StorageProviderCatalog providers,
+        ILogger<StorageRoutingPlan> logger,
+        KoanApplicationReferenceManifest? references,
+        bool allowImplicitLocalDefault)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(providers);
         ArgumentNullException.ThrowIfNull(logger);
 
         var configured = options.Value;
-        if (configured.Profiles is null || configured.Profiles.Count == 0)
-        {
-            throw new InvalidOperationException(
-                "Koan Storage has no profiles. Configure at least one Koan:Storage:Profiles entry with a container.");
-        }
-
         var routes = new Dictionary<string, StorageRoute>(StringComparer.OrdinalIgnoreCase);
         var composites = new List<ReplicatedStorageProvider>();
         try
         {
-            foreach (var (name, profile) in configured.Profiles.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+            if (configured.Profiles is null || configured.Profiles.Count == 0)
             {
-                if (string.IsNullOrWhiteSpace(name))
-                    throw new InvalidOperationException("Koan Storage profile names cannot be empty.");
-                if (string.IsNullOrWhiteSpace(profile.Container))
-                    throw new InvalidOperationException($"Koan Storage profile '{name}' has no container.");
-
-                routes.Add(name, CompileRoute(name, profile, providers, composites, logger));
-            }
-
-            if (!string.IsNullOrWhiteSpace(configured.DefaultProfile))
-            {
-                if (!routes.ContainsKey(configured.DefaultProfile))
+                if (!TrySynthesizeDefaultLocalProfile(
+                        configured,
+                        providers,
+                        references,
+                        allowImplicitLocalDefault,
+                        out var defaultLocal))
                 {
                     throw new InvalidOperationException(
-                        $"Koan Storage DefaultProfile '{configured.DefaultProfile}' does not exist. " +
-                        $"Choose one of: {string.Join(", ", routes.Keys.Order(StringComparer.Ordinal))}.");
+                        "Koan Storage has no profiles. Configure at least one Koan:Storage:Profiles entry with a container.");
                 }
 
-                DefaultProfile = configured.DefaultProfile;
+                routes.Add(
+                    StorageConstants.DefaultProfile,
+                    Route(
+                        StorageConstants.DefaultProfile,
+                        StorageConstants.DefaultProfile,
+                        defaultLocal!,
+                        ProviderIntentPosture.Automatic,
+                        "implicit-local-default",
+                        directIntent: references?.IsPresent == true));
+                DefaultProfile = StorageConstants.DefaultProfile;
             }
-            else if (routes.Count == 1)
+            else
             {
-                DefaultProfile = routes.Keys.Single();
+                foreach (var (name, profile) in configured.Profiles.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+                {
+                    if (string.IsNullOrWhiteSpace(name))
+                        throw new InvalidOperationException("Koan Storage profile names cannot be empty.");
+                    if (string.IsNullOrWhiteSpace(profile.Container))
+                        throw new InvalidOperationException($"Koan Storage profile '{name}' has no container.");
+
+                    routes.Add(name, CompileRoute(name, profile, providers, composites, logger));
+                }
+
+                if (!string.IsNullOrWhiteSpace(configured.DefaultProfile))
+                {
+                    if (!routes.ContainsKey(configured.DefaultProfile))
+                    {
+                        throw new InvalidOperationException(
+                            $"Koan Storage DefaultProfile '{configured.DefaultProfile}' does not exist. " +
+                            $"Choose one of: {string.Join(", ", routes.Keys.Order(StringComparer.Ordinal))}.");
+                    }
+
+                    DefaultProfile = configured.DefaultProfile;
+                }
+                else if (routes.Count == 1)
+                {
+                    DefaultProfile = routes.Keys.Single();
+                }
             }
 
             _routes = routes;
@@ -81,6 +115,35 @@ internal sealed class StorageRoutingPlan : IDisposable
 
             throw;
         }
+    }
+
+    internal static bool CanSynthesizeDefaultLocalProfile(
+        StorageOptions options,
+        StorageProviderCatalog providers,
+        KoanApplicationReferenceManifest? references,
+        bool allowImplicitLocalDefault = true)
+        => TrySynthesizeDefaultLocalProfile(options, providers, references, allowImplicitLocalDefault, out _);
+
+    private static bool TrySynthesizeDefaultLocalProfile(
+        StorageOptions options,
+        StorageProviderCatalog providers,
+        KoanApplicationReferenceManifest? references,
+        bool allowImplicitLocalDefault,
+        out StorageProviderCandidate? defaultLocal)
+    {
+        defaultLocal = null;
+        if (!allowImplicitLocalDefault) return false;
+        if ((options.Profiles?.Count ?? 0) > 0 || !string.IsNullOrWhiteSpace(options.DefaultProfile))
+            return false;
+
+        var candidate = providers.Best(StorageProviderPlacement.Local);
+        if (candidate is null) return false;
+
+        if (references is not null && !providers.IsDirect(candidate, references))
+            return false;
+
+        defaultLocal = candidate;
+        return true;
     }
 
     public string? DefaultProfile { get; }
@@ -268,7 +331,8 @@ internal sealed class StorageRoutingPlan : IDisposable
         string container,
         StorageProviderCandidate provider,
         ProviderIntentPosture posture,
-        string reason)
+        string reason,
+        bool directIntent = false)
         => new(
             name,
             container,
@@ -279,7 +343,8 @@ internal sealed class StorageRoutingPlan : IDisposable
                 provider.Id,
                 posture,
                 provider.Priority,
-                reason));
+                reason,
+                directIntent));
 
     private static InvalidOperationException MissingProvider(
         string profile,

@@ -85,11 +85,18 @@ public sealed class StorageModule : KoanModule
 
     public override Task Start(IServiceProvider services, CancellationToken ct)
     {
-        // A Storage reference makes the capability available. Configuration makes routing active;
-        // an actual service resolution remains the fail-loud boundary for unconfigured runtime use.
-        // A deliberately supplied IStorageService remains authoritative for routing and needs no routing plan.
-        if (services.GetRequiredService<IOptions<StorageOptions>>().Value.DeclaresRoutingIntent)
+        // A Storage reference makes the capability available. Configuration or a direct Local connector
+        // reference makes routing active; an actual service resolution remains the fail-loud boundary for
+        // unconfigured runtime use. A deliberately supplied IStorageService remains authoritative for routing
+        // and needs no routing plan.
+        var options = services.GetRequiredService<IOptions<StorageOptions>>().Value;
+        var providers = services.GetService<StorageProviderCatalog>();
+        var references = services.GetService<KoanApplicationReferenceManifest>();
+        if (options.DeclaresRoutingIntent
+            || (providers is not null && StorageRoutingPlan.CanSynthesizeDefaultLocalProfile(options, providers, references)))
+        {
             _ = services.GetService<StorageRoutingPlan>();
+        }
         return Task.CompletedTask;
     }
 

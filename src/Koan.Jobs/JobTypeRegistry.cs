@@ -16,13 +16,20 @@ internal sealed class JobTypeRegistry
     {
         _byType = workTypes
             .Where(IsValidWorkType)
+            .Distinct()
             .Select(JobTypeBinder.Bind)
             .ToDictionary(b => b.WorkType, StringComparer.Ordinal);
     }
 
-    /// <summary>Build from the framework's discovered <see cref="IKoanJob"/> implementors.</summary>
-    public static JobTypeRegistry FromDiscovery()
-        => new(KoanRegistry.GetDiscoveredImplementors(typeof(IKoanJob)));
+    /// <summary>Build from the framework's discovered <see cref="IKoanJob"/> implementors and optional contributed types.</summary>
+    public static JobTypeRegistry FromDiscovery(IEnumerable<Type>? additionalWorkTypes = null)
+    {
+        var discovered = KoanRegistry.GetDiscoveredImplementors(typeof(IKoanJob));
+        var combined = additionalWorkTypes is null
+            ? discovered
+            : discovered.Concat(additionalWorkTypes);
+        return new(combined.Distinct());
+    }
 
     public JobTypeBinding? Get(string workType) => _byType.TryGetValue(workType, out var b) ? b : null;
 

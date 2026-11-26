@@ -144,7 +144,7 @@ public class EmbeddingWorker(
         var now = DateTimeOffset.UtcNow;
         var legacyCutoff = now - options.Value.ProcessingLeaseDuration;
         var candidates = (await EmbedJob<TEntity>.Query(
-            j => j.Status == EmbedJobStatus.Pending ||
+            j => (j.IsJobsManaged == false && j.Status == EmbedJobStatus.Pending && (j.NextRetryAt == null || j.NextRetryAt <= now)) ||
                  (j.Status == EmbedJobStatus.Processing &&
                   ((j.LeaseUntil != null && j.LeaseUntil <= now) ||
                    (j.LeaseUntil == null && j.StartedAt != null && j.StartedAt <= legacyCutoff))),
@@ -276,7 +276,8 @@ public class EmbeddingWorker(
     private bool IsClaimable<TEntity>(EmbedJob<TEntity> job, DateTimeOffset now)
         where TEntity : class, IEntity<string>
     {
-        if (job.Status == EmbedJobStatus.Pending) return true;
+        if (job.Status == EmbedJobStatus.Pending)
+            return !job.IsJobsManaged && (job.NextRetryAt is null || job.NextRetryAt <= now);
         if (job.Status != EmbedJobStatus.Processing) return false;
         if (job.LeaseUntil is { } leaseUntil) return leaseUntil <= now;
         return job.StartedAt is { } startedAt &&
@@ -338,6 +339,7 @@ public class EmbeddingWorker(
     {
         job.Status = EmbedJobStatus.Completed;
         job.Error = null;
+        job.NextRetryAt = null;
         job.CompletedAt = DateTimeOffset.UtcNow;
         job.Owner = null;
         job.LeaseUntil = null;
@@ -369,98 +371,12 @@ public class EmbeddingWorker(
     /// <summary>
     /// Processes a single embedding job.
     /// </summary>
-    private async Task ProcessJobAsync<TEntity>(EmbedJob<TEntity> job, CancellationToken ct)
+    private Task ProcessJobAsync<TEntity>(EmbedJob<TEntity> job, CancellationToken ct)
         where TEntity : class, IEntity<string>
-    {
-        var stopwatch = Stopwatch.StartNew();
-        EmbeddingContent? content = null;
-
-        try
-        {
-            // Restore durable service context (tenant + registered carrier axes) captured at enqueue so this global
-            // worker reads/writes the entity, vector, and state in the scope they belong to. Request-only Web filters
-            // are intentionally not carried into jobs. An unrestorable carrier throws here and the job is
-            // retried/dead-lettered, never silently mis-scoped.
-            using var _ambient = contextCarriers.Restore(job.AmbientCarrier, ContextIngressTrust.HostTrusted);
-
-            // Load the entity to get fresh data
-            var entity = await Data<TEntity, string>.Get(job.EntityId, ct);
-            if (entity == null)
-            {
-                throw new InvalidOperationException($"Entity {job.EntityId} not found");
-            }
-
-            // Verify content signature hasn't changed
-            var metadata = EmbeddingMetadata.Resolve<TEntity>();
-            content = EmbeddingWriter.Describe(entity, metadata);
-
-            if (content.Value.Signature != job.ContentSignature)
-            {
-                logger.LogWarning(
-                    "Content signature changed for entity {EntityId}; indexing the current Entity state",
-                    job.EntityId);
-
-                job.ContentSignature = content.Value.Signature;
-
-                // Record cache invalidation
-                telemetry?.RecordCacheInvalidation(typeof(TEntity).Name, "content_changed");
-            }
-
-            // Estimate tokens for cost tracking
-            var estimatedTokens = EmbeddingMetadata.EstimateTokens(content.Value.Text);
-
-            var write = await EmbeddingWriter.Write(
-                entity,
-                metadata,
-                content.Value,
-                ct: ct).ConfigureAwait(false);
-
-            // Estimate cost
-            var estimatedCost = EmbeddingCostEstimator.EstimateCost(
-                write.Model,
-                write.Source?.Split('-').FirstOrDefault(), // Extract provider from source like "openai-prod"
-                estimatedTokens);
-
-            stopwatch.Stop();
-
-            // Record telemetry
-            telemetry?.RecordEmbeddingGeneration(
-                entityType: typeof(TEntity).Name,
-                model: write.Model,
-                provider: write.Source?.Split('-').FirstOrDefault(),
-                source: write.Source,
-                latencyMs: write.ProviderLatency.TotalMilliseconds,
-                tokens: estimatedTokens,
-                estimatedCost: estimatedCost,
-                success: true);
-        }
-        catch (Exception ex)
-        {
-            stopwatch.Stop();
-
-            // Record failure telemetry
-            var metadata = EmbeddingMetadata.Resolve<TEntity>();
-            var estimatedTokens = content is { } prepared
-                ? EmbeddingMetadata.EstimateTokens(prepared.Text)
-                : 0;
-
-            telemetry?.RecordEmbeddingGeneration(
-                entityType: typeof(TEntity).Name,
-                model: metadata.Model,
-                provider: metadata.Source?.Split('-').FirstOrDefault(),
-                source: metadata.Source,
-                latencyMs: stopwatch.Elapsed.TotalMilliseconds,
-                tokens: estimatedTokens,
-                estimatedCost: 0.0,
-                success: false,
-                errorMessage: ex.Message);
-
-            throw; // Re-throw for caller's error handling
-        }
-    }
+        => EmbeddingJobRunner.RunAsync(job, contextCarriers, telemetry, logger, ct);
 
     /// <summary>
-    /// Handles job failure with retry logic.
+    /// Handles job failure with non-blocking exponential backoff.
     /// </summary>
     private async Task HandleJobFailureAsync<TEntity>(
         EmbedJob<TEntity> job,
@@ -475,6 +391,7 @@ public class EmbeddingWorker(
         {
             // Permanently failed
             job.Status = EmbedJobStatus.FailedPermanent;
+            job.NextRetryAt = null;
             job.CompletedAt = DateTimeOffset.UtcNow;
 
             logger.LogError(
@@ -483,17 +400,14 @@ public class EmbeddingWorker(
         }
         else
         {
-            // Schedule retry with exponential backoff
-            job.Status = EmbedJobStatus.Failed;
-
+            // Schedule non-blocking retry via NextRetryAt instead of stalling the worker loop.
             var delay = CalculateRetryDelay(job.RetryCount);
             logger.LogWarning(
-                "Embedding job {JobId} failed (retry {Retry}/{MaxRetries}), will retry in {Delay}: {Error}",
+                "Embedding job {JobId} failed (retry {Retry}/{MaxRetries}), eligible for retry after {Delay}: {Error}",
                 job.Id, job.RetryCount, options.Value.MaxRetries, delay, error);
 
-            // Reset to pending after delay (simplified - in production might use scheduled jobs)
-            await Task.Delay(delay, ct);
             job.Status = EmbedJobStatus.Pending;
+            job.NextRetryAt = DateTimeOffset.UtcNow + delay;
             job.StartedAt = null;
             job.CompletedAt = null;
         }

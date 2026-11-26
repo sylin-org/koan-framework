@@ -15,24 +15,29 @@ internal class FakeCacheStore : ICacheStore
 {
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _tagIndex = new(StringComparer.OrdinalIgnoreCase);
+    private readonly bool _supportsTags;
 
-    public FakeCacheStore(string name, CacheStorePlacement placement)
+    public FakeCacheStore(string name, CacheStorePlacement placement, bool supportsTags = true)
     {
         Name = name;
         Placement = placement;
+        _supportsTags = supportsTags;
     }
 
     public string Name { get; }
     public CacheStorePlacement Placement { get; }
     public void Describe(ICapabilities caps)
-        => caps.Add(CacheCaps.Tags)
-            .Add(CacheCaps.SlidingExpiration)
+    {
+        if (_supportsTags) caps.Add(CacheCaps.Tags);
+        caps.Add(CacheCaps.SlidingExpiration)
             .Add(CacheCaps.BoundedStaleServing)
             .Add(CacheCaps.BinaryPayload);
+    }
 
     public int FetchCount;
     public int SetCount;
     public int RemoveCount;
+    public CacheWriteOptions? LastWriteOptions { get; private set; }
 
     public ValueTask<CacheFetchResult> Fetch(CacheKey key, CacheReadOptions options, CancellationToken ct)
     {
@@ -49,10 +54,14 @@ internal class FakeCacheStore : ICacheStore
     public ValueTask Set(CacheKey key, CacheValue value, CacheWriteOptions options, CancellationToken ct)
     {
         Interlocked.Increment(ref SetCount);
+        LastWriteOptions = options;
         var entryOptions = CacheEntryOptions.FromWriteOptions(options);
         var now = DateTimeOffset.UtcNow;
         var absolute = options.AbsoluteTtl.HasValue ? now.Add(options.AbsoluteTtl.Value) : (DateTimeOffset?)null;
-        _entries[key.Value] = new Entry(value, entryOptions, absolute, absolute, options.Tags);
+        var staleUntil = options.AllowStaleFor.HasValue && absolute.HasValue
+            ? absolute.Value.Add(options.AllowStaleFor.Value)
+            : absolute;
+        _entries[key.Value] = new Entry(value, entryOptions, absolute, staleUntil, options.Tags);
 
         foreach (var tag in options.Tags)
         {
@@ -61,6 +70,16 @@ internal class FakeCacheStore : ICacheStore
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    public void SeedEntry(
+        CacheKey key,
+        CacheValue value,
+        CacheEntryOptions options,
+        DateTimeOffset? absoluteExpiration,
+        DateTimeOffset? staleUntil)
+    {
+        _entries[key.Value] = new Entry(value, options, absoluteExpiration, staleUntil, options.Tags);
     }
 
     public ValueTask<bool> Remove(CacheKey key, CancellationToken ct)

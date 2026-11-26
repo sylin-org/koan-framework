@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using Koan.Communication.Adapters;
@@ -37,10 +38,11 @@ internal sealed class RabbitMqCommunicationAdapter(
     ];
 
     private readonly CancellationTokenSource _abort = new();
+    private readonly ConcurrentDictionary<Task, byte> _inFlight = new();
     private IConnection? _connection;
     private IChannel? _publisher;
     private PublisherConfirmWindow? _confirms;
-    private IChannel[] _consumers = [];
+    private ConsumerRegistration[] _consumers = [];
     private byte[]? _trustKey;
     private string? _exchange;
     private string? _deadLetterExchange;
@@ -68,7 +70,7 @@ internal sealed class RabbitMqCommunicationAdapter(
     public bool IsReady => Volatile.Read(ref _state) == 1
                            && _connection?.IsOpen == true
                            && _publisher?.IsOpen == true
-                           && Volatile.Read(ref _consumers).All(static channel => channel.IsOpen);
+                           && Volatile.Read(ref _consumers).All(static consumer => consumer.Channel.IsOpen);
 
     internal string? LastFailure { get; private set; }
     internal bool IsActivated => Volatile.Read(ref _state) != 0;
@@ -220,8 +222,66 @@ internal sealed class RabbitMqCommunicationAdapter(
     public async Task Stop(CancellationToken ct)
     {
         if (Interlocked.Exchange(ref _state, 2) != 1) return;
+
+        var cancelledByCaller = false;
+        var consumers = Volatile.Read(ref _consumers);
+        foreach (var registration in consumers)
+        {
+            var consumerTag = Volatile.Read(ref registration.ConsumerTag);
+            if (string.IsNullOrEmpty(consumerTag) || !registration.Channel.IsOpen) continue;
+            try
+            {
+                await registration.Channel.BasicCancelAsync(consumerTag, noWait: false, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                cancelledByCaller = true;
+                break;
+            }
+            catch (Exception error)
+            {
+                logger.LogDebug(
+                    error,
+                    "RabbitMQ could not cancel consumer {ConsumerTag} during stop.",
+                    consumerTag);
+            }
+        }
+
+        var pending = _inFlight.Keys.ToArray();
+        if (pending.Length > 0)
+        {
+            if (!cancelledByCaller)
+            {
+                try
+                {
+                    await Task.WhenAll(pending).WaitAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    cancelledByCaller = true;
+                }
+            }
+
+            if (cancelledByCaller)
+            {
+                _abort.Cancel();
+                var remaining = _inFlight.Keys.ToArray();
+                if (remaining.Length > 0)
+                {
+                    try
+                    {
+                        await Task.WhenAll(remaining).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // Bound stop: proceed to broker teardown if handlers fail to settle within the grace window.
+                    }
+                }
+            }
+        }
+
         _abort.Cancel();
-        await DisposeBrokerObjects(ct).ConfigureAwait(false);
+        await DisposeBrokerObjects(CancellationToken.None).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -251,7 +311,8 @@ internal sealed class RabbitMqCommunicationAdapter(
                     consumerDispatchConcurrency: 1),
                 ct)
             .ConfigureAwait(false);
-        Volatile.Write(ref _consumers, [.. Volatile.Read(ref _consumers), channel]);
+        var registration = new ConsumerRegistration(channel);
+        Volatile.Write(ref _consumers, [.. Volatile.Read(ref _consumers), registration]);
         await channel.BasicQosAsync(0, options.Value.Prefetch, global: false, ct).ConfigureAwait(false);
 
         var queue = Topology.Queue(host.MeshId, binding);
@@ -297,8 +358,41 @@ internal sealed class RabbitMqCommunicationAdapter(
             .ConfigureAwait(false);
 
         var consumer = new AsyncEventingBasicConsumer(channel);
-        consumer.ReceivedAsync += (_, delivery) => Receive(host, binding, channel, delivery, nodeScoped);
-        await channel.BasicConsumeAsync(queue, autoAck: false, consumer, ct).ConfigureAwait(false);
+        consumer.ReceivedAsync += (_, delivery) => TrackReceive(host, binding, channel, delivery, nodeScoped);
+        var consumerTag = await channel.BasicConsumeAsync(queue, autoAck: false, consumer, ct).ConfigureAwait(false);
+        Volatile.Write(ref registration.ConsumerTag, consumerTag);
+    }
+
+    private Task TrackReceive(
+        CommunicationAdapterHost host,
+        CommunicationAdapterBinding binding,
+        IChannel channel,
+        BasicDeliverEventArgs delivery,
+        bool nodeScoped)
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _inFlight.TryAdd(gate.Task, 0);
+        _ = RunReceiveAsync(gate, host, binding, channel, delivery, nodeScoped);
+        return gate.Task;
+    }
+
+    private async Task RunReceiveAsync(
+        TaskCompletionSource gate,
+        CommunicationAdapterHost host,
+        CommunicationAdapterBinding binding,
+        IChannel channel,
+        BasicDeliverEventArgs delivery,
+        bool nodeScoped)
+    {
+        try
+        {
+            await Receive(host, binding, channel, delivery, nodeScoped).ConfigureAwait(false);
+        }
+        finally
+        {
+            _inFlight.TryRemove(gate.Task, out _);
+            gate.TrySetResult();
+        }
     }
 
     /// <summary>
@@ -406,11 +500,11 @@ internal sealed class RabbitMqCommunicationAdapter(
 
     private async Task DisposeBrokerObjects(CancellationToken ct = default)
     {
-        var consumers = Interlocked.Exchange(ref _consumers, Array.Empty<IChannel>());
+        var consumers = Interlocked.Exchange(ref _consumers, Array.Empty<ConsumerRegistration>());
         var publisher = Interlocked.Exchange(ref _publisher, null);
         var connection = Interlocked.Exchange(ref _connection, null);
         var confirms = Interlocked.Exchange(ref _confirms, null);
-        foreach (var consumer in consumers) await Close(consumer, ct).ConfigureAwait(false);
+        foreach (var consumer in consumers) await Close(consumer.Channel, ct).ConfigureAwait(false);
         if (publisher is not null) await Close(publisher, ct).ConfigureAwait(false);
         if (connection is not null)
         {
@@ -427,6 +521,12 @@ internal sealed class RabbitMqCommunicationAdapter(
         try { if (channel.IsOpen) await channel.CloseAsync(ct).ConfigureAwait(false); }
         catch { }
         await channel.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private sealed class ConsumerRegistration(IChannel channel)
+    {
+        public IChannel Channel { get; } = channel;
+        public string? ConsumerTag;
     }
 
     internal static class Topology

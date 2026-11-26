@@ -797,7 +797,9 @@ internal sealed class PgVectorRepository<TEntity, TKey> :
         catch (PostgresException error) when (error.SqlState == "3D000")
         {
             var builder = new NpgsqlConnectionStringBuilder(_route.ConnectionString);
-            var database = builder.Database;
+            var database = !string.IsNullOrWhiteSpace(builder.Database)
+                ? builder.Database
+                : throw new InvalidOperationException("PostgreSQL connection string does not specify a Database.");
             builder.Database = "postgres";
             await using var maintenance = new NpgsqlConnection(builder.ConnectionString);
             await maintenance.OpenAsync(ct).ConfigureAwait(false);

@@ -8,6 +8,8 @@ namespace Koan.AI.Pipeline;
 
 internal static class ChatResponseMapper
 {
+    private const string AdapterIdKey = "koan:ai:adapter-id";
+
     public static AiChatResponse ToAiChatResponse(ChatResponse response)
     {
         var toolCalls = response.Messages
@@ -16,10 +18,23 @@ internal static class ChatResponseMapper
             .Select(c => new AiToolCall
             {
                 Name = c.Name,
-                ArgumentsJson = JsonSerializer.Serialize(c.Arguments ?? EmptyArguments),
+                ArgumentsJson = c.Arguments is null ? "{}" : JsonSerializer.Serialize(c.Arguments),
                 Id = c.CallId
             })
             .ToList();
+
+        string? adapterId = null;
+        if (response.AdditionalProperties is not null &&
+            response.AdditionalProperties.TryGetValue(AdapterIdKey, out var rawAdapterId))
+        {
+            var candidate = rawAdapterId?.ToString();
+            if (!string.IsNullOrWhiteSpace(candidate))
+            {
+                adapterId = candidate;
+            }
+        }
+
+        adapterId ??= response.ResponseId;
 
         return new AiChatResponse
         {
@@ -28,50 +43,66 @@ internal static class ChatResponseMapper
             TokensIn = (int?)(response.Usage?.InputTokenCount),
             TokensOut = (int?)(response.Usage?.OutputTokenCount),
             Model = response.ModelId,
-            AdapterId = response.ResponseId,
+            AdapterId = adapterId,
             ToolCalls = toolCalls.Count > 0 ? toolCalls : null,
         };
     }
 
     public static ChatResponse FromAiChatResponse(AiChatResponse response)
     {
-        var message = new ChatMessage(ChatRole.Assistant, response.Text ?? "");
-        if (response.ToolCalls is { Count: > 0 })
+        var contents = new List<AIContent>();
+        var hasToolCalls = response.ToolCalls is { Count: > 0 };
+        if (!string.IsNullOrEmpty(response.Text) || !hasToolCalls)
         {
-            foreach (var call in response.ToolCalls)
+            contents.Add(new TextContent(response.Text ?? ""));
+        }
+
+        if (hasToolCalls)
+        {
+            foreach (var call in response.ToolCalls!)
             {
-                message.Contents.Add(new FunctionCallContent(
-                    call.Name,
-                    call.Id ?? call.Name,
-                    ParseArguments(call.ArgumentsJson)));
+                contents.Add(new FunctionCallContent(
+                    callId: call.Id ?? call.Name,
+                    name: call.Name,
+                    arguments: ParseArguments(call.ArgumentsJson)));
             }
         }
 
-        return new ChatResponse(message)
+        var message = new ChatMessage(ChatRole.Assistant, contents);
+        var chatResponse = new ChatResponse(message)
         {
             FinishReason = MapFinishReason(response.FinishReason),
             ModelId = response.Model,
+            ResponseId = response.AdapterId,
             Usage = CreateUsage(response.TokensIn, response.TokensOut),
         };
+
+        if (!string.IsNullOrWhiteSpace(response.AdapterId))
+        {
+            chatResponse.AdditionalProperties = new AdditionalPropertiesDictionary
+            {
+                [AdapterIdKey] = response.AdapterId
+            };
+        }
+
+        return chatResponse;
     }
 
-    private static readonly IDictionary<string, object?> EmptyArguments =
-        new Dictionary<string, object?>();
-
-    private static IDictionary<string, object?> ParseArguments(string? argumentsJson)
+    internal static IDictionary<string, object?> ParseArguments(string? argumentsJson)
     {
         if (string.IsNullOrWhiteSpace(argumentsJson))
         {
-            return EmptyArguments;
+            return new Dictionary<string, object?>();
         }
 
         try
         {
-            return JsonSerializer.Deserialize<Dictionary<string, object?>>(argumentsJson) ?? EmptyArguments;
+            return JsonSerializer.Deserialize<Dictionary<string, object?>>(argumentsJson)
+                ?? new Dictionary<string, object?>();
         }
         catch (JsonException)
         {
-            return EmptyArguments;
+            return new Dictionary<string, object?>();
         }
     }
 

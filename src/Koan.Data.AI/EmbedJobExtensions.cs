@@ -2,6 +2,8 @@ using Koan.Data.Abstractions;
 using Koan.Core.Context;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
+using Koan.Jobs;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Data.AI;
 
@@ -26,12 +28,7 @@ public static class EmbedJobExtensions
 
         foreach (var job in failedJobs)
         {
-            job.Status = EmbedJobStatus.Pending;
-            job.RetryCount = 0;
-            job.Error = null;
-            job.StartedAt = null;
-            job.CompletedAt = null;
-            await job.Save(ct);
+            await ResetAndEnqueueAsync(job, ct);
         }
 
         return failedJobs.Count;
@@ -200,14 +197,34 @@ public static class EmbedJobExtensions
         if (job == null)
             return false;
 
+        await ResetAndEnqueueAsync(job, ct);
+        return true;
+    }
+
+    private static async Task ResetAndEnqueueAsync<TEntity>(EmbedJob<TEntity> job, CancellationToken ct)
+        where TEntity : class, IEntity<string>
+    {
+        var workerOptions = AppHost.Current?.GetService(typeof(IOptions<EmbeddingWorkerOptions>)) as IOptions<EmbeddingWorkerOptions>;
+        var coordinator = workerOptions is { Value.Enabled: false }
+            ? null
+            : AppHost.Current?.GetService(typeof(IJobCoordinator)) as IJobCoordinator;
+
         job.Status = EmbedJobStatus.Pending;
         job.RetryCount = 0;
         job.Error = null;
         job.StartedAt = null;
         job.CompletedAt = null;
+        job.NextRetryAt = null;
+        job.Owner = null;
+        job.LeaseUntil = null;
+        job.IsJobsManaged = coordinator is not null;
 
         await job.Save(ct);
-        return true;
+
+        if (coordinator is not null)
+        {
+            await coordinator.SubmitAsync(job, "", null, ct);
+        }
     }
 }
 

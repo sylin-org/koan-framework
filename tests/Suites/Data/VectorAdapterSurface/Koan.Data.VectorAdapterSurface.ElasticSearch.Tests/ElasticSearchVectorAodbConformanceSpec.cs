@@ -4,7 +4,7 @@ using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sources;
-using Koan.Data.Connector.ElasticSearch;
+using Koan.Data.Vector.Connector.ElasticSearch;
 using Koan.Data.Core;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;

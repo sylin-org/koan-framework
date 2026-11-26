@@ -22,6 +22,7 @@ internal static class Constants
         public const string ExistingMetadata = "canon:existing-metadata";
         public const string ArrivalToken = "canon:arrival-token";
         public const string PendingIndexes = "canon:pending-indexes";
+        public const string SupersededIds = "canon:superseded-ids";
         public const string AuditEntries = "canon:audit-entries";
         public const string StageBehavior = "runtime:stage-behavior";
     }

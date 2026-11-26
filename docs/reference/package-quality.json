@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "source": "evaluated-msbuild-package-graph",
   "summary": {
-    "packages": 101,
+    "packages": 102,
     "repairRequired": 0,
     "reviewRequired": 2,
-    "structurallyReady": 99,
-    "ownedReadmes": 101,
-    "technicalCompanions": 101,
+    "structurallyReady": 100,
+    "ownedReadmes": 102,
+    "technicalCompanions": 102,
     "findings": 6
   },
   "findingDefinitions": [
@@ -496,7 +496,8 @@
         "Sylin.Koan.Core",
         "Sylin.Koan.Data.Abstractions",
         "Sylin.Koan.Data.Core",
-        "Sylin.Koan.Data.Vector"
+        "Sylin.Koan.Data.Vector",
+        "Sylin.Koan.Jobs"
       ],
       "readme": "src/Koan.Data.AI/README.md",
       "technicalDocumentation": "src/Koan.Data.AI/TECHNICAL.md",
@@ -641,28 +642,6 @@
       "findings": []
     },
     {
-      "packageId": "Sylin.Koan.Data.Connector.ElasticSearch",
-      "projectPath": "src/Connectors/Data/ElasticSearch/Koan.Data.Connector.ElasticSearch.csproj",
-      "shape": "library",
-      "role": "provider",
-      "status": "structurally-ready",
-      "description": "Elasticsearch vector provider for Koan: plan-bound complete points, native filtered kNN search, normalized similarity, and session-visible mutations.",
-      "targetFrameworks": [
-        "net10.0"
-      ],
-      "dependencies": [
-        "Sylin.Koan.Core",
-        "Sylin.Koan.Data.Abstractions",
-        "Sylin.Koan.Data.Core",
-        "Sylin.Koan.Data.Vector",
-        "Sylin.Koan.Data.Vector.Abstractions"
-      ],
-      "readme": "src/Connectors/Data/ElasticSearch/README.md",
-      "technicalDocumentation": "src/Connectors/Data/ElasticSearch/TECHNICAL.md",
-      "packageIcon": "icon.png",
-      "findings": []
-    },
-    {
       "packageId": "Sylin.Koan.Data.Connector.Firebird",
       "projectPath": "src/Connectors/Data/Firebird/Koan.Data.Connector.Firebird.csproj",
       "shape": "library",
@@ -762,28 +741,6 @@
       ],
       "readme": "src/Connectors/Data/MySql/README.md",
       "technicalDocumentation": "src/Connectors/Data/MySql/TECHNICAL.md",
-      "packageIcon": "icon.png",
-      "findings": []
-    },
-    {
-      "packageId": "Sylin.Koan.Data.Connector.OpenSearch",
-      "projectPath": "src/Connectors/Data/OpenSearch/Koan.Data.Connector.OpenSearch.csproj",
-      "shape": "library",
-      "role": "provider",
-      "status": "structurally-ready",
-      "description": "OpenSearch vector provider for Koan: plan-bound complete points, native filtered k-NN search, normalized similarity, and session-visible mutations.",
-      "targetFrameworks": [
-        "net10.0"
-      ],
-      "dependencies": [
-        "Sylin.Koan.Core",
-        "Sylin.Koan.Data.Abstractions",
-        "Sylin.Koan.Data.Core",
-        "Sylin.Koan.Data.Vector",
-        "Sylin.Koan.Data.Vector.Abstractions"
-      ],
-      "readme": "src/Connectors/Data/OpenSearch/README.md",
-      "technicalDocumentation": "src/Connectors/Data/OpenSearch/TECHNICAL.md",
       "packageIcon": "icon.png",
       "findings": []
     },
@@ -1070,6 +1027,29 @@
       "findings": []
     },
     {
+      "packageId": "Sylin.Koan.Data.Vector.Connector.ElasticSearch",
+      "projectPath": "src/Connectors/Data/Vector/ElasticSearch/Koan.Data.Vector.Connector.ElasticSearch.csproj",
+      "shape": "library",
+      "role": "provider",
+      "status": "structurally-ready",
+      "description": "Elasticsearch vector provider for Koan: plan-bound complete points, native filtered kNN search, normalized similarity, and session-visible mutations.",
+      "targetFrameworks": [
+        "net10.0"
+      ],
+      "dependencies": [
+        "Sylin.Koan.Core",
+        "Sylin.Koan.Data.Abstractions",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Data.Vector",
+        "Sylin.Koan.Data.Vector.Abstractions",
+        "Sylin.Koan.Data.Vector.SearchEngine"
+      ],
+      "readme": "src/Connectors/Data/Vector/ElasticSearch/README.md",
+      "technicalDocumentation": "src/Connectors/Data/Vector/ElasticSearch/TECHNICAL.md",
+      "packageIcon": "icon.png",
+      "findings": []
+    },
+    {
       "packageId": "Sylin.Koan.Data.Vector.Connector.InMemory",
       "projectPath": "src/Connectors/Data/Vector/InMemory/Koan.Data.Vector.Connector.InMemory.csproj",
       "shape": "library",
@@ -1132,6 +1112,29 @@
       ],
       "readme": "src/Connectors/Data/Vector/MongoAtlasVector/README.md",
       "technicalDocumentation": "src/Connectors/Data/Vector/MongoAtlasVector/TECHNICAL.md",
+      "packageIcon": "icon.png",
+      "findings": []
+    },
+    {
+      "packageId": "Sylin.Koan.Data.Vector.Connector.OpenSearch",
+      "projectPath": "src/Connectors/Data/Vector/OpenSearch/Koan.Data.Vector.Connector.OpenSearch.csproj",
+      "shape": "library",
+      "role": "provider",
+      "status": "structurally-ready",
+      "description": "OpenSearch vector provider for Koan: plan-bound complete points, native filtered k-NN search, normalized similarity, and session-visible mutations.",
+      "targetFrameworks": [
+        "net10.0"
+      ],
+      "dependencies": [
+        "Sylin.Koan.Core",
+        "Sylin.Koan.Data.Abstractions",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Data.Vector",
+        "Sylin.Koan.Data.Vector.Abstractions",
+        "Sylin.Koan.Data.Vector.SearchEngine"
+      ],
+      "readme": "src/Connectors/Data/Vector/OpenSearch/README.md",
+      "technicalDocumentation": "src/Connectors/Data/Vector/OpenSearch/TECHNICAL.md",
       "packageIcon": "icon.png",
       "findings": []
     },
@@ -1245,6 +1248,28 @@
       ],
       "readme": "src/Connectors/Data/Vector/Weaviate/README.md",
       "technicalDocumentation": "src/Connectors/Data/Vector/Weaviate/TECHNICAL.md",
+      "packageIcon": "icon.png",
+      "findings": []
+    },
+    {
+      "packageId": "Sylin.Koan.Data.Vector.SearchEngine",
+      "projectPath": "src/Koan.Data.Vector.SearchEngine/Koan.Data.Vector.SearchEngine.csproj",
+      "shape": "library",
+      "role": "capability",
+      "status": "structurally-ready",
+      "description": "Shared Lucene search-engine vector repository, native filter projection, and HTTP transport mechanics for Koan vector providers.",
+      "targetFrameworks": [
+        "net10.0"
+      ],
+      "dependencies": [
+        "Sylin.Koan.Core",
+        "Sylin.Koan.Data.Abstractions",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Data.Vector",
+        "Sylin.Koan.Data.Vector.Abstractions"
+      ],
+      "readme": "src/Koan.Data.Vector.SearchEngine/README.md",
+      "technicalDocumentation": "src/Koan.Data.Vector.SearchEngine/TECHNICAL.md",
       "packageIcon": "icon.png",
       "findings": []
     },

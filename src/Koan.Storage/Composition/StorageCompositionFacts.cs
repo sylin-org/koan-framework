@@ -31,7 +31,9 @@ internal static class StorageCompositionFacts
                 source);
         }
 
-        if (!options.DeclaresRoutingIntent)
+        var references = services.GetService<KoanApplicationReferenceManifest>();
+        var implicitLocal = StorageRoutingPlan.CanSynthesizeDefaultLocalProfile(options, providers, references);
+        if (!options.DeclaresRoutingIntent && !implicitLocal)
         {
             builder.AddObservation(
                 "koan.storage.routing.available",

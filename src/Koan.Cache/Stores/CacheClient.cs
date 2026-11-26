@@ -38,7 +38,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
     private readonly CoherenceCoordinator _coherence;
     private readonly IOptionsMonitor<CacheOptions> _options;
     private readonly ILogger<CacheClient> _logger;
-    private readonly ConcurrentDictionary<Type, ICacheSerializer> _serializerCache = new();
+    private readonly ConcurrentDictionary<(Type Type, CacheContentKind Kind), ICacheSerializer> _serializerCache = new();
 
     public CacheClient(
         LayeredCache layered,
@@ -347,7 +347,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         if (!result.Hit || result.Value is null)
             return (false, default);
 
-        var serializer = ResolveSerializer(typeof(T), result.Options.ContentKind);
+        var serializer = ResolveSerializer(typeof(T), result.Value.ContentKind);
         var value = await serializer.DeserializeAsync<T>(result.Value, ct).ConfigureAwait(false);
         return (true, value);
     }
@@ -374,18 +374,27 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
 
     private ICacheSerializer ResolveSerializer(Type type, CacheContentKind kind)
     {
-        return _serializerCache.GetOrAdd(type, t =>
+        return _serializerCache.GetOrAdd((type, kind), static (key, serializers) =>
         {
-            ICacheSerializer? candidate = null;
-            if (kind == CacheContentKind.String)
-                candidate = _serializers.FirstOrDefault(s => string.Equals(s.ContentType, CacheConstants.ContentTypes.String, StringComparison.OrdinalIgnoreCase));
-            else if (kind == CacheContentKind.Binary)
-                candidate = _serializers.FirstOrDefault(s => string.Equals(s.ContentType, CacheConstants.ContentTypes.Binary, StringComparison.OrdinalIgnoreCase));
+            var (t, k) = key;
+            ICacheSerializer? candidate = k switch
+            {
+                CacheContentKind.String => serializers.FirstOrDefault(s =>
+                    string.Equals(s.ContentType, CacheConstants.ContentTypes.String, StringComparison.OrdinalIgnoreCase)
+                    && s.CanHandle(t)),
+                CacheContentKind.Binary => serializers.FirstOrDefault(s =>
+                    string.Equals(s.ContentType, CacheConstants.ContentTypes.Binary, StringComparison.OrdinalIgnoreCase)
+                    && s.CanHandle(t)),
+                CacheContentKind.Json => serializers.FirstOrDefault(s =>
+                    string.Equals(s.ContentType, CacheConstants.ContentTypes.Json, StringComparison.OrdinalIgnoreCase)
+                    && s.CanHandle(t)),
+                _ => null
+            };
 
-            candidate ??= _serializers.FirstOrDefault(s => s.CanHandle(t));
-            candidate ??= _serializers.First();
+            candidate ??= serializers.FirstOrDefault(s => s.CanHandle(t));
+            candidate ??= serializers.First();
             return candidate;
-        });
+        }, _serializers);
     }
 
     private async ValueTask<T?> ExecuteGetOrAddAsync<T>(
