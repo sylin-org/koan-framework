@@ -123,17 +123,17 @@ public sealed class MongoExistingIndexSpec(MongoFixture fixture, ITestOutputHelp
             .Should().BeEquivalentTo("_id_", "declared_slug");
     }
 
-    private sealed class CollatedDocument : Entity<CollatedDocument>
+    private sealed class CollatedDocument : Entity
     {
         [Index(Unique = true)] public string Slug { get; set; } = "";
     }
 
-    private sealed class NamedDocument : Entity<NamedDocument>
+    private sealed class NamedDocument : Entity
     {
         [Index(Name = "declared_slug")] public string Slug { get; set; } = "";
     }
 
-    private sealed class Document : Entity<Document>
+    private sealed class Document : Entity
     {
         [Index(Unique = true)] public string Slug { get; set; } = "";
         [Index(Group = "kind-status", Order = 0)] public string Kind { get; set; } = "";

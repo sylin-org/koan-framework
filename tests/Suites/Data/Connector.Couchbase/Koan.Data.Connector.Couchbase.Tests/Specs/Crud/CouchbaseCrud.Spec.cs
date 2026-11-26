@@ -41,7 +41,7 @@ public sealed class CouchbaseCrudSpec(CouchbaseFixture fixture, ITestOutputHelpe
     }
 }
 
-internal sealed class CouchbaseProduct : Entity<CouchbaseProduct>
+internal sealed class CouchbaseProduct : Entity
 {
     public string Name { get; set; } = "";
     public decimal Price { get; set; }

@@ -164,7 +164,7 @@ internal static class JobTypeBinder
         return (JobTypeBinding)m.Invoke(null, null)!;
     }
 
-    private static JobTypeBinding BindGeneric<T>() where T : Entity<T>, IKoanJob<T>
+    private static JobTypeBinding BindGeneric<T>() where T : Entity, IKoanJob<T>
     {
         var clr = typeof(T);
         var actions = clr.GetCustomAttributes<JobActionAttribute>(inherit: true)
@@ -204,28 +204,28 @@ internal static class JobTypeBinder
             }
         }
 
-        // Bound once: the static-abstract handler and the active-record load/save on the constructed Entity<T> base.
-        Func<string, CancellationToken, Task<object?>> load = async (id, ct) => await Entity<T>.Get(id, ct);
-        Func<object, CancellationToken, Task> save = (o, ct) => Entity<T>.Upsert((T)o, ct);
+        // Bound once: the static-abstract handler and the active-record load/save on the Entity base.
+        Func<string, CancellationToken, Task<object?>> load = async (id, ct) => await Data<T, string>.Get(id, ct);
+        Func<object, CancellationToken, Task> save = (o, ct) => Data<T, string>.Upsert((T)o, ct);
         Func<object, CancellationToken, Task> insert = async (o, ct) =>
         {
             var item = (T)o;
-            if (await Entity<T>.Get(item.Id, ct) is not null) return;
+            if (await Data<T, string>.Get(item.Id, ct) is not null) return;
             if (EntityContext.InTransaction || !Data<T, string>.Capabilities.Has(DataCaps.Write.InsertOnly))
             {
                 try
                 {
-                    await Entity<T>.Upsert(item, ct);
+                    await Data<T, string>.Upsert(item, ct);
                 }
                 catch (Exception) when (!ct.IsCancellationRequested && !EntityContext.InTransaction)
                 {
                     // Two submitters of one new item race between the read and the save, and a store whose save is not
                     // atomic for a new identity (SQL Server) refuses the second: the first creator's item stands.
-                    if (await Entity<T>.Get(item.Id, ct) is null) throw;
+                    if (await Data<T, string>.Get(item.Id, ct) is null) throw;
                 }
             }
             else
-                await Entity<T>.Insert(item, ct: ct);   // a conflict means another writer created it first: theirs stands
+                await Data<T, string>.Insert(item, ct: ct);   // a conflict means another writer created it first: theirs stands
         };
         Func<object, JobContext, CancellationToken, Task> execute = (o, ctx, ct) => T.Execute((T)o, ctx, ct);
         Func<object, string> getId = o => ((T)o).Id;

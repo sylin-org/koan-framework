@@ -62,19 +62,19 @@ public sealed class MongoIdentityEncodingMatrixSpec(MongoFixture fixture, ITestO
         (await Data<Sighting, string>.Query(s => s.PackageId == Guid.NewGuid().ToString(), partition)).Should().BeEmpty();
     }
 
-    private sealed class Package : Entity<Package>
+    private sealed class Package : Entity
     {
         public string Label { get; set; } = "";
     }
 
-    private sealed class Catalog : Entity<Catalog, string>
+    private sealed class Catalog : Entity<string>
     {
         public string Name { get; set; } = "";
     }
 
     private enum Status { Draft, Published }
 
-    private sealed class Sighting : Entity<Sighting>
+    private sealed class Sighting : Entity
     {
         [Parent(typeof(Package))] public string? PackageId { get; set; }   // GUID-encoded ref
         [Parent(typeof(Catalog))] public string? CatalogId { get; set; }   // string ref (slug-keyed target)

@@ -9,7 +9,7 @@ namespace Koan.Identity.Erasure;
 /// the caller retains the opaque receipt id. The content hash detects mutation but is not a signature or external
 /// attestation.
 /// </summary>
-public sealed class IdentityErasureReceipt : Entity<IdentityErasureReceipt>, IAmbientExempt
+public sealed class IdentityErasureReceipt : Entity, IAmbientExempt
 {
     /// <summary>Public erasure policy version applied by this attempt.</summary>
     public string PolicyVersion { get; set; } = "";

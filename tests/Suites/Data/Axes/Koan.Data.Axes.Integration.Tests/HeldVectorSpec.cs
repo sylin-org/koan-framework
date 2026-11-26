@@ -23,7 +23,7 @@ namespace Koan.Data.Axes.Integration.Tests;
 public sealed class HeldVectorSpec : IAsyncLifetime
 {
     [VectorAdapter("inmemory")]
-    public sealed class HeldVectorDoc : Entity<HeldVectorDoc>
+    public sealed class HeldVectorDoc : Entity
     {
         public string Title { get; set; } = "";
     }

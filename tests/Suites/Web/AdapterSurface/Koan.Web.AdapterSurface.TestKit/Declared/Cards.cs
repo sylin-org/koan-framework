@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 using Koan.Web.Attributes;
@@ -10,7 +11,7 @@ namespace Koan.Web.AdapterSurface.TestKit.Declared;
 
 /// <summary>WEB-0087: a row four controllers serve, two declared, one a declared singleton, one the whole surface.</summary>
 [StorageName("cards_surface")]
-public sealed class Card : Entity<Card>
+public sealed class Card : Entity
 {
     public string Title { get; set; } = "";
 

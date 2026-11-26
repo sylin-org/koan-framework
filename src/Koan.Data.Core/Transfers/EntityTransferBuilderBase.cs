@@ -10,7 +10,23 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Core.Transfers;
 
-public abstract class EntityTransferBuilderBase<TEntity, TKey, TBuilder>
+internal interface ITransferOps<TEntity>
+{
+    void SetFrom(string? source, string? adapter, string? partition);
+    void SetTo(string? source, string? adapter, string? partition);
+    void SetBatch(int size);
+    void SetFidelity(TransferFidelity fidelity);
+    void SetAcrossDatabaseRoutes();
+    void AddAudit(Action<TransferAuditBatch> callback);
+    Task<TransferResult> RunUntyped(CancellationToken ct);
+}
+
+internal interface IMirrorTransferOps<TEntity> : ITransferOps<TEntity>
+{
+    void SetConflict(MirrorConflict policy);
+}
+
+public abstract class EntityTransferBuilderBase<TEntity, TKey, TBuilder> : ITransferOps<TEntity>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
     where TBuilder : EntityTransferBuilderBase<TEntity, TKey, TBuilder>
@@ -474,4 +490,27 @@ public abstract class EntityTransferBuilderBase<TEntity, TKey, TBuilder>
                 _warnings.Add(message);
         }
     }
+
+    void ITransferOps<TEntity>.SetFrom(string? source, string? adapter, string? partition)
+        => From(source, adapter, partition);
+
+    void ITransferOps<TEntity>.SetTo(string? source, string? adapter, string? partition)
+        => To(source, adapter, partition);
+
+    void ITransferOps<TEntity>.SetBatch(int size)
+        => Batch(size);
+
+    void ITransferOps<TEntity>.SetFidelity(TransferFidelity fidelity)
+        => Fidelity(fidelity);
+
+    void ITransferOps<TEntity>.SetAcrossDatabaseRoutes()
+        => AcrossDatabaseRoutes();
+
+    void ITransferOps<TEntity>.AddAudit(Action<TransferAuditBatch> callback)
+        => Audit(callback);
+
+    Task<TransferResult> ITransferOps<TEntity>.RunUntyped(CancellationToken ct)
+        => RunAsTransferResult(ct);
+
+    private protected abstract Task<TransferResult> RunAsTransferResult(CancellationToken ct);
 }

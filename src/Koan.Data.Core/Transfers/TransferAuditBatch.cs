@@ -27,4 +27,14 @@ public sealed record TransferAuditBatch(
     public TransferEndpoint? ResolvedTo { get; init; }
 }
 
-public sealed record TransferConflict<TKey>(TKey Id, string Reason) where TKey : notnull;
+public record TransferConflict(object Key, string Reason)
+{
+    public object Id => Key;
+}
+
+public sealed record TransferConflict<TKey>(TKey TypedId, string Reason)
+    : TransferConflict(TypedId!, Reason)
+    where TKey : notnull
+{
+    public new TKey Id => TypedId;
+}

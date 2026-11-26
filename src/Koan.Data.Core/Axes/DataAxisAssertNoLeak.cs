@@ -44,7 +44,7 @@ public static partial class DataAxis
         string contextA = "axis-a",
         string contextB = "axis-b",
         CancellationToken ct = default)
-        where TEntity : Entity<TEntity, TKey>, new()
+        where TEntity : Entity<TKey>, new()
         where TKey : notnull
     {
         ArgumentNullException.ThrowIfNull(withContext);

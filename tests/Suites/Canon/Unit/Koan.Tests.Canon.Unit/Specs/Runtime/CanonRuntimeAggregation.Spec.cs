@@ -311,11 +311,11 @@ public sealed class CanonRuntimeAggregationSpec
         public Exception? CanonicalReadFailure { get; init; }
 
         public void SeedCanonical<TModel>(TModel entity)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
             => _canonicals.Add(entity);
 
         public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
         {
             _canonicalReads.Add(canonicalId);
             if (CanonicalReadFailure is not null)
@@ -328,13 +328,13 @@ public sealed class CanonRuntimeAggregationSpec
                 .LastOrDefault(entity => string.Equals(entity.Id, canonicalId, StringComparison.OrdinalIgnoreCase)));
         }
 
-        public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken) where TModel : CanonEntity<TModel>, new()
+        public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken) where TModel : CanonEntity, new()
         {
             _canonicals.Add(entity);
             return Task.FromResult(entity);
         }
 
-        public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken) where TModel : CanonEntity<TModel>, new()
+        public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken) where TModel : CanonEntity, new()
         {
             _stages.Add(stage);
             return Task.FromResult(stage);
@@ -352,7 +352,7 @@ public sealed class CanonRuntimeAggregationSpec
         }
     }
 
-    private sealed class KeylessCanon : CanonEntity<KeylessCanon>
+    private sealed class KeylessCanon : CanonEntity
     {
         [MatchKey]
         public string? Primary { get; set; }
@@ -361,7 +361,7 @@ public sealed class CanonRuntimeAggregationSpec
         public string? Secondary { get; set; }
     }
 
-    private sealed class LinkedCanon : CanonEntity<LinkedCanon>
+    private sealed class LinkedCanon : CanonEntity
     {
         [MatchKey]
         [Reconcile(Keep.From, Source = "crm", Sources = new[] { "erp" })]

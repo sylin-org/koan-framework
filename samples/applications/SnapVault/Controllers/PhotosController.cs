@@ -1,6 +1,7 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Jobs;
+using Koan.Storage.Model;
 using Koan.Web.Attributes;
 using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Http;
@@ -271,7 +272,7 @@ public sealed class PhotosController : EntityController<PhotoAsset>
     [HttpGet("{id}/download")]
     public async Task<IActionResult> Download(string id, CancellationToken ct = default)
     {
-        // Async data read (not the StorageEntity sync Get(key) proxy, which would shadow it and never 404).
+        // Async data read of the photo entity.
         var photo = await PhotoAsset.Get(id, ct);
         if (photo is null) return NotFound();
 

@@ -57,7 +57,7 @@ internal static class MediaSourceDiscovery
         {
             return new Selection(0,
                 "Inert: no concrete MediaEntity discovered, so Media Web exposes no default source. " +
-                "Define a MediaEntity<T> or register an IMediaSource to serve media.", false);
+                "Define a MediaEntity or register an IMediaSource to serve media.", false);
         }
 
         // More than one candidate is genuine ambiguity in an application that does have media Entities.
@@ -75,17 +75,8 @@ internal static class MediaSourceDiscovery
     }
 
     private static bool IsConcreteMediaEntity(Type type)
-    {
-        if (!type.IsClass || type.IsAbstract || type.IsGenericTypeDefinition) return false;
-
-        for (var current = type.BaseType; current is not null; current = current.BaseType)
-        {
-            if (!current.IsGenericType || current.GetGenericTypeDefinition() != typeof(MediaEntity<>)) continue;
-            return current.GetGenericArguments()[0] == type;
-        }
-
-        return false;
-    }
+        => type is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false }
+           && typeof(MediaEntity).IsAssignableFrom(type);
 
     private static IEnumerable<Type> SafeGetTypes(IEnumerable<Assembly> assemblies)
     {

@@ -255,7 +255,7 @@ public sealed class RabbitMqTransportSpec(RabbitMqFixture rabbit) : IClassFixtur
             })
             .StartAsync(ct);
 
-    public sealed class FanoutOrder : Entity<FanoutOrder>, IAmbientExempt
+    public sealed class FanoutOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -279,7 +279,7 @@ public sealed class RabbitMqTransportSpec(RabbitMqFixture rabbit) : IClassFixtur
         }
     }
 
-    public sealed class TenantOrder : Entity<TenantOrder>;
+    public sealed class TenantOrder : Entity;
 
     public sealed class TenantReceiver(RabbitState state) : IReceiveEntity<TenantOrder>
     {
@@ -290,7 +290,7 @@ public sealed class RabbitMqTransportSpec(RabbitMqFixture rabbit) : IClassFixtur
         }
     }
 
-    public sealed class NoReceiverOrder : Entity<NoReceiverOrder>, IAmbientExempt;
+    public sealed class NoReceiverOrder : Entity, IAmbientExempt;
 
     internal readonly record struct ProbeSignal : IFrameworkSignal<ProbeSignal>
     {

@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using System.Collections.Concurrent;
 using Koan.Data.Core.Model;
 using Koan.Jobs;
@@ -15,7 +16,7 @@ public static class Stage
 }
 
 /// <summary>Single-action job: ignores ctx.Action, mutates the work-item.</summary>
-public sealed class GreetJob : Entity<GreetJob>, IKoanJob<GreetJob>
+public sealed class GreetJob : Entity, IKoanJob<GreetJob>
 {
     public string Name { get; set; } = "";
     public string? Greeting { get; set; }
@@ -34,7 +35,7 @@ public sealed class GreetJob : Entity<GreetJob>, IKoanJob<GreetJob>
 }
 
 /// <summary>Reports one durable progress value so settlement cannot erase the observer-visible update.</summary>
-public sealed class ProgressJob : Entity<ProgressJob>, IKoanJob<ProgressJob>
+public sealed class ProgressJob : Entity, IKoanJob<ProgressJob>
 {
     public static Task Execute(ProgressJob job, JobContext ctx, CancellationToken ct)
         => ctx.Progress(0.75, "three quarters");
@@ -42,7 +43,7 @@ public sealed class ProgressJob : Entity<ProgressJob>, IKoanJob<ProgressJob>
 
 /// <summary>Multi-action linear pipeline (declared chain). Carries saga state across stages.</summary>
 [JobChain(Stage.Fetch, Stage.Parse, Stage.Mint, Stage.Publish)]
-public sealed class Pipeline : Entity<Pipeline>, IKoanJob<Pipeline>
+public sealed class Pipeline : Entity, IKoanJob<Pipeline>
 {
     public string? Fetched { get; set; }
     public string? Parsed { get; set; }
@@ -66,7 +67,7 @@ public sealed class Pipeline : Entity<Pipeline>, IKoanJob<Pipeline>
 
 /// <summary>Fails until its attempt count reaches <see cref="SucceedAtAttempt"/> (retry/backoff/poison testing).</summary>
 [JobAction(Action, MaxAttempts = 3)]
-public sealed class FlakyJob : Entity<FlakyJob>, IKoanJob<FlakyJob>
+public sealed class FlakyJob : Entity, IKoanJob<FlakyJob>
 {
     public const string Action = "work";
     public static int Executions;
@@ -83,7 +84,7 @@ public sealed class FlakyJob : Entity<FlakyJob>, IKoanJob<FlakyJob>
 }
 
 /// <summary>Cooperatively reschedules until it has been deferred <see cref="RescheduleUntil"/> times.</summary>
-public sealed class RescheduleJob : Entity<RescheduleJob>, IKoanJob<RescheduleJob>
+public sealed class RescheduleJob : Entity, IKoanJob<RescheduleJob>
 {
     public static int Executions;
     public static int RescheduleUntil = 2;
@@ -101,7 +102,7 @@ public sealed class RescheduleJob : Entity<RescheduleJob>, IKoanJob<RescheduleJo
 /// <summary>Asks to run again later on its first run (JOBS-0011), by <c>Reschedule</c>, or by <c>Backoff</c> while
 /// <see cref="BacksOff"/>: it counts the run on the reference it was given, unless <see cref="Unchanged"/>, where another
 /// writer changes <see cref="Note"/> while it runs instead. <see cref="RunsSeen"/> holds what each run loaded.</summary>
-public sealed class KeepingJob : Entity<KeepingJob>, IKoanJob<KeepingJob>
+public sealed class KeepingJob : Entity, IKoanJob<KeepingJob>
 {
     public const string WrittenMeanwhile = "written by another writer while the job ran";
     public int Runs { get; set; }
@@ -136,7 +137,7 @@ public sealed class KeepingJob : Entity<KeepingJob>, IKoanJob<KeepingJob>
 
 /// <summary>Contends for a shared host gate; on the first run it "gets a 429" and backs the whole host off.</summary>
 [JobGate(nameof(Host))]
-public sealed class GatedJob : Entity<GatedJob>, IKoanJob<GatedJob>
+public sealed class GatedJob : Entity, IKoanJob<GatedJob>
 {
     public string Host { get; set; } = "api";
     public static int Executions;
@@ -172,7 +173,7 @@ public sealed class GatedJob : Entity<GatedJob>, IKoanJob<GatedJob>
 
 /// <summary>Coalesces concurrent/duplicate submits by a declared key.</summary>
 [JobIdempotent(nameof(Key))]
-public sealed class DedupeJob : Entity<DedupeJob>, IKoanJob<DedupeJob>
+public sealed class DedupeJob : Entity, IKoanJob<DedupeJob>
 {
     public string Key { get; set; } = "";
     public string Note { get; set; } = "";
@@ -189,7 +190,7 @@ public sealed class DedupeJob : Entity<DedupeJob>, IKoanJob<DedupeJob>
 
 /// <summary>Lane-capped job that records peak observed concurrency.</summary>
 [JobAction(Action, Lane = "slow", MaxConcurrency = 2)]
-public sealed class SlowJob : Entity<SlowJob>, IKoanJob<SlowJob>
+public sealed class SlowJob : Entity, IKoanJob<SlowJob>
 {
     public const string Action = "slow";
     public static int Current;
@@ -216,7 +217,7 @@ public sealed class SlowJob : Entity<SlowJob>, IKoanJob<SlowJob>
 
 /// <summary>Cancellation/timeout: optionally waits forever on the token.</summary>
 [JobAction(Action, Timeout = "00:00:30", MaxAttempts = 1)]
-public sealed class WaitJob : Entity<WaitJob>, IKoanJob<WaitJob>
+public sealed class WaitJob : Entity, IKoanJob<WaitJob>
 {
     public const string Action = "wait";
     public static int Executions;
@@ -233,7 +234,7 @@ public sealed class WaitJob : Entity<WaitJob>, IKoanJob<WaitJob>
 }
 
 /// <summary>Holds its handler until the spec releases it: a job that outlives the roster death timeout (JOBS-0010).</summary>
-public sealed class HeldJob : Entity<HeldJob>, IKoanJob<HeldJob>
+public sealed class HeldJob : Entity, IKoanJob<HeldJob>
 {
     public static int Executions;
     private static TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -262,7 +263,7 @@ public static class Step
 
 /// <summary>Chain job that can stop or branch from its first step.</summary>
 [JobChain("a", "b", "c")]
-public sealed class BranchJob : Entity<BranchJob>, IKoanJob<BranchJob>
+public sealed class BranchJob : Entity, IKoanJob<BranchJob>
 {
     public List<string> Trail { get; set; } = new();
     public static string Mode = "chain";
@@ -284,7 +285,7 @@ public sealed class BranchJob : Entity<BranchJob>, IKoanJob<BranchJob>
 /// <summary>First step always fails; <c>OnFailure=Continue</c> means the chain still advances to step two.</summary>
 [JobChain(Step.One, Step.Two)]
 [JobAction(Step.One, MaxAttempts = 1, OnFailure = OnFailure.Continue)]
-public sealed class ContinueChain : Entity<ContinueChain>, IKoanJob<ContinueChain>
+public sealed class ContinueChain : Entity, IKoanJob<ContinueChain>
 {
     public bool TwoRan { get; set; }
 
@@ -299,7 +300,7 @@ public sealed class ContinueChain : Entity<ContinueChain>, IKoanJob<ContinueChai
 /// <summary>First step always fails; default <c>OnFailure=Abort</c> means step two never runs.</summary>
 [JobChain(Step.One, Step.Two)]
 [JobAction(Step.One, MaxAttempts = 1)]
-public sealed class AbortChain : Entity<AbortChain>, IKoanJob<AbortChain>
+public sealed class AbortChain : Entity, IKoanJob<AbortChain>
 {
     public bool TwoRan { get; set; }
 
@@ -312,7 +313,7 @@ public sealed class AbortChain : Entity<AbortChain>, IKoanJob<AbortChain>
 }
 
 /// <summary>Type-level trigger target: records the action it ran (no caller instance — runs against a singleton).</summary>
-public sealed class TickJob : Entity<TickJob>, IKoanJob<TickJob>
+public sealed class TickJob : Entity, IKoanJob<TickJob>
 {
     public static int Executions;
     public static string? LastAction;
@@ -329,7 +330,7 @@ public sealed class TickJob : Entity<TickJob>, IKoanJob<TickJob>
 
 /// <summary>Idempotent singleton sweep: overlapping type-level triggers coalesce onto one in-flight tick.</summary>
 [JobIdempotent(nameof(Key))]
-public sealed class SweepTick : Entity<SweepTick>, IKoanJob<SweepTick>
+public sealed class SweepTick : Entity, IKoanJob<SweepTick>
 {
     public string Key => "sweep-singleton";
     public static int Executions;
@@ -345,7 +346,7 @@ public sealed class SweepTick : Entity<SweepTick>, IKoanJob<SweepTick>
 
 /// <summary>Interval-scheduled reconcile: the scheduler submits a fresh job on its cadence.</summary>
 [JobAction(Stage.PrepareToFetch, Schedule = "00:10:00")]
-public sealed class Reconciled : Entity<Reconciled>, IKoanJob<Reconciled>
+public sealed class Reconciled : Entity, IKoanJob<Reconciled>
 {
     public static int Executions;
 
@@ -360,7 +361,7 @@ public sealed class Reconciled : Entity<Reconciled>, IKoanJob<Reconciled>
 
 /// <summary>A <c>@boot</c> action — submitted once at startup.</summary>
 [JobAction("init", Schedule = "@boot")]
-public sealed class BootOnce : Entity<BootOnce>, IKoanJob<BootOnce>
+public sealed class BootOnce : Entity, IKoanJob<BootOnce>
 {
     public static int Executions;
 
@@ -375,7 +376,7 @@ public sealed class BootOnce : Entity<BootOnce>, IKoanJob<BootOnce>
 
 /// <summary>A <c>@continuous</c> action — submitted on every scheduler tick.</summary>
 [JobAction("beat", Schedule = "@continuous")]
-public sealed class Heartbeat : Entity<Heartbeat>, IKoanJob<Heartbeat>
+public sealed class Heartbeat : Entity, IKoanJob<Heartbeat>
 {
     public static int Executions;
 
@@ -390,7 +391,7 @@ public sealed class Heartbeat : Entity<Heartbeat>, IKoanJob<Heartbeat>
 
 /// <summary>A cron action — daily at 02:00 UTC.</summary>
 [JobAction("nightly", Schedule = "0 2 * * *")]
-public sealed class NightlyJob : Entity<NightlyJob>, IKoanJob<NightlyJob>
+public sealed class NightlyJob : Entity, IKoanJob<NightlyJob>
 {
     public static int Executions;
 
@@ -405,7 +406,7 @@ public sealed class NightlyJob : Entity<NightlyJob>, IKoanJob<NightlyJob>
 
 /// <summary>Upstream pipeline lane (JOBS-0008 fairness specs): declares Lane="crawl" so the durable tier enumerates it.</summary>
 [JobAction(Crawl, Lane = "crawl")]
-public sealed class CrawlJob : Entity<CrawlJob>, IKoanJob<CrawlJob>
+public sealed class CrawlJob : Entity, IKoanJob<CrawlJob>
 {
     public const string Crawl = nameof(Crawl);
     public static int Executions;
@@ -416,7 +417,7 @@ public sealed class CrawlJob : Entity<CrawlJob>, IKoanJob<CrawlJob>
 
 /// <summary>Downstream pipeline lane (JOBS-0008 fairness specs): declares Lane="translation".</summary>
 [JobAction(Translate, Lane = "translation")]
-public sealed class TranslationJob : Entity<TranslationJob>, IKoanJob<TranslationJob>
+public sealed class TranslationJob : Entity, IKoanJob<TranslationJob>
 {
     public const string Translate = nameof(Translate);
     public static int Executions;
@@ -438,7 +439,7 @@ internal static class Probe
 /// <summary>Two-stage chain where step "a" can be held open by the test, ignoring the cancellation token, to
 /// simulate a cancel landing in the settle window after the handler has already returned successfully.</summary>
 [JobChain("a", "b")]
-public sealed class ChainCancelRaceJob : Entity<ChainCancelRaceJob>, IKoanJob<ChainCancelRaceJob>
+public sealed class ChainCancelRaceJob : Entity, IKoanJob<ChainCancelRaceJob>
 {
     public bool StepBRan { get; set; }
     public static int StepAExecutions;
@@ -461,7 +462,7 @@ public sealed class ChainCancelRaceJob : Entity<ChainCancelRaceJob>, IKoanJob<Ch
 
 /// <summary>Conditional auto-save footgun (§17.1): the handler edits a SECOND copy and saves it, never touching
 /// the passed reference. Naive always-save would clobber this with the unmutated reference.</summary>
-public sealed class SelfSaveJob : Entity<SelfSaveJob>, IKoanJob<SelfSaveJob>
+public sealed class SelfSaveJob : Entity, IKoanJob<SelfSaveJob>
 {
     public const string Written = "handler-wrote-this";
     public string Result { get; set; } = "";
@@ -477,7 +478,7 @@ public sealed class SelfSaveJob : Entity<SelfSaveJob>, IKoanJob<SelfSaveJob>
 
 /// <summary>Another writer changes <see cref="Note"/> while the handler runs and the handler changes
 /// <see cref="Result"/> on the reference it was given (JOBS-0010): settle must keep both.</summary>
-public sealed class MergeJob : Entity<MergeJob>, IKoanJob<MergeJob>
+public sealed class MergeJob : Entity, IKoanJob<MergeJob>
 {
     public const string WrittenMeanwhile = "written by another writer while the job ran";
     public const string Done = "done";
@@ -495,7 +496,7 @@ public sealed class MergeJob : Entity<MergeJob>, IKoanJob<MergeJob>
 
 /// <summary>State behind a non-public setter, changed through a domain method — persisted by Koan Data, so a settle must
 /// write it back and detect a concurrent change to it (JOBS-0010).</summary>
-public sealed class StateJob : Entity<StateJob>, IKoanJob<StateJob>
+public sealed class StateJob : Entity, IKoanJob<StateJob>
 {
     public static int Executions;
     public static bool ConflictOnFirstRun;
@@ -530,7 +531,7 @@ public sealed record JobReceipt
 
 /// <summary>A work item whose handler fills a nested record that starts null (JOBS-0010): settle writes it back on every
 /// tier.</summary>
-public sealed class ReceiptJob : Entity<ReceiptJob>, IKoanJob<ReceiptJob>
+public sealed class ReceiptJob : Entity, IKoanJob<ReceiptJob>
 {
     public ReceiptKind Kind { get; set; }
     public int Quantity { get; set; }
@@ -546,7 +547,7 @@ public sealed class ReceiptJob : Entity<ReceiptJob>, IKoanJob<ReceiptJob>
 /// <summary>A keyed job whose first run waits for the test to release it and then defers (JOBS-0010): a cancellation can
 /// land on its running row before the deferral is written.</summary>
 [JobIdempotent(nameof(Key))]
-public sealed class HeldThenDeferredJob : Entity<HeldThenDeferredJob>, IKoanJob<HeldThenDeferredJob>
+public sealed class HeldThenDeferredJob : Entity, IKoanJob<HeldThenDeferredJob>
 {
     public static readonly TimeSpan Deferral = TimeSpan.FromMinutes(5);
     public static int Executions;
@@ -574,7 +575,7 @@ public sealed class HeldThenDeferredJob : Entity<HeldThenDeferredJob>, IKoanJob<
 
 /// <summary>An idempotent job that defers its first run by five minutes (JOBS-0006, JOBS-0010).</summary>
 [JobIdempotent(nameof(Key))]
-public sealed class DeferringJob : Entity<DeferringJob>, IKoanJob<DeferringJob>
+public sealed class DeferringJob : Entity, IKoanJob<DeferringJob>
 {
     public static readonly TimeSpan Deferral = TimeSpan.FromMinutes(5);
     public static int Executions;
@@ -591,7 +592,7 @@ public sealed class DeferringJob : Entity<DeferringJob>, IKoanJob<DeferringJob>
 
 /// <summary>Two actions on one entity, each in its own lane (so only per-entity serialization can hold them
 /// apart). Records peak concurrency to prove exclusivity is the default (§17.2).</summary>
-public sealed class ExclusiveJob : Entity<ExclusiveJob>, IKoanJob<ExclusiveJob>
+public sealed class ExclusiveJob : Entity, IKoanJob<ExclusiveJob>
 {
     public const string ActionA = "a";
     public const string ActionB = "b";
@@ -610,7 +611,7 @@ public sealed class ExclusiveJob : Entity<ExclusiveJob>, IKoanJob<ExclusiveJob>
 
 /// <summary>Same shape as <see cref="ExclusiveJob"/> but opts out of per-entity serialization via [ParallelSafe].</summary>
 [ParallelSafe]
-public sealed class ParallelJob : Entity<ParallelJob>, IKoanJob<ParallelJob>
+public sealed class ParallelJob : Entity, IKoanJob<ParallelJob>
 {
     public const string ActionA = "a";
     public const string ActionB = "b";
@@ -628,7 +629,7 @@ public sealed class ParallelJob : Entity<ParallelJob>, IKoanJob<ParallelJob>
 }
 
 /// <summary>A related entity carrying the gate identity (the host) the work-item itself does not declare.</summary>
-public sealed class RemoteTarget : Entity<RemoteTarget>
+public sealed class RemoteTarget : Entity
 {
     public string Host { get; set; } = "";
 }
@@ -636,7 +637,7 @@ public sealed class RemoteTarget : Entity<RemoteTarget>
 /// <summary>Runtime-resolved gate key (§18): the host isn't on the work-item — the resolver loads the related
 /// <see cref="RemoteTarget"/> at submit. One host's 503 (<c>ctx.Backoff</c>) defers only same-host siblings.</summary>
 [JobGate(nameof(ResolveHostGate))]
-public sealed class RemoteFetch : Entity<RemoteFetch>, IKoanJob<RemoteFetch>
+public sealed class RemoteFetch : Entity, IKoanJob<RemoteFetch>
 {
     public const string Refresh = nameof(Refresh);
     public string TargetId { get; set; } = "";
@@ -667,7 +668,7 @@ public sealed class RemoteFetch : Entity<RemoteFetch>, IKoanJob<RemoteFetch>
 
 /// <summary>Submission-only probe whose gate resolver can fail inside the Jobs acceptance boundary.</summary>
 [JobGate(nameof(ResolveGate))]
-public sealed class SubmissionGateJob : Entity<SubmissionGateJob>, IKoanJob<SubmissionGateJob>
+public sealed class SubmissionGateJob : Entity, IKoanJob<SubmissionGateJob>
 {
     public bool Reject { get; set; }
 
@@ -683,7 +684,7 @@ public sealed class SubmissionGateJob : Entity<SubmissionGateJob>, IKoanJob<Subm
 /// <summary>Dispatch-time pool job (JOBS-0007): claims a slot from the registered <see cref="TestPoolResolver"/>
 /// at claim time, not at submit. GateKey is null at submit and stamped by the ledger on claim.</summary>
 [JobPool("test-ai-servers")]
-public sealed class PoolJob : Entity<PoolJob>, IKoanJob<PoolJob>
+public sealed class PoolJob : Entity, IKoanJob<PoolJob>
 {
     public static int Executions;
 
@@ -722,7 +723,7 @@ public sealed class TestPoolResolver : IJobPoolResolver
 /// <summary>Cursor-conveyor (JOBS-0005 §19.4): processes one window of a (fake) source, advances its own cursor, and
 /// re-queues ITSELF at the next window via <c>ctx.ContinueWith</c>. Bounded to ~1 active ledger row — it drains a large
 /// source without minting a row per item. Uses only existing verbs (ContinueWith + conditional auto-save §17.1).</summary>
-public sealed class Conveyor : Entity<Conveyor>, IKoanJob<Conveyor>
+public sealed class Conveyor : Entity, IKoanJob<Conveyor>
 {
     public const string Pull = nameof(Pull);
     public int Offset { get; set; }

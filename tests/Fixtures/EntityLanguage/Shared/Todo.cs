@@ -1,3 +1,3 @@
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
 }

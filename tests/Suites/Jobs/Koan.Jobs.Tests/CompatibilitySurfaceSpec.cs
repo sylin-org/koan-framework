@@ -90,7 +90,7 @@ public sealed class CompatibilitySurfaceSpec
 }
 
 [JobPersistence(JobPersistenceMode.DataStore)]
-public sealed class DurableRequirementProbe<T> : Entity<DurableRequirementProbe<T>>, IKoanJob<DurableRequirementProbe<T>>
+public sealed class DurableRequirementProbe<T> : Entity, IKoanJob<DurableRequirementProbe<T>>
 {
     public static Task Execute(DurableRequirementProbe<T> job, JobContext context, CancellationToken ct)
         => Task.CompletedTask;

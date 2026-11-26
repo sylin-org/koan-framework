@@ -44,8 +44,8 @@ dotnet run
 
 | Short name | Explicit application intent |
 |---|---|
-| `koan-web` | `AddKoan()` + `Entity<Todo>` + `EntityController<Todo>` over SQLite |
-| `koan-console` | `StartKoan()` + `Entity<Todo>` save/get/query over SQLite |
+| `koan-web` | `AddKoan()` + `Todo : Entity` + `EntityController<Todo>` over SQLite |
+| `koan-console` | `StartKoan()` + `Todo : Entity` save/get/query over SQLite |
 
 Both generated projects reference the appropriate Koan entry bundle and the SQLite provider. SQLite is elected by
 reference priority and uses `.koan/data/Koan.sqlite`; there is no generated `appsettings.json`, provider registration,

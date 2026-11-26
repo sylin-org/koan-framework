@@ -2,7 +2,7 @@ using Koan.Data.Core.Model;
 using Koan.Data.Core.Polymorphism;
 using Koan.Tests.Data.Core.Support;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 public sealed class EntityShapeGuardSpec
 {
@@ -14,38 +14,41 @@ public sealed class EntityShapeGuardSpec
     }
 
     [Fact]
-    public void Generic_base_siblings_pass()
+    public void Abstract_base_siblings_are_independent_roots()
     {
-        var a = () => EntityRootDescriptor.For(typeof(SiblingA));
-        var b = () => EntityRootDescriptor.For(typeof(SiblingB));
-        a.Should().NotThrow();
-        b.Should().NotThrow();
+        var a = EntityRootDescriptor.For(typeof(SiblingA));
+        var b = EntityRootDescriptor.For(typeof(SiblingB));
+
+        a.RootType.Should().Be(typeof(SiblingA));
+        a.IsRoot.Should().BeTrue();
+        a.IsVariant.Should().BeFalse();
+
+        b.RootType.Should().Be(typeof(SiblingB));
+        b.IsRoot.Should().BeTrue();
+        b.IsVariant.Should().BeFalse();
     }
 
     [Fact]
-    public void Generated_family_variant_passes()
+    public void Plain_concrete_and_multilevel_inheritance_resolve_highest_concrete_root()
     {
-        var act = () => EntityRootDescriptor.For(typeof(PolymorphicEntityTestMedia.Anime));
+        var anime = EntityRootDescriptor.For(typeof(PolymorphicEntityTestMedia.Anime));
+        var special = EntityRootDescriptor.For(typeof(PolymorphicEntityTestMedia.SpecialAnime));
 
-        act.Should().NotThrow();
+        anime.RootType.Should().Be(typeof(PolymorphicEntityTestMedia));
+        anime.IsVariant.Should().BeTrue();
+
+        special.RootType.Should().Be(typeof(PolymorphicEntityTestMedia));
+        special.IsVariant.Should().BeTrue();
     }
 
     [Fact]
-    public void Generated_family_variant_passes_for_custom_key()
+    public void Plain_concrete_variant_passes_for_custom_key()
     {
-        var act = () => EntityRootDescriptor.For(typeof(PolymorphicIntEntityTestRoot.Variant));
+        var descriptor = EntityRootDescriptor.For(typeof(PolymorphicIntEntityTestRoot.Variant));
 
-        act.Should().NotThrow();
-    }
-
-    [Fact]
-    public void Direct_concrete_inheritance_throws_with_the_family_correction()
-    {
-        var act = () => EntityRootDescriptor.For(typeof(PolymorphicEntityTestMedia.DirectAnime));
-
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*DirectAnime*")
-            .WithMessage("*PolymorphicEntityTestMedia<DirectAnime>*");
+        descriptor.RootType.Should().Be(typeof(PolymorphicIntEntityTestRoot));
+        descriptor.KeyType.Should().Be(typeof(int));
+        descriptor.IsVariant.Should().BeTrue();
     }
 
     [Fact]
@@ -60,11 +63,11 @@ public sealed class EntityShapeGuardSpec
             .WithMessage("*Rename one property*");
     }
 
-    private sealed class GoodRoot : Entity<GoodRoot> { public string? Tag { get; set; } }
-    private sealed class CaseCollidingRoot : Entity<CaseCollidingRoot> { public string? id { get; set; } }
+    private sealed class GoodRoot : Entity { public string? Tag { get; set; } }
+    private sealed class CaseCollidingRoot : Entity { public string? id { get; set; } }
 
-    private abstract class ShapeBase<T> : Entity<T> where T : ShapeBase<T> { public string? Shared { get; set; } }
-    private sealed class SiblingA : ShapeBase<SiblingA> { }
-    private sealed class SiblingB : ShapeBase<SiblingB> { public string? Extra { get; set; } }
+    private abstract class ShapeBase : Entity { public string? Shared { get; set; } }
+    private sealed class SiblingA : ShapeBase { }
+    private sealed class SiblingB : ShapeBase { public string? Extra { get; set; } }
 
 }

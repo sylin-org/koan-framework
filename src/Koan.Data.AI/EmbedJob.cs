@@ -12,7 +12,7 @@ namespace Koan.Data.AI;
 /// </summary>
 /// <typeparam name="TEntity">Entity type with [Embedding] attribute</typeparam>
 [Storage(Name = "EmbedJobs")]
-public class EmbedJob<TEntity> : Entity<EmbedJob<TEntity>>, IAmbientExempt
+public class EmbedJob<TEntity> : Entity, IAmbientExempt
     where TEntity : class, IEntity<string>
 {
     /// <summary>

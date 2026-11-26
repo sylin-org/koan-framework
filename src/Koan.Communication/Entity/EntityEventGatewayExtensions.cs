@@ -13,7 +13,7 @@ namespace Koan.Data.Core.Model;
 /// </summary>
 public static class EntityEventGatewayExtensions
 {
-    extension<T>(T) where T : Entity<T>
+    extension<T>(T) where T : class, IEntity
     {
         /// <summary>The type-scoped event gateway: subscribe to business events on this Entity kind
         /// with inline lambdas instead of handler classes. Must be called before the host starts.</summary>

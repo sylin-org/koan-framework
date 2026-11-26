@@ -76,7 +76,7 @@ public sealed class DeleteBoundRaceSpec(RestEntityWebFactory fx)
 /// <summary>An owned entity whose delete bound is its Read constraint (SEC-0013).</summary>
 [RestEntity]
 [StorageName("rest_dossiers")]
-public sealed class Dossier : Entity<Dossier>
+public sealed class Dossier : Entity
 {
     public string? OwnerId { get; set; }
     public string Text { get; set; } = "";

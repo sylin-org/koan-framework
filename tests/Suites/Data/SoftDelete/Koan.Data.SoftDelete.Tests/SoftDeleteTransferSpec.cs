@@ -18,7 +18,7 @@ public sealed class SoftDeleteTransferSpec(SqliteFixture fixture, ITestOutputHel
     : KoanDataSpec<SqliteFixture>(fixture, output)
 {
     [SoftDelete]
-    public sealed class Card : Entity<Card> { public string Title { get; set; } = ""; }
+    public sealed class Card : Entity { public string Title { get; set; } = ""; }
 
     [Fact(DisplayName = "NK-184: a Copy inside WithDeleted keeps a soft-deleted row soft-deleted in the destination")]
     public async Task Copy_inside_WithDeleted_keeps_soft_deleted_rows_hidden()

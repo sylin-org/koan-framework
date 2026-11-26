@@ -10,7 +10,7 @@ public sealed class ScopedPublicationSpec
 {
     public sealed record Approved(string Note);
 
-    public sealed class ScopedOrder : Entity<ScopedOrder>, IAmbientExempt
+    public sealed class ScopedOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }

@@ -25,7 +25,7 @@ dotnet add package Sylin.Koan.Mcp
 +using Koan.Mcp;
 +
 +[McpEntity(Name = "Todo", Description = "Work the team intends to finish")]
- public sealed class Todo : Entity<Todo>;
+ public sealed class Todo : Entity;
 ```
 
 **That's it.**
@@ -42,7 +42,7 @@ host stays exactly as it is—the package reference brings MCP into the applicat
 
 ```csharp
 [McpEntity(Name = "Todo", Description = "Work the team intends to finish")]
-public sealed class Todo : Entity<Todo>;
+public sealed class Todo : Entity;
 
 [Route("api/todos")]
 public sealed class TodosController : EntityController<Todo>;

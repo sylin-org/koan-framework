@@ -22,19 +22,19 @@ using Koan.Data.Abstractions.Annotations;
 
 namespace Koan.Mcp.Verbs.Tests;
 
-public sealed class Place : Entity<Place>
+public sealed class Place : Entity
 {
     public bool Private { get; set; }
     public string[] Members { get; set; } = [];
 }
 
-public sealed class Topic : Entity<Topic>
+public sealed class Topic : Entity
 {
     public string PlaceId { get; set; } = "";
     public bool Locked { get; set; }
 }
 
-public sealed class Post : Entity<Post>
+public sealed class Post : Entity
 {
     public string TopicId { get; set; } = "";
     public string? ParentId { get; set; }
@@ -43,12 +43,12 @@ public sealed class Post : Entity<Post>
     public bool Notify { get; set; }
 }
 
-public sealed class Person : Entity<Person>
+public sealed class Person : Entity
 {
     public bool Frozen { get; set; }
 }
 
-public sealed class LogEntry : Entity<LogEntry>
+public sealed class LogEntry : Entity
 {
     public static readonly Sequence Log = Sequence.Of<LogEntry>(entry => entry.Seq);
 
@@ -344,7 +344,7 @@ public sealed class LocalController : ControllerBase
     public IActionResult Check() => Ok(new { local = true });
 }
 
-public sealed class Article : Entity<Article>
+public sealed class Article : Entity
 {
     public string Title { get; set; } = "";
 }

@@ -2,7 +2,7 @@ using Koan.Canon;
 
 namespace CustomerCanon.Domain;
 
-public class Customer : CanonEntity<Customer>
+public class Customer : CanonEntity
 {
     [MatchKey]
     public string Email { get; set; } = "";

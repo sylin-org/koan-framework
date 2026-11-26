@@ -16,7 +16,7 @@ namespace Koan.Data.Connector.Postgres.Tests.Specs;
 public sealed class PostgresLexicalSearchSpec(PostgresFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<PostgresFixture>(fixture, output)
 {
-    public sealed class Post : Entity<Post>
+    public sealed class Post : Entity
     {
         [Lexical] public string Title { get; set; } = "";
         [Lexical] public string Body { get; set; } = "";
@@ -24,14 +24,14 @@ public sealed class PostgresLexicalSearchSpec(PostgresFixture fixture, ITestOutp
     }
 
     [Storage(Name = "KOAN_LEXICAL_LEGACY")]
-    public sealed class LegacyNote : Entity<LegacyNote>
+    public sealed class LegacyNote : Entity
     {
         public string Title { get; set; } = "";
         public string Body { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_LEXICAL_LEGACY")]
-    public sealed class IndexedNote : Entity<IndexedNote>
+    public sealed class IndexedNote : Entity
     {
         [Lexical] public string Title { get; set; } = "";
         [Lexical] public string Body { get; set; } = "";

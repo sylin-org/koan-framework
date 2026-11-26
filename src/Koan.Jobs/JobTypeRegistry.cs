@@ -28,7 +28,7 @@ internal sealed class JobTypeRegistry
 
     public JobTypeBinding Require(string workType)
         => Get(workType) ?? throw new InvalidOperationException(
-            $"No job binding for work-type '{workType}'. Is the type discovered (implements IKoanJob<TSelf> : Entity<TSelf>)?");
+            $"No job binding for work-type '{workType}'. Is the type discovered (implements IKoanJob<TSelf> : Entity)?");
 
     public IReadOnlyCollection<JobTypeBinding> All => _byType.Values;
 

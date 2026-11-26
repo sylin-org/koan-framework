@@ -481,13 +481,13 @@ public sealed class ChromaVectorAodbConformanceSpec(ChromaTestFactory fixture)
 }
 
 [HostScoped]
-public sealed class ChromaReadOnlyDoc : Koan.Data.Core.Model.Entity<ChromaReadOnlyDoc>;
+public sealed class ChromaReadOnlyDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class ChromaExternalDoc : Koan.Data.Core.Model.Entity<ChromaExternalDoc>;
+public sealed class ChromaExternalDoc : Koan.Data.Core.Model.Entity;
 
-public sealed class ChromaWrongShapeDoc : Koan.Data.Core.Model.Entity<ChromaWrongShapeDoc>;
+public sealed class ChromaWrongShapeDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class ChromaEuclideanDoc : Koan.Data.Core.Model.Entity<ChromaEuclideanDoc>;
+public sealed class ChromaEuclideanDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class ChromaDotProductDoc : Koan.Data.Core.Model.Entity<ChromaDotProductDoc>;
+public sealed class ChromaDotProductDoc : Koan.Data.Core.Model.Entity;

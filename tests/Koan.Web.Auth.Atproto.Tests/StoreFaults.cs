@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Koan.Web.Auth.Connector.Atproto.Storage;
 
 namespace Koan.Web.Auth.Atproto.Tests;

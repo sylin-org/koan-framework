@@ -7,7 +7,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace GardenCoop.Models;
 
-public sealed class Reading : Entity<Reading>
+public sealed class Reading : Entity
 {
     public string? SensorSerial { get; set; }
 

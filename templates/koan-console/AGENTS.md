@@ -14,7 +14,7 @@ var open = await Todo.Query(t => !t.Done);
 ```
 
 ```csharp
-public sealed class Todo : Entity<Todo>;
+public sealed class Todo : Entity;
 ```
 
 ## Two rules that shorten most tasks

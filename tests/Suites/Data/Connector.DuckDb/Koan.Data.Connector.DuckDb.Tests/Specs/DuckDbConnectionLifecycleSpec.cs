@@ -13,7 +13,7 @@ namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 public sealed class DuckDBConnectionLifecycleSpec(DuckDbFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<DuckDbFixture>(fixture, output)
 {
-    public sealed class LifecycleRecord : Entity<LifecycleRecord>
+    public sealed class LifecycleRecord : Entity
     {
         public string Value { get; set; } = "";
     }

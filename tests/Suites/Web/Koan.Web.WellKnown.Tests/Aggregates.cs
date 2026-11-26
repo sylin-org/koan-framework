@@ -4,7 +4,7 @@ using Koan.Data.Core.Model;
 namespace Koan.Web.WellKnown.Tests;
 
 /// <summary>A normal aggregate that resolves to the in-memory adapter and self-reports capabilities fine.</summary>
-public sealed class HealthyAggregate : Entity<HealthyAggregate>
+public sealed class HealthyAggregate : Entity
 {
     public string Name { get; set; } = "";
 }
@@ -16,7 +16,7 @@ public sealed class HealthyAggregate : Entity<HealthyAggregate>
 /// the exact per-aggregate self-report fault the F2-web degradable catch must absorb without failing the endpoint.
 /// </summary>
 [DataAdapter("does-not-exist")]
-public sealed class FaultyAggregate : Entity<FaultyAggregate>
+public sealed class FaultyAggregate : Entity
 {
     public string Name { get; set; } = "";
 }

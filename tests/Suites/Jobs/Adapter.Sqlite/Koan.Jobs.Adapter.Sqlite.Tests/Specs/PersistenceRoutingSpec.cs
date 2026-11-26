@@ -10,7 +10,7 @@ namespace Koan.Jobs.Adapter.Sqlite.Tests.Specs;
 
 /// <summary>An ephemeral job type — its ledger state stays in the volatile in-memory ledger even with a durable adapter.</summary>
 [JobPersistence(JobPersistenceMode.InMemory)]
-public sealed class EphemeralJob : Entity<EphemeralJob>, IKoanJob<EphemeralJob>
+public sealed class EphemeralJob : Entity, IKoanJob<EphemeralJob>
 {
     public string Note { get; set; } = "";
     public static readonly ConcurrentBag<string> Ran = new();
@@ -20,7 +20,7 @@ public sealed class EphemeralJob : Entity<EphemeralJob>, IKoanJob<EphemeralJob>
 
 /// <summary>A durable job type — its ledger state is forced into the data-backed ledger.</summary>
 [JobPersistence(JobPersistenceMode.DataStore)]
-public sealed class DurableJob : Entity<DurableJob>, IKoanJob<DurableJob>
+public sealed class DurableJob : Entity, IKoanJob<DurableJob>
 {
     public string Note { get; set; } = "";
     public static readonly ConcurrentBag<string> Ran = new();

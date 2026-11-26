@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Sorting;
 
@@ -18,7 +19,7 @@ namespace Koan.Web.Authorization;
 /// time-box, <c>Query(...)</c> to observe. A grant Koan's authorization server issues is one approval of one client,
 /// and <see cref="Approvals"/> reads a person's live ones.
 /// </summary>
-public sealed class AgentGrant : Entity<AgentGrant>
+public sealed class AgentGrant : Entity
 {
     private const string SubjectExpiryIndex = "ix_agent_grants_subject_expiry";
     private const int ApprovalRemovalPageSize = 100;
@@ -70,7 +71,7 @@ public sealed class AgentGrant : Entity<AgentGrant>
         var newestFirst = new QueryDefinition()
             .WithSort<AgentGrant>(sort => sort.OrderByDescending(g => g.IssuedAt))
             .WithPagination(1, take);
-        return Query(g => g.Subject == subject && g.ExpiresAt > now && g.ClientId != null, newestFirst, ct);
+        return AgentGrant.Query(g => g.Subject == subject && g.ExpiresAt > now && g.ClientId != null, newestFirst, ct);
     }
 
     /// <summary>
@@ -86,7 +87,7 @@ public sealed class AgentGrant : Entity<AgentGrant>
         var removed = 0;
         while (true)
         {
-            var rows = await Query(g => g.Subject == subject && g.ClientId != null, page, ct);
+            var rows = await AgentGrant.Query(g => g.Subject == subject && g.ClientId != null, page, ct);
             var progress = 0;
             foreach (var row in rows)
                 if (await row.Remove(ct)) progress++;

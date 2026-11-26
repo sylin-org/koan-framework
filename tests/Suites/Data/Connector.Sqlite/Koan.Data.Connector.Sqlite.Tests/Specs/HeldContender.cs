@@ -8,13 +8,13 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 [Storage(Name = "KOAN_HOLD_COUNTER")]
-public sealed class HeldCounter : Entity<HeldCounter>
+public sealed class HeldCounter : Entity
 {
     public long Value { get; set; }
 }
 
 [Storage(Name = "KOAN_HOLD_NOTE")]
-public sealed class HeldNote : Entity<HeldNote>
+public sealed class HeldNote : Entity
 {
     public string Text { get; set; } = "";
 }

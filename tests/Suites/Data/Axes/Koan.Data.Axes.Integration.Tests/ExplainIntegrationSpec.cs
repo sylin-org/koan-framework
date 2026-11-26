@@ -19,9 +19,9 @@ public sealed class ExplainIntegrationSpec(SqliteFixture fixture, ITestOutputHel
     : KoanDataSpec<SqliteFixture>(fixture, output)
 {
     [Archived]
-    public sealed class ExplainDoc : Entity<ExplainDoc> { public string Title { get; set; } = ""; }
+    public sealed class ExplainDoc : Entity { public string Title { get; set; } = ""; }
 
-    public sealed class ExplainPlain : Entity<ExplainPlain> { public string Title { get; set; } = ""; }
+    public sealed class ExplainPlain : Entity { public string Title { get; set; } = ""; }
 
     [Fact(DisplayName = ".Explain renders the full RSoP on an isolating adapter — scoped, satisfied, pushable, not a leak")]
     public async Task Explain_renders_the_full_rsop()

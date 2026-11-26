@@ -69,7 +69,7 @@ public sealed class PostgresMappedIndexSpec(PostgresFixture fixture, ITestOutput
     }
 
     [Storage(Name = "KOAN_MAPPED_INDEX_PROBE")]
-    private sealed class IndexedProbe : Entity<IndexedProbe>
+    private sealed class IndexedProbe : Entity
     {
         [Index(Name = "ix_postgres_probe_status_due", Order = 0)]
         public int Status { get; set; }

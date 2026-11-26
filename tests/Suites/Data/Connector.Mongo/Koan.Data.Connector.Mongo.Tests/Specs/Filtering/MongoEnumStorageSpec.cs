@@ -32,7 +32,7 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
         (await collection.Find(new BsonDocument("_id", saved.Id)).SingleAsync()).Equals(raw).Should().BeTrue();
     }
 
-    private sealed class NativeDocument : Entity<NativeDocument>
+    private sealed class NativeDocument : Entity
     {
         public int Quantity { get; set; }
         public long Total { get; set; }
@@ -79,7 +79,7 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
         (await collection.Find(new BsonDocument("_id", saved.Id)).SingleAsync()).Equals(raw).Should().BeTrue();
     }
 
-    private sealed class SpecialDocument : Entity<SpecialDocument>
+    private sealed class SpecialDocument : Entity
     {
         public Uri Cover { get; set; } = new("https://example.test");
         public List<Uri> Gallery { get; set; } = [];
@@ -141,7 +141,7 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
 
     private enum State { Draft, Published, Suppressed }
     private sealed class Detail { public State Status { get; set; } }
-    private sealed class Document : Entity<Document>
+    private sealed class Document : Entity
     {
         public State Status { get; set; }
         public State? Optional { get; set; }

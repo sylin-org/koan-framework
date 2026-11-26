@@ -39,7 +39,7 @@ public sealed class MongoCapabilitiesSpec(MongoFixture fixture, ITestOutputHelpe
         count.Should().Be(1);
     }
 
-    private sealed class CapabilityProbe : Entity<CapabilityProbe>
+    private sealed class CapabilityProbe : Entity
     {
         public string Name { get; set; } = "";
     }

@@ -13,7 +13,7 @@ public static class RelationshipsAccessConsumer
         IEnumerable<CustomKeyEntity> entities)
         => entities.Relatives();
 
-    public sealed class CustomKeyEntity : Entity<CustomKeyEntity, int>
+    public sealed class CustomKeyEntity : Entity<int>
     {
     }
 }

@@ -20,7 +20,7 @@ public sealed class TenantUniqueIndexSpec
     private static IReadOnlyDictionary<string, string?> Posture(string posture)
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = posture };
 
-    public sealed class Member : Entity<Member>
+    public sealed class Member : Entity
     {
         [Index(Unique = true)]
         public string Email { get; set; } = "";

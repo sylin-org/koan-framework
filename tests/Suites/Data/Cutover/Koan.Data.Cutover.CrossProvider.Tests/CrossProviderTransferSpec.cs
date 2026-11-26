@@ -28,7 +28,7 @@ public sealed class CrossProviderTransferSpec(CrossDatabaseFixture databases)
     private const string PostgresSchema = "koan_transfer_spec";
     private const string MongoDatabase = "koan_transfer";
 
-    public sealed class FidelityRecord : Entity<FidelityRecord>
+    public sealed class FidelityRecord : Entity
     {
         public string Value { get; set; } = string.Empty;
         public DateTimeOffset ObservedAt { get; set; }

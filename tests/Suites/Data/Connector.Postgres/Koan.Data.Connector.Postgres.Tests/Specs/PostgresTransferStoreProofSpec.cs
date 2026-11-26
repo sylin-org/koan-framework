@@ -59,7 +59,7 @@ public sealed class PostgresTransferStoreProofSpec(PostgresFixture fixture, ITes
         ? connection.Replace("127.0.0.1", "127.1", StringComparison.Ordinal)
         : connection.Replace("localhost", "127.0.0.1", StringComparison.OrdinalIgnoreCase);
 
-    public sealed class PgProofParcel : Entity<PgProofParcel>
+    public sealed class PgProofParcel : Entity
     {
         public string Label { get; set; } = "";
     }

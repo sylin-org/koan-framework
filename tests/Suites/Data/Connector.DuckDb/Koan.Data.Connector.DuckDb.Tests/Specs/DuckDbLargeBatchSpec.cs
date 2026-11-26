@@ -27,7 +27,7 @@ public sealed class DuckDbLargeBatchSpec(DuckDbFixture fixture, ITestOutputHelpe
         (await BatchedRow.Get("row-00000")).Should().BeNull();
     }
 
-    public sealed class BatchedRow : Entity<BatchedRow>
+    public sealed class BatchedRow : Entity
     {
         public int Ordinal { get; set; }
     }

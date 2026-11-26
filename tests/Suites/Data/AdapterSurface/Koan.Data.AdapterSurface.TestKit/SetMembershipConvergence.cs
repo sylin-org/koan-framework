@@ -7,7 +7,7 @@ using Koan.Data.Core.Model;
 namespace Koan.Data.AdapterSurface.TestKit;
 
 /// <summary>A row carrying one property of each scalar type a set filter is written over, held in the JSON document.</summary>
-public sealed class SetMemberDoc : Entity<SetMemberDoc, Guid>
+public sealed class SetMemberDoc : Entity<Guid>
 {
     public Guid Ref { get; set; }
     public DateTime At { get; set; }
@@ -21,7 +21,7 @@ public sealed class SetMemberDoc : Entity<SetMemberDoc, Guid>
 }
 
 /// <summary>The same row with every property mapped to its own typed column (<see cref="SetMembershipConvergence.Declare"/>).</summary>
-public sealed class SetMemberColumns : Entity<SetMemberColumns, Guid>
+public sealed class SetMemberColumns : Entity<Guid>
 {
     public Guid Ref { get; set; }
     public DateTime At { get; set; }
@@ -34,7 +34,7 @@ public sealed class SetMemberColumns : Entity<SetMemberColumns, Guid>
 }
 
 /// <summary>The scalar types beyond the common ones a set filter is written over, held in the JSON document.</summary>
-public sealed class SetMemberMore : Entity<SetMemberMore, Guid>
+public sealed class SetMemberMore : Entity<Guid>
 {
     public int Count32 { get; set; }
     public short Small { get; set; }
@@ -47,7 +47,7 @@ public sealed class SetMemberMore : Entity<SetMemberMore, Guid>
 }
 
 /// <summary>The same row with every property mapped to its own typed column.</summary>
-public sealed class SetMemberMoreColumns : Entity<SetMemberMoreColumns, Guid>
+public sealed class SetMemberMoreColumns : Entity<Guid>
 {
     public int Count32 { get; set; }
     public short Small { get; set; }
@@ -60,7 +60,7 @@ public enum SetMemberTier { Free, Pro, Enterprise }
 
 /// <summary>A TimeSpan, a DateOnly and a TimeOnly mapped to typed columns, apart because SQL Server neither writes a
 /// TimeSpan column (its DDL makes it bigint while its write binds time) nor hydrates a date or time column read back.</summary>
-public sealed class SetMemberClocks : Entity<SetMemberClocks, Guid>
+public sealed class SetMemberClocks : Entity<Guid>
 {
     public TimeSpan Span { get; set; }
     public DateOnly Day { get; set; }
@@ -69,7 +69,7 @@ public sealed class SetMemberClocks : Entity<SetMemberClocks, Guid>
 
 /// <summary>An offset mapped to its own typed column, apart from <see cref="SetMemberColumns"/> because PostgreSQL's
 /// timestamptz column does not hold one (<see cref="SetMembershipConvergence.Declare"/>).</summary>
-public sealed class SetMemberOffsets : Entity<SetMemberOffsets, Guid>
+public sealed class SetMemberOffsets : Entity<Guid>
 {
     public DateTimeOffset Seen { get; set; }
 }
@@ -257,7 +257,7 @@ public static class SetMembershipConvergence
                                   string.Join("\n", failures));
     }
 
-    private static async Task Seed<T>(Func<int, T> row) where T : Entity<T, Guid>
+    private static async Task Seed<T>(Func<int, T> row) where T : Entity<Guid>
     {
         await Data<T, Guid>.DeleteAll();
         await Data<T, Guid>.UpsertMany(Enumerable.Range(0, Ids.Length).Select(row).ToList());
@@ -277,7 +277,7 @@ public static class SetMembershipConvergence
         Expression<Func<T, decimal>> amount,
         Expression<Func<T, long>> tally,
         Expression<Func<T, string>> name)
-        where T : Entity<T, Guid>
+        where T : Entity<Guid>
     {
         var all = (await Data<T, Guid>.All()).Select(static row => row.Id).ToHashSet();
         var context = new Context<T>(services, shape, failures, all);
@@ -317,7 +317,7 @@ public static class SetMembershipConvergence
         Expression<Func<T, TimeOnly>>? clock,
         Expression<Func<T, SetMemberTier>> tier,
         Expression<Func<T, char>> letter)
-        where T : Entity<T, Guid>
+        where T : Entity<Guid>
     {
         var all = (await Data<T, Guid>.All()).Select(static row => row.Id).ToHashSet();
         var context = new Context<T>(services, shape, failures, all);
@@ -338,7 +338,7 @@ public static class SetMembershipConvergence
     }
 
     private sealed class Context<T>(IServiceProvider services, string shape, List<string> failures, HashSet<Guid> all)
-        where T : Entity<T, Guid>
+        where T : Entity<Guid>
     {
         private static readonly int[] DefaultSizes = [1, 2, Medium, Large];
 

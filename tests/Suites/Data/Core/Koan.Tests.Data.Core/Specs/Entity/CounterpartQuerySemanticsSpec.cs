@@ -3,7 +3,7 @@ using Koan.Data.Core.Querying;
 using Koan.Tests.Data.Core.Support;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 public sealed class CounterpartQuerySemanticsSpec
 {

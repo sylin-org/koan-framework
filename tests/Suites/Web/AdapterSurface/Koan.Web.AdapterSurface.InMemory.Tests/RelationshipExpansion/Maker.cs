@@ -9,7 +9,7 @@ namespace Koan.Web.AdapterSurface.InMemory.Tests.RelationshipExpansion;
 /// parent that must be omitted from an expanded graph (T-parent).
 /// </summary>
 [StorageName("an_makers")]
-public sealed class Maker : Entity<Maker>
+public sealed class Maker : Entity
 {
     public string Name { get; set; } = "";
 

@@ -104,7 +104,7 @@ public sealed class SqlServerCrudAndQueryTests(SqlServerFixture fixture, ITestOu
 		finalCount.IsEstimate.Should().BeFalse();
 	}
 
-	public class Person : Entity<Person>
+	public class Person : Entity
 	{
 		public string Name { get; set; } = "";
 		public int Age { get; set; }

@@ -68,7 +68,7 @@ public sealed class CockroachCrudSpec(CockroachFixture fixture, ITestOutputHelpe
             .Which.Name.Should().Be("Grace");
     }
 
-    private sealed class Person : Entity<Person>
+    private sealed class Person : Entity
     {
         public string Name { get; set; } = "";
         public int Age { get; set; }

@@ -27,7 +27,7 @@ public sealed class PostgresPartitionPlanBoundSpec(PostgresFixture fixture, ITes
             (await PlannedLedger.All()).Should().ContainSingle(ledger => ledger.Id == $"row-{Partitions - 1}");
     }
 
-    public sealed class PlannedLedger : Entity<PlannedLedger>
+    public sealed class PlannedLedger : Entity
     {
         public string Label { get; set; } = "";
     }

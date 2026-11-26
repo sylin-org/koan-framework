@@ -49,7 +49,7 @@ public sealed class AuthServerModule : KoanModule
         services.TryAddSingleton<IIssuerIdentifier>(sp => sp.GetRequiredService<AuthServerIssuer>());
         services.AddHostedService<Protocol.OAuthArtifactCleanupService>();
         // SEC-0005 — removing a live grant this server issued, by any path, first forgets the person's remembered consent.
-        Entity<AgentGrant>.Lifecycle.BeforeRemove(OAuthGrants.ForgetConsent);
+        AgentGrant.Lifecycle.BeforeRemove(OAuthGrants.ForgetConsent);
 
         // SEC-0006 D1 / SEC-0022 — the key lifecycle. The persisted, encrypted-at-rest, rotating ES256 store is the
         // active tier outside Development (so tokens survive restart and the JWKS is stable), and in Development too

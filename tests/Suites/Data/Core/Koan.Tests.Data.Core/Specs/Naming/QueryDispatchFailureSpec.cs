@@ -22,7 +22,7 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 [CollectionDefinition(nameof(QueryDispatchFailureSpec), DisableParallelization = true)]
 public class QueryDispatchFailureSpec
 {
-    public class Widget : Koan.Data.Core.Model.Entity<Widget>
+    public class Widget : Koan.Data.Core.Model.Entity
     {
         public string Name { get; set; } = "";
     }

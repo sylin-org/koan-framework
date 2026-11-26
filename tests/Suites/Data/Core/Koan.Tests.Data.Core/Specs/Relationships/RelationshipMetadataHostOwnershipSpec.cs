@@ -44,7 +44,7 @@ public sealed class RelationshipMetadataHostOwnershipSpec
                 _ => new OwnedRelationshipMetadata(owner)));
         });
 
-    private sealed class RelationshipOwnershipEntity : Entity<RelationshipOwnershipEntity>;
+    private sealed class RelationshipOwnershipEntity : Entity;
 
     private sealed class OwnedRelationshipMetadata(string owner) : RelationshipMetadataService, IDisposable
     {

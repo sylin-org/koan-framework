@@ -180,11 +180,11 @@ public sealed class DataAdapterParticipationSpec
     }
 
     [DataAdapter(CanonicalAdapterFactory.Alias)]
-    private sealed class AliasEntity : Entity<AliasEntity>;
+    private sealed class AliasEntity : Entity;
 
-    private sealed class ArchiveEntity : Entity<ArchiveEntity>;
+    private sealed class ArchiveEntity : Entity;
 
-    private sealed class CaseCollidingEntity : Entity<CaseCollidingEntity>
+    private sealed class CaseCollidingEntity : Entity
     {
         public string? id { get; set; }
     }

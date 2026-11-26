@@ -94,7 +94,7 @@ public sealed class CanonStageSpec
             CanonStageStatus.Pending, CanonStageStatus.Processing, CanonStageStatus.Completed);
     }
 
-    private sealed class TestCanonModel : CanonEntity<TestCanonModel>
+    private sealed class TestCanonModel : CanonEntity
     {
     }
 }

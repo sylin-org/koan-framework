@@ -91,7 +91,7 @@ public sealed class JsonCanonicalFileSpec
         }
     }
 
-    private sealed class AliasProbe : Entity<AliasProbe>
+    private sealed class AliasProbe : Entity
     {
         public string Value { get; set; } = "";
     }

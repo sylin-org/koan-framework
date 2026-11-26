@@ -3,7 +3,7 @@ using Koan.Data.Core;
 using Koan.Core;
 using Koan.Testing.Integration;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 /// <summary>
 /// NK-015: a variant view shares its root's identity space, so a delete through it must prove membership first. Reads
@@ -35,7 +35,7 @@ public sealed class EntityVariantMembershipSpec
     }
 }
 
-public sealed class VariantMembershipManga : GeneratedFamilyMedia<VariantMembershipManga>
+public sealed class VariantMembershipManga : GeneratedFamilyMedia
 {
     public int? Volumes { get; set; }
 }

@@ -15,12 +15,12 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 /// </summary>
 public sealed class GenericEntityRelationalRoundTripSpec
 {
-    public sealed class NamingTodo : Entity<NamingTodo> { }
-    public sealed class NamingOrder : Entity<NamingOrder> { }
+    public sealed class NamingTodo : Entity { }
+    public sealed class NamingOrder : Entity { }
 
     // Same structural shape as EmbeddingState<TEntity>; pinned to the relational adapter under test.
     [DataAdapter("sqlite")]
-    public sealed class Tracker<T> : Entity<Tracker<T>> where T : class { public string? Note { get; set; } }
+    public sealed class Tracker<T> : Entity where T : class { public string? Note { get; set; } }
 
     [Fact]
     public async Task Generic_entity_creates_and_round_trips_on_sqlite_without_collision()

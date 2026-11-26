@@ -15,7 +15,7 @@ using Microsoft.Extensions.Hosting;
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 [Storage(Name = "KOAN_COMMAND_SLIP")]
-public sealed class CommandSlip : Entity<CommandSlip>
+public sealed class CommandSlip : Entity
 {
     public static readonly Reason NeedsBody = Reason.Invalid("A slip needs a body.");
 
@@ -34,7 +34,7 @@ public sealed class CommandSlip : Entity<CommandSlip>
 }
 
 [Storage(Name = "KOAN_COMMAND_STUB")]
-public sealed class CommandStub : Entity<CommandStub>
+public sealed class CommandStub : Entity
 {
     public string Note { get; set; } = "";
 }
@@ -143,7 +143,7 @@ public sealed record SaveAStub : ICommand<bool>
 }
 
 [Storage(Name = "KOAN_COMMAND_TICKET")]
-public sealed class CommandTicket : Entity<CommandTicket>
+public sealed class CommandTicket : Entity
 {
     public static readonly Sequence Serials = Sequence.Of<CommandTicket>(ticket => ticket.Serial);
 

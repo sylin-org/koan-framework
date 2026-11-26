@@ -227,8 +227,8 @@ public sealed class CanonModelRules
         var types = new HashSet<Type>();
         for (var t = (Type?)modelType; t is not null && t != typeof(object); t = t.BaseType)
         {
+            if (t == typeof(CanonEntity) || t == typeof(Data.Core.Model.Entity) || t == typeof(Data.Core.Model.EntityBase)) break;
             types.Add(t);
-            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(CanonEntity<>)) break;
         }
         return types;
     }

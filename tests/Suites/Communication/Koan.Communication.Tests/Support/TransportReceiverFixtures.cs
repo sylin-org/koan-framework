@@ -5,7 +5,7 @@ namespace Koan.Communication.Tests.Support;
 
 public static class TransportReceiverFixtures
 {
-    public sealed class CopyOrder : Entity<CopyOrder>, IAmbientExempt
+    public sealed class CopyOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -29,7 +29,7 @@ public static class TransportReceiverFixtures
         }
     }
 
-    public sealed class BlockingOrder : Entity<BlockingOrder>, IAmbientExempt
+    public sealed class BlockingOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -44,7 +44,7 @@ public static class TransportReceiverFixtures
         }
     }
 
-    public sealed class SequenceOrder : Entity<SequenceOrder>, IAmbientExempt
+    public sealed class SequenceOrder : Entity, IAmbientExempt
     {
         public int Value { get; set; }
     }
@@ -58,7 +58,7 @@ public static class TransportReceiverFixtures
         }
     }
 
-    public sealed class FilterOrder : Entity<FilterOrder>, IAmbientExempt
+    public sealed class FilterOrder : Entity, IAmbientExempt
     {
         public bool Accepted { get; set; }
     }
@@ -74,7 +74,7 @@ public static class TransportReceiverFixtures
         }
     }
 
-    public sealed class TenantOrder : Entity<TenantOrder>;
+    public sealed class TenantOrder : Entity;
 
     public sealed class TenantReceiver(TransportTestState state) : IReceiveEntity<TenantOrder>
     {
@@ -85,7 +85,7 @@ public static class TransportReceiverFixtures
         }
     }
 
-    public sealed class PartitionOrder : Entity<PartitionOrder>, IAmbientExempt;
+    public sealed class PartitionOrder : Entity, IAmbientExempt;
 
     public sealed class PartitionReceiver(TransportTestState state) : IReceiveEntity<PartitionOrder>
     {
@@ -96,7 +96,7 @@ public static class TransportReceiverFixtures
         }
     }
 
-    public sealed class FailureOrder : Entity<FailureOrder>, IAmbientExempt;
+    public sealed class FailureOrder : Entity, IAmbientExempt;
 
     public sealed class FailureReceiver : IReceiveEntity<FailureOrder>
     {
@@ -104,7 +104,7 @@ public static class TransportReceiverFixtures
             => throw new InvalidOperationException("expected receiver failure");
     }
 
-    public sealed class CancellationOrder : Entity<CancellationOrder>, IAmbientExempt
+    public sealed class CancellationOrder : Entity, IAmbientExempt
     {
         public int Value { get; set; }
     }
@@ -121,7 +121,7 @@ public static class TransportReceiverFixtures
         }
     }
 
-    public sealed class DrainOrder : Entity<DrainOrder>, IAmbientExempt;
+    public sealed class DrainOrder : Entity, IAmbientExempt;
 
     public sealed class DrainReceiver(TransportTestState state) : IReceiveEntity<DrainOrder>
     {
@@ -133,7 +133,7 @@ public static class TransportReceiverFixtures
         }
     }
 
-    public sealed class IsolationOrder : Entity<IsolationOrder>, IAmbientExempt;
+    public sealed class IsolationOrder : Entity, IAmbientExempt;
 
     public sealed class IsolationReceiver(TransportTestState state) : IReceiveEntity<IsolationOrder>
     {
@@ -144,5 +144,5 @@ public static class TransportReceiverFixtures
         }
     }
 
-    public sealed class NoReceiverOrder : Entity<NoReceiverOrder>, IAmbientExempt;
+    public sealed class NoReceiverOrder : Entity, IAmbientExempt;
 }

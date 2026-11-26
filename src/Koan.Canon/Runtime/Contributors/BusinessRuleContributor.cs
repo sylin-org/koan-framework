@@ -9,7 +9,7 @@ namespace Koan.Canon.Internal;
 /// this phase. No rules registered → no-op.
 /// </summary>
 internal sealed class BusinessRuleContributor<TModel> : ICanonPipelineContributor<TModel>
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     public CanonPipelinePhase Phase => CanonPipelinePhase.Distribution;
 
@@ -17,7 +17,7 @@ internal sealed class BusinessRuleContributor<TModel> : ICanonPipelineContributo
 
     public async ValueTask<CanonizationEvent?> Execute(CanonPipelineContext<TModel> context, CancellationToken cancellationToken)
     {
-        foreach (var rule in CanonEntity<TModel>.Canon.RuleSnapshot())
+        foreach (var rule in CanonGatewayHolder<TModel>.Instance.RuleSnapshot())
         {
             var justification = await rule(context.Entity).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(justification))

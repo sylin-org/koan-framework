@@ -80,7 +80,7 @@ public sealed class DuckDBConnectionStringRedactionSpec
             "the connection string must be de-identified via Redaction.DeIdentify before logging");
     }
 
-    private sealed class RedactionProbe : Entity<RedactionProbe>
+    private sealed class RedactionProbe : Entity
     {
     }
 

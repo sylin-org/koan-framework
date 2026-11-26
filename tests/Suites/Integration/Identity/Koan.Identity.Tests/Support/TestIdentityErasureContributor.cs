@@ -45,7 +45,7 @@ public sealed class TestIdentityErasureContributor : IIdentityErasureContributor
     }
 }
 
-public sealed class TestIdentityErasureRow : Entity<TestIdentityErasureRow>, IAmbientExempt
+public sealed class TestIdentityErasureRow : Entity, IAmbientExempt
 {
     public string IdentityId { get; set; } = "";
     public string PersonalValue { get; set; } = "";

@@ -18,7 +18,7 @@ public class ProjectionResolverSpec
 {
     public enum Color { Red, Green }
 
-    public class Sample : Entity<Sample>
+    public class Sample : Entity
     {
         public string Name { get; set; } = "";
         public int Quantity { get; set; }
@@ -81,7 +81,7 @@ public class ProjectionResolverSpec
     // only by the dead RelationalModelBuilder — become live alongside the EF-standard [Column]/[NotMapped],
     // and the dead divergent resolver is deleted. No shipped entity uses the property-level Koan attributes,
     // so this is byte-identical for existing entities and a latent-capability fix for the Koan attributes.
-    public class Converged : Entity<Converged>
+    public class Converged : Entity
     {
         public string Plain { get; set; } = "";
         [StorageName("sn_col")] public string ViaStorageName { get; set; } = "";

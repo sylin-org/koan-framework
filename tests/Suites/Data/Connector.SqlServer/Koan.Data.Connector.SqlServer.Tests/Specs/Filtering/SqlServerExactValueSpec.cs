@@ -4,14 +4,14 @@ using Koan.Data.AdapterSurface.TestKit;
 namespace Koan.Data.Connector.SqlServer.Tests.Specs.Filtering;
 
 /// <summary>A DateTime in its own typed column, where a bound value reaches the store as the parameter's type holds it.</summary>
-public sealed class ExactClockRow : Entity<ExactClockRow>
+public sealed class ExactClockRow : Entity
 {
     public DateTime At { get; set; }
     public string Note { get; set; } = "";
 }
 
 /// <summary>A row written from many writers at once.</summary>
-public sealed class ExactRaceRow : Entity<ExactRaceRow>
+public sealed class ExactRaceRow : Entity
 {
     public int Writer { get; set; }
 }

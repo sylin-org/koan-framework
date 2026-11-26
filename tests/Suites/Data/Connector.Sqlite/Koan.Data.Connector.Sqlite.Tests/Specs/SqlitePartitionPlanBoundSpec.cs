@@ -15,7 +15,7 @@ public sealed class SqlitePartitionPlanBoundSpec
 {
     private const int Partitions = 600;
 
-    public sealed class Ledger : Entity<Ledger>
+    public sealed class Ledger : Entity
     {
         public string Label { get; set; } = "";
     }

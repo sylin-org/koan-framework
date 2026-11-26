@@ -51,7 +51,7 @@ public sealed class CanonCompositionSpec
         persistence.Canonicals.Should().ContainSingle();
     }
 
-    private sealed class ContributorFreeCanon : CanonEntity<ContributorFreeCanon>
+    private sealed class ContributorFreeCanon : CanonEntity
     {
         [MatchKey]
         public string Email { get; set; } = "";
@@ -66,18 +66,18 @@ public sealed class CanonCompositionSpec
         public IReadOnlyCollection<object> Canonicals => _canonicals.Values;
 
         public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
             => Task.FromResult(_canonicals.TryGetValue(canonicalId, out var entity) ? (TModel?)entity : null);
 
         public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
         {
             _canonicals[entity.Id] = entity;
             return Task.FromResult(entity);
         }
 
         public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
             => Task.FromResult(stage);
 
         public Task<CanonIndex?> GetIndex(string entityType, string key, CancellationToken cancellationToken)

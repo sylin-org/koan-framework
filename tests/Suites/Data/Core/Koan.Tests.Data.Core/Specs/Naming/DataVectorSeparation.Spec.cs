@@ -21,7 +21,7 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 /// </summary>
 public class DataVectorSeparationSpec
 {
-    public class TestEntity : Entity<TestEntity>
+    public class TestEntity : Entity
     {
         public string Name { get; set; } = "";
     }

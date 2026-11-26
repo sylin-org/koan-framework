@@ -1,5 +1,6 @@
 using Koan.Data.Core.Model;
 using Koan.Jobs;
+using Koan.Storage.Model;
 using Microsoft.Extensions.DependencyInjection;
 using SnapVault.Services;
 
@@ -18,7 +19,7 @@ namespace SnapVault.Models;
 /// </summary>
 [JobAction(PhotoProcessingJob.Ingest, Timeout = "00:15:00", MaxAttempts = 3)]
 [JobAction(PhotoProcessingJob.Reanalyze, Timeout = "00:10:00", MaxAttempts = 3)]
-public sealed class PhotoProcessingJob : Entity<PhotoProcessingJob>, IKoanJob<PhotoProcessingJob>
+public sealed class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
 {
     public const string Ingest = nameof(Ingest);
     public const string Reanalyze = nameof(Reanalyze);
@@ -55,7 +56,7 @@ public sealed class PhotoProcessingJob : Entity<PhotoProcessingJob>, IKoanJob<Ph
                 }
 
                 // Delete staging only after success so retries can reread the original bytes.
-                try { await UploadStaging.Get(job.StagingKey).Delete(ct); }
+                try { await UploadStaging.Ref(job.StagingKey).Delete(ct); }
                 catch { /* best-effort cleanup */ }
                 break;
 

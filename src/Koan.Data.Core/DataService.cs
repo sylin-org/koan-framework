@@ -136,7 +136,7 @@ public sealed class DataService : IDataService
         // constrained sources require adapter-earned non-creating readiness.
         var guards = _sp.GetServices<Pipeline.IStorageGuard>().ToArray();
         var readContributors = _sp.GetServices<Pipeline.IReadFilterContributor>().ToArray();
-        var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity, TKey>>();
+        var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity>>();
         var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
         var facade = new RepositoryFacade<TEntity, TKey>(
@@ -193,7 +193,7 @@ public sealed class DataService : IDataService
         var repo = factory.Create<TEntity, TKey>(_sp, source);
         var guards = _sp.GetServices<Pipeline.IStorageGuard>().ToArray();
         var readContributors = _sp.GetServices<Pipeline.IReadFilterContributor>().ToArray();
-        var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity, TKey>>();
+        var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity>>();
         var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
         return new RepositoryFacade<TEntity, TKey>(

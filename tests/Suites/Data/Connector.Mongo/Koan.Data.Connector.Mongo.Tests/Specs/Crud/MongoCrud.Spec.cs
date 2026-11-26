@@ -50,7 +50,7 @@ public sealed class MongoCrudSpec(MongoFixture fixture, ITestOutputHelper output
         remaining.Should().HaveCount(2);
     }
 
-    private sealed class Person : Entity<Person>
+    private sealed class Person : Entity
     {
         public string Name { get; set; } = "";
         public int Age { get; set; }

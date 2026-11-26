@@ -41,7 +41,7 @@ await app.RunAsync();
 Now declare one new—or deliberately carved-out—piece of the domain:
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }

@@ -331,7 +331,7 @@ public abstract class JobBehaviorSuite
         (await QueuedOf<DedupeJob>(host)).Should().BeEmpty();
     }
 
-    private static async Task<IReadOnlyList<JobRecord>> QueuedOf<T>(JobsHarness host) where T : Koan.Data.Core.Model.Entity<T>, IKoanJob<T>
+    private static async Task<IReadOnlyList<JobRecord>> QueuedOf<T>(JobsHarness host) where T : Koan.Data.Core.Model.Entity, IKoanJob<T>
         => await host.Ledger.Query(new JobQuery(WorkType: typeof(T).FullName!, Status: JobStatus.Queued), default);
 
     [Fact]

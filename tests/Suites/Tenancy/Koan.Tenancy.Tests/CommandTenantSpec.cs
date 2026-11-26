@@ -18,7 +18,7 @@ namespace Koan.Tenancy.Tests;
 /// </summary>
 public sealed class CommandTenantSpec
 {
-    public sealed class TenantSlip : Entity<TenantSlip>
+    public sealed class TenantSlip : Entity
     {
         public static readonly Sequence Numbers = Sequence.Of<TenantSlip>(slip => slip.Number);
 

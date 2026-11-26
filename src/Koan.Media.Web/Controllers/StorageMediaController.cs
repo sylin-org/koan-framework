@@ -9,8 +9,8 @@ using Microsoft.Extensions.Options;
 namespace Koan.Media.Web.Controllers;
 
 /// <summary>
-/// CRTP-style base controller that streams stored bytes for a
-/// <see cref="Koan.Media.MediaEntity{TEntity}"/>-derived type with full
+/// Base controller that streams stored bytes for a
+/// <see cref="StorageEntity"/>-derived type with full
 /// HTTP semantics: HEAD, GET, Range, ETag / If-None-Match,
 /// If-Modified-Since, Content-Disposition, Cache-Control.
 ///
@@ -27,7 +27,7 @@ namespace Koan.Media.Web.Controllers;
 /// app registers each one explicitly.</para>
 ///
 /// <para><b>SECURITY — raw storage has no entity read context.</b> This controller streams bytes addressed by their storage
-/// <i>key</i> via <c>StorageEntity&lt;TEntity&gt;.OpenRead(key)</c>. That path applies STORAGE-layer isolation
+/// <i>key</i> via <c>TEntity.OpenRead(key)</c>. That path applies STORAGE-layer isolation
 /// (the tenant particle, STOR-0011) but not request-contributed entity predicates, which fold in only on an entity
 /// read (<c>Data&lt;T&gt;.Get</c>/<c>Query</c>). Do <b>not</b> subclass this for media whose authorization is expressed
 /// as an entity predicate: a caller with a key would bypass that predicate (an IDOR). For context-aware serving use the recipe pipeline
@@ -37,7 +37,7 @@ namespace Koan.Media.Web.Controllers;
 [ApiController]
 [Route("api/media")]
 public abstract class StorageMediaController<TEntity> : ControllerBase
-    where TEntity : class, IStorageObject
+    where TEntity : StorageEntity, new()
 {
     private readonly IOptions<StorageMediaOptions> _options;
 
@@ -51,7 +51,7 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
     [HttpGet("{**key}")]
     public virtual async Task<IActionResult> Get([FromRoute] string key, CancellationToken ct)
     {
-        var stat = await StorageEntity<TEntity>.Head(key, ct);
+        var stat = await StorageEntity.HeadCore<TEntity>(key, ct);
         if (stat is null) return NotFound();
 
         // Conditional GET — ETag / If-Modified-Since
@@ -113,7 +113,7 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
                 return StatusCode(StatusCodes.Status416RequestedRangeNotSatisfiable);
             }
 
-            var (stream, _) = await StorageEntity<TEntity>.OpenReadRange(key, from, to, ct);
+            var (stream, _) = await StorageEntity.OpenReadRangeCore<TEntity>(key, from, to, ct);
             var contentLength = (to.Value - from.Value) + 1;
             Response.StatusCode = StatusCodes.Status206PartialContent;
             Response.Headers[HttpHeaderNames.AcceptRanges] = "bytes";
@@ -130,7 +130,7 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
     [HttpHead("{**key}")]
     public virtual async Task<IActionResult> Head([FromRoute] string key, CancellationToken ct)
     {
-        var stat = await StorageEntity<TEntity>.Head(key, ct);
+        var stat = await StorageEntity.HeadCore<TEntity>(key, ct);
         if (stat is null) return NotFound();
         Response.Headers[HttpHeaderNames.AcceptRanges] = "bytes";
         SetEntityHeaders(stat, key);
@@ -142,7 +142,7 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
 
     private async Task<IActionResult> SendFull(string key, ObjectStat stat, CancellationToken ct)
     {
-        var full = await StorageEntity<TEntity>.OpenRead(key, ct);
+        var full = await StorageEntity.OpenReadCore<TEntity>(key, ct);
         SetEntityHeaders(stat, key);
         Response.Headers[HttpHeaderNames.AcceptRanges] = "bytes";
         ConfigureResponse(HttpContext.Response, stat);

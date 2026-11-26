@@ -477,11 +477,11 @@ public sealed class OpenSearchVectorAodbConformanceSpec(OpenSearchTestFactory fi
 }
 
 [HostScoped]
-public sealed class OpenSearchReadOnlyDoc : Koan.Data.Core.Model.Entity<OpenSearchReadOnlyDoc>;
+public sealed class OpenSearchReadOnlyDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class OpenSearchExternalDoc : Koan.Data.Core.Model.Entity<OpenSearchExternalDoc>;
-public sealed class OpenSearchWrongShapeDoc : Koan.Data.Core.Model.Entity<OpenSearchWrongShapeDoc>;
+public sealed class OpenSearchExternalDoc : Koan.Data.Core.Model.Entity;
+public sealed class OpenSearchWrongShapeDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class OpenSearchEuclideanDoc : Koan.Data.Core.Model.Entity<OpenSearchEuclideanDoc>;
+public sealed class OpenSearchEuclideanDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class OpenSearchDotProductDoc : Koan.Data.Core.Model.Entity<OpenSearchDotProductDoc>;
+public sealed class OpenSearchDotProductDoc : Koan.Data.Core.Model.Entity;

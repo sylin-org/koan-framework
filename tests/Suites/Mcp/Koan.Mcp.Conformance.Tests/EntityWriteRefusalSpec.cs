@@ -14,7 +14,7 @@ namespace Koan.Mcp.Conformance.Tests;
 /// <summary>WEB-0086: a note whose hook refuses what its title says.</summary>
 [McpEntity(Name = "pledge", Exposure = McpExposureMode.Full)]
 [StorageName("conformance_pledges")]
-public sealed class Pledge : Entity<Pledge>
+public sealed class Pledge : Entity
 {
     public string Title { get; set; } = "";
 }

@@ -54,5 +54,5 @@ public sealed class SqlServerSetCollationSpec(SqlServerFixture fixture)
         await command.ExecuteNonQueryAsync();
     }
 
-    public sealed class CaseSensitiveRow : Entity<CaseSensitiveRow, long> { public string Name { get; set; } = ""; }
+    public sealed class CaseSensitiveRow : Entity<long> { public string Name { get; set; } = ""; }
 }

@@ -15,7 +15,7 @@ using Xunit;
 namespace Koan.Tests.Data.AI.Specs;
 
 [Embedding(Template = "{Title}", Dimensions = 5)]
-public sealed class Note : Entity<Note>
+public sealed class Note : Entity
 {
     public string Title { get; set; } = "";
 }

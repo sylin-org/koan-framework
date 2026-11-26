@@ -23,13 +23,13 @@ await app.RunAsync();
 ```
 
 ```csharp
-public sealed class Todo : Entity<Todo>;
+public sealed class Todo : Entity;
 public sealed class TodosController : EntityController<Todo>;
 ```
 
 ## Architectural laws
 
-- `Entity<T>` is the first-class application language and IntelliSense discovery surface.
+- `Entity` is the first-class application language and IntelliSense discovery surface.
 - References make capabilities available; `AddKoan()` compiles generated semantic modules once.
 - Capability accessors (`.Job`, `.Ai`) follow one anatomy (ARCH-0135): C# 14 extension members
   delivering a stateless verb struct; verbs are short inside the facade, qualified in the flat
@@ -45,7 +45,7 @@ public sealed class TodosController : EntityController<Todo>;
 - Same syntax does not imply backend parity. Required guarantees negotiate or reject correctively.
 - Koan methods are async by nature: a method returning `Task`/`IAsyncEnumerable` keeps its plain
   name — the `Async` suffix is never used on Koan surfaces (`Save()`, `Query()`, `Recover()`;
-  match `Entity<T>`).
+  match `Entity`).
 - Cross-cutting capabilities contribute to each affected pillar only when the functional module is active.
 - Prefer standard .NET hosting, DI, options, health, assembly, MSBuild, and NuGet concepts before
   creating a Koan-specific part.
@@ -70,7 +70,7 @@ await todo.Remove();
 Jobs are Entities that own business work:
 
 ```csharp
-public sealed class Review : Entity<Review>, IKoanJob<Review>
+public sealed class Review : Entity, IKoanJob<Review>
 {
     public static Task Execute(Review review, JobContext context, CancellationToken ct) => ...;
 }

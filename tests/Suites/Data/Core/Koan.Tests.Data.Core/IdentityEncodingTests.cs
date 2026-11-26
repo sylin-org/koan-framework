@@ -10,16 +10,16 @@ namespace Koan.Tests.Data.Core;
 /// </summary>
 public class IdentityEncodingTests
 {
-    private sealed class GuidEntity : Entity<GuidEntity> { }                 // Entity<T> -> GUID identity
-    private sealed class SlugEntity : Entity<SlugEntity, string> { }         // explicit string -> no optimization
+    private sealed class GuidEntity : Entity { }                            // Entity -> GUID identity
+    private sealed class SlugEntity : Entity<string> { }                    // explicit string -> no optimization
 
-    private sealed class WithGuidRef : Entity<WithGuidRef>
+    private sealed class WithGuidRef : Entity
     {
         [Parent(typeof(GuidEntity))] public string? OwnerId { get; set; }
         public string Note { get; set; } = "";                              // a plain string that may *look* like a guid
     }
 
-    private sealed class WithSlugRef : Entity<WithSlugRef>
+    private sealed class WithSlugRef : Entity
     {
         [Parent(typeof(SlugEntity))] public string? SlugOwnerId { get; set; }
     }
@@ -45,7 +45,7 @@ public class IdentityEncodingTests
     public void Reference_to_string_keyed_entity_is_not_encoded()
     {
         var members = IdentityEncoding.GuidEncodedMembers(typeof(WithSlugRef));
-        members.Should().Contain("Id");                // WithSlugRef is Entity<T> -> GUID id
+        members.Should().Contain("Id");                // WithSlugRef is Entity -> GUID id
         members.Should().NotContain("SlugOwnerId");    // parent is string-keyed -> ref stays a string
     }
 }

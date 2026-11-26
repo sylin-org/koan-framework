@@ -16,13 +16,13 @@ namespace Koan.Tests.Data.Core.Specs.Lexical;
 /// </summary>
 public sealed class LexicalDeclarationSpec
 {
-    public sealed class Article : Koan.Data.Core.Model.Entity<Article>
+    public sealed class Article : Koan.Data.Core.Model.Entity
     {
         [Lexical] public string Title { get; set; } = "";
     }
 
     [DataAdapter("sqlite")]
-    public sealed class Memo : Koan.Data.Core.Model.Entity<Memo>
+    public sealed class Memo : Koan.Data.Core.Model.Entity
     {
         [Lexical] public string Title { get; set; } = "";
         [Lexical] public string Body { get; set; } = "";

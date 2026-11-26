@@ -262,23 +262,19 @@ public sealed class DataAiModule : KoanModule
     [RequiresDynamicCode("Embedding hooks create closed generic delegates at runtime.")]
     private static void RegisterEmbeddingHooks([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] Type entityType)
     {
-        // Find the Entity<T> or Entity<T, TKey> base class
-        var entityBaseType = FindEntityBaseType(entityType);
-        if (entityBaseType == null)
+        if (!Koan.Data.Core.Model.EntityShape.TryFor(entityType, out var shape))
         {
             throw new InvalidOperationException(
-                $"Type {entityType.Name} has [Embedding] attribute but does not inherit from Entity<T> or Entity<T, TKey>. " +
+                $"Type {entityType.Name} has [Embedding] attribute but is not a Koan Entity. " +
                 $"Only entity types can use automatic embedding generation.");
         }
 
         // Check if entity uses string keys (VectorData<T> requires IEntity<string>)
-        var genericArgs = entityBaseType.GetGenericArguments();
-        var keyType = genericArgs.Length == 2 ? genericArgs[1] : typeof(string);
-        if (keyType != typeof(string))
+        if (shape.KeyType != typeof(string))
         {
             throw new InvalidOperationException(
-                $"Type {entityType.Name} has [Embedding] attribute but uses {keyType.Name} keys. " +
-                $"Automatic embedding generation currently only supports string keys (Entity<T> or Entity<T, string>). " +
+                $"Type {entityType.Name} has [Embedding] attribute but uses {shape.KeyType.Name} keys. " +
+                $"Automatic embedding generation currently only supports string keys (Entity or Entity<string>). " +
                 $"Remove [Embedding] attribute or change to string-based keys.");
         }
 
@@ -293,19 +289,16 @@ public sealed class DataAiModule : KoanModule
     [RequiresDynamicCode("Media analysis hooks create closed generic delegates at runtime.")]
     private static void RegisterMediaAnalysisHooks([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] Type entityType)
     {
-        var entityBaseType = FindEntityBaseType(entityType);
-        if (entityBaseType == null)
+        if (!Koan.Data.Core.Model.EntityShape.TryFor(entityType, out var shape))
         {
             throw new InvalidOperationException(
-                $"Type {entityType.Name} has [MediaAnalysis] attribute but does not inherit from Entity<T> or Entity<T, TKey>.");
+                $"Type {entityType.Name} has [MediaAnalysis] attribute but is not a Koan Entity.");
         }
 
-        var genericArgs = entityBaseType.GetGenericArguments();
-        var keyType = genericArgs.Length == 2 ? genericArgs[1] : typeof(string);
-        if (keyType != typeof(string))
+        if (shape.KeyType != typeof(string))
         {
             throw new InvalidOperationException(
-                $"Type {entityType.Name} has [MediaAnalysis] attribute but uses {keyType.Name} keys. " +
+                $"Type {entityType.Name} has [MediaAnalysis] attribute but uses {shape.KeyType.Name} keys. " +
                 $"Media analysis currently only supports string keys.");
         }
 
@@ -321,11 +314,11 @@ public sealed class DataAiModule : KoanModule
 
     private static void RegisterEmbeddingHook<TEntity>()
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
-        => Koan.Data.Core.Model.Entity<TEntity, string>.Lifecycle.AfterUpsert(EmbeddingHookAsync<TEntity>);
+        => Koan.Data.Core.Model.EntityShape<TEntity>.Current.Lifecycle.AfterUpsert(EmbeddingHookAsync<TEntity>);
 
     private static void RegisterMediaAnalysisHook<TEntity>()
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
-        => Koan.Data.Core.Model.Entity<TEntity, string>.Lifecycle.AfterUpsert(MediaAnalysisHookAsync<TEntity>);
+        => Koan.Data.Core.Model.EntityShape<TEntity>.Current.Lifecycle.AfterUpsert(MediaAnalysisHookAsync<TEntity>);
 
     /// <summary>
     /// Entity lifecycle hook that triggers media analysis after upsert.
@@ -484,33 +477,6 @@ public sealed class DataAiModule : KoanModule
         };
 
         await job.Save(ct);
-    }
-
-    /// <summary>
-    /// Finds the Entity&lt;T&gt; or Entity&lt;T, TKey&gt; base type for the given type.
-    /// </summary>
-    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)]
-    private static Type? FindEntityBaseType([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] Type type)
-    {
-        var currentType = type;
-        while (currentType != null)
-        {
-            if (currentType.IsGenericType)
-            {
-                var genericDef = currentType.GetGenericTypeDefinition();
-                var name = genericDef.Name;
-
-                // Check for Entity<T> or Entity<T, TKey>
-                if (name == "Entity`1" || name == "Entity`2")
-                {
-                    return currentType;
-                }
-            }
-
-            currentType = currentType.BaseType;
-        }
-
-        return null;
     }
 
 }

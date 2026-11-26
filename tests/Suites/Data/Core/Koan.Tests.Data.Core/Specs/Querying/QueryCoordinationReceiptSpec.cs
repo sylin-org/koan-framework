@@ -88,7 +88,7 @@ public sealed class QueryCoordinationReceiptSpec
             .Which.Axis.Should().Be(QueryReceiptAxis.Sort);
     }
 
-    private sealed class ProjectedEntity : Entity<ProjectedEntity, string>
+    private sealed class ProjectedEntity : Entity<string>
     {
         public override string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;

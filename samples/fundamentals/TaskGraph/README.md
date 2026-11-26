@@ -43,7 +43,7 @@ await app.RunAsync();
 Relationships are declared where the business says they exist:
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
     [Parent(typeof(User))]
     public string UserId { get; set; } = string.Empty;

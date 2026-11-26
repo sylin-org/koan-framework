@@ -14,13 +14,13 @@ public interface IKoanJob
 }
 
 /// <summary>
-/// The entity authoring surface: <c>MyModel : Entity&lt;MyModel&gt;, IKoanJob&lt;MyModel&gt;</c>. One static
+/// The entity authoring surface: <c>MyModel : Entity, IKoanJob&lt;MyModel&gt;</c>. One static
 /// handler runs every action — single-action jobs ignore <c>ctx.Action</c>; multi-action jobs switch on it.
 /// The work-item passed to <see cref="Execute"/> is the <b>mutable saga state</b>; orchestration metadata is
 /// the read-only <see cref="JobContext.State"/> ("work-item != Job", JOBS-0005 §3).
 /// </summary>
 public interface IKoanJob<TSelf> : IKoanJob
-    where TSelf : Entity<TSelf>, IKoanJob<TSelf>
+    where TSelf : Entity, IKoanJob<TSelf>
 {
     /// <summary>Execute one action on the work-item. Signal outcome by returning (success/advance),
     /// throwing (failure → retry), or calling a <see cref="JobContext"/> control verb (reschedule/backoff/branch).</summary>

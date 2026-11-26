@@ -35,8 +35,8 @@ public sealed class StorageNameParticleSpec : IDisposable
 
     private sealed class Pop(Action undo) : IDisposable { public void Dispose() => undo(); }
 
-    public sealed class NamedDoc : Entity<NamedDoc> { }
-    public sealed class OtherDoc : Entity<OtherDoc> { }
+    public sealed class NamedDoc : Entity { }
+    public sealed class OtherDoc : Entity { }
 
     // The separate-container tenant axis: a LEADING particle joined with '-', only for NamedDoc, only when a tenant
     // is in scope (host / no-tenant ⇒ null ⇒ byte-identical name).

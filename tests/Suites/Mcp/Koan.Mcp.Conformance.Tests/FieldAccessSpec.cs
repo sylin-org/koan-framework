@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using System.Security.Claims;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;

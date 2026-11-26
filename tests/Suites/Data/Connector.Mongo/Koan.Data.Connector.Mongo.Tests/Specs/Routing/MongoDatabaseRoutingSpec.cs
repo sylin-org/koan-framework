@@ -32,7 +32,7 @@ namespace Koan.Data.Connector.Mongo.Tests.Specs.Routing;
 public sealed class MongoDatabaseRoutingSpec : IAsyncLifetime
 {
     [MongoSharded]
-    public sealed class Doc : Entity<Doc> { public string Title { get; set; } = ""; }
+    public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
     private MongoDbContainer? _container;
     private IntegrationHost? _host;

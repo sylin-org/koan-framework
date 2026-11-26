@@ -27,7 +27,7 @@ public sealed class ClassificationIntegrationSpec
     private static IDisposable Isolate() => EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 
     [HostScoped]
-    public sealed class Patient : Entity<Patient>
+    public sealed class Patient : Entity
     {
         [Pii] public string Name { get; set; } = "";
         [Phi] public string? Diagnosis { get; set; }
@@ -35,13 +35,13 @@ public sealed class ClassificationIntegrationSpec
     }
 
     [HostScoped, Cacheable(300)]
-    public sealed class CachedPatient : Entity<CachedPatient>
+    public sealed class CachedPatient : Entity
     {
         [Pii] public string Name { get; set; } = "";
         public string Ward { get; set; } = "";
     }
 
-    public sealed class TenantPatient : Entity<TenantPatient>
+    public sealed class TenantPatient : Entity
     {
         [Pii] public string Name { get; set; } = "";
     }

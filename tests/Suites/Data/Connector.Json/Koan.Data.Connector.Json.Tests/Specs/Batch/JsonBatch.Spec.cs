@@ -47,7 +47,7 @@ public sealed class JsonBatchSpec(JsonFixture fixture, ITestOutputHelper output)
             .Should().ThrowAsync<NotSupportedException>();
     }
 
-    private sealed class InventoryItem : Entity<InventoryItem>
+    private sealed class InventoryItem : Entity
     {
         public string Name { get; set; } = "";
         public int Quantity { get; set; }

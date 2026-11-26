@@ -380,7 +380,7 @@ public sealed class SqliteVecVectorAodbConformanceSpec : VectorAodbConformanceSp
 }
 
 [HostScoped]
-public sealed class SqliteVecReadOnlyDoc : Koan.Data.Core.Model.Entity<SqliteVecReadOnlyDoc>;
+public sealed class SqliteVecReadOnlyDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class SqliteVecExternalDoc : Koan.Data.Core.Model.Entity<SqliteVecExternalDoc>;
+public sealed class SqliteVecExternalDoc : Koan.Data.Core.Model.Entity;

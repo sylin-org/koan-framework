@@ -3,7 +3,7 @@ using Koan.Data.Core.Relationships;
 
 namespace TaskGraph;
 
-public sealed class TodoItem : Entity<TodoItem>
+public sealed class TodoItem : Entity
 {
     public string Description { get; set; } = string.Empty;
     public bool IsCompleted { get; set; }

@@ -16,7 +16,7 @@ public sealed class BurstState
 /// <summary>Handlers for bursts far larger than any count bound: one that does nothing, one that takes a millisecond.</summary>
 public static class BurstFixtures
 {
-    public sealed class BurstOrder : Entity<BurstOrder>, IAmbientExempt
+    public sealed class BurstOrder : Entity, IAmbientExempt
     {
         public int Value { get; set; }
     }

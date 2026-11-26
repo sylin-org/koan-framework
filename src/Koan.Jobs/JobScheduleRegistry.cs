@@ -16,7 +16,7 @@ internal static class JobScheduleRegistry
     private static readonly ConcurrentDictionary<Type, ConcurrentDictionary<string, string>> Schedules = new();
 
     public static void Register<T>(string action, string expression)
-        where T : Entity<T>, IKoanJob<T>
+        where T : Entity, IKoanJob<T>
     {
         ArgumentNullException.ThrowIfNull(action);   // "" is the default single-action token, same as Submit("")
         ArgumentException.ThrowIfNullOrWhiteSpace(expression);
@@ -43,6 +43,6 @@ internal static class JobScheduleRegistry
             ? perType.Select(kv => (kv.Key, kv.Value))
             : [];
 
-    public static void Reset<T>() where T : Entity<T>, IKoanJob<T>
+    public static void Reset<T>() where T : Entity, IKoanJob<T>
         => Schedules.TryRemove(typeof(T), out _);
 }

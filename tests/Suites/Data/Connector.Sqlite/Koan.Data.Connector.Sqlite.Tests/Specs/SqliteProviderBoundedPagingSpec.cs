@@ -71,7 +71,7 @@ public sealed class SqliteProviderBoundedPagingSpec(SqliteFixture fixture, ITest
         nestedSort.TotalCount.Should().BeNull();
     }
 
-    private sealed class PagingProbe : Entity<PagingProbe>
+    private sealed class PagingProbe : Entity
     {
         public int Rank { get; set; }
         public ProbeDetail Detail { get; set; } = new();

@@ -1,7 +1,6 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Koan.Canon;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core.Model;
 
@@ -10,9 +9,7 @@ namespace Koan.Canon;
 /// <summary>
 /// Base type for canonical aggregates. Extends the Koan entity base while tracking canon metadata and state.
 /// </summary>
-/// <typeparam name="TModel">Concrete canonical entity type.</typeparam>
-public abstract class CanonEntity<TModel> : Entity<TModel>, ICanonModel
-    where TModel : CanonEntity<TModel>, new()
+public abstract class CanonEntity : Entity, ICanonModel
 {
     private CanonMetadata _metadata = new();
     private CanonState _state = CanonState.Default;
@@ -143,52 +140,60 @@ public abstract class CanonEntity<TModel> : Entity<TModel>, ICanonModel
     }
 
     /// <summary>
-    /// Canonizes the current entity using the globally registered <see cref="ICanonRuntime"/>.
-    /// </summary>
-    /// <param name="origin">Optional origin identifier applied to the canonization request.</param>
-    /// <param name="configure">Optional delegate to customize <see cref="CanonizationOptions"/>.</param>
-    /// <param name="cancellationToken">Cancellation token for the canonization operation.</param>
-    public Task<CanonizationResult<TModel>> Canonize(
-        string? origin = null,
-        Func<CanonizationOptions, CanonizationOptions>? configure = null,
-        CancellationToken cancellationToken = default)
-    {
-        var runtime = ResolveRuntime();
-
-        CanonizationOptions? options = null;
-
-        if (!string.IsNullOrWhiteSpace(origin))
-        {
-            options = (options ?? CanonizationOptions.Default).WithOrigin(origin!);
-        }
-
-        if (configure is not null)
-        {
-            var baseOptions = options ?? CanonizationOptions.Default;
-            var configured = configure(baseOptions.Copy())
-                ?? throw new InvalidOperationException("Canonization options delegate must return an instance.");
-            options = configured;
-        }
-
-        return runtime.Canonize((TModel)this, options, cancellationToken);
-    }
-
-    /// <summary>
     /// Arrival normalization hook. Runs first in the Validation phase - before user validators,
     /// before identity keys are matched - so overrides may trim, case, fill defaults, or otherwise
-    /// prepare the candidate and the aggregation keys see clean values.
-    /// The default returns the candidate unchanged; override to add model-specific rules.
-    /// Returning <c>null</c> is a contract violation and fails the operation correctively.
-    /// Runs before any rule registered on <see cref="Canon"/>.
+    /// prepare the candidate in place and the aggregation keys see clean values.
+    /// Runs before any rule registered on <c>TModel.Canon</c>.
     /// </summary>
-    public virtual TModel OnIntake(TModel candidate) => candidate;
+    public virtual void OnIntake() { }
+}
 
-    /// <summary>
-    /// The type-scoped canon surface: composition-time rules, staged payloads, and runtime operations
-    /// addressed through the closed entity type (e.g. <c>Person.Canon.OnIntake(...)</c>).
-    /// </summary>
-    public static CanonEntityGateway<TModel> Canon { get; } = new();
+internal static class CanonGatewayHolder<TModel>
+    where TModel : CanonEntity, new()
+{
+    public static readonly CanonEntityGateway<TModel> Instance = new();
+}
 
-    private static ICanonRuntime ResolveRuntime()
-        => AppHost.GetRequiredService<ICanonRuntime>("entity canonization");
+/// <summary>C# 14 static and instance Canon operations for every <see cref="CanonEntity"/> model.</summary>
+public static class CanonEntityExtensions
+{
+    extension<TModel>(TModel model) where TModel : CanonEntity, new()
+    {
+        /// <summary>
+        /// The type-scoped canon surface: composition-time rules, staged payloads, and runtime operations
+        /// addressed through the entity type (e.g. <c>Person.Canon.OnIntake(...)</c>).
+        /// </summary>
+        public static CanonEntityGateway<TModel> Canon => CanonGatewayHolder<TModel>.Instance;
+
+        /// <summary>
+        /// Canonizes the current entity using the globally registered <see cref="ICanonRuntime"/>.
+        /// </summary>
+        /// <param name="origin">Optional origin identifier applied to the canonization request.</param>
+        /// <param name="configure">Optional delegate to customize <see cref="CanonizationOptions"/>.</param>
+        /// <param name="cancellationToken">Cancellation token for the canonization operation.</param>
+        public Task<CanonizationResult<TModel>> Canonize(
+            string? origin = null,
+            Func<CanonizationOptions, CanonizationOptions>? configure = null,
+            CancellationToken cancellationToken = default)
+        {
+            var runtime = AppHost.GetRequiredService<ICanonRuntime>("entity canonization");
+
+            CanonizationOptions? options = null;
+
+            if (!string.IsNullOrWhiteSpace(origin))
+            {
+                options = (options ?? CanonizationOptions.Default).WithOrigin(origin!);
+            }
+
+            if (configure is not null)
+            {
+                var baseOptions = options ?? CanonizationOptions.Default;
+                var configured = configure(baseOptions.Copy())
+                    ?? throw new InvalidOperationException("Canonization options delegate must return an instance.");
+                options = configured;
+            }
+
+            return runtime.Canonize(model, options, cancellationToken);
+        }
+    }
 }

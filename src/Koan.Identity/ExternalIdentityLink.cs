@@ -13,7 +13,7 @@ namespace Koan.Identity;
 /// of (subject, provider, keyHash), so a login is one row wherever it is written, and a first write is made only if
 /// absent. A person holds at most one login per provider.
 /// </summary>
-public sealed class ExternalIdentityLink : Entity<ExternalIdentityLink>, IAmbientExempt
+public sealed class ExternalIdentityLink : Entity, IAmbientExempt
 {
     /// <summary>The person the login signs in as.</summary>
     [Parent(typeof(Identity))]

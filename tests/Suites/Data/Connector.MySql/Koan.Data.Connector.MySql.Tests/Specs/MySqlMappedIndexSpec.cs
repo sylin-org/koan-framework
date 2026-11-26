@@ -100,14 +100,14 @@ public sealed class MySqlMappedIndexSpec(MySqlFixture fixture, ITestOutputHelper
     }
 
     [Storage(Name = "KOAN_MAPPED_TEXT_PROBE")]
-    private sealed class TextProbe : Entity<TextProbe>
+    private sealed class TextProbe : Entity
     {
         [Index(Name = "ix_mysql_probe_label")]
         public string Label { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_MAPPED_INDEX_PROBE")]
-    private sealed class IndexedProbe : Entity<IndexedProbe>
+    private sealed class IndexedProbe : Entity
     {
         [Index(Name = "ix_mysql_probe_status_due", Order = 0)]
         public int Status { get; set; }

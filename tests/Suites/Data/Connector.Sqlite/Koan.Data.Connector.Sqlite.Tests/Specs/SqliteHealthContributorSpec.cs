@@ -10,13 +10,13 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// <summary>SQLite readiness follows runtime participation and probes the same routed source as Entity operations.</summary>
 public sealed class SqliteHealthContributorSpec
 {
-    public sealed class HealthRecord : Entity<HealthRecord>
+    public sealed class HealthRecord : Entity
     {
         public string Value { get; set; } = "";
     }
 
     [DataAdapter("sqlite")]
-    public sealed class ExplicitSqliteRecord : Entity<ExplicitSqliteRecord>
+    public sealed class ExplicitSqliteRecord : Entity
     {
         public string Value { get; set; } = "";
     }

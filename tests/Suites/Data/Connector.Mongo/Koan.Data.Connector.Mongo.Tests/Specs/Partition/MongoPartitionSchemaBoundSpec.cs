@@ -27,7 +27,7 @@ public sealed class MongoPartitionSchemaBoundSpec(MongoFixture fixture, ITestOut
             (await RememberedLedger.All()).Should().ContainSingle(ledger => ledger.Id == $"row-{Partitions - 1}");
     }
 
-    public sealed class RememberedLedger : Entity<RememberedLedger>
+    public sealed class RememberedLedger : Entity
     {
         public string Label { get; set; } = "";
     }

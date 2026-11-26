@@ -46,7 +46,7 @@ public sealed class ManagedFieldNoLeakSpec(DuckDbFixture fixture, ITestOutputHel
         AppliesTo: t => t == typeof(Doc),
         RequiredCapability: DataCaps.Isolation.RowScoped));
 
-    public sealed class Doc : Entity<Doc>
+    public sealed class Doc : Entity
     {
         public string Title { get; set; } = "";
     }

@@ -69,7 +69,7 @@ public sealed class InMemoryCapabilitiesSpec(InMemoryFixture fixture, ITestOutpu
         count.Should().Be(1);
     }
 
-    private sealed class CapabilityProbe : Entity<CapabilityProbe>
+    private sealed class CapabilityProbe : Entity
     {
         public string Name { get; set; } = "";
     }

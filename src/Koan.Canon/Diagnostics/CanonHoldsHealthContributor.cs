@@ -1,6 +1,8 @@
+using Koan.Data.Core;
 using System.Reflection;
 using Koan.Core;
 using Koan.Core.Observability.Health;
+using Koan.Data.Core.Model;
 
 namespace Koan.Canon.Diagnostics;
 
@@ -54,7 +56,7 @@ internal sealed class CanonHoldsHealthContributor(CanonCompositionPlan plan) : I
     }
 
     private static async Task<(int Total, int Refused, int Stalled)> CountHeld<TModel>(CancellationToken ct)
-        where TModel : CanonEntity<TModel>, new()
+        where TModel : CanonEntity, new()
     {
         var all = await CanonStage<TModel>.Query(s => s.Status == CanonStageStatus.Parked, ct);
         var refused = all.Count(s => s.Reason == HoldReason.Refused);

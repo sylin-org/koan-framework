@@ -10,7 +10,7 @@ using OrderIntake.Infrastructure;
 namespace OrderIntake.Domain;
 
 /// <summary>A durable, idempotent order-intake workload and its reviewable receipt.</summary>
-public sealed class OrderIntakeTrial : Entity<OrderIntakeTrial>, IKoanJob<OrderIntakeTrial>
+public sealed class OrderIntakeTrial : Entity, IKoanJob<OrderIntakeTrial>
 {
     public WorkloadTarget Target { get; set; }
     public int RequestedOrderCount { get; set; }

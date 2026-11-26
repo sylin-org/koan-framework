@@ -24,7 +24,7 @@ public sealed class SequenceReadScopeSpec
 {
     [Archived]
     [Storage(Name = "KOAN_ARCHIVED_NUMBERED")]
-    public sealed class ArchivedNumbered : Entity<ArchivedNumbered>
+    public sealed class ArchivedNumbered : Entity
     {
         public static readonly Sequence Numbers = Sequence.Of<ArchivedNumbered>(row => row.Number);
 

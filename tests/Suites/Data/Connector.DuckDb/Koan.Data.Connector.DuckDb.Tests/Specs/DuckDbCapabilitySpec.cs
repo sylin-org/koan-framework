@@ -38,7 +38,7 @@ public sealed class DuckDbCapabilitySpec
             .Has(Koan.Data.Abstractions.Capabilities.DataCaps.Write.MutationOutcomes).Should().BeFalse();
     }
 
-    public sealed class OutcomeProbe : Entity<OutcomeProbe>;
+    public sealed class OutcomeProbe : Entity;
 
     private static string TempDir(string label) =>
         Path.Combine(Path.GetTempPath(), $"koan-duckdb-cap-{label}-{Guid.CreateVersion7():n}");
@@ -51,7 +51,7 @@ public sealed class DuckDbCapabilitySpec
             .WithSetting(extraKey ?? "Koan:Data:Unused", extraValue ?? "")
             .ConfigureServices(services => services.AddKoan());
 
-    private sealed class CapProbe : Entity<CapProbe>
+    private sealed class CapProbe : Entity
     {
         public string Value { get; set; } = "";
     }

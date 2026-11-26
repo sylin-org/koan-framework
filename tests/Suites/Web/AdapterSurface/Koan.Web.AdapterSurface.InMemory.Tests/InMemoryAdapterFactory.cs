@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Koan.Core.Hosting.App;
 using Koan.Web.AdapterSurface.InMemory.Tests.PredicateHook;

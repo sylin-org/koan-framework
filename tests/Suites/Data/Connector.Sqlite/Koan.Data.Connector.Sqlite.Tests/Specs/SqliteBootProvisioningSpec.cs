@@ -14,12 +14,12 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// </summary>
 public sealed class SqliteBootProvisioningSpec
 {
-    public sealed class UntouchedNote : Entity<UntouchedNote>
+    public sealed class UntouchedNote : Entity
     {
         [Lexical] public string Title { get; set; } = "";
     }
 
-    public sealed class UntouchedCount : Entity<UntouchedCount, int>
+    public sealed class UntouchedCount : Entity<int>
     {
         public string Label { get; set; } = "";
     }

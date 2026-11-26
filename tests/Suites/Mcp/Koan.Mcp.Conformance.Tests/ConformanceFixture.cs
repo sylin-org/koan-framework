@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Koan.Mcp.TestKit;
 using Koan.Web.Extensions;
 using Microsoft.Extensions.DependencyInjection;

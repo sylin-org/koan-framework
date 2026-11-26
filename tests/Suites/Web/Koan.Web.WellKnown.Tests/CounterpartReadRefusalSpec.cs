@@ -82,7 +82,7 @@ public sealed class CounterpartReadRefusalSpec
     }
 }
 
-public sealed class MutableProjectionMemo : Entity<MutableProjectionMemo, byte[]>
+public sealed class MutableProjectionMemo : Entity<byte[]>
 {
     public string Text { get; set; } = "";
 }
@@ -106,7 +106,7 @@ internal sealed class MutableProjectionHook : IEmitHook<MutableProjectionMemo>
 }
 
 [Access(read: Access.Anyone)]
-public sealed class UnsupportedCounterpartMemo : Entity<UnsupportedCounterpartMemo>
+public sealed class UnsupportedCounterpartMemo : Entity
 {
     public string Text { get; set; } = "";
 }

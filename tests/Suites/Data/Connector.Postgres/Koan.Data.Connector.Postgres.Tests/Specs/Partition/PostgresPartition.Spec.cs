@@ -46,7 +46,7 @@ public sealed class PostgresPartitionSpec(PostgresFixture fixture, ITestOutputHe
         (await TenantRecord.All(partitionB)).Should().HaveCount(1);
     }
 
-    private sealed class TenantRecord : Entity<TenantRecord>
+    private sealed class TenantRecord : Entity
     {
         public string Name { get; set; } = "";
     }

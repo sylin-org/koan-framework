@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -97,7 +98,7 @@ public sealed class TenantEnforcementSpec
             .WithMessage("*Scope dimension 'tenant' is required*Tenant.Use*inbound resolution capability*[HostScoped]*");
     }
 
-    private sealed class ScopedThing : Entity<ScopedThing, string>
+    private sealed class ScopedThing : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;
@@ -105,7 +106,7 @@ public sealed class TenantEnforcementSpec
     }
 
     [HostScoped]
-    private sealed class HostThing : Entity<HostThing, string>
+    private sealed class HostThing : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;

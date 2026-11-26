@@ -14,7 +14,7 @@ namespace Koan.Mcp.FieldExclusion.Tests;
 /// Exposure = Full so both Tools-mode and Code-Mode surfaces are generated.
 /// </summary>
 [McpEntity(Name = "CatalogItem", Description = "Catalog item with internal/PII fields", Exposure = McpExposureMode.Full)]
-public sealed class CatalogItem : Entity<CatalogItem>
+public sealed class CatalogItem : Entity
 {
     public string Name { get; set; } = "";
 

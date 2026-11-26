@@ -79,7 +79,7 @@ public sealed class JobsTestDriver
         T workItem,
         string action = "",
         CancellationToken ct = default)
-        where T : Entity<T>, IKoanJob<T>
+        where T : Entity, IKoanJob<T>
     {
         ArgumentNullException.ThrowIfNull(workItem);
 

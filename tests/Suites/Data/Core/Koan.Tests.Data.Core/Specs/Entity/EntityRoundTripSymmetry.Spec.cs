@@ -5,7 +5,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 /// <summary>
 /// What Koan writes, Koan reads back. The asymmetric case is state an Entity guards behind a non-public setter:
@@ -28,7 +28,7 @@ public sealed class EntityRoundTripSymmetrySpec
         restored.Values.Should().Equal("seed", "saved");
     }
 
-    private sealed class SeededBucketOwner : Entity<SeededBucketOwner>
+    private sealed class SeededBucketOwner : Entity
     {
         public SeededBucket Values { get; set; } = new();
     }
@@ -80,7 +80,7 @@ public sealed class EntityRoundTripSymmetrySpec
     private enum State { Draft, Published, Suppressed }
     [Flags] private enum Permission { None = 0, Read = 1, Write = 2 }
     private enum AliasState { [System.Runtime.Serialization.EnumMember(Value = "ready-for-use")] Ready }
-    private sealed class EnumOwner : Entity<EnumOwner>
+    private sealed class EnumOwner : Entity
     {
         public State State { get; set; }
         public State? Optional { get; set; }
@@ -127,12 +127,12 @@ public sealed class EntityRoundTripSymmetrySpec
         restoredToken.Values.Should().BeEquivalentTo(source.Values);
     }
 
-    private sealed class KeyedValuesOwner : Entity<KeyedValuesOwner>
+    private sealed class KeyedValuesOwner : Entity
     {
         public Dictionary<string, string> Values { get; set; } = new();
     }
 
-    private sealed class BucketOwner : Entity<BucketOwner>
+    private sealed class BucketOwner : Entity
     {
         public Dictionary<string, Bucket> Buckets { get; set; } = new();
     }
@@ -145,7 +145,7 @@ public sealed class EntityRoundTripSymmetrySpec
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private sealed class Guarded : Entity<Guarded>
+    private sealed class Guarded : Entity
     {
         public string Label { get; set; } = "";
         public string Owner { get; private set; } = "";

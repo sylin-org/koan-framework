@@ -587,20 +587,20 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
 }
 
 [HostScoped]
-public sealed class RedisVectorReadOnlyDoc : Koan.Data.Core.Model.Entity<RedisVectorReadOnlyDoc>;
+public sealed class RedisVectorReadOnlyDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class RedisVectorExternalDoc : Koan.Data.Core.Model.Entity<RedisVectorExternalDoc>;
+public sealed class RedisVectorExternalDoc : Koan.Data.Core.Model.Entity;
 
-public sealed class RedisVectorWrongShapeDoc : Koan.Data.Core.Model.Entity<RedisVectorWrongShapeDoc>;
+public sealed class RedisVectorWrongShapeDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class RedisVectorCoexistDoc : Koan.Data.Core.Model.Entity<RedisVectorCoexistDoc>
+public sealed class RedisVectorCoexistDoc : Koan.Data.Core.Model.Entity
 {
     public string Title { get; set; } = string.Empty;
 }
 
 [HostScoped]
-public sealed class RedisVectorEuclideanDoc : Koan.Data.Core.Model.Entity<RedisVectorEuclideanDoc>;
+public sealed class RedisVectorEuclideanDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class RedisVectorDotProductDoc : Koan.Data.Core.Model.Entity<RedisVectorDotProductDoc>;
+public sealed class RedisVectorDotProductDoc : Koan.Data.Core.Model.Entity;

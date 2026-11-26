@@ -2,7 +2,7 @@ using Koan.Data.Abstractions.Failures;
 using Koan.Data.Core.Model;
 using Koan.Tests.Data.Core.Support;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 public sealed class EntityInsertionPublicSpec
 {
@@ -82,11 +82,11 @@ public sealed class EntityInsertionPublicSpec
         var receiverCandidate = new GeneratedFamilyAnime { Kind = "receiver call", Episodes = 36 };
 
         // These assignments are compile-time evidence, not a new generator typing promise.
-        Task<MutationResult<GeneratedFamilyMedia, string>> rootCall = GeneratedFamilyMedia.Insert(rootCandidate);
+        Task<MutationResult<GeneratedFamilyMedia>> rootCall = GeneratedFamilyMedia.Insert(rootCandidate);
         var root = await rootCall;
-        Task<MutationResult<GeneratedFamilyMedia, string>> inheritedCall = GeneratedFamilyAnime.Insert(inheritedCandidate);
+        Task<MutationResult<GeneratedFamilyAnime>> inheritedCall = GeneratedFamilyAnime.Insert(inheritedCandidate);
         var inherited = await inheritedCall;
-        Task<MutationResult<GeneratedFamilyAnime, string>> receiverCall = receiverCandidate.Insert();
+        Task<MutationResult<GeneratedFamilyAnime>> receiverCall = receiverCandidate.Insert();
         var receiver = await receiverCall;
 
         root.Entity.Should().BeSameAs(rootCandidate);
@@ -99,10 +99,10 @@ public sealed class EntityInsertionPublicSpec
             (await GeneratedFamilyAnime.Get(model.Id))!.Episodes.Should().Be(model.Episodes);
         }
 
-        var collision = await GeneratedFamilyMedia.Insert(new GeneratedFamilyMedia { Id = root.Key, Kind = "root overwrite" });
+        var collision = await GeneratedFamilyMedia.Insert(new GeneratedFamilyMedia { Id = (string)root.Key, Kind = "root overwrite" });
         collision.Outcome.Should().Be(MutationOutcome.Conflict);
         collision.Entity.Should().BeNull();
-        (await GeneratedFamilyAnime.Get(root.Key))!.Episodes.Should().Be(12);
+        (await GeneratedFamilyAnime.Get((string)root.Key))!.Episodes.Should().Be(12);
     }
 
     [Fact]
@@ -111,9 +111,9 @@ public sealed class EntityInsertionPublicSpec
         await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var model = new NumericInsertionProbe { Id = 42, Value = "assigned key" };
-        Task<MutationResult<NumericInsertionProbe, long>> pending = model.Insert();
+        Task<MutationResult<NumericInsertionProbe>> pending = model.Insert();
         var result = await pending;
-        result.Key.Should().Be(42);
+        result.Key.Should().Be(42L);
         result.Outcome.Should().Be(MutationOutcome.Inserted);
         result.CommitOutcome.Should().Be(DataCommitOutcome.Committed);
         result.Entity.Should().BeSameAs(model);
@@ -210,12 +210,12 @@ public sealed class EntityInsertionPublicSpec
         EntityContext.Current!.Partition.Should().Be("ambient");
     }
 
-    private sealed class NumericInsertionProbe : Entity<NumericInsertionProbe, long>
+    private sealed class NumericInsertionProbe : Entity<long>
     {
         public string Value { get; set; } = "";
     }
 
-    private sealed class InsertionLifecycleProbe : Entity<InsertionLifecycleProbe>
+    private sealed class InsertionLifecycleProbe : Entity
     {
         public string Value { get; set; } = "";
     }

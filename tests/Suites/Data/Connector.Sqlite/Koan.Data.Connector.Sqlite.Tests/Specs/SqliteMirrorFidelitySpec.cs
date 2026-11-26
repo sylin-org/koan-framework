@@ -15,17 +15,17 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 [CollectionDefinition(nameof(SqliteMirrorFidelitySpec), DisableParallelization = true)]
 public sealed class SqliteMirrorFidelitySpec
 {
-    public class Media : Entity<Media>
+    public class Media : Entity
     {
         public string Title { get; set; } = "";
     }
 
-    public sealed class Anime : Media, IEntityFamilyVariant<Media, Anime, string>
+    public sealed class Anime : Media
     {
         public int Episodes { get; set; }
     }
 
-    public sealed class Article : Entity<Article>
+    public sealed class Article : Entity
     {
         public string Title { get; set; } = "";
         public bool Published { get; set; }

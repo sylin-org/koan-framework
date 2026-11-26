@@ -69,7 +69,7 @@ What happens next, in order:
 
 ```csharp
 [Embedding(Template = "{Title}. {Notes}")]
-public sealed class Todo : Entity<Todo> { /* ... */ }
+public sealed class Todo : Entity { /* ... */ }
 
 [HttpGet("search")]
 public async Task<IActionResult> Find(string q, CancellationToken ct)

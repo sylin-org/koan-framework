@@ -9,7 +9,7 @@ using Koan.Data.Core;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 public sealed class EntityFamilyCompanionSpec
 {
@@ -32,48 +32,56 @@ public sealed class EntityFamilyCompanionSpec
     }
 
     [Fact]
-    public void Generated_companion_preserves_the_root_and_carries_the_family_contract()
+    public void Plain_variant_preserves_the_root_and_shape_metadata()
     {
-        var companion = typeof(GeneratedFamilyMedia<GeneratedFamilyAnime>);
+        typeof(GeneratedFamilyAnime).BaseType.Should().Be(typeof(GeneratedFamilyMedia));
 
-        companion.BaseType.Should().Be(typeof(GeneratedFamilyMedia));
-        typeof(IEntityFamilyVariant<GeneratedFamilyMedia, GeneratedFamilyAnime, string>)
-            .IsAssignableFrom(companion)
-            .Should().BeTrue();
+        var rootShape = EntityShape<GeneratedFamilyMedia>.Current;
+        rootShape.RootType.Should().Be(typeof(GeneratedFamilyMedia));
+        rootShape.IsRoot.Should().BeTrue();
+        rootShape.IsVariant.Should().BeFalse();
+
+        var variantShape = EntityShape<GeneratedFamilyAnime>.Current;
+        variantShape.RootType.Should().Be(typeof(GeneratedFamilyMedia));
+        variantShape.VariantType.Should().Be(typeof(GeneratedFamilyAnime));
+        variantShape.IsRoot.Should().BeFalse();
+        variantShape.IsVariant.Should().BeTrue();
     }
 
     [Fact]
-    public void Generated_companion_declares_the_complete_exact_typed_get_family()
+    public void Entity_type_catalog_tracks_variants_and_exact_typed_get_binds_cleanly()
     {
-        var gets = typeof(GeneratedFamilyMedia<GeneratedFamilyAnime>)
-            .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(method => method.Name == nameof(GeneratedFamilyAnime.Get))
-            .ToArray();
+        EntityTypeCatalog.HasVariants(typeof(GeneratedFamilyMedia)).Should().BeTrue();
 
-        gets.Should().HaveCount(4);
-        gets.Count(method =>
-                method.ReturnType == typeof(Task<GeneratedFamilyAnime?>))
-            .Should().Be(2);
-        gets.Count(method =>
-                method.ReturnType == typeof(Task<IReadOnlyList<GeneratedFamilyAnime?>>))
-            .Should().Be(2);
+        Func<string, CancellationToken, Task<GeneratedFamilyAnime?>> single = BindSingle;
+        Func<IEnumerable<string>, CancellationToken, Task<IReadOnlyList<GeneratedFamilyAnime?>>> many = BindMany;
+        Func<string, string, CancellationToken, Task<GeneratedFamilyAnime?>> partitionedSingle = BindPartitionedSingle;
+        Func<IEnumerable<string>, string, CancellationToken, Task<IReadOnlyList<GeneratedFamilyAnime?>>> partitionedMany = BindPartitionedMany;
+        Func<string, CancellationToken, Task<CrossAssemblyFamilyAnime?>> importedSingle = BindImportedSingle;
+
+        single.Should().NotBeNull();
+        many.Should().NotBeNull();
+        partitionedSingle.Should().NotBeNull();
+        partitionedMany.Should().NotBeNull();
+        importedSingle.Should().NotBeNull();
     }
 
     [Fact]
-    public void Self_closed_variant_is_registered_for_discovery()
+    public void Variant_is_registered_for_discovery()
     {
         KoanRegistry.GetDiscoveredImplementors(typeof(IEntity))
             .Should().Contain(typeof(GeneratedFamilyAnime));
     }
 
     [Fact]
-    public void Variant_of_an_imported_companion_is_registered_in_the_consumer_assembly()
+    public void Variant_of_an_imported_root_is_registered_in_the_consumer_assembly()
     {
-        (typeof(ImportedFamilyMedia<CrossAssemblyFamilyAnime>).Assembly
+        (typeof(ImportedFamilyMedia).Assembly
             == typeof(CrossAssemblyFamilyAnime).Assembly)
             .Should().BeFalse();
-        typeof(IEntityFamilyVariant<ImportedFamilyMedia, CrossAssemblyFamilyAnime, string>)
-            .IsAssignableFrom(typeof(CrossAssemblyFamilyAnime))
+        EntityShape<CrossAssemblyFamilyAnime>.Current.RootType
+            .Should().Be(typeof(ImportedFamilyMedia));
+        EntityShape<CrossAssemblyFamilyAnime>.Current.IsVariant
             .Should().BeTrue();
         KoanRegistry.GetDiscoveredImplementors(typeof(IEntity))
             .Should().Contain(typeof(CrossAssemblyFamilyAnime));
@@ -107,17 +115,17 @@ public sealed class EntityFamilyCompanionSpec
         => CrossAssemblyFamilyAnime.Get(id, ct);
 }
 
-public class GeneratedFamilyMedia : Entity<GeneratedFamilyMedia>
+public class GeneratedFamilyMedia : Entity
 {
     public string Kind { get; set; } = "";
 }
 
-public sealed class GeneratedFamilyAnime : GeneratedFamilyMedia<GeneratedFamilyAnime>
+public sealed class GeneratedFamilyAnime : GeneratedFamilyMedia
 {
     public int? Episodes { get; set; }
 }
 
-public sealed class CrossAssemblyFamilyAnime : ImportedFamilyMedia<CrossAssemblyFamilyAnime>
+public sealed class CrossAssemblyFamilyAnime : ImportedFamilyMedia
 {
     public int? Episodes { get; set; }
 }

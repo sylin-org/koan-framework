@@ -2,7 +2,7 @@ using Koan.Data.Core.Model;
 
 namespace Koan.Data.Cutover.Tests;
 
-public sealed class CutoverRecord : Entity<CutoverRecord>
+public sealed class CutoverRecord : Entity
 {
     public string Value { get; set; } = string.Empty;
     public DateTimeOffset ObservedAt { get; set; }

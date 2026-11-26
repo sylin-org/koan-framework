@@ -47,7 +47,7 @@ public sealed class MongoGuidStringFilterSpec(MongoFixture fixture, ITestOutputH
         both.Should().HaveCount(3);
     }
 
-    private sealed class Sighting : Entity<Sighting>
+    private sealed class Sighting : Entity
     {
         public string PackageId { get; set; } = "";
         public string Label { get; set; } = "";

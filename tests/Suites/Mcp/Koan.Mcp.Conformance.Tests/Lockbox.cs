@@ -14,7 +14,7 @@ namespace Koan.Mcp.Conformance.Tests;
 [McpEntity(Name = "lockbox", Exposure = McpExposureMode.Full)]
 [Access(read: "origin:local")]
 [StorageName("conformance_lockboxes")]
-public sealed class Lockbox : Entity<Lockbox>
+public sealed class Lockbox : Entity
 {
     public string Contents { get; set; } = "";
 }

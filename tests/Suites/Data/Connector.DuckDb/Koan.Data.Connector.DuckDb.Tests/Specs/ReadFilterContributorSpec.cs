@@ -56,7 +56,7 @@ public sealed class ReadFilterContributorSpec(DuckDbFixture fixture, ITestOutput
 
     private sealed class Pop(Action undo) : IDisposable { public void Dispose() => undo(); }
 
-    public sealed class Doc : Entity<Doc> { public string Title { get; set; } = ""; }
+    public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
     // The moderation visibility axis as a flattened managed field. AutoReadFilter:false ⇒ it stamps + serializes + fails
     // closed, but the built-in equality contributor must NOT derive an equality on it (which would wrongly conjoin).

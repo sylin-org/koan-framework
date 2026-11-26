@@ -29,12 +29,12 @@ public sealed class TenantSoftDeleteSpec
 
     // tenant + soft-delete: both the __koan_tenant and __deleted managed axes apply.
     [SoftDelete]
-    public sealed class TDoc : Entity<TDoc> { public string Title { get; set; } = ""; }
+    public sealed class TDoc : Entity { public string Title { get; set; } = ""; }
 
     // soft-delete only (host-scoped ⇒ no tenant axis) — isolates the soft-delete fail-closed on a non-isolating adapter.
     [HostScoped]
     [SoftDelete]
-    public sealed class HDoc : Entity<HDoc> { public string Title { get; set; } = ""; }
+    public sealed class HDoc : Entity { public string Title { get; set; } = ""; }
 
     [Fact(DisplayName = "tenant × soft-delete: Delete soft-removes only the caller's row; other tenants are untouched and can't see it")]
     public async Task Soft_delete_stays_tenant_scoped()

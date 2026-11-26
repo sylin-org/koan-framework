@@ -75,7 +75,7 @@ public sealed class ScopedInsertFixture : McpHarnessFixtureBase
 }
 
 [McpEntity(Name = "scoped-insert-note", Exposure = McpExposureMode.Full)]
-public sealed class ScopedInsertNote : Entity<ScopedInsertNote>
+public sealed class ScopedInsertNote : Entity
 {
     public string OwnerId { get; set; } = "";
     public string Text { get; set; } = "";

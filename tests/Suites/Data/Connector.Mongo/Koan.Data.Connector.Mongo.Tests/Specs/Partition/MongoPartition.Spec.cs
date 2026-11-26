@@ -49,7 +49,7 @@ public sealed class MongoPartitionSpec(MongoFixture fixture, ITestOutputHelper o
         partitionBAfterDelete.Should().HaveCount(1);
     }
 
-    private sealed class TenantRecord : Entity<TenantRecord>
+    private sealed class TenantRecord : Entity
     {
         public string Name { get; set; } = "";
     }

@@ -21,10 +21,10 @@ public sealed class AssertNoLeakSpec(SqliteFixture fixture, ITestOutputHelper ou
     : KoanDataSpec<SqliteFixture>(fixture, output)
 {
     [Regional]
-    public sealed class RegionDoc : Entity<RegionDoc> { public string Title { get; set; } = ""; }
+    public sealed class RegionDoc : Entity { public string Title { get; set; } = ""; }
 
     // No axis at all — used to prove the harness catches a non-isolating "axis".
-    public sealed class UnscopedDoc : Entity<UnscopedDoc> { public string Title { get; set; } = ""; }
+    public sealed class UnscopedDoc : Entity { public string Title { get; set; } = ""; }
 
     [Fact(DisplayName = "AssertNoLeak proves a generic (region) equality axis isolates — read · IDOR · scoped delete")]
     public async Task AssertNoLeak_proves_the_region_axis()

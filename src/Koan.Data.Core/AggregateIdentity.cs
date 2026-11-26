@@ -1,4 +1,6 @@
 using Koan.Core;
+using Koan.Data.Abstractions;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core;
 
@@ -12,7 +14,14 @@ internal static class AggregateIdentity
 {
     public static void Ensure(object? entity, AggregateMetadata.IdSpec? spec)
     {
-        if (entity is null || spec?.Prop is not { } prop || !prop.CanWrite) return;
+        if (entity is null) return;
+        if (entity is IEntity)
+        {
+            EntityShape.For(entity.GetType()).EnsureIdentity(entity);
+            return;
+        }
+
+        if (spec?.Prop is not { } prop || !prop.CanWrite) return;
 
         var current = prop.GetValue(entity);
         if (spec.IsString)

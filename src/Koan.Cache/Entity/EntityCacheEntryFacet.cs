@@ -5,14 +5,13 @@ using Koan.Data.Abstractions;
 namespace Koan.Data.Core.Model;
 
 /// <summary>A terminal-only Entity cache-entry facet.</summary>
-public readonly struct EntityCacheEntryFacet<TEntity, TKey>
-    where TEntity : class, IEntity<TKey>
-    where TKey : notnull
+public readonly struct EntityCacheEntryFacet<TEntity>
+    where TEntity : class, IEntity
 {
     private const string EvictionOperation = "entity cache-entry eviction";
-    private readonly IAsyncEnumerable<Entity<TEntity, TKey>> _source;
+    private readonly IAsyncEnumerable<TEntity> _source;
 
-    internal EntityCacheEntryFacet(IAsyncEnumerable<Entity<TEntity, TKey>> source)
+    internal EntityCacheEntryFacet(IAsyncEnumerable<TEntity> source)
         => _source = source ?? throw new ArgumentNullException(nameof(source));
 
     /// <summary>
@@ -21,5 +20,5 @@ public readonly struct EntityCacheEntryFacet<TEntity, TKey>
     /// </summary>
     public Task<global::Koan.Cache.EntityCacheEviction> Evict(CancellationToken ct = default)
         => AppHost.GetRequiredService<EntityCacheEvictionCoordinator>(EvictionOperation)
-            .Evict<TEntity, TKey>(_source, ct);
+            .Evict<TEntity>(_source, ct);
 }

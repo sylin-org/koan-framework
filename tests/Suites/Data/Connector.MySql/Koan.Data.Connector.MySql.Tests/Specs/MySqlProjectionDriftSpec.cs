@@ -91,7 +91,7 @@ public sealed class MySqlProjectionDriftSpec(MySqlFixture fixture, ITestOutputHe
                 new Instruction(RelationalInstructions.SchemaValidate));
 
     [Storage(Name = "KOAN_PROJECTION_DRIFT_PROBE")]
-    private sealed class DriftProbe : Entity<DriftProbe>
+    private sealed class DriftProbe : Entity
     {
         public int Rank { get; set; }
     }

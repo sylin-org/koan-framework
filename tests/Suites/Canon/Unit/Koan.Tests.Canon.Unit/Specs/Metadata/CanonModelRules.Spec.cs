@@ -45,7 +45,7 @@ public sealed class CanonModelRulesSpec
     }
 
     [Canon(audit: true)]
-    private sealed class ContactCanon : CanonEntity<ContactCanon>
+    private sealed class ContactCanon : CanonEntity
     {
         [MatchKey]
         [Reconcile(Keep.From, Source = "crm", Sources = new[] { "erp" })]
@@ -58,7 +58,7 @@ public sealed class CanonModelRulesSpec
         public string? DisplayName { get; set; }
     }
 
-    private sealed class MissingKeyCanon : CanonEntity<MissingKeyCanon>
+    private sealed class MissingKeyCanon : CanonEntity
     {
         public string? DisplayName { get; set; }
     }

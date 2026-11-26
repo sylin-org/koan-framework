@@ -8,10 +8,10 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Media = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia;
 using Anime = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.Anime;
-using DirectAnime = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.DirectAnime;
+using SpecialAnime = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.SpecialAnime;
 using Manga = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.Manga;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 public sealed class EntityPolymorphismRuntimeSpec
 {
@@ -31,7 +31,7 @@ public sealed class EntityPolymorphismRuntimeSpec
     }
 
     [Fact]
-    public void Descriptor_identifies_a_self_closed_generated_variant()
+    public void Descriptor_identifies_a_plain_concrete_variant()
     {
         var descriptor = EntityRootDescriptor.For(typeof(Anime));
 
@@ -44,14 +44,16 @@ public sealed class EntityPolymorphismRuntimeSpec
     }
 
     [Fact]
-    public void Descriptor_rejects_direct_concrete_inheritance_with_the_family_correction()
+    public void Descriptor_identifies_a_multilevel_concrete_variant()
     {
-        var act = () => EntityRootDescriptor.For(typeof(DirectAnime));
+        var descriptor = EntityRootDescriptor.For(typeof(SpecialAnime));
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*DirectAnime*")
-            .WithMessage("*PolymorphicEntityTestMedia*")
-            .WithMessage("*DirectAnime : PolymorphicEntityTestMedia<DirectAnime>*");
+        descriptor.DeclaredType.Should().Be(typeof(SpecialAnime));
+        descriptor.RootType.Should().Be(typeof(Media));
+        descriptor.KeyType.Should().Be(typeof(string));
+        descriptor.VariantType.Should().Be(typeof(SpecialAnime));
+        descriptor.IsRoot.Should().BeFalse();
+        descriptor.IsVariant.Should().BeTrue();
     }
 
     [Fact]
@@ -332,22 +334,22 @@ public sealed class EntityPolymorphismRuntimeSpec
         => JsonSerializer.Create(
             EntityJsonSerialization.Apply(new JsonSerializerSettings()));
 
-    private sealed class PlainEntity : Koan.Data.Core.Model.Entity<PlainEntity>;
+    private sealed class PlainEntity : Koan.Data.Core.Model.Entity;
 
-    private sealed class JsonMappedCollision : Koan.Data.Core.Model.Entity<JsonMappedCollision>
+    private sealed class JsonMappedCollision : Koan.Data.Core.Model.Entity
     {
         [JsonProperty(EntityFamilyStorage.TypeField)]
         public string? UserField { get; set; }
     }
 
-    private sealed class JsonExtensionCollision : Koan.Data.Core.Model.Entity<JsonExtensionCollision>
+    private sealed class JsonExtensionCollision : Koan.Data.Core.Model.Entity
     {
         [JsonExtensionData]
         public IDictionary<string, JToken> ExtensionData { get; } =
             new Dictionary<string, JToken>(StringComparer.Ordinal);
     }
 
-    private sealed class JsonNullableExtensionData : Koan.Data.Core.Model.Entity<JsonNullableExtensionData>
+    private sealed class JsonNullableExtensionData : Koan.Data.Core.Model.Entity
     {
         [JsonExtensionData]
         public IDictionary<string, JToken>? ExtensionData { get; set; }

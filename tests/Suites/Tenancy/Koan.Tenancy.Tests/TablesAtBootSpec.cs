@@ -16,7 +16,7 @@ namespace Koan.Tenancy.Tests;
 /// rows stay fail-closed.</summary>
 public sealed class TablesAtBootSpec
 {
-    public sealed class TenantBootNote : Entity<TenantBootNote>
+    public sealed class TenantBootNote : Entity
     {
         [Lexical] public string Title { get; set; } = "";
     }

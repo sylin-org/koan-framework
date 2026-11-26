@@ -62,7 +62,7 @@ public sealed class CockroachMappedIndexSpec(CockroachFixture fixture, ITestOutp
     }
 
     [Storage(Name = "KOAN_MAPPED_INDEX_PROBE")]
-    private sealed class IndexedProbe : Entity<IndexedProbe>
+    private sealed class IndexedProbe : Entity
     {
         [Index(Name = "ix_cockroach_probe_status_due", Order = 0)]
         public int Status { get; set; }

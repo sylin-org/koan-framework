@@ -16,7 +16,7 @@ Your application describes its business. Koan owns composition, provider selecti
 **Declare what your application knows. Declare how the world reaches it.**
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }
@@ -117,7 +117,7 @@ Opt the existing Entity into an agent-visible surface:
 +using Koan.Mcp;
 +
 +[McpEntity(Name = "Todo", Description = "Work the team intends to finish")]
- public sealed class Todo : Entity<Todo>
+ public sealed class Todo : Entity
 ```
 
 Koan projects applicable Entity operations into MCP tools and resources. Generated operations use the application’s configured Entity access rules and persistence policies.

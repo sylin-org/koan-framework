@@ -21,7 +21,7 @@ public sealed class PublicationInAtomicCommitSpec
 
     public sealed record Claimed(string Note);
 
-    public sealed class HookedClaim : Entity<HookedClaim>, IAmbientExempt
+    public sealed class HookedClaim : Entity, IAmbientExempt
     {
         [Index(Unique = true)] public string Code { get; set; } = "";
     }

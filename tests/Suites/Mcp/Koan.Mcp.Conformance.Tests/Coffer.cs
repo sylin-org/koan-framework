@@ -14,7 +14,7 @@ namespace Koan.Mcp.Conformance.Tests;
 [McpEntity(Name = "coffer", Exposure = McpExposureMode.Full)]
 [Access(read: "has:scope:coffer:read")]
 [StorageName("conformance_coffers")]
-public sealed class Coffer : Entity<Coffer>
+public sealed class Coffer : Entity
 {
     public string Contents { get; set; } = "";
 }

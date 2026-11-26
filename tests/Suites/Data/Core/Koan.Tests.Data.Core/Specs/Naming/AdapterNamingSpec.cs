@@ -19,7 +19,7 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 public class AdapterNamingSpec
 {
     [DataAdapter("fake")]
-    public class FakeRouted : Entity<FakeRouted>
+    public class FakeRouted : Entity
     {
         public string Name { get; set; } = "";
     }

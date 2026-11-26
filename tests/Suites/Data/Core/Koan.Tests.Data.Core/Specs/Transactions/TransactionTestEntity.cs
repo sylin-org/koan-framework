@@ -6,7 +6,7 @@ namespace Koan.Tests.Data.Core.Specs.Transactions;
 /// <summary>
 /// Test entity for transaction tests.
 /// </summary>
-internal sealed class TodoEntity : Entity<TodoEntity, string>
+internal sealed class TodoEntity : Entity<string>
 {
     [Identifier]
     public override string Id { get; set; } = default!;

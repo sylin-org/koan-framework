@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Koan.Data.Core;
 using Koan.Jobs;
 using Koan.Web.Sse;
 using Newtonsoft.Json;

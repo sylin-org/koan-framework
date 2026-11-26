@@ -2,7 +2,7 @@ using Koan.Data.Core.Model;
 
 namespace Koan.Data.Cutover.CrossProvider.Tests;
 
-public sealed class CrossProviderRecord : Entity<CrossProviderRecord>
+public sealed class CrossProviderRecord : Entity
 {
     public string Value { get; set; } = string.Empty;
     public DateTimeOffset ObservedAt { get; set; }

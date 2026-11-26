@@ -23,7 +23,7 @@ public enum JobEventKind
 /// is swallowed by design.
 /// </summary>
 public sealed class JobEvent<TModel>
-    where TModel : Entity<TModel>, IKoanJob<TModel>
+    where TModel : Entity, IKoanJob<TModel>
 {
     public required JobEventKind Kind { get; init; }
     public required JobRecord Record { get; init; }
@@ -41,7 +41,7 @@ internal static class JobEventRegistry
     private static readonly ConcurrentDictionary<string, List<Observer>> Observers = new(StringComparer.Ordinal);
 
     public static void Add<TModel>(JobEventKind kind, Action<JobEvent<TModel>> handler)
-        where TModel : Entity<TModel>, IKoanJob<TModel>
+        where TModel : Entity, IKoanJob<TModel>
     {
         ArgumentNullException.ThrowIfNull(handler);
         var list = Observers.GetOrAdd(typeof(TModel).FullName!, static _ => new List<Observer>());
@@ -76,6 +76,6 @@ internal static class JobEventRegistry
     }
 
     public static void Reset<TModel>()
-        where TModel : Entity<TModel>, IKoanJob<TModel>
+        where TModel : Entity, IKoanJob<TModel>
         => Observers.TryRemove(typeof(TModel).FullName!, out _);
 }

@@ -89,7 +89,7 @@ public sealed class EntityApplicationUrlStoreSpec
 }
 
 /// <summary>The application's settings row that holds the URL it accepted.</summary>
-public sealed class PlaceAddress : Entity<PlaceAddress>
+public sealed class PlaceAddress : Entity
 {
     public const string Row = "place";
 

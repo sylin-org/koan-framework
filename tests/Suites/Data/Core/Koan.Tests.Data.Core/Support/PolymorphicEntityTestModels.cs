@@ -3,12 +3,12 @@ using Koan.Data.Core.Model;
 
 namespace Koan.Tests.Data.Core.Support;
 
-public class PolymorphicEntityTestMedia : Entity<PolymorphicEntityTestMedia>
+public class PolymorphicEntityTestMedia : Entity
 {
     public string Kind { get; set; } = "";
     public PolymorphicEntityTestMedia? Related { get; set; }
 
-    public sealed class Anime : PolymorphicEntityTestMedia<Anime>
+    public class Anime : PolymorphicEntityTestMedia
     {
         public int? Episodes { get; set; }
 
@@ -16,13 +16,13 @@ public class PolymorphicEntityTestMedia : Entity<PolymorphicEntityTestMedia>
         public DateTimeOffset UpdatedAt { get; set; }
     }
 
-    public sealed class Manga : PolymorphicEntityTestMedia<Manga>
+    public sealed class SpecialAnime : Anime
     {
-        public int? Volumes { get; set; }
+        public string? BonusFeature { get; set; }
     }
 
-    public sealed class DirectAnime : PolymorphicEntityTestMedia
+    public sealed class Manga : PolymorphicEntityTestMedia
     {
-        public int? Episodes { get; set; }
+        public int? Volumes { get; set; }
     }
 }

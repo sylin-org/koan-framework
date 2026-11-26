@@ -182,33 +182,33 @@ public sealed class EmbeddingConventionDefaultsSpec
     // Test Entities
     // ========================================================================
 
-    public class UndecoratedEntity : Entity<UndecoratedEntity>
+    public class UndecoratedEntity : Entity
     {
         public string Title { get; set; } = "";
         public string Description { get; set; } = "";
     }
 
     [Embedding(Policy = EmbeddingPolicy.AllStrings)]
-    public class DecoratedEntity : Entity<DecoratedEntity>
+    public class DecoratedEntity : Entity
     {
         public string Title { get; set; } = "";
         public string Content { get; set; } = "";
     }
 
-    public class MixedPropertyEntity : Entity<MixedPropertyEntity>
+    public class MixedPropertyEntity : Entity
     {
         public string Name { get; set; } = "";
         public int Age { get; set; }
         public bool IsActive { get; set; }
     }
 
-    public class StringArrayConventionEntity : Entity<StringArrayConventionEntity>
+    public class StringArrayConventionEntity : Entity
     {
         public string Title { get; set; } = "";
         public string[] Tags { get; set; } = [];
     }
 
-    public class IgnoreWithoutAttributeEntity : Entity<IgnoreWithoutAttributeEntity>
+    public class IgnoreWithoutAttributeEntity : Entity
     {
         public string PublicData { get; set; } = "";
 
@@ -216,7 +216,7 @@ public sealed class EmbeddingConventionDefaultsSpec
         public string SecretKey { get; set; } = "";
     }
 
-    public class NoStringPropertiesEntity : Entity<NoStringPropertiesEntity>
+    public class NoStringPropertiesEntity : Entity
     {
         public int ItemCount { get; set; }
         public double Score { get; set; }

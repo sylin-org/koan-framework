@@ -13,7 +13,7 @@ namespace Koan.Data.AdapterSurface.TestKit;
 /// residual reaper throw — the Mongo class-map member lookup must find INHERITED members, not only
 /// declared ones. A flat entity (e.g. ConvergenceWidget) does not exercise that path.
 /// </summary>
-public abstract class TemporalWidgetBase<T> : Entity<T> where T : TemporalWidgetBase<T>, new()
+public abstract class TemporalWidgetBase : Entity
 {
     public string Name { get; set; } = "";
     public DateTimeOffset Ts { get; set; }
@@ -26,7 +26,7 @@ public abstract class TemporalWidgetBase<T> : Entity<T> where T : TemporalWidget
 
 /// <summary>Concrete leaf used by <see cref="TemporalConvergence"/> — carries no members of its own, so
 /// every governed scalar is inherited (the <c>Job&lt;T&gt;</c> hierarchy shape).</summary>
-public sealed class TemporalWidget : TemporalWidgetBase<TemporalWidget> { }
+public sealed class TemporalWidget : TemporalWidgetBase { }
 
 /// <summary>
 /// Cross-adapter ORACLE for the comparable-encoding contract (DATA-0100, ARCH-0079). Proves that range

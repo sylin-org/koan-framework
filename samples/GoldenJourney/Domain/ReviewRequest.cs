@@ -6,7 +6,7 @@ using Koan.Jobs;
 namespace Koan.GoldenJourney.Domain;
 
 [DataAdapter("sqlite")]
-public sealed class ReviewRequest : Entity<ReviewRequest>, IKoanJob<ReviewRequest>
+public sealed class ReviewRequest : Entity, IKoanJob<ReviewRequest>
 {
     public string Title { get; set; } = "";
     public ReviewImpact Impact { get; set; }

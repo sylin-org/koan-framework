@@ -24,7 +24,7 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 /// </summary>
 public class AdapterResolveStorageSpec
 {
-    public class Widget : Koan.Data.Core.Model.Entity<Widget>
+    public class Widget : Koan.Data.Core.Model.Entity
     {
         public string Name { get; set; } = "";
     }
@@ -154,7 +154,7 @@ public class AdapterResolveStorageSpec
         ReferenceEquals(fromNull, fromWs).Should().BeTrue();
     }
 
-    public class OtherEntity : Koan.Data.Core.Model.Entity<OtherEntity>
+    public class OtherEntity : Koan.Data.Core.Model.Entity
     {
         public string Label { get; set; } = "";
     }

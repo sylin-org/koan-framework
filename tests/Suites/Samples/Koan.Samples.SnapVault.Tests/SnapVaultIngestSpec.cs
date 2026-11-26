@@ -7,6 +7,7 @@ using AwesomeAssertions;
 using Koan.Core;
 using Koan.Data.Core;
 using Koan.Jobs;
+using Koan.Storage.Model;
 using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using SnapVault.Models;

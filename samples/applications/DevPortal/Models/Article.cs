@@ -4,7 +4,7 @@ using Koan.Data.Core.Transfers;
 
 namespace DevPortal.Models;
 
-public sealed class Article : Entity<Article>
+public sealed class Article : Entity
 {
     public string Title { get; set; } = string.Empty;
     public string Summary { get; set; } = string.Empty;
@@ -18,7 +18,7 @@ public sealed class Article : Entity<Article>
         await this.Save(ct);
     }
 
-    public static Task<TransferResult<string>> PublishApproved(
+    public static Task<TransferResult> PublishApproved(
         PublicationChannel channel,
         CancellationToken ct = default)
         => Article.Copy(article => article.Status == ArticleStatus.Approved)

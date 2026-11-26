@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Koan.Data.Core.Model;
 
 namespace SnapVault.Models;
@@ -10,7 +11,7 @@ namespace SnapVault.Models;
 /// automatically by the ambient tenant via the invisible <c>__koan_tenant</c> discriminator — one
 /// studio's collections are unreachable from another's (proven by the SnapVault tenancy spec).
 /// </summary>
-public class Collection : Entity<Collection>
+public class Collection : Entity
 {
     /// <summary>
     /// Collection display name (user-editable)

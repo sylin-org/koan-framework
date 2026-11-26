@@ -4,13 +4,14 @@ using Koan.Data.Core.Model;
 using Koan.Media;
 using Koan.Media.Abstractions.Model;
 using Koan.Media.Abstractions.Recipes;
+using Koan.Storage.Model;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Koan.Media.Web.Routing;
 
 /// <summary>
-/// The default <see cref="IMediaSource"/> for a <see cref="MediaEntity{TEntity}"/>-derived
+/// The default <see cref="IMediaSource"/> for a <see cref="MediaEntity"/>-derived
 /// content type. This is the one meaningful part an app needs to serve its media recipes: it
 /// resolves a media id <b>through the entity layer</b> (<c>Data&lt;TEntity, string&gt;.Get</c>),
 /// not through raw storage — so <b>every active read predicate applies to media serving structurally,
@@ -32,9 +33,9 @@ namespace Koan.Media.Web.Routing;
 /// several media types register one per type behind their own routing; the framework does not
 /// guess which type a bare <c>/media/{id}</c> id belongs to.</para>
 /// </summary>
-/// <typeparam name="TEntity">The app's <see cref="MediaEntity{TEntity}"/>-derived content type.</typeparam>
+/// <typeparam name="TEntity">The app's <see cref="MediaEntity"/>-derived content type.</typeparam>
 public class MediaEntitySource<TEntity> : IMediaSource
-    where TEntity : MediaEntity<TEntity>
+    where TEntity : MediaEntity
 {
     /// <inheritdoc />
     public async Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
@@ -43,7 +44,7 @@ public class MediaEntitySource<TEntity> : IMediaSource
 
         // Entity-layer resolve. RepositoryFacade folds in every active read predicate (tenant +
         // Web-contributed context): a gated-out request yields null here → 404 upstream.
-        var entity = await Entity<TEntity, string>.Get(id, ct).ConfigureAwait(false);
+        var entity = await Data<TEntity, string>.Get(id, ct).ConfigureAwait(false);
         if (entity is null) return null;
 
         // Instance OpenRead is tenant-scoped (STOR-0011 StorageScope) and streams the stored
@@ -113,14 +114,14 @@ public class MediaEntitySource<TEntity> : IMediaSource
 public static class MediaSourceServiceCollectionExtensions
 {
     /// <summary>
-    /// Register the app's <see cref="MediaEntity{TEntity}"/>-derived content type as the source the recipe
+    /// Register the app's <see cref="MediaEntity"/>-derived content type as the source the recipe
     /// controller serves — the one line that makes <c>GET /media/{id}[/{recipe}]</c> resolve through current Entity read context,
     /// from that type's stored originals. Named + generic-constrained so the intent is greppable and the
     /// wrong type can't be registered. The framework does not auto-pick a type (a bare <c>/media/{id}</c>
     /// carries no discriminator); an app with several media types registers one per type behind its own routing.
     /// </summary>
     public static IServiceCollection AddMediaSource<TEntity>(this IServiceCollection services)
-        where TEntity : MediaEntity<TEntity>
+        where TEntity : MediaEntity
     {
         ArgumentNullException.ThrowIfNull(services);
         services.Replace(ServiceDescriptor.Singleton<IMediaSource, MediaEntitySource<TEntity>>());

@@ -19,7 +19,7 @@ public enum DeprovisioningKind
 /// session guard and this bridge's active-membership request check. <c>IAmbientExempt</c> keeps the operational record
 /// host-scoped so it survives the tenant it concerns.
 /// </summary>
-public sealed class DeprovisioningReceipt : Entity<DeprovisioningReceipt>, IAmbientExempt
+public sealed class DeprovisioningReceipt : Entity, IAmbientExempt
 {
     /// <summary>The person who was deprovisioned.</summary>
     public string IdentityId { get; set; } = "";

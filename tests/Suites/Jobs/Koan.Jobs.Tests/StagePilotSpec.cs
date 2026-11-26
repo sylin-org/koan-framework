@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 namespace Koan.Jobs.Tests;
 
 /// <summary>

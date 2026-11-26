@@ -8,7 +8,7 @@ namespace Koan.Web.AdapterSurface.InMemory.Tests.PredicateHook;
 /// VisibilityHook contributions don't bleed into the broader Widget surface specs.
 /// </summary>
 [StorageName("visibility_widgets")]
-public sealed class VisibilityWidget : Entity<VisibilityWidget>
+public sealed class VisibilityWidget : Entity
 {
     public string Name { get; set; } = "";
     public VisibilityStatus Status { get; set; }

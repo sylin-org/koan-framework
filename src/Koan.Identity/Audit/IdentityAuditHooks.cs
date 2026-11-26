@@ -31,18 +31,18 @@ internal static class IdentityAuditHooks
 
     private static void Hook<TEntity>(string entityName, Func<TEntity, string> subjectOf,
         Func<TEntity, string?>? actorOf = null)
-        where TEntity : Entity<TEntity>
+        where TEntity : Entity
     {
         var verb = entityName.ToLowerInvariant();
 
         // Before/After share one context whose Prior value is the stable pre-write snapshot.
-        Entity<TEntity>.Lifecycle.BeforeUpsert(ctx =>
+        EntityShape<TEntity>.Current.Lifecycle.BeforeUpsert(ctx =>
         {
             ctx.Items[BeforeKey] = ctx.Prior;
             return ctx.Proceed();
         });
 
-        Entity<TEntity>.Lifecycle.AfterUpsert(async ctx =>
+        EntityShape<TEntity>.Current.Lifecycle.AfterUpsert(async ctx =>
         {
             var before = ctx.Items.TryGetValue(BeforeKey, out var b) ? b as TEntity : null;
             await EmitAsync(before is null ? $"{verb}.created" : $"{verb}.updated",
@@ -50,7 +50,7 @@ internal static class IdentityAuditHooks
                 ctx.CancellationToken).ConfigureAwait(false);
         });
 
-        Entity<TEntity>.Lifecycle.AfterRemove(async ctx =>
+        EntityShape<TEntity>.Current.Lifecycle.AfterRemove(async ctx =>
         {
             var before = ctx.Prior;
             await EmitAsync($"{verb}.deleted",

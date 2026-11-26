@@ -201,7 +201,7 @@ public sealed class CollectionInputController : ControllerBase
 public sealed class CollectionInputEntityController : EntityController<CollectionInputEntity> { }
 
 [Access(read: Access.Anyone, write: Access.Anyone)]
-public sealed class CollectionInputEntity : Entity<CollectionInputEntity>
+public sealed class CollectionInputEntity : Entity
 {
     public string Name { get; set; } = "";
     [Access(read: "is:admin", write: "is:admin")]

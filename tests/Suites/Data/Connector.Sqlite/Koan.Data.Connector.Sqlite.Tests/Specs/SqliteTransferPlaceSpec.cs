@@ -16,7 +16,7 @@ public sealed class SqliteTransferPlaceSpec
 {
     private const int Rows = 3;
 
-    public sealed class Parcel : Entity<Parcel>
+    public sealed class Parcel : Entity
     {
         public string Label { get; set; } = "";
     }

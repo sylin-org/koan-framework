@@ -17,7 +17,7 @@ public sealed record ScoredMatch<TModel>(TModel Entity, double Similarity)
 /// <c>note.Similar(...)</c> in <see cref="EntityEmbeddingExtensions"/>.
 /// </summary>
 public readonly struct AiStatics<TModel>
-    where TModel : Entity<TModel>, new()
+    where TModel : Entity, new()
 {
     /// <summary>Embed one instance's content using this kind's declared embedding configuration.</summary>
     public Task<float[]> Embed(TModel entity, CancellationToken ct = default)
@@ -64,7 +64,7 @@ public readonly struct AiStatics<TModel>
 /// </summary>
 public static class EntityAiGatewayExtensions
 {
-    extension<T>(T) where T : Entity<T>, new()
+    extension<T>(T) where T : Entity, new()
     {
         /// <summary>AI operations for this Entity kind: embed and semantic search, bound to the
         /// kind's declared embedding configuration.</summary>

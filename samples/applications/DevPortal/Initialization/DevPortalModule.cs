@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using DevPortal.Models;
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;

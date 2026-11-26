@@ -55,7 +55,7 @@ public sealed class SqliteArchivedEntityWriteSpecs(SqliteAdapterFactory factory)
 /// <summary>A ledger stored on the archive source, which the host's default route is not.</summary>
 [DataSource(SqliteAdapterFactory.Archive)]
 [StorageName("archived_ledgers_surface")]
-public sealed class ArchivedLedger : Entity<ArchivedLedger>
+public sealed class ArchivedLedger : Entity
 {
     public string Note { get; set; } = "";
 }
@@ -63,7 +63,7 @@ public sealed class ArchivedLedger : Entity<ArchivedLedger>
 /// <summary>What the archived ledger's hook writes beside it, on the same source.</summary>
 [DataSource(SqliteAdapterFactory.Archive)]
 [StorageName("archived_ledger_lines_surface")]
-public sealed class ArchivedLedgerLine : Entity<ArchivedLedgerLine>
+public sealed class ArchivedLedgerLine : Entity
 {
     public string LedgerId { get; set; } = "";
 }

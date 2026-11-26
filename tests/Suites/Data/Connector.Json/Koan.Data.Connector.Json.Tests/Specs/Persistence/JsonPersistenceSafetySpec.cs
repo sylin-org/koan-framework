@@ -188,12 +188,12 @@ public sealed class JsonPersistenceSafetySpec
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 
-    private sealed class PersistenceProbe : Entity<PersistenceProbe>
+    private sealed class PersistenceProbe : Entity
     {
         public string Value { get; set; } = "";
     }
 
-    private sealed class FailureProbe : Entity<FailureProbe>
+    private sealed class FailureProbe : Entity
     {
         private string _value = "";
 

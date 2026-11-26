@@ -9,7 +9,7 @@ namespace ApprovalDesk.Domain;
 
 [McpEntity(Name = PurchaseConstants.AgentEntityName, Description = "A supplier purchase awaiting an approval and order", Exposure = McpExposureMode.Tools)]
 [Access(read: Access.Anyone, write: Access.Anyone, remove: ApprovalConstants.LocalOrigin)]
-public sealed class PurchaseRequest : ApprovalRequest<PurchaseRequest>
+public sealed class PurchaseRequest : ApprovalRequest
 {
     [Required]
     public string Supplier { get; set; } = "";

@@ -1,6 +1,6 @@
 using Koan.Jobs;
 
-public sealed class CompiledJob : Entity<CompiledJob>, IKoanJob<CompiledJob>
+public sealed class CompiledJob : Entity, IKoanJob<CompiledJob>
 {
     public static Task Execute(CompiledJob job, JobContext context, CancellationToken ct)
         => Task.CompletedTask;

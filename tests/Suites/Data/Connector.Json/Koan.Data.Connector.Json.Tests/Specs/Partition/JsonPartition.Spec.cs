@@ -57,7 +57,7 @@ public sealed class JsonPartitionSpec(JsonFixture fixture, ITestOutputHelper out
         jsonFiles.Should().NotBeEmpty("each partition should materialize its own json store");
     }
 
-    private sealed class TenantRecord : Entity<TenantRecord>
+    private sealed class TenantRecord : Entity
     {
         public string Name { get; set; } = "";
     }

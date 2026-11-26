@@ -585,7 +585,7 @@ public sealed class SourcePolicySpec
     private static DataSourcePlan Plan(StorageLifecycle lifecycle, DataSourceAccess access) =>
         new("Legacy", "spy", lifecycle, access, "route", "connection");
 
-    private sealed class PolicyEntity : Koan.Data.Core.Model.Entity<PolicyEntity, string>
+    private sealed class PolicyEntity : Koan.Data.Core.Model.Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = string.Empty;

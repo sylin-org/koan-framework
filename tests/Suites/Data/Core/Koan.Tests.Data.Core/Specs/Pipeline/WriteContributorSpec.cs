@@ -26,18 +26,18 @@ public sealed class WriteContributorSpec : IDisposable
     public WriteContributorSpec() => _composition = KoanCompositionScope.Enter(new ServiceCollection());
     public void Dispose() => _composition.Dispose();
 
-    private sealed class Doc : Entity<Doc, string>
+    private sealed class Doc : Entity<string>
     {
         [Identifier] public override string Id { get; set; } = default!;
         public string Body { get; set; } = "";
     }
 
-    private sealed class Other : Entity<Other, string>
+    private sealed class Other : Entity<string>
     {
         [Identifier] public override string Id { get; set; } = default!;
     }
 
-    private sealed class Seq : Entity<Seq, string>
+    private sealed class Seq : Entity<string>
     {
         [Identifier] public override string Id { get; set; } = default!;
         public List<int> Order { get; } = new();

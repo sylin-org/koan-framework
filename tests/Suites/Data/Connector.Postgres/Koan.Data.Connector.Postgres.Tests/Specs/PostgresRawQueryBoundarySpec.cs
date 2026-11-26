@@ -128,7 +128,7 @@ public sealed class PostgresRawQueryBoundarySpec(PostgresFixture fixture, ITestO
     }
 
     [StorageName("koan_raw_boundary_probe")]
-    private sealed class RawBoundaryProbe : Entity<RawBoundaryProbe>
+    private sealed class RawBoundaryProbe : Entity
     {
         public string Label { get; set; } = "";
     }

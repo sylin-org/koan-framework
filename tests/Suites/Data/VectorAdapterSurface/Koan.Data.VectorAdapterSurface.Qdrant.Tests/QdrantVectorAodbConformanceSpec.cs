@@ -461,13 +461,13 @@ public sealed class QdrantVectorAodbConformanceSpec(QdrantTestFactory fixture)
 }
 
 [HostScoped]
-public sealed class QdrantReadOnlyDoc : Koan.Data.Core.Model.Entity<QdrantReadOnlyDoc>;
+public sealed class QdrantReadOnlyDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class QdrantExternalDoc : Koan.Data.Core.Model.Entity<QdrantExternalDoc>;
+public sealed class QdrantExternalDoc : Koan.Data.Core.Model.Entity;
 
-public sealed class QdrantWrongShapeDoc : Koan.Data.Core.Model.Entity<QdrantWrongShapeDoc>;
+public sealed class QdrantWrongShapeDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class QdrantEuclideanDoc : Koan.Data.Core.Model.Entity<QdrantEuclideanDoc>;
+public sealed class QdrantEuclideanDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class QdrantDotProductDoc : Koan.Data.Core.Model.Entity<QdrantDotProductDoc>;
+public sealed class QdrantDotProductDoc : Koan.Data.Core.Model.Entity;

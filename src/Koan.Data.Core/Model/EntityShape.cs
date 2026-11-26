@@ -1,0 +1,963 @@
+using System.Collections;
+using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Globalization;
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Koan.Core;
+using Koan.Core.Hosting.App;
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Instructions;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Pipeline;
+using Koan.Data.Core.Optimization;
+using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Polymorphism;
+using Koan.Data.Core.Querying;
+using Koan.Data.Core.Relationships;
+using Koan.Data.Core.Selection;
+using Koan.Data.Core.Sorting;
+using Koan.Data.Core.Transfers;
+
+namespace Koan.Data.Core.Model;
+
+/// <summary>Resolved storage binding annotations declared on an entity type.</summary>
+public sealed record EntityStorageBinding(
+    string? Name,
+    string? Namespace,
+    StorageNamingStyle? NamingStyle);
+
+/// <summary>
+/// Non-key-generic runtime operations bridge for a concrete <see cref="IEntity"/> type.
+/// Dispatches directly to <see cref="Data{TEntity, TKey}"/> with zero runtime reflection per call.
+/// </summary>
+public interface IEntityOperations<TEntity>
+    where TEntity : class, IEntity
+{
+    Task<TEntity?> GetBoxed(object id, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity?>> GetManyBoxed(IEnumerable ids, CancellationToken ct = default);
+    Task<TEntity?> GetBoxed(object id, string partition, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity?>> GetManyBoxed(IEnumerable ids, string partition, CancellationToken ct = default);
+
+    Task<IReadOnlyList<TEntity>> All(CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> All(QueryDefinition query, CancellationToken ct = default);
+    Task<QueryResult<TEntity>> AllWithCount(QueryDefinition? query = null, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> All(string partition, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> All(Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default);
+
+    Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, QueryDefinition? query, CancellationToken ct = default);
+    Task<QueryResult<TEntity>> QueryWithCount(Expression<Func<TEntity, bool>> predicate, QueryDefinition? query = null, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> Query(string filterJson, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> Query(string filterJson, QueryDefinition? query, CancellationToken ct = default);
+    Task<QueryResult<TEntity>> QueryWithCount(string filterJson, QueryDefinition? query = null, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> QueryRaw(string providerQuery, object? parameters = null, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default);
+
+    IAsyncEnumerable<TEntity> AllStream(int? batchSize = null, CancellationToken ct = default);
+    IAsyncEnumerable<TEntity> AllStream(string sort, int? batchSize = null, CancellationToken ct = default);
+    IAsyncEnumerable<TEntity> AllStream(Action<ISortBuilder<TEntity>> sort, int? batchSize = null, CancellationToken ct = default);
+
+    IAsyncEnumerable<TEntity> QueryStream(Expression<Func<TEntity, bool>> predicate, int? batchSize = null, CancellationToken ct = default);
+    IAsyncEnumerable<TEntity> QueryStream(Expression<Func<TEntity, bool>> predicate, string sort, int? batchSize = null, CancellationToken ct = default);
+    IAsyncEnumerable<TEntity> QueryStream(string filterJson, int? batchSize = null, CancellationToken ct = default);
+    IAsyncEnumerable<TEntity> QueryStream(string filterJson, string sort, int? batchSize = null, CancellationToken ct = default);
+    IAsyncEnumerable<TEntity> QueryStream(QueryDefinition query, int? batchSize = null, CancellationToken ct = default);
+
+    Task<IReadOnlyList<TEntity>> FirstPage(int size, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> FirstPage(int size, string sort, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> FirstPage(int size, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> Page(int page, int size, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> Page(int page, int size, string sort, CancellationToken ct = default);
+    Task<IReadOnlyList<TEntity>> Page(int page, int size, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default);
+    Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, CancellationToken ct = default);
+    Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, Expression<Func<TEntity, bool>> predicate, CancellationToken ct = default);
+    Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, QueryDefinition? query, CancellationToken ct = default);
+
+    Task<long> Count(CountStrategy strategy = CountStrategy.Optimized, CancellationToken ct = default);
+    Task<long> Count(Expression<Func<TEntity, bool>> predicate, CountStrategy strategy = CountStrategy.Optimized, CancellationToken ct = default);
+    Task<long> Count(QueryDefinition query, CancellationToken ct = default);
+    Task<long> Count(string partition, CountStrategy strategy = CountStrategy.Exact, CancellationToken ct = default);
+
+    IBatchSet<TEntity> Batch();
+    CopyTransferBuilder<TEntity> Copy(Expression<Func<TEntity, bool>>? predicate = null);
+    MoveTransferBuilder<TEntity> Move(Expression<Func<TEntity, bool>>? predicate = null);
+    MirrorTransferBuilder<TEntity> Mirror(Expression<Func<TEntity, bool>>? predicate = null, MirrorMode mode = MirrorMode.Push);
+
+    Task<TEntity> Upsert(TEntity model, CancellationToken ct = default);
+    Task<TEntity> Upsert(TEntity model, string partition, CancellationToken ct = default);
+    Task<MutationResult<TEntity>> Insert(TEntity model, string? partition = null, CancellationToken ct = default);
+    Task<bool> ReplaceIf(TEntity model, Expression<Func<TEntity, bool>> guard, string? partition = null, CancellationToken ct = default);
+    Task<MutationResult<TEntity>> UpsertWithOutcome(TEntity model, CancellationToken ct = default);
+    Task<bool> UpsertIfChanged(TEntity model, CancellationToken ct = default);
+    Task<bool> UpsertIfChanged(TEntity model, string partition, CancellationToken ct = default);
+    Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default);
+    Task<int> UpsertMany(IEnumerable<TEntity> models, string partition, CancellationToken ct = default);
+
+    Task<bool> DeleteBoxed(object id, CancellationToken ct = default);
+    Task<MutationResult<TEntity>> DeleteWithOutcomeBoxed(object id, CancellationToken ct = default);
+    Task<bool> DeleteBoxed(object id, string partition, CancellationToken ct = default);
+    Task<int> DeleteManyBoxed(IEnumerable ids, CancellationToken ct = default);
+    Task<int> DeleteManyBoxed(IEnumerable ids, string partition, CancellationToken ct = default);
+    Task<int> RemoveByQuery(string query, CancellationToken ct = default);
+    Task<int> RemoveByQuery(string query, string partition, CancellationToken ct = default);
+    Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default);
+    Task<long> RemoveAll(RemoveStrategy strategy, string partition, CancellationToken ct = default);
+
+    Task<TEntity?> PatchBoxed(object id, object partial, PartialJsonNullPolicy? nulls = null, CancellationToken ct = default);
+    Task<TEntity?> PatchMergeBoxed(object id, object delta, MergePatchNullPolicy? nulls = null, CancellationToken ct = default);
+
+    bool SupportsFastRemove { get; }
+
+    Task<bool> RemoveEntity(TEntity entity, CancellationToken ct = default);
+    Task<MutationResult<TEntity>> RemoveEntityWithOutcome(TEntity entity, CancellationToken ct = default);
+    Task<int> RemoveEntities(IEnumerable<TEntity> entities, CancellationToken ct = default);
+    Task<int> SaveReplacing(IEnumerable<TEntity> models, CancellationToken ct = default);
+    Task<TEntity?> Top(Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default);
+
+    Task<IReadOnlyList<TChild>> LoadChildren<TChild>(TEntity parent, string referenceProperty, RelationshipQueryPolicy policy, CancellationToken ct = default)
+        where TChild : class, IEntity;
+    Task<IReadOnlyList<object>> LoadChildrenUntyped(TEntity parent, Type childType, string referenceProperty, RelationshipQueryPolicy policy, CancellationToken ct = default);
+    Task<RelationshipGraph<TEntity>> LoadRelatives(TEntity entity, RelationshipQueryPolicy policy, CancellationToken ct = default);
+    Task<IReadOnlyList<RelationshipGraph<TEntity>>> LoadRelativesMany(IEnumerable<TEntity> entities, RelationshipQueryPolicy policy, CancellationToken ct = default);
+    IAsyncEnumerable<RelationshipGraph<TEntity>> LoadRelativesStream(IAsyncEnumerable<TEntity> entities, RelationshipQueryPolicy policy, CancellationToken ct = default);
+}
+
+internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>
+    where TEntity : class, IEntity<TKey>
+    where TKey : notnull
+{
+    private static readonly ConcurrentDictionary<Type, Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>>> ChildLoaders = new();
+    private static readonly MethodInfo LoadChildrenTypedMethod =
+        typeof(EntityOperations<TEntity, TKey>).GetMethod(nameof(LoadChildrenTypedCore), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    private readonly EntityShape _shape;
+
+    public EntityOperations(EntityShape shape)
+        => _shape = shape;
+
+    private TKey Coerce(object id)
+        => id is TKey typed ? typed : (TKey)_shape.CoerceKeyObject(id);
+
+    private IEnumerable<TKey> CoerceMany(IEnumerable ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids is IEnumerable<TKey> typed) return typed;
+        var list = new List<TKey>();
+        foreach (var id in ids)
+        {
+            if (id is null) throw new ArgumentNullException(nameof(ids), "Entity identifier collection cannot contain null.");
+            list.Add(Coerce(id));
+        }
+        return list;
+    }
+
+    public Task<TEntity?> GetBoxed(object id, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Get(Coerce(id), ct);
+
+    public Task<IReadOnlyList<TEntity?>> GetManyBoxed(IEnumerable ids, CancellationToken ct = default)
+        => Data<TEntity, TKey>.GetMany(CoerceMany(ids), ct);
+
+    public Task<TEntity?> GetBoxed(object id, string partition, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Get(Coerce(id), partition, ct);
+
+    public Task<IReadOnlyList<TEntity?>> GetManyBoxed(IEnumerable ids, string partition, CancellationToken ct = default)
+        => Data<TEntity, TKey>.GetMany(CoerceMany(ids), partition, ct);
+
+    public Task<IReadOnlyList<TEntity>> All(CancellationToken ct = default)
+        => Data<TEntity, TKey>.All(ct);
+
+    public Task<IReadOnlyList<TEntity>> All(QueryDefinition query, CancellationToken ct = default)
+        => Data<TEntity, TKey>.All(query, ct);
+
+    public Task<QueryResult<TEntity>> AllWithCount(QueryDefinition? query = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.AllWithCount(query, ct);
+
+    public Task<IReadOnlyList<TEntity>> All(string partition, CancellationToken ct = default)
+        => Data<TEntity, TKey>.All(partition, ct);
+
+    public Task<IReadOnlyList<TEntity>> All(Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
+        => Data<TEntity, TKey>.All(sort, ct);
+
+    public Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Query(predicate, ct);
+
+    public Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, QueryDefinition? query, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Query(predicate, query, ct);
+
+    public Task<QueryResult<TEntity>> QueryWithCount(Expression<Func<TEntity, bool>> predicate, QueryDefinition? query = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.QueryWithCount(predicate, query, ct);
+
+    public Task<IReadOnlyList<TEntity>> Query(string filterJson, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Query(filterJson, ct);
+
+    public Task<IReadOnlyList<TEntity>> Query(string filterJson, QueryDefinition? query, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Query(filterJson, query, ct);
+
+    public Task<QueryResult<TEntity>> QueryWithCount(string filterJson, QueryDefinition? query = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.QueryWithCount(filterJson, query, ct);
+
+    public Task<IReadOnlyList<TEntity>> QueryRaw(string providerQuery, object? parameters = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.QueryRaw(providerQuery, parameters, null, ct);
+
+    public Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Query(predicate, sort, ct);
+
+    public IAsyncEnumerable<TEntity> AllStream(int? batchSize = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.AllStream(batchSize, ct);
+
+    public IAsyncEnumerable<TEntity> AllStream(string sort, int? batchSize = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.AllStream(sort, batchSize, ct);
+
+    public IAsyncEnumerable<TEntity> AllStream(Action<ISortBuilder<TEntity>> sort, int? batchSize = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.AllStream(sort, batchSize, ct);
+
+    public IAsyncEnumerable<TEntity> QueryStream(Expression<Func<TEntity, bool>> predicate, int? batchSize = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.QueryStream(predicate, batchSize, ct);
+
+    public IAsyncEnumerable<TEntity> QueryStream(Expression<Func<TEntity, bool>> predicate, string sort, int? batchSize = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.QueryStream(predicate, sort, batchSize, ct);
+
+    public IAsyncEnumerable<TEntity> QueryStream(string filterJson, int? batchSize = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.QueryStream(filterJson, batchSize, ct);
+
+    public IAsyncEnumerable<TEntity> QueryStream(string filterJson, string sort, int? batchSize = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.QueryStream(filterJson, sort, batchSize, ct);
+
+    public IAsyncEnumerable<TEntity> QueryStream(QueryDefinition query, int? batchSize = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.QueryStream(query, batchSize, ct);
+
+    public Task<IReadOnlyList<TEntity>> FirstPage(int size, CancellationToken ct = default)
+        => Data<TEntity, TKey>.FirstPage(size, ct);
+
+    public Task<IReadOnlyList<TEntity>> FirstPage(int size, string sort, CancellationToken ct = default)
+        => Data<TEntity, TKey>.FirstPage(size, sort, ct);
+
+    public Task<IReadOnlyList<TEntity>> FirstPage(int size, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
+        => Data<TEntity, TKey>.FirstPage(size, sort, ct);
+
+    public Task<IReadOnlyList<TEntity>> Page(int page, int size, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Page(page, size, ct);
+
+    public Task<IReadOnlyList<TEntity>> Page(int page, int size, string sort, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Page(page, size, sort, ct);
+
+    public Task<IReadOnlyList<TEntity>> Page(int page, int size, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Page(page, size, sort, ct);
+
+    public Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Page(order, after, size, ct);
+
+    public Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, Expression<Func<TEntity, bool>> predicate, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Page(order, after, size, predicate, ct);
+
+    public Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, QueryDefinition? query, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Page(order, after, size, query, ct);
+
+    public Task<long> Count(CountStrategy strategy = CountStrategy.Optimized, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Count(strategy, ct);
+
+    public Task<long> Count(Expression<Func<TEntity, bool>> predicate, CountStrategy strategy = CountStrategy.Optimized, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Count(predicate, strategy, ct);
+
+    public Task<long> Count(QueryDefinition query, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Count(query, ct);
+
+    public Task<long> Count(string partition, CountStrategy strategy = CountStrategy.Exact, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Count(partition, strategy, ct);
+
+    public IBatchSet<TEntity> Batch() => Data<TEntity, TKey>.Batch();
+
+    public CopyTransferBuilder<TEntity> Copy(Expression<Func<TEntity, bool>>? predicate = null)
+        => new(predicate is null ? Data<TEntity, TKey>.Copy() : Data<TEntity, TKey>.Copy(predicate));
+
+    public MoveTransferBuilder<TEntity> Move(Expression<Func<TEntity, bool>>? predicate = null)
+        => new(predicate is null ? Data<TEntity, TKey>.Move() : Data<TEntity, TKey>.Move(predicate));
+
+    public MirrorTransferBuilder<TEntity> Mirror(Expression<Func<TEntity, bool>>? predicate = null, MirrorMode mode = MirrorMode.Push)
+        => new(predicate is null ? Data<TEntity, TKey>.Mirror(mode) : Data<TEntity, TKey>.Mirror(predicate, mode));
+
+    public Task<TEntity> Upsert(TEntity model, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        return Data<TEntity, TKey>.Upsert(model, ct);
+    }
+
+    public Task<TEntity> Upsert(TEntity model, string partition, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (partition != string.Empty && string.IsNullOrWhiteSpace(partition))
+            throw new ArgumentException("Partition must be provided.", nameof(partition));
+        return Data<TEntity, TKey>.Upsert(model, partition, ct);
+    }
+
+    public async Task<MutationResult<TEntity>> Insert(TEntity model, string? partition = null, CancellationToken ct = default)
+        => await Data<TEntity, TKey>.Insert(model, partition, ct).ConfigureAwait(false);
+
+    public Task<bool> ReplaceIf(TEntity model, Expression<Func<TEntity, bool>> guard, string? partition = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.ReplaceIf(model, guard, partition, ct);
+
+    public async Task<MutationResult<TEntity>> UpsertWithOutcome(TEntity model, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        return await Data<TEntity, TKey>.UpsertWithOutcome(model, ct).ConfigureAwait(false);
+    }
+
+    public async Task<bool> UpsertIfChanged(TEntity model, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var prior = await Data<TEntity, TKey>.Get(model.Id, ct).ConfigureAwait(false);
+        if (prior is not null && SameValue(prior, model)) return false;
+        await Data<TEntity, TKey>.Upsert(model, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<bool> UpsertIfChanged(TEntity model, string partition, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (string.IsNullOrWhiteSpace(partition))
+            throw new ArgumentException("Partition must be provided.", nameof(partition));
+        var prior = await Data<TEntity, TKey>.Get(model.Id, partition, ct).ConfigureAwait(false);
+        if (prior is not null && SameValue(prior, model)) return false;
+        await Data<TEntity, TKey>.Upsert(model, partition, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    public Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+        return Data<TEntity, TKey>.UpsertMany(models, ct);
+    }
+
+    public Task<int> UpsertMany(IEnumerable<TEntity> models, string partition, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+        if (string.IsNullOrWhiteSpace(partition))
+            throw new ArgumentException("Partition must be provided.", nameof(partition));
+        return Data<TEntity, TKey>.UpsertMany(models, partition, ct);
+    }
+
+    public Task<bool> DeleteBoxed(object id, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Delete(Coerce(id), ct);
+
+    public async Task<MutationResult<TEntity>> DeleteWithOutcomeBoxed(object id, CancellationToken ct = default)
+        => await Data<TEntity, TKey>.DeleteWithOutcome(Coerce(id), ct).ConfigureAwait(false);
+
+    public Task<bool> DeleteBoxed(object id, string partition, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(partition))
+            throw new ArgumentException("Partition must be provided.", nameof(partition));
+        return Data<TEntity, TKey>.Delete(Coerce(id), partition, ct);
+    }
+
+    public Task<int> DeleteManyBoxed(IEnumerable ids, CancellationToken ct = default)
+        => Data<TEntity, TKey>.DeleteMany(CoerceMany(ids), ct);
+
+    public Task<int> DeleteManyBoxed(IEnumerable ids, string partition, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(partition))
+            throw new ArgumentException("Partition must be provided.", nameof(partition));
+        return Data<TEntity, TKey>.DeleteMany(CoerceMany(ids), partition, ct);
+    }
+
+    public async Task<int> RemoveByQuery(string query, CancellationToken ct = default)
+    {
+        var items = await Data<TEntity, TKey>.Query(query, ct).ConfigureAwait(false);
+        return await Data<TEntity, TKey>.DeleteMany(items.Select(e => e.Id), ct).ConfigureAwait(false);
+    }
+
+    public async Task<int> RemoveByQuery(string query, string partition, CancellationToken ct = default)
+    {
+        using var _ = Data<TEntity, TKey>.WithPartition(partition);
+        var items = await Data<TEntity, TKey>.Query(query, ct).ConfigureAwait(false);
+        return await Data<TEntity, TKey>.DeleteMany(items.Select(e => e.Id), partition, ct).ConfigureAwait(false);
+    }
+
+    public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default)
+        => Data<TEntity, TKey>.RemoveAll(strategy, ct);
+
+    public Task<long> RemoveAll(RemoveStrategy strategy, string partition, CancellationToken ct = default)
+        => Data<TEntity, TKey>.RemoveAll(strategy, partition, ct);
+
+    public Task<TEntity?> PatchBoxed(object id, object partial, PartialJsonNullPolicy? nulls = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(partial);
+        var applicator = new Patch.PartialJsonApplicator<TEntity>(
+            Newtonsoft.Json.Linq.JToken.FromObject(partial),
+            nulls ?? PartialJsonNullPolicy.SetNull);
+        return Data<TEntity, TKey>.PatchCopy(Coerce(id), applicator.ApplyToCopy, ct);
+    }
+
+    public Task<TEntity?> PatchMergeBoxed(object id, object delta, MergePatchNullPolicy? nulls = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(delta);
+        var applicator = new Patch.MergePatchApplicator<TEntity>(
+            Newtonsoft.Json.Linq.JToken.FromObject(delta),
+            nulls ?? MergePatchNullPolicy.SetDefault);
+        return Data<TEntity, TKey>.PatchCopy(Coerce(id), applicator.ApplyToCopy, ct);
+    }
+
+    public bool SupportsFastRemove
+        => Data<TEntity, TKey>.Capabilities.Has(Abstractions.Capabilities.DataCaps.Write.FastRemove);
+
+    public Task<bool> RemoveEntity(TEntity entity, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        return Data<TEntity, TKey>.Delete(entity.Id, ct);
+    }
+
+    public async Task<MutationResult<TEntity>> RemoveEntityWithOutcome(TEntity entity, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        return await Data<TEntity, TKey>.DeleteWithOutcome(entity.Id, ct).ConfigureAwait(false);
+    }
+
+    public Task<int> RemoveEntities(IEnumerable<TEntity> entities, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        return Data<TEntity, TKey>.DeleteMany(entities.Select(m => m.Id), ct);
+    }
+
+    public async Task<int> SaveReplacing(IEnumerable<TEntity> models, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+        var existing = await Data<TEntity, TKey>.All(ct).ConfigureAwait(false);
+        if (existing.Count > 0)
+        {
+            await Data<TEntity, TKey>.DeleteMany(existing.Select(e => e.Id), ct).ConfigureAwait(false);
+        }
+        return await Data<TEntity, TKey>.UpsertMany(models, ct).ConfigureAwait(false);
+    }
+
+    public Task<TEntity?> Top(Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Top(sort, ct);
+
+    public async Task<IReadOnlyList<TChild>> LoadChildren<TChild>(
+        TEntity parent,
+        string referenceProperty,
+        RelationshipQueryPolicy policy,
+        CancellationToken ct = default)
+        where TChild : class, IEntity
+    {
+        var loader = GetChildLoader(typeof(TChild));
+        var rows = await loader(parent.Id, referenceProperty, policy, ct).ConfigureAwait(false);
+        return (IReadOnlyList<TChild>)rows;
+    }
+
+    public async Task<IReadOnlyList<object>> LoadChildrenUntyped(
+        TEntity parent,
+        Type childType,
+        string referenceProperty,
+        RelationshipQueryPolicy policy,
+        CancellationToken ct = default)
+    {
+        var loader = GetChildLoader(childType);
+        var rows = await loader(parent.Id, referenceProperty, policy, ct).ConfigureAwait(false);
+        return ((IEnumerable)rows).Cast<object>().ToArray();
+    }
+
+    public async Task<RelationshipGraph<TEntity>> LoadRelatives(
+        TEntity entity,
+        RelationshipQueryPolicy policy,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        var loader = AppHost.GetRequiredService<RelationshipGraphLoader>("relationship graph loading");
+        var source = EntityCardinality.One(entity, ct);
+        await foreach (var graph in loader.Load<TEntity, TKey>(source, policy, ct).ConfigureAwait(false))
+        {
+            return graph;
+        }
+
+        throw new InvalidOperationException($"Relationship graph loading returned no result for {typeof(TEntity).Name}.");
+    }
+
+    public async Task<IReadOnlyList<RelationshipGraph<TEntity>>> LoadRelativesMany(
+        IEnumerable<TEntity> entities,
+        RelationshipQueryPolicy policy,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        ArgumentNullException.ThrowIfNull(policy);
+
+        var loader = AppHost.GetRequiredService<RelationshipGraphLoader>("relationship graph loading");
+        var source = EntityCardinality.Many(GuardNonNull(entities), ct);
+        var results = new List<RelationshipGraph<TEntity>>();
+        await foreach (var graph in loader.Load<TEntity, TKey>(source, policy, ct).ConfigureAwait(false))
+        {
+            results.Add(graph);
+        }
+
+        return results;
+    }
+
+    public IAsyncEnumerable<RelationshipGraph<TEntity>> LoadRelativesStream(
+        IAsyncEnumerable<TEntity> entities,
+        RelationshipQueryPolicy policy,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        ArgumentNullException.ThrowIfNull(policy);
+
+        var loader = AppHost.GetRequiredService<RelationshipGraphLoader>("relationship graph loading");
+        var source = EntityCardinality.Stream(GuardNonNullStream(entities, ct), ct);
+        return loader.Load<TEntity, TKey>(source, policy, ct);
+    }
+
+    private static IEnumerable<TEntity> GuardNonNull(IEnumerable<TEntity> entities)
+    {
+        foreach (var entity in entities)
+        {
+            yield return entity ?? throw new InvalidOperationException(
+                $"The Entity relationship source yielded null for {typeof(TEntity).Name}.");
+        }
+    }
+
+    private static async IAsyncEnumerable<TEntity> GuardNonNullStream(
+        IAsyncEnumerable<TEntity> entities,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (var entity in entities.WithCancellation(ct).ConfigureAwait(false))
+        {
+            yield return entity ?? throw new InvalidOperationException(
+                $"The Entity relationship source yielded null for {typeof(TEntity).Name}.");
+        }
+    }
+
+    private static Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>> GetChildLoader(Type childType)
+        => ChildLoaders.GetOrAdd(childType, static ctType =>
+        {
+            if (!typeof(IEntity<TKey>).IsAssignableFrom(ctType))
+            {
+                throw new InvalidOperationException(
+                    $"Child entity '{ctType.Name}' does not use parent key type '{typeof(TKey).Name}'.");
+            }
+
+            var closed = LoadChildrenTypedMethod.MakeGenericMethod(ctType);
+            return (Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>>)
+                Delegate.CreateDelegate(typeof(Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>>), closed);
+        });
+
+    private static async Task<object> LoadChildrenTypedCore<TChild>(
+        TKey parentId,
+        string referenceProperty,
+        RelationshipQueryPolicy policy,
+        CancellationToken ct)
+        where TChild : class, IEntity<TKey>
+    {
+        var executor = AppHost.GetRequiredService<IRelationshipQueryExecutor>("relationship child loading");
+        var result = await executor.LoadChildren<TEntity, TChild, TKey>(
+            [parentId], referenceProperty, policy: policy, ct: ct).ConfigureAwait(false);
+        return result.ByParent.TryGetValue(parentId, out var children)
+            ? children
+            : Array.Empty<TChild>();
+    }
+
+    private static bool SameValue(TEntity left, TEntity right)
+    {
+        try
+        {
+            return string.Equals(
+                System.Text.Json.JsonSerializer.Serialize(left, left.GetType()),
+                System.Text.Json.JsonSerializer.Serialize(right, right.GetType()),
+                StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
+
+/// <summary>
+/// Compiled, cached metadata and identity/property accessors for one Koan <see cref="IEntity"/> CLR type.
+/// </summary>
+public abstract class EntityShape
+{
+    private static readonly ConditionalWeakTable<Type, EntityShape> Cache = new();
+
+    private readonly ConcurrentDictionary<string, Func<object, object?>> _propertyGetters = new(StringComparer.Ordinal);
+    private readonly Lazy<IReadOnlyList<IndexSpec>> _indexes;
+    private readonly Lazy<IReadOnlyList<ProjectedProperty>> _projectedProperties;
+    private readonly Lazy<LexicalSpec?> _lexicalSpec;
+    private readonly Lazy<ClassifiedPropertyBag> _classifiedFields;
+    private readonly Lazy<StorageOptimizationInfo> _storageOptimization;
+
+    private protected EntityShape(Type entityType)
+    {
+        EntityType = entityType;
+        var descriptor = EntityRootDescriptor.For(entityType);
+        KeyType = descriptor.KeyType;
+        RootType = descriptor.RootType;
+        VariantType = descriptor.VariantType;
+        IsRoot = descriptor.IsRoot;
+        IsVariant = descriptor.IsVariant;
+
+        var idSpec = AggregateMetadata.GetIdSpec(entityType)
+            ?? throw new InvalidOperationException($"Entity '{entityType.FullName}' does not expose an identifier property.");
+        IdProperty = idSpec.Prop;
+        IdPropertyName = idSpec.Prop.Name;
+        GetIdBoxed = CompileGetter(entityType, IdProperty);
+        SetIdBoxed = CompileSetter(entityType, IdProperty);
+        EnsureIdentity = BuildEnsureIdentity(KeyType, GetIdBoxed, SetIdBoxed);
+
+        DeclaredDataSource = entityType.GetCustomAttribute<DataSourceAttribute>(inherit: false)?.Name;
+        DeclaredAdapter = entityType.GetCustomAttribute<DataAdapterAttribute>(inherit: true)?.Provider
+            ?? entityType.GetCustomAttribute<SourceAdapterAttribute>(inherit: true)?.Provider;
+
+        var storageAttr = entityType.GetCustomAttribute<StorageAttribute>(inherit: true);
+        var storageNameAttr = entityType.GetCustomAttribute<StorageNameAttribute>(inherit: true);
+        var storageNamingAttr = entityType.GetCustomAttribute<StorageNamingAttribute>(inherit: false);
+        StorageBinding = storageAttr is not null || storageNameAttr is not null || storageNamingAttr is not null
+            ? new EntityStorageBinding(
+                storageNameAttr?.Name ?? storageAttr?.Name,
+                storageAttr?.Namespace,
+                storageNamingAttr?.Style)
+            : null;
+
+        var attrs = entityType.GetCustomAttributes(inherit: true);
+        IsSoftDelete = OperationOverrideRegistry.ForDelete(entityType) is not null ||
+            attrs.Any(static attr => string.Equals(attr.GetType().FullName, "Koan.Data.SoftDelete.SoftDeleteAttribute", StringComparison.Ordinal));
+        IsAudited = attrs.Any(static attr =>
+            string.Equals(attr.GetType().FullName, "Koan.Web.Authorization.AuditAttribute", StringComparison.Ordinal));
+
+        _indexes = new Lazy<IReadOnlyList<IndexSpec>>(() => IndexMetadata.GetIndexes(EntityType));
+        _projectedProperties = new Lazy<IReadOnlyList<ProjectedProperty>>(() => ProjectionResolver.Get(EntityType));
+        _lexicalSpec = new Lazy<LexicalSpec?>(() => LexicalMetadata.Get(EntityType));
+        _classifiedFields = new Lazy<ClassifiedPropertyBag>(() => new ClassifiedPropertyBag(EntityType));
+        _storageOptimization = new Lazy<StorageOptimizationInfo>(() =>
+            StorageOptimizationExtensions.GetStorageOptimization(EntityType, KeyType));
+    }
+
+    public Type EntityType { get; }
+    public Type KeyType { get; }
+    public Type RootType { get; }
+    public Type? VariantType { get; }
+    public bool IsRoot { get; }
+    public bool IsVariant { get; }
+    public string IdPropertyName { get; }
+    public PropertyInfo IdProperty { get; }
+    public Func<object, object?> GetIdBoxed { get; }
+    public Action<object, object?>? SetIdBoxed { get; }
+    public Action<object> EnsureIdentity { get; }
+    public string? DeclaredDataSource { get; }
+    public string? DeclaredAdapter { get; }
+    public EntityStorageBinding? StorageBinding { get; }
+    public bool IsSoftDelete { get; }
+    public bool IsAudited { get; }
+
+    public StorageOptimizationInfo StorageOptimization => _storageOptimization.Value;
+    public IReadOnlyList<IndexSpec> Indexes => _indexes.Value;
+    public IReadOnlyList<ProjectedProperty> ProjectedProperties => _projectedProperties.Value;
+    public LexicalSpec? LexicalSpec => _lexicalSpec.Value;
+    public ClassifiedPropertyBag ClassifiedFields => _classifiedFields.Value;
+
+    public static EntityShape For(Type entityType)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        return Cache.GetValue(entityType, Create);
+    }
+
+    public static bool TryFor(Type entityType, out EntityShape shape)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        if (!typeof(IEntity).IsAssignableFrom(entityType))
+        {
+            shape = null!;
+            return false;
+        }
+
+        try
+        {
+            shape = For(entityType);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            shape = null!;
+            return false;
+        }
+    }
+
+    public Func<object, object?> GetPropertyGetter(string propertyName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(propertyName);
+        return _propertyGetters.GetOrAdd(propertyName, name =>
+        {
+            var prop = EntityType.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?? throw new ArgumentException($"Property '{name}' not found on type '{EntityType.Name}'", nameof(propertyName));
+            return CompileGetter(EntityType, prop);
+        });
+    }
+
+    public object CoerceKey<TInput>(TInput key) where TInput : notnull
+        => CoerceKeyObject(key);
+
+    public object CoerceKeyObject(object key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (KeyType.IsInstanceOfType(key)) return key;
+        if (KeyType == typeof(string)) return key.ToString() ?? "";
+        if (KeyType == typeof(Guid))
+        {
+            if (key is string gs && Guid.TryParse(gs, out var parsedGuid)) return parsedGuid;
+        }
+        if (KeyType == typeof(long))
+        {
+            if (key is int i) return (long)i;
+            if (key is short s) return (long)s;
+            if (key is byte b) return (long)b;
+            if (key is sbyte sb) return (long)sb;
+            if (key is uint ui) return (long)ui;
+            if (key is ushort us) return (long)us;
+        }
+        if (KeyType == typeof(int))
+        {
+            if (key is short s) return (int)s;
+            if (key is byte b) return (int)b;
+            if (key is sbyte sb) return (int)sb;
+            if (key is ushort us) return (int)us;
+            if (key is long l && l is >= int.MinValue and <= int.MaxValue) return (int)l;
+        }
+        if (KeyType == typeof(short))
+        {
+            if (key is byte b) return (short)b;
+            if (key is sbyte sb) return (short)sb;
+            if (key is int i && i is >= short.MinValue and <= short.MaxValue) return (short)i;
+            if (key is long l && l is >= short.MinValue and <= short.MaxValue) return (short)l;
+        }
+        if (KeyType.IsEnum)
+        {
+            if (key is string es && Enum.TryParse(KeyType, es, ignoreCase: true, out var enumValue) && enumValue is not null)
+                return enumValue;
+            if (key is IConvertible)
+                return Enum.ToObject(KeyType, key);
+        }
+        if (key is string raw && TryParseKey(raw, out var parsed) && parsed is not null)
+        {
+            return parsed;
+        }
+        if (key is IConvertible && KeyType.IsPrimitive)
+        {
+            return Convert.ChangeType(key, KeyType, CultureInfo.InvariantCulture);
+        }
+
+        throw new InvalidOperationException(
+            $"Key of type '{key.GetType().FullName}' cannot be coerced to '{EntityType.Name}' key type '{KeyType.FullName}'.");
+    }
+
+    public bool TryParseKey(string? raw, out object? key)
+    {
+        if (raw is null)
+        {
+            key = null;
+            return false;
+        }
+
+        if (KeyType == typeof(string))
+        {
+            key = raw;
+            return true;
+        }
+
+        if (KeyType == typeof(Guid))
+        {
+            if (Guid.TryParse(raw, out var guid)) { key = guid; return true; }
+            key = null;
+            return false;
+        }
+
+        if (KeyType == typeof(int))
+        {
+            if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)) { key = i; return true; }
+            key = null;
+            return false;
+        }
+
+        if (KeyType == typeof(long))
+        {
+            if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l)) { key = l; return true; }
+            key = null;
+            return false;
+        }
+
+        if (KeyType == typeof(short))
+        {
+            if (short.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var s)) { key = s; return true; }
+            key = null;
+            return false;
+        }
+
+        if (KeyType == typeof(byte))
+        {
+            if (byte.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var b)) { key = b; return true; }
+            key = null;
+            return false;
+        }
+
+        if (KeyType == typeof(uint))
+        {
+            if (uint.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ui)) { key = ui; return true; }
+            key = null;
+            return false;
+        }
+
+        if (KeyType == typeof(ulong))
+        {
+            if (ulong.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ul)) { key = ul; return true; }
+            key = null;
+            return false;
+        }
+
+        if (KeyType == typeof(ushort))
+        {
+            if (ushort.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var us)) { key = us; return true; }
+            key = null;
+            return false;
+        }
+
+        if (KeyType == typeof(sbyte))
+        {
+            if (sbyte.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sb)) { key = sb; return true; }
+            key = null;
+            return false;
+        }
+
+        if (KeyType.IsEnum)
+        {
+            return Enum.TryParse(KeyType, raw, ignoreCase: true, out key);
+        }
+
+        var converter = TypeDescriptor.GetConverter(KeyType);
+        if (converter.CanConvertFrom(typeof(string)))
+        {
+            try
+            {
+                key = converter.ConvertFromInvariantString(raw);
+                return key is not null;
+            }
+            catch
+            {
+                key = null;
+                return false;
+            }
+        }
+
+        key = null;
+        return false;
+    }
+
+    public string? FormatKey(object? key)
+        => key switch
+        {
+            null => null,
+            string s => s,
+            Guid g => g.ToString(),
+            IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+            _ => key.ToString()
+        };
+
+    internal abstract Task<object?> GetBoxedUntyped(object id, CancellationToken ct = default);
+
+    internal abstract Task<IReadOnlyList<TChild>> LoadChildrenUntyped<TChild>(
+        IEntity parent,
+        string referenceProperty,
+        RelationshipQueryPolicy policy,
+        CancellationToken ct = default)
+        where TChild : class, IEntity;
+
+    private static EntityShape Create(Type entityType)
+    {
+        if (!typeof(IEntity).IsAssignableFrom(entityType))
+        {
+            throw new InvalidOperationException($"Type '{entityType.FullName}' is not a Koan Entity.");
+        }
+
+        var closed = typeof(EntityShape<>).MakeGenericType(entityType);
+        return (EntityShape)Activator.CreateInstance(closed, nonPublic: true)!;
+    }
+
+    private static Func<object, object?> CompileGetter(Type entityType, PropertyInfo prop)
+    {
+        var param = Expression.Parameter(typeof(object), "entity");
+        var cast = Expression.Convert(param, entityType);
+        var access = Expression.Property(cast, prop);
+        var boxed = Expression.Convert(access, typeof(object));
+        return Expression.Lambda<Func<object, object?>>(boxed, param).Compile();
+    }
+
+    private static Action<object, object?>? CompileSetter(Type entityType, PropertyInfo prop)
+    {
+        var setter = prop.GetSetMethod(nonPublic: true);
+        if (setter is null) return null;
+
+        var entityParam = Expression.Parameter(typeof(object), "entity");
+        var valueParam = Expression.Parameter(typeof(object), "value");
+        var castEntity = Expression.Convert(entityParam, entityType);
+        var castValue = Expression.Convert(valueParam, prop.PropertyType);
+        var call = Expression.Call(castEntity, setter, castValue);
+        return Expression.Lambda<Action<object, object?>>(call, entityParam, valueParam).Compile();
+    }
+
+    private static Action<object> BuildEnsureIdentity(
+        Type keyType,
+        Func<object, object?> getId,
+        Action<object, object?>? setId)
+    {
+        if (setId is null) return static _ => { };
+
+        if (keyType == typeof(string))
+        {
+            return entity =>
+            {
+                if (getId(entity) is not string s || string.IsNullOrWhiteSpace(s))
+                {
+                    setId(entity, StringId.New());
+                }
+            };
+        }
+
+        if (keyType == typeof(Guid))
+        {
+            return entity =>
+            {
+                if (getId(entity) is Guid g && g == default)
+                {
+                    setId(entity, Guid.CreateVersion7());
+                }
+            };
+        }
+
+        return static _ => { };
+    }
+}
+
+/// <summary>Typed compiled shape for <typeparamref name="TEntity"/>.</summary>
+public sealed class EntityShape<TEntity> : EntityShape
+    where TEntity : class, IEntity
+{
+    public static EntityShape<TEntity> Current { get; } = (EntityShape<TEntity>)For(typeof(TEntity));
+
+    private EntityShape()
+        : base(typeof(TEntity))
+    {
+        var opsType = typeof(EntityOperations<,>).MakeGenericType(typeof(TEntity), KeyType);
+        Ops = (IEntityOperations<TEntity>)Activator.CreateInstance(opsType, this)!;
+    }
+
+    public IEntityOperations<TEntity> Ops { get; }
+
+    public Lifecycle.EntityLifecycleBuilder<TEntity> Lifecycle => EntityLifecycleHolder<TEntity>.Instance;
+
+    internal override async Task<object?> GetBoxedUntyped(object id, CancellationToken ct = default)
+        => await Ops.GetBoxed(id, ct).ConfigureAwait(false);
+
+    internal override Task<IReadOnlyList<TChild>> LoadChildrenUntyped<TChild>(
+        IEntity parent,
+        string referenceProperty,
+        RelationshipQueryPolicy policy,
+        CancellationToken ct = default)
+        => Ops.LoadChildren<TChild>((TEntity)parent, referenceProperty, policy, ct);
+}

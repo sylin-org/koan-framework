@@ -105,7 +105,7 @@ public sealed class SchemaProjectionConformanceSpec : IClassFixture<OpenApiWebAp
 
 /// <summary>AN2 probe entity: a plain field, an enum, an [McpIgnore] field, and a Newtonsoft rename.</summary>
 [StorageName("probe_widgets")]
-public sealed class ProbeWidget : Entity<ProbeWidget>
+public sealed class ProbeWidget : Entity
 {
     public string Name { get; set; } = "";
 

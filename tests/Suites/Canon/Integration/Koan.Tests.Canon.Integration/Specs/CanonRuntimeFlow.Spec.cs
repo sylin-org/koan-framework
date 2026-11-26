@@ -228,7 +228,7 @@ public sealed class CanonRuntimeFlowSpec
         }
 
         public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
         {
             lock (_gate)
             {
@@ -251,7 +251,7 @@ public sealed class CanonRuntimeFlowSpec
         }
 
         public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
         {
             if (entity is ContactCanon contact)
             {
@@ -265,7 +265,7 @@ public sealed class CanonRuntimeFlowSpec
         }
 
         public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
         {
             if (string.IsNullOrWhiteSpace(stage.Id))
             {
@@ -319,7 +319,7 @@ public sealed class CanonRuntimeFlowSpec
     }
 
     [Canon]
-    private sealed class ContactCanon : CanonEntity<ContactCanon>
+    private sealed class ContactCanon : CanonEntity
     {
         [MatchKey]
         public string Email { get; set; } = "";

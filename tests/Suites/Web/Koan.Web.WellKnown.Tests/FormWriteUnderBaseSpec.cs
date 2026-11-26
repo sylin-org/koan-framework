@@ -72,7 +72,7 @@ public sealed class FormWriteUnderBaseSpec
     }
 }
 
-public sealed class BasedNote : Entity<BasedNote>
+public sealed class BasedNote : Entity
 {
     public string Text { get; set; } = "";
 }

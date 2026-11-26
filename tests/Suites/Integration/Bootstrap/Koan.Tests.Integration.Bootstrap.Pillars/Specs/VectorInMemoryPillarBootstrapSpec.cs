@@ -23,7 +23,7 @@ public sealed class VectorInMemoryPillarBootstrapSpec
 {
     private const string VecBootSpace = "vec-boot";
 
-    public sealed class VecBootDoc : Entity<VecBootDoc> { }
+    public sealed class VecBootDoc : Entity { }
 
     [Fact]
     public async Task AddKoan_discovers_inmemory_vector_adapter_and_ranks_by_cosine()

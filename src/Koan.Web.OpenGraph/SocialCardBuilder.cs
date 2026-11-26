@@ -12,7 +12,7 @@ namespace Koan.Web.OpenGraph;
 /// nothing extra. That is what makes per-entity-state customization possible without an attribute
 /// scheme (for example, choosing a different image when an entity has two or more images).
 /// </remarks>
-public sealed class SocialCardBuilder<T> where T : Entity<T>
+public sealed class SocialCardBuilder<T> where T : Entity
 {
     private Func<T, string?>? _title;
     private Func<T, string?>? _description;
@@ -68,7 +68,7 @@ public sealed class SocialCardBuilder<T> where T : Entity<T>
     }
 
     /// <summary>Begin the card for the next type. Equivalent to <see cref="SocialCards.For{U}"/>.</summary>
-    public SocialCardBuilder<U> For<U>(string routeTemplate, Func<string, Task<U?>> resolve) where U : Entity<U>
+    public SocialCardBuilder<U> For<U>(string routeTemplate, Func<string, Task<U?>> resolve) where U : Entity
         => SocialCards.For(routeTemplate, resolve);
 
     internal SocialCard Project(T entity) => new(

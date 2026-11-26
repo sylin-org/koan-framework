@@ -6,7 +6,7 @@ using Koan.Data.Core.Model;
 namespace Koan.Data.AdapterSurface.TestKit;
 
 /// <summary>A document carrying the two scalar types DATA-0100 does not govern: Guid and DateTime.</summary>
-public sealed class IdentityValueWidget : Entity<IdentityValueWidget>
+public sealed class IdentityValueWidget : Entity
 {
     public Guid CustomerId { get; set; }
     public Guid? OptCustomerId { get; set; }

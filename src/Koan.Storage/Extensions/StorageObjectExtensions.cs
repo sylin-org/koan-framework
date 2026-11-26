@@ -81,7 +81,7 @@ public static class StorageObjectExtensions
     private static TTarget Hydrate<TTarget>(IStorageObject source, StorageObject result)
         where TTarget : class, IStorageObject
     {
-        if (Activator.CreateInstance<TTarget>() is Model.StorageEntity<TTarget> se)
+        if (Activator.CreateInstance<TTarget>() is Model.StorageEntity se)
         {
             se.Key = source.Key;         // logical
             se.Name = source.Name;       // logical
@@ -95,7 +95,7 @@ public static class StorageObjectExtensions
             se.Tags = result.Tags;
             return (TTarget)(object)se;
         }
-        throw new InvalidOperationException($"Target type {typeof(TTarget).FullName} must derive from StorageEntity<TTarget> to receive storage metadata.");
+        throw new InvalidOperationException($"Target type {typeof(TTarget).FullName} must derive from StorageEntity to receive storage metadata.");
     }
 
     private static (string Profile, string Container) ResolveBindingFromInstance(IStorageObject obj)

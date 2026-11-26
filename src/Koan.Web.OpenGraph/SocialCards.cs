@@ -24,7 +24,7 @@ public static class SocialCards
     /// card fields. A token the reader may not see receives the default card, as an unknown one does.
     /// </summary>
     public static SocialCardBuilder<T> For<T>(string routeTemplate, Func<string, Task<T?>> resolve)
-        where T : Entity<T>
+        where T : Entity
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(routeTemplate);
         ArgumentNullException.ThrowIfNull(resolve);
@@ -50,7 +50,7 @@ public static class SocialCards
 
     // The one read every surface shares: the same gate, constraint and hooks GET {id} answers for this reader.
     private static async Task<T?> ReadFor<T>(string id, HttpContext http, CancellationToken ct)
-        where T : Entity<T>
+        where T : Entity
     {
         var services = http.RequestServices;
         var context = services.GetRequiredService<EntityRequestContextBuilder>().Build(new QueryOptions(), ct, http);

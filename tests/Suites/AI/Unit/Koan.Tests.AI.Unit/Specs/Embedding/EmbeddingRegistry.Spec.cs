@@ -55,12 +55,12 @@ public sealed class EmbeddingRegistrySpec : IDisposable
     }
 
     [Embedding(Async = true)]
-    private sealed class AsyncDocument : Entity<AsyncDocument>
+    private sealed class AsyncDocument : Entity
     {
     }
 
     [Embedding(Async = false)]
-    private sealed class SyncDocument : Entity<SyncDocument>
+    private sealed class SyncDocument : Entity
     {
     }
 }

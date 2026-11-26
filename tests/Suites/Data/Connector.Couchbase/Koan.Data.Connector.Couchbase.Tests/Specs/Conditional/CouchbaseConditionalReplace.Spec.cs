@@ -44,7 +44,7 @@ public sealed class CouchbaseConditionalReplaceSpec(CouchbaseFixture fixture, IT
     }
 }
 
-internal sealed class CasJob : Entity<CasJob>
+internal sealed class CasJob : Entity
 {
     public string Status { get; set; } = "";
     public string Owner { get; set; } = "";

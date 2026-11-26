@@ -12,7 +12,7 @@ namespace Koan.Jobs;
 /// it abandons without settling (JOBS-0009). Ambient-exempt like the ledger: the roster is
 /// control-plane state visible from any tenant scope.
 /// </summary>
-public sealed class WorkerNode : Entity<WorkerNode>, IAmbientExempt
+public sealed class WorkerNode : Entity, IAmbientExempt
 {
     /// <summary>Last heartbeat — the entire liveness signal.</summary>
     [Index]

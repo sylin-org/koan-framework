@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Koan.Data.Core;
 using Koan.Data.Core.Lifecycle;
+using Koan.Data.Core.Model;
 using Koan.Identity.Access;
 using Koan.Identity.Roles;
 using Microsoft.Extensions.DependencyInjection;

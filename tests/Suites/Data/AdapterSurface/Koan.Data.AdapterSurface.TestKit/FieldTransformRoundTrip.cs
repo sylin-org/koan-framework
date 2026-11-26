@@ -15,7 +15,7 @@ public static class FieldTransformRoundTrip
 {
     private const string Prefix = "WRAP:";
 
-    public sealed class TransformedDoc : Entity<TransformedDoc>
+    public sealed class TransformedDoc : Entity
     {
         public string Secret { get; set; } = "";
         public string Plain { get; set; } = "";

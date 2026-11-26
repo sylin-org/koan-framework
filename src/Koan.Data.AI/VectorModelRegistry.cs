@@ -13,7 +13,7 @@ namespace Koan.Data.AI;
 /// Framework-managed, invisible to users. Partitioned like the vectors it describes (DATA-0077:
 /// tenancy is a partition) — the registry record for partition P lives in P's store, keyed by P.
 /// </remarks>
-internal sealed class VectorModelRegistry<TEntity> : Entity<VectorModelRegistry<TEntity>>
+internal sealed class VectorModelRegistry<TEntity> : Entity
     where TEntity : class
 {
     /// <summary>The partition this registry describes ("" = default/no partition).</summary>

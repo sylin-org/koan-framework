@@ -96,53 +96,32 @@ public static class StorageOptimizationExtensions
 
     /// <summary>
     /// Analyzes string-keyed entities to determine if they should be optimized.
-    /// Only Entity&lt;Model&gt; (implicit string) gets optimization, not Entity&lt;Model, string&gt; (explicit string).
+    /// Entities inheriting <see cref="Model.Entity"/> (auto-GUID v7) receive GUID optimization,
+    /// whereas direct <see cref="Model.Entity{TKey}"/> (<c>Entity&lt;string&gt;</c>) or
+    /// <see cref="IEntity{TKey}"/> (<c>IEntity&lt;string&gt;</c>) keep explicit string keys.
     /// </summary>
     private static StorageOptimizationInfo AnalyzeStringKeyedEntity(Type entityType, string idPropertyName)
     {
-        // Walk up the inheritance chain to find Entity base classes
-        var baseType = entityType.BaseType;
-        int level = 0;
-        while (baseType != null)
+        if (typeof(Model.Entity).IsAssignableFrom(entityType))
         {
-            if (baseType.IsGenericType)
+            return new StorageOptimizationInfo
             {
-                var genericTypeDef = baseType.GetGenericTypeDefinition();
-                var genericArgs = baseType.GetGenericArguments();
-
-                // Look for Entity base classes
-                if (genericTypeDef.Name.StartsWith("Entity", StringComparison.Ordinal))
-                {
-                    // Check for Entity<TEntity> pattern (single generic - implicit string)
-                    if (genericArgs.Length == 1 && genericArgs[0] == entityType)
-                    {
-                        return new StorageOptimizationInfo
-                        {
-                            OptimizationType = StorageOptimizationType.Guid,
-                            IdPropertyName = idPropertyName,
-                            Reason = "Automatic GUID optimization for Entity<T> pattern (implicit string key)"
-                        };
-                    }
-
-                    // Check for Entity<TEntity, string> pattern (explicit string - don't optimize)
-                    if (genericArgs.Length == 2 &&
-                        genericArgs[0] == entityType &&
-                        genericArgs[1] == typeof(string))
-                    {
-                        return new StorageOptimizationInfo
-                        {
-                            OptimizationType = StorageOptimizationType.None,
-                            IdPropertyName = idPropertyName,
-                            Reason = "No optimization for Entity<T, string> pattern (explicit string key choice)"
-                        };
-                    }
-                }
-            }
-            level++;
-            baseType = baseType.BaseType;
+                OptimizationType = StorageOptimizationType.Guid,
+                IdPropertyName = idPropertyName,
+                Reason = "Automatic GUID optimization for Entity base class (implicit auto-GUID string key)"
+            };
         }
 
-        // For other IEntity<string> implementations, don't optimize (explicit choice)
+        if (typeof(Model.Entity<string>).IsAssignableFrom(entityType))
+        {
+            return new StorageOptimizationInfo
+            {
+                OptimizationType = StorageOptimizationType.None,
+                IdPropertyName = idPropertyName,
+                Reason = "No optimization for Entity<string> base class (explicit string key choice)"
+            };
+        }
+
         return new StorageOptimizationInfo
         {
             OptimizationType = StorageOptimizationType.None,

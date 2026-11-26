@@ -14,7 +14,7 @@ internal static class JobAmbient
 }
 
 /// <summary>Instance job operations for one work-item: <c>model.Job.Submit(action)</c> / <c>.Cancel()</c> / <c>.Status()</c>.</summary>
-public readonly struct JobOps<T> where T : Entity<T>, IKoanJob<T>
+public readonly struct JobOps<T> where T : Entity, IKoanJob<T>
 {
     private readonly T _model;
     internal JobOps(T model) => _model = model;
@@ -38,7 +38,7 @@ public readonly struct JobOps<T> where T : Entity<T>, IKoanJob<T>
 
 /// <summary>Type-level job subsystem for a work-type: <c>MyModel.Jobs.Trigger(action)</c> /
 /// <c>.Cancel(id)</c> / <c>.Status(id)</c> / <c>.Query(...)</c>.</summary>
-public readonly struct JobStatics<T> where T : Entity<T>, IKoanJob<T>
+public readonly struct JobStatics<T> where T : Entity, IKoanJob<T>
 {
     /// <summary>Trigger an action at the type level (no instance) — the on-demand twin of a scheduled tick. Runs
     /// against an auto-provisioned singleton; overlap coalesces when the type declares an idempotency key.</summary>
@@ -129,19 +129,19 @@ public readonly struct JobStatics<T> where T : Entity<T>, IKoanJob<T>
 /// C# 14 extension members — no source generator, no <c>partial</c> requirement (JOBS-0005 §12.14).</summary>
 public static class JobAccessorExtensions
 {
-    extension<T>(T model) where T : Entity<T>, IKoanJob<T>
+    extension<T>(T model) where T : Entity, IKoanJob<T>
     {
         /// <summary>This work-item's job operations.</summary>
         public JobOps<T> Job => new(model);
     }
 
-    extension<T>(T) where T : Entity<T>, IKoanJob<T>
+    extension<T>(T) where T : Entity, IKoanJob<T>
     {
         /// <summary>The job subsystem for this work-type.</summary>
         public static JobStatics<T> Jobs => default;
     }
 
-    extension<T>(IEnumerable<T> models) where T : Entity<T>, IKoanJob<T>
+    extension<T>(IEnumerable<T> models) where T : Entity, IKoanJob<T>
     {
         /// <summary>
         /// Submits one action for every Entity in this finite source and returns a fixed-size ledger-acceptance
@@ -151,7 +151,7 @@ public static class JobAccessorExtensions
             => JobAmbient.Coordinator.SubmitSourceAsync(EntityCardinality.Many(models, ct), action, ct);
     }
 
-    extension<T>(IAsyncEnumerable<T> models) where T : Entity<T>, IKoanJob<T>
+    extension<T>(IAsyncEnumerable<T> models) where T : Entity, IKoanJob<T>
     {
         /// <summary>
         /// Submits one action for every Entity yielded by this lazy source with sequential backpressure and a

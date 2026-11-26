@@ -53,7 +53,7 @@ public sealed class JsonCapabilitiesSpec(JsonFixture fixture, ITestOutputHelper 
         all.Should().ContainSingle(p => p.Name == "cap");
     }
 
-    private sealed class CapabilityProbe : Entity<CapabilityProbe>
+    private sealed class CapabilityProbe : Entity
     {
         public string Name { get; set; } = "";
     }

@@ -42,7 +42,7 @@ public sealed class TransportContractSpec : IClassFixture<ConformanceFixture>
     public void Startup_provenance_uses_the_same_transport_vocabulary()
     {
         _fx.Services.Should().NotBeNull("the real AddKoan host has completed module reporting");
-        var keys = ProvenanceRegistry.Instance.CurrentSnapshot.Pillars
+        var keys = _fx.Services.GetRequiredService<IProvenanceRegistry>().CurrentSnapshot.Pillars
             .SelectMany(pillar => pillar.Modules)
             .SelectMany(module => module.Settings)
             .Select(setting => setting.Key)

@@ -3,17 +3,16 @@ using System.Collections.Generic;
 
 namespace Koan.Data.Core.Transfers;
 
-public sealed class TransferResult<TKey>
-    where TKey : notnull
+public class TransferResult
 {
     public TransferKind Kind { get; init; }
     public long ReadCount { get; init; }
     public long CopiedCount { get; init; }
     public long DeletedCount { get; init; }
     public TimeSpan Duration { get; init; }
-    public IReadOnlyList<TransferConflict<TKey>> Conflicts { get; init; } = Array.Empty<TransferConflict<TKey>>();
+    public IReadOnlyList<TransferConflict> Conflicts => UntypedConflicts;
     public IReadOnlyList<string> Warnings { get; init; } = [];
-    public bool HasConflicts => Conflicts.Count > 0;
+    public bool HasConflicts => UntypedConflicts.Count > 0;
 
     /// <summary>The place the <c>From()</c> side resolved to, or <see langword="null"/> when the run was not admitted.</summary>
     public TransferEndpoint? ResolvedFrom { get; init; }
@@ -23,4 +22,14 @@ public sealed class TransferResult<TKey>
 
     /// <summary>How the source rows were read: streamed in provider-bounded pages, or materialized once.</summary>
     public TransferReadStrategy ReadStrategy { get; init; }
+
+    protected virtual IReadOnlyList<TransferConflict> UntypedConflicts => Array.Empty<TransferConflict>();
+}
+
+public sealed class TransferResult<TKey> : TransferResult
+    where TKey : notnull
+{
+    public new IReadOnlyList<TransferConflict<TKey>> Conflicts { get; init; } = Array.Empty<TransferConflict<TKey>>();
+    public new bool HasConflicts => Conflicts.Count > 0;
+    protected override IReadOnlyList<TransferConflict> UntypedConflicts => Conflicts;
 }

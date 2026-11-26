@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using AwesomeAssertions;
 using Koan.Core.Diagnostics;
+using Koan.Data.Core;
 using Koan.Jobs;
 using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;

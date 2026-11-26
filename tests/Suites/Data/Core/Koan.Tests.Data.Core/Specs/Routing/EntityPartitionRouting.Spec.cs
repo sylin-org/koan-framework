@@ -44,7 +44,7 @@ public sealed class EntityPartitionRoutingSpec
         (await Data<Todo, string>.All("backup")).Should().BeEmpty();
     }
 
-    private sealed class Todo : Entity<Todo, string>
+    private sealed class Todo : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;

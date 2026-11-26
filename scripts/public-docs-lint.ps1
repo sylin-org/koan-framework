@@ -419,18 +419,18 @@ foreach ($entry in $packageCompanionFiles) {
 # Protect the experience at the public front door. Exact package maturity remains the generated
 # ledger's job; these pages must preserve the short intent -> application -> growth journey.
 $frontDoorRequirements = [ordered]@{
-    'README.md' = @('Entity<Todo>', 'EntityController<Todo>', 'AddKoan()', 'Sylin.Koan.Templates', 'McpEntity', 'docs/capabilities/index.md', 'docs/guides/agent-skills.md', 'koan.lock.json')
-    'docs/index.md' = @('Bring an idea', 'Entity<', 'what-works.md', 'agents/index.md', '1.0')
+    'README.md' = @(': Entity', 'EntityController<Todo>', 'AddKoan()', 'Sylin.Koan.Templates', 'McpEntity', 'docs/capabilities/index.md', 'docs/guides/agent-skills.md', 'koan.lock.json')
+    'docs/index.md' = @('Bring an idea', ': Entity', 'what-works.md', 'agents/index.md', '1.0')
     'docs/getting-started/quickstart.md' = @('Make it real', 'Sylin.Koan.Templates', 'Entity. Controller. Done.', 'AddKoan()')
     'docs/getting-started/adopt-existing-app.md' = @('Bring Koan into the app you already have', 'one Koan line', 'EntityController<Todo>', 'what-works.md')
     'samples/README.md' = @('Pick an idea. Make it run.', 'FirstUse', 'GoldenJourney', 'SnapVault', '1.0')
     'docs/reference/agents/index.md' = @('Agent, meet your app.', 'Sylin.Koan.Mcp', 'McpEntity', 'Same Entity. Same data. Same access rules.')
     'docs/architecture/index.md' = @('Small code. Serious architecture.', 'Where Koan shines', 'existing ASP.NET Core', 'what-works.md')
     'docs/reference/what-works.md' = @('One Entity. A lot of places to go.', 'McpEntity', 'product-surface.md', 'Koan 1.0')
-    'llms.txt' = @('1.0', 'Sylin.Koan.Templates', 'AddKoan()', 'Entity<', 'product surface')
-    'CLAUDE.md' = @('1.0', 'AddKoan()', 'Entity<', 'product-surface.md')
-    '.github/copilot-instructions.md' = @('1.0', 'AddKoan()', 'Entity<', 'product-surface.md')
-    'templates/README.md' = @('1.0', 'dotnet new install Sylin.Koan.Templates', 'AddKoan()', 'Entity<')
+    'llms.txt' = @('1.0', 'Sylin.Koan.Templates', 'AddKoan()', ': Entity', 'product surface')
+    'CLAUDE.md' = @('1.0', 'AddKoan()', ': Entity', 'product-surface.md')
+    '.github/copilot-instructions.md' = @('1.0', 'AddKoan()', ': Entity', 'product-surface.md')
+    'templates/README.md' = @('1.0', 'dotnet new install Sylin.Koan.Templates', 'AddKoan()', ': Entity')
     'docs/reference/product-surface.md' = @('Maturity vocabulary', 'supported-foundation', 'supported-extension', 'verified', 'demonstrated', 'experimental', 'specified', 'unassessed', 'deprecated', 'retired')
 }
 foreach ($path in $frontDoorRequirements.Keys) {

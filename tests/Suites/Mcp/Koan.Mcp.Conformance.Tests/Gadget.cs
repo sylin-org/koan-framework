@@ -12,7 +12,7 @@ namespace Koan.Mcp.Conformance.Tests;
 /// entity tools to inspect.</summary>
 [McpEntity(Name = "gadget", Description = "A gadget", Exposure = McpExposureMode.Full)]
 [StorageName("conformance_gadgets")]
-public sealed class Gadget : Entity<Gadget>
+public sealed class Gadget : Entity
 {
     public string Name { get; set; } = "";
 

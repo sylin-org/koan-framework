@@ -54,7 +54,7 @@ public sealed class SqliteDirectEntityQuerySpec(SqliteFixture fixture, ITestOutp
         cut.Completion.Should().Be(RecordSetCompletion.RecordLimit);
     }
 
-    public sealed class DirectProbe : Entity<DirectProbe>
+    public sealed class DirectProbe : Entity
     {
         public string Name { get; set; } = "";
     }

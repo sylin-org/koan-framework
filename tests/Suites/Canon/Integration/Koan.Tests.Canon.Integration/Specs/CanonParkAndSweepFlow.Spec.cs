@@ -145,15 +145,15 @@ public sealed class CanonParkAndSweepFlowSpec
         }
 
         public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
             => Task.FromResult<TModel?>(null);
 
         public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
             => Task.FromResult(entity);
 
         public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
         {
             if (stage is CanonStage<KeylessCanon> typed)
             {
@@ -231,7 +231,7 @@ public sealed class CanonParkAndSweepFlowSpec
     }
 
     [Canon]
-    private sealed class KeylessCanon : CanonEntity<KeylessCanon>
+    private sealed class KeylessCanon : CanonEntity
     {
         [MatchKey]
         public string? Dummy { get; set; }

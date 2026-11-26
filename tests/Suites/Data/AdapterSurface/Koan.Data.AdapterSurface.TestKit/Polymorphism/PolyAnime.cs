@@ -1,7 +1,7 @@
 namespace Koan.Data.AdapterSurface.TestKit;
 
 /// <summary>DATA-0109 variant with an anime-specific payload field.</summary>
-public sealed class PolyAnime : PolyMedia<PolyAnime>
+public sealed class PolyAnime : PolyMedia
 {
     public int? Episodes { get; set; }
 }

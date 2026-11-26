@@ -25,10 +25,10 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     : KoanDataSpec<SqliteFixture>(fixture, output)
 {
     [SoftDelete]
-    public sealed class Doc : Entity<Doc> { public string Title { get; set; } = ""; }
+    public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
     [SoftDelete]
-    public sealed class Note : Entity<Note> { public string Title { get; set; } = ""; }
+    public sealed class Note : Entity { public string Title { get; set; } = ""; }
 
     [Fact(DisplayName = "Delete soft-removes: hidden from all reads, but physically present (visible under WithDeleted)")]
     public async Task Delete_soft_removes_and_reads_hide_it()

@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -270,7 +271,7 @@ public sealed class DurableCarrierSpec
 
 /// <summary>A tenant-scoped work-item (NOT exempt): records the ambient tenant it observes, and writes itself — so
 /// the spec proves the handler + its work-item load/save run in the rehydrated tenant.</summary>
-public sealed class TenantObservingJob : Entity<TenantObservingJob>, IKoanJob<TenantObservingJob>
+public sealed class TenantObservingJob : Entity, IKoanJob<TenantObservingJob>
 {
     public string? Note { get; set; }
     public static string? ObservedTenant;
@@ -288,7 +289,7 @@ public sealed class TenantObservingJob : Entity<TenantObservingJob>, IKoanJob<Te
 /// <summary>A tenant-scoped two-stage chain: records the observed tenant on each stage to prove the bag propagates
 /// to the chain successor the orchestrator (not the coordinator) appends.</summary>
 [JobChain("s1", "s2")]
-public sealed class TenantChainJob : Entity<TenantChainJob>, IKoanJob<TenantChainJob>
+public sealed class TenantChainJob : Entity, IKoanJob<TenantChainJob>
 {
     public static readonly List<string?> Observed = new();
 
@@ -303,7 +304,7 @@ public sealed class TenantChainJob : Entity<TenantChainJob>, IKoanJob<TenantChai
 
 /// <summary>A tenant-scoped job that parks at a barrier so two instances for different tenants run concurrently,
 /// then re-reads its ambient tenant after the await to prove the restore scopes do not cross-contaminate.</summary>
-public sealed class TenantBarrierJob : Entity<TenantBarrierJob>, IKoanJob<TenantBarrierJob>
+public sealed class TenantBarrierJob : Entity, IKoanJob<TenantBarrierJob>
 {
     public string Slot { get; set; } = "";
     public static readonly ConcurrentDictionary<string, string?> Seen = new();
@@ -328,7 +329,7 @@ public sealed class TenantBarrierJob : Entity<TenantBarrierJob>, IKoanJob<Tenant
 /// <summary>A tenant-scoped idempotent job: records the ambient it ran in, to prove two tenants' same-key submits
 /// do not coalesce and each runs in its own tenant.</summary>
 [JobIdempotent(nameof(Key))]
-public sealed class TenantIdempotentJob : Entity<TenantIdempotentJob>, IKoanJob<TenantIdempotentJob>
+public sealed class TenantIdempotentJob : Entity, IKoanJob<TenantIdempotentJob>
 {
     public string Key { get; set; } = "";
     public static readonly ConcurrentBag<string?> Observed = new();
@@ -344,7 +345,7 @@ public sealed class TenantIdempotentJob : Entity<TenantIdempotentJob>, IKoanJob<
 
 /// <summary>An ambient-exempt observing job — can be submitted unscoped under Closed posture; records the ambient
 /// it observes, to prove an unscoped job does not inherit the drain thread's tenant.</summary>
-public sealed class ExemptObservingJob : Entity<ExemptObservingJob>, IKoanJob<ExemptObservingJob>, IAmbientExempt
+public sealed class ExemptObservingJob : Entity, IKoanJob<ExemptObservingJob>, IAmbientExempt
 {
     public static string? Observed;
     public static bool ObservedSet;
@@ -362,7 +363,7 @@ public sealed class ExemptObservingJob : Entity<ExemptObservingJob>, IKoanJob<Ex
 /// <summary>A tenant-scoped job that fails its first attempt and succeeds on retry, recording the ambient on each
 /// attempt — proving the carrier re-restores the captured tenant on a re-claimed attempt.</summary>
 [JobAction(Work, MaxAttempts = 3)]
-public sealed class TenantRetryJob : Entity<TenantRetryJob>, IKoanJob<TenantRetryJob>
+public sealed class TenantRetryJob : Entity, IKoanJob<TenantRetryJob>
 {
     public const string Work = "work";
     public static readonly ConcurrentBag<string?> ObservedPerAttempt = new();

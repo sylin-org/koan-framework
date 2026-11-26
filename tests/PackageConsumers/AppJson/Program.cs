@@ -132,7 +132,7 @@ static void Require(bool condition, string message)
     if (!condition) throw new InvalidOperationException(message);
 }
 
-public sealed class Article : Entity<Article>
+public sealed class Article : Entity
 {
     public string Title { get; set; } = "";
 

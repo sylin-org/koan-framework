@@ -9,13 +9,13 @@ namespace Koan.Tests.Data.Core.Specs.Pipeline;
 
 public sealed class FieldTransformSeamSpec
 {
-    private sealed class Doc : Entity<Doc, string>
+    private sealed class Doc : Entity<string>
     {
         [Identifier] public override string Id { get; set; } = default!;
         public string Body { get; set; } = "";
     }
 
-    private sealed class Other : Entity<Other, string>
+    private sealed class Other : Entity<string>
     {
         [Identifier] public override string Id { get; set; } = default!;
     }

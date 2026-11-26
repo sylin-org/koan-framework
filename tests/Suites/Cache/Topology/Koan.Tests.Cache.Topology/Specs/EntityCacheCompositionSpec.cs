@@ -74,10 +74,10 @@ public sealed class EntityCacheCompositionSpec
 }
 
 [Cacheable]
-public sealed class ReportedCacheEntity : Entity<ReportedCacheEntity>;
+public sealed class ReportedCacheEntity : Entity;
 
 [Cacheable]
-public sealed class InsertedCacheEntity : Entity<InsertedCacheEntity>
+public sealed class InsertedCacheEntity : Entity
 {
     public string Value { get; set; } = "";
 }

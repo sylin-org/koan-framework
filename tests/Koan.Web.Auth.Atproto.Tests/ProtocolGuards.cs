@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using System.Net;
 using CarpaNet.OAuth;
 using CarpaNet.OAuth.Storage;

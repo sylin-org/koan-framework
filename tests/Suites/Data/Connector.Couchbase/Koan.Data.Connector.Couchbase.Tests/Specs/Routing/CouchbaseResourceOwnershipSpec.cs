@@ -20,12 +20,12 @@ public sealed class CouchbaseResourceOwnershipSpec(CouchbaseFixture fixture, ITe
             .ClusterCount.Should().Be(1);
     }
 
-    private sealed class FirstDocument : Entity<FirstDocument>
+    private sealed class FirstDocument : Entity
     {
         public string Value { get; set; } = "";
     }
 
-    private sealed class SecondDocument : Entity<SecondDocument>
+    private sealed class SecondDocument : Entity
     {
         public string Value { get; set; } = "";
     }

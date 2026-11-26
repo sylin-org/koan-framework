@@ -174,7 +174,7 @@ public sealed class RedisGreenfieldAcceptanceSpec(RedisFixture fixture, ITestOut
         connection.GetServers().First(server => server.IsConnected)
             .Keys(Fixture.Database, pattern: $"koan:*:record:{id}").Single();
 
-    private sealed class LegacyCustomer : Entity<LegacyCustomer>
+    private sealed class LegacyCustomer : Entity
     {
         public string DisplayName { get; set; } = "";
         public CustomerProfile Profile { get; set; } = new();
@@ -185,12 +185,12 @@ public sealed class RedisGreenfieldAcceptanceSpec(RedisFixture fixture, ITestOut
         public string Language { get; set; } = "";
     }
 
-    private sealed class BoundedItem : Entity<BoundedItem>
+    private sealed class BoundedItem : Entity
     {
         public string Name { get; set; } = "";
     }
 
-    private sealed class RedisJob : Entity<RedisJob>
+    private sealed class RedisJob : Entity
     {
         public string State { get; set; } = "";
         public string Owner { get; set; } = "";

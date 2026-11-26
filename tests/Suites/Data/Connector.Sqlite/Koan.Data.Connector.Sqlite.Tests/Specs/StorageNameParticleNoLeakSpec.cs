@@ -35,7 +35,7 @@ public sealed class StorageNameParticleNoLeakSpec(SqliteFixture fixture, ITestOu
 
     private sealed class Pop(Action undo) : IDisposable { public void Dispose() => undo(); }
 
-    public sealed class Doc : Entity<Doc> { public string Title { get; set; } = ""; }
+    public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
     private sealed class TenantNameParticle : IStorageNameParticleContributor
     {

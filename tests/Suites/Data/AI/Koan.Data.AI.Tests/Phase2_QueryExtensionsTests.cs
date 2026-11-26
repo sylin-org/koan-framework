@@ -35,7 +35,7 @@ public class Phase2_QueryExtensionsTests
 /// <summary>
 /// Test entity WITHOUT [Embedding] attribute — used to verify convention-inferred metadata
 /// </summary>
-public class NonEmbeddableEntity : Koan.Data.Core.Model.Entity<NonEmbeddableEntity>
+public class NonEmbeddableEntity : Koan.Data.Core.Model.Entity
 {
     public string Name { get; set; } = "";
 }

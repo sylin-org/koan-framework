@@ -3,7 +3,7 @@ using Koan.Data.Core.Model;
 namespace OrderIntake.Domain;
 
 /// <summary>One order accepted and verified by a bounded workload trial.</summary>
-public sealed class TrialOrder : Entity<TrialOrder>
+public sealed class TrialOrder : Entity
 {
     public string TrialId { get; set; } = "";
     public int Sequence { get; set; }

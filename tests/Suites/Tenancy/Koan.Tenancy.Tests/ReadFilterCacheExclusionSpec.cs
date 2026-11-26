@@ -59,7 +59,7 @@ public sealed class ReadFilterCacheExclusionSpec : IDisposable
     // [HostScoped] so the tenant axis does not apply — this entity carries ONLY the fake non-equality moderation axis.
     [HostScoped]
     [Cacheable(300)]
-    public sealed class VisDoc : Entity<VisDoc> { public string Title { get; set; } = ""; }
+    public sealed class VisDoc : Entity { public string Title { get; set; } = ""; }
 
     private static void RegisterAxis() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
         StorageName: "__vis",
@@ -86,11 +86,11 @@ public sealed class ReadFilterCacheExclusionSpec : IDisposable
     // registry can't see it) — adversarial-review HIGH #2.
     [HostScoped]
     [Cacheable(300)]
-    public sealed class PredVisDoc : Entity<PredVisDoc> { public string Title { get; set; } = ""; public string Status { get; set; } = ""; }
+    public sealed class PredVisDoc : Entity { public string Title { get; set; } = ""; public string Status { get; set; } = ""; }
 
     [HostScoped]
     [Cacheable(300)]
-    public sealed class RegionDoc : Entity<RegionDoc> { public string Title { get; set; } = ""; }
+    public sealed class RegionDoc : Entity { public string Title { get; set; } = ""; }
 
     private static void RegisterDataLocalEqualityAxis() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
         StorageName: "__region",

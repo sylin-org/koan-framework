@@ -5,22 +5,22 @@ using Koan.Data.Core.Model;
 
 namespace Koan.Data.AdapterSurface.TestKit;
 
-public sealed class SeekText : Entity<SeekText>
+public sealed class SeekText : Entity
 {
     public string Label { get; set; } = "";
 }
 
-public sealed class SeekGuid : Entity<SeekGuid, Guid>
+public sealed class SeekGuid : Entity<Guid>
 {
     public string Label { get; set; } = "";
 }
 
-public sealed class SeekInt : Entity<SeekInt, int>
+public sealed class SeekInt : Entity<int>
 {
     public string Label { get; set; } = "";
 }
 
-public sealed class SeekLong : Entity<SeekLong, long>
+public sealed class SeekLong : Entity<long>
 {
     public string Label { get; set; } = "";
 }

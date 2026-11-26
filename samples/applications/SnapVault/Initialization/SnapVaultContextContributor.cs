@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Koan.Data.Core;
 using Koan.Tenancy;
 using Koan.Web.Context;
 using SnapVault.Infrastructure;

@@ -20,7 +20,7 @@ public sealed class TenantTransferSpec
     private static IReadOnlyDictionary<string, string?> Posture(string posture)
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = posture };
 
-    public sealed class Ledger : Entity<Ledger>
+    public sealed class Ledger : Entity
     {
         public string Title { get; set; } = "";
 

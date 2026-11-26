@@ -36,18 +36,18 @@ public sealed class CacheEvictKeyConvergenceSpec
 
     // A [Cacheable] tenant entity: the equality __koan_tenant axis partitions its cache key.
     [Cacheable(300)]
-    public sealed class EvictNote : Entity<EvictNote> { public string Title { get; set; } = ""; }
+    public sealed class EvictNote : Entity { public string Title { get; set; } = ""; }
 
     // A [Cacheable] entity exempt from the tenant axis: its key carries no scope segment, only {Partition}.
     [HostScoped]
     [Cacheable(300)]
-    public sealed class HostEvictNote : Entity<HostEvictNote> { public string Title { get; set; } = ""; }
+    public sealed class HostEvictNote : Entity { public string Title { get; set; } = ""; }
 
     [Cacheable(300)]
-    public sealed class UnsetEvictNote : Entity<UnsetEvictNote, int>;
+    public sealed class UnsetEvictNote : Entity<int>;
 
     [CachePolicy(CacheScope.Entity, "custom:{TypeName}:{Partition}:{Id}", Tags = new[] { nameof(CustomEvictNote) })]
-    public sealed class CustomEvictNote : Entity<CustomEvictNote>;
+    public sealed class CustomEvictNote : Entity;
 
     [Fact(DisplayName = "cache evict convergence: Entity Cache eviction under the same tenant removes the scoped entry")]
     public async Task Entity_cache_eviction_under_the_same_tenant_evicts_the_scoped_entry()

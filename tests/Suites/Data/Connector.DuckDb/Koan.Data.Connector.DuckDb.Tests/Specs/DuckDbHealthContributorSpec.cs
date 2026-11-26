@@ -10,13 +10,13 @@ namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 /// <summary>DuckDB readiness follows runtime participation and probes the same routed source as Entity operations.</summary>
 public sealed class DuckDbHealthContributorSpec
 {
-    public sealed class HealthRecord : Entity<HealthRecord>
+    public sealed class HealthRecord : Entity
     {
         public string Value { get; set; } = "";
     }
 
     [DataAdapter("duckdb")]
-    public sealed class ExplicitDuckDbRecord : Entity<ExplicitDuckDbRecord>
+    public sealed class ExplicitDuckDbRecord : Entity
     {
         public string Value { get; set; } = "";
     }

@@ -16,7 +16,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 public sealed class SqliteConfigurationTruthSpec
 {
     [DataAdapter("sqlite")]
-    public sealed class ExplicitSqliteRecord : Entity<ExplicitSqliteRecord>
+    public sealed class ExplicitSqliteRecord : Entity
     {
         public string Value { get; set; } = "";
     }

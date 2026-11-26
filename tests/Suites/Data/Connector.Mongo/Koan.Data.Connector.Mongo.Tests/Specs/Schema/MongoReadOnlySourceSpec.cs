@@ -70,7 +70,7 @@ public sealed class MongoReadOnlySourceSpec(MongoFixture fixture, ITestOutputHel
         ["Koan:Data:Sources:Reporting:Access"] = DataSourceAccess.ReadOnly.ToString(),
     };
 
-    private sealed class Report : Entity<Report>
+    private sealed class Report : Entity
     {
         [Index] public string Code { get; set; } = "";
     }

@@ -7,7 +7,7 @@ public static class EventHandlerFixtures
 {
     public sealed record OrderApproved;
 
-    public sealed class BlockingEventOrder : Entity<BlockingEventOrder>, IAmbientExempt
+    public sealed class BlockingEventOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -26,7 +26,7 @@ public static class EventHandlerFixtures
         }
     }
 
-    public sealed class CopyEventOrder : Entity<CopyEventOrder>, IAmbientExempt
+    public sealed class CopyEventOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -71,7 +71,7 @@ public static class EventHandlerFixtures
 
     public sealed record SequenceEvent;
 
-    public sealed class SequenceEventOrder : Entity<SequenceEventOrder>, IAmbientExempt
+    public sealed class SequenceEventOrder : Entity, IAmbientExempt
     {
         public int Value { get; set; }
     }
@@ -94,7 +94,7 @@ public static class EventHandlerFixtures
     [EventDetailsRequired]
     public sealed record RejectionDetails(string Reason);
 
-    public sealed class RequiredDetailsOrder : Entity<RequiredDetailsOrder>, IAmbientExempt;
+    public sealed class RequiredDetailsOrder : Entity, IAmbientExempt;
 
     public sealed class RequiredDetailsHandler(EventTestState state)
         : IHandleEntityEvent<RequiredDetailsOrder, RejectionDetails>
@@ -111,7 +111,7 @@ public static class EventHandlerFixtures
 
     public sealed record OptionalDetails(string Note);
 
-    public sealed class OptionalDetailsOrder : Entity<OptionalDetailsOrder>, IAmbientExempt;
+    public sealed class OptionalDetailsOrder : Entity, IAmbientExempt;
 
     public sealed class OptionalDetailsHandler(EventTestState state)
         : IHandleEntityEvent<OptionalDetailsOrder, OptionalDetails>
@@ -129,7 +129,7 @@ public static class EventHandlerFixtures
 
     public sealed record FilterEvent;
 
-    public sealed class FilterEventOrder : Entity<FilterEventOrder>, IAmbientExempt
+    public sealed class FilterEventOrder : Entity, IAmbientExempt
     {
         public bool Accepted { get; set; }
     }
@@ -152,7 +152,7 @@ public static class EventHandlerFixtures
 
     public sealed record FailureEvent;
 
-    public sealed class FailureEventOrder : Entity<FailureEventOrder>, IAmbientExempt;
+    public sealed class FailureEventOrder : Entity, IAmbientExempt;
 
     public sealed class FailureAThrowingHandler : IHandleEntityEvent<FailureEventOrder, FailureEvent>
     {
@@ -177,7 +177,7 @@ public static class EventHandlerFixtures
 
     public sealed record TenantEvent;
 
-    public sealed class TenantEventOrder : Entity<TenantEventOrder>;
+    public sealed class TenantEventOrder : Entity;
 
     public sealed class TenantEventHandler(EventTestState state)
         : IHandleEntityEvent<TenantEventOrder, TenantEvent>
@@ -194,7 +194,7 @@ public static class EventHandlerFixtures
 
     public sealed record PartitionEvent;
 
-    public sealed class PartitionEventOrder : Entity<PartitionEventOrder>, IAmbientExempt;
+    public sealed class PartitionEventOrder : Entity, IAmbientExempt;
 
     public sealed class PartitionEventHandler(EventTestState state)
         : IHandleEntityEvent<PartitionEventOrder, PartitionEvent>
@@ -211,7 +211,7 @@ public static class EventHandlerFixtures
 
     public sealed record CancellationEvent;
 
-    public sealed class CancellationEventOrder : Entity<CancellationEventOrder>, IAmbientExempt
+    public sealed class CancellationEventOrder : Entity, IAmbientExempt
     {
         public int Value { get; set; }
     }
@@ -234,7 +234,7 @@ public static class EventHandlerFixtures
 
     public sealed record DrainEvent;
 
-    public sealed class DrainEventOrder : Entity<DrainEventOrder>, IAmbientExempt;
+    public sealed class DrainEventOrder : Entity, IAmbientExempt;
 
     public sealed class DrainEventHandler(EventTestState state)
         : IHandleEntityEvent<DrainEventOrder, DrainEvent>
@@ -252,7 +252,7 @@ public static class EventHandlerFixtures
 
     public sealed record IsolationEvent;
 
-    public sealed class IsolationEventOrder : Entity<IsolationEventOrder>, IAmbientExempt;
+    public sealed class IsolationEventOrder : Entity, IAmbientExempt;
 
     public sealed class IsolationEventHandler(EventTestState state)
         : IHandleEntityEvent<IsolationEventOrder, IsolationEvent>
@@ -269,5 +269,5 @@ public static class EventHandlerFixtures
 
     public sealed record NoSubscriberEvent;
 
-    public sealed class NoSubscriberEventOrder : Entity<NoSubscriberEventOrder>, IAmbientExempt;
+    public sealed class NoSubscriberEventOrder : Entity, IAmbientExempt;
 }

@@ -4,7 +4,7 @@ using Koan.Data.Core.Model;
 using Koan.Tests.Data.Core.Support;
 using AwesomeAssertions;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 /// <summary>
 /// NK-045 (DATA-0132): Entity.Patch and PatchMerge honour the null policy they take, on reference and value-type
@@ -53,7 +53,7 @@ public sealed class EntityPatchNullPolicySpec
         (await PatchProbe.Get(rejected.Id))!.Priority.Should().Be(7);
     }
 
-    private sealed class PatchProbe : Entity<PatchProbe>
+    private sealed class PatchProbe : Entity
     {
         public string? Notes { get; set; }
         public int Priority { get; set; }

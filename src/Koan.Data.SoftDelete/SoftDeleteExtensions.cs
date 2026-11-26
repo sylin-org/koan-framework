@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -11,7 +12,7 @@ namespace Koan.Data.SoftDelete;
 /// </summary>
 public static class SoftDeleteExtensions
 {
-    extension<T>(T model) where T : Entity<T>
+    extension<T>(T model) where T : class, IEntity
     {
         /// <summary>
         /// Physically remove this row (purge), bypassing the soft-delete override (ARCH-0101 §4 escape verb). The
@@ -21,7 +22,9 @@ public static class SoftDeleteExtensions
         /// </summary>
         public async Task<bool> HardDelete(CancellationToken ct = default)
         {
-            using (OperationOverrideBypass.Enter(typeof(T), model.Id))
+            var id = EntityShape<T>.Current.GetIdBoxed(model)
+                ?? throw new InvalidOperationException($"Entity '{typeof(T).Name}' has no identifier value for HardDelete.");
+            using (OperationOverrideBypass.Enter(typeof(T), id))
             using (SoftDeleteAmbient.Enter(typeof(T)))
                 return await model.Remove(ct);
         }
@@ -33,7 +36,7 @@ public static class SoftDeleteExtensions
         public Task<T> Restore(CancellationToken ct = default) => model.Save(ct);
     }
 
-    extension<T>(T) where T : Entity<T>
+    extension<T>(T) where T : class, IEntity
     {
         /// <summary>
         /// A scope where reads of <typeparamref name="T"/> include soft-deleted rows (the recycle bin):

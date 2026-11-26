@@ -13,7 +13,7 @@ namespace Koan.Tests.Data.Core.Specs.Pipeline;
 /// the persisted clone — the caller's instance is never touched (ARCH-0098 clone discipline).</summary>
 public sealed class HygieneTransformSpec
 {
-    private sealed class Person : Entity<Person, string>
+    private sealed class Person : Entity<string>
     {
         [Identifier] public override string Id { get; set; } = default!;
 
@@ -81,7 +81,7 @@ public sealed class HygieneTransformSpec
         ((Person)clone).Name.Should().Be("");
     }
 
-    private sealed class Other : Entity<Other, string>
+    private sealed class Other : Entity<string>
     {
         [Identifier] public override string Id { get; set; } = default!;
         public string Plain { get; set; } = "";

@@ -37,7 +37,7 @@ public sealed class ReadScopeFailClosedSpec
     private static IReadOnlyDictionary<string, string?> ForceNonIsolating()
         => new Dictionary<string, string?> { ["Koan:Data:Sources:Default:Adapter"] = "fake-noniso" };
 
-    public sealed class JNote : Entity<JNote> { public string Title { get; set; } = ""; }
+    public sealed class JNote : Entity { public string Title { get; set; } = ""; }
 
     // A pure predicate axis: a read-filter contributor with NO managed field behind it (the moderation shape).
     private sealed class PredicateOnlyContributor : IReadFilterContributor

@@ -11,9 +11,8 @@ internal interface IEntityLifecyclePlan
 /// One host-owned declaration and execution plan for an entity type. Registration is mutable only
 /// while the host is being composed; the first inspection or operation freezes immutable arrays.
 /// </summary>
-internal sealed class EntityLifecyclePlan<TEntity, TKey> : IEntityLifecyclePlan
+internal sealed class EntityLifecyclePlan<TEntity> : IEntityLifecyclePlan
     where TEntity : class
-    where TKey : notnull
 {
     private readonly object _gate = new();
     private List<Func<EntityLifecycleContext<TEntity>, ValueTask<EntityLifecycleResult>>> _beforeLoad = [];

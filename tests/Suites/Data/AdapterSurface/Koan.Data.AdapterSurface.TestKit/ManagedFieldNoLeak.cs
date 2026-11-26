@@ -20,7 +20,7 @@ public static class ManagedFieldNoLeak
 {
     private static readonly AsyncLocal<string?> _scope = new();
 
-    public sealed class ScopedDoc : Entity<ScopedDoc> { public string Title { get; set; } = ""; }
+    public sealed class ScopedDoc : Entity { public string Title { get; set; } = ""; }
 
     private static IDisposable Scope(string id)
     {

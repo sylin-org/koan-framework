@@ -72,7 +72,7 @@ public sealed class JobsLedgerExemptionSpec
 /// declared <c>[JobGate]</c> so the JobGateRecord write is exercised through the real path.
 /// </summary>
 [JobGate(nameof(Resource))]
-public sealed class TenantGatedProbe : Entity<TenantGatedProbe>, IKoanJob<TenantGatedProbe>, IAmbientExempt
+public sealed class TenantGatedProbe : Entity, IKoanJob<TenantGatedProbe>, IAmbientExempt
 {
     public string Resource { get; set; } = "shared";
     public static int Executions;

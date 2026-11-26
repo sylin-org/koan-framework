@@ -147,29 +147,29 @@ public sealed class PostgresIndexNameSpec(PostgresFixture fixture, ITestOutputHe
         return (string)(await command.ExecuteScalarAsync())!;
     }
 
-    public sealed class PgNamedIndexProbe : Entity<PgNamedIndexProbe>
+    public sealed class PgNamedIndexProbe : Entity
     {
         [Index(Name = "UX_PgNamedIndexProbe_Email", Unique = true)] public string Email { get; set; } = "";
     }
 
-    public sealed class PgLegacyNamedProbe : Entity<PgLegacyNamedProbe>
+    public sealed class PgLegacyNamedProbe : Entity
     {
         [Index(Name = "UX_PgLegacyNamedProbe_Email", Unique = true)] public string Email { get; set; } = "";
     }
 
     public sealed class PgIndexProbeWhoseTypeNameIsLongEnoughToPushGeneratedIndexNamesPast63Bytes
-        : Entity<PgIndexProbeWhoseTypeNameIsLongEnoughToPushGeneratedIndexNamesPast63Bytes>
+        : Entity
     {
         [Index] public string Email { get; set; } = "";
         [Index] public string Phone { get; set; } = "";
     }
 
-    public sealed class PgSharedNameFirst : Entity<PgSharedNameFirst>
+    public sealed class PgSharedNameFirst : Entity
     {
         [Index(Name = "UX_PgSharedName_Email", Unique = true)] public string Email { get; set; } = "";
     }
 
-    public sealed class PgSharedNameSecond : Entity<PgSharedNameSecond>
+    public sealed class PgSharedNameSecond : Entity
     {
         [Index(Name = "UX_PgSharedName_Email", Unique = true)] public string Email { get; set; } = "";
     }

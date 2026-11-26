@@ -41,7 +41,7 @@ namespace Koan.Testing;
 /// infrastructure themselves.
 /// </remarks>
 public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
-    where TEntity : Entity<TEntity>
+    where TEntity : Entity
 {
     // No new() constraint: instances come only from NewValid(), so entities with `required` members
     // (which cannot satisfy new()) are supported. (Delta from the card's illustrative signature.)
@@ -133,7 +133,7 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
         var saved = await NewValid().Save();
         Assert.False(string.IsNullOrEmpty(saved.Id), "Save() must assign an id.");
 
-        var fetched = await Entity<TEntity, string>.Get(saved.Id);
+        var fetched = await Data<TEntity, string>.Get(saved.Id);
         Assert.True(fetched is not null, $"a saved {typeof(TEntity).Name} must read back by id.");
     });
 
@@ -143,12 +143,12 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
         using var _ = EntityContext.Partition(_partition);
 
         const int total = 23, size = 10;
-        await Entity<TEntity, string>.UpsertMany(Enumerable.Range(0, total).Select(_ => NewValid()));
+        await Data<TEntity, string>.UpsertMany(Enumerable.Range(0, total).Select(_ => NewValid()));
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var page = 1; ; page++)
         {
-            var batch = await Entity<TEntity, string>.Page(page, size);
+            var batch = await Data<TEntity, string>.Page(page, size);
             foreach (var e in batch) seen.Add(e.Id);
             if (batch.Count < size) break;
         }
@@ -190,7 +190,7 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
             string[] actual;
             try
             {
-                actual = (await Entity<TEntity, string>.Query(json)).Select(e => e.Id).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+                actual = (await Data<TEntity, string>.Query(json)).Select(e => e.Id).OrderBy(x => x, StringComparer.Ordinal).ToArray();
             }
             catch (Exception ex)
             {
@@ -213,9 +213,9 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
 
         string id;
         using (EntityContext.Partition(a)) id = (await NewValid().Save()).Id;
-        using (EntityContext.Partition(b)) Assert.True(await Entity<TEntity, string>.Get(id) is null,
+        using (EntityContext.Partition(b)) Assert.True(await Data<TEntity, string>.Get(id) is null,
             "a write in partition A must not be visible in partition B.");
-        using (EntityContext.Partition(a)) Assert.True(await Entity<TEntity, string>.Get(id) is not null,
+        using (EntityContext.Partition(a)) Assert.True(await Data<TEntity, string>.Get(id) is not null,
             "the write must still be present in its own partition A.");
     });
 
@@ -231,9 +231,9 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
         using var _ = EntityContext.Partition(_partition);
 
         var saved = await NewValid().Save();
-        Assert.True(await Entity<TEntity, string>.Get(saved.Id) is not null, "warm the cache.");
+        Assert.True(await Data<TEntity, string>.Get(saved.Id) is not null, "warm the cache.");
         await saved.Remove();
-        Assert.True(await Entity<TEntity, string>.Get(saved.Id) is null,
+        Assert.True(await Data<TEntity, string>.Get(saved.Id) is null,
             "[Cacheable] must invalidate the cache on delete, not serve a stale hit.");
     });
 
@@ -251,7 +251,7 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
         // The embedding pipeline runs asynchronously in the background; declaring [Embedding] must never
         // block or fail the write itself (vector-store sync is verified where vector infra is present).
         var saved = await NewValid().Save();
-        Assert.True(await Entity<TEntity, string>.Get(saved.Id) is not null,
+        Assert.True(await Data<TEntity, string>.Get(saved.Id) is not null,
             "a saved [Embedding] entity must still persist and read back.");
     });
 

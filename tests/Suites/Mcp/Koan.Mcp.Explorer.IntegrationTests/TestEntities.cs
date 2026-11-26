@@ -8,7 +8,7 @@ namespace Koan.Mcp.Explorer.IntegrationTests;
 /// <summary>Public entity — no <c>[Access]</c>, so allow-by-default (anonymous can see + call its verbs).</summary>
 [McpEntity(Name = "trinket", Description = "A public trinket.", Exposure = McpExposureMode.Full)]
 [StorageName("explorer_trinkets")]
-public sealed class Trinket : Entity<Trinket>
+public sealed class Trinket : Entity
 {
     public string Label { get; set; } = "";
 }
@@ -20,7 +20,7 @@ public sealed class Trinket : Entity<Trinket>
 [Access(all: "has:scope:docs:read")]
 [Door]
 [StorageName("explorer_docvaults")]
-public sealed class DocVault : Entity<DocVault>
+public sealed class DocVault : Entity
 {
     public string Title { get; set; } = "";
 }
@@ -30,7 +30,7 @@ public sealed class DocVault : Entity<DocVault>
 [McpEntity(Name = "adminlog", Description = "Admin-only log.", Exposure = McpExposureMode.Full)]
 [Access(all: "is:admin")]
 [StorageName("explorer_adminlogs")]
-public sealed class AdminLog : Entity<AdminLog>
+public sealed class AdminLog : Entity
 {
     public string Message { get; set; } = "";
 }
@@ -40,7 +40,7 @@ public sealed class AdminLog : Entity<AdminLog>
 [McpEntity(Name = "localnote", Description = "Local-only notes.", Exposure = McpExposureMode.Full)]
 [Access(all: "origin:local")]
 [StorageName("explorer_localnotes")]
-public sealed class LocalNote : Entity<LocalNote>
+public sealed class LocalNote : Entity
 {
     public string Text { get; set; } = "";
 }

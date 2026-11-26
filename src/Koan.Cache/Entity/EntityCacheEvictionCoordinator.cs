@@ -15,21 +15,21 @@ internal sealed class EntityCacheEvictionCoordinator(
     KoanContextCarrierRegistry contextCarriers,
     IDataService? data = null)
 {
-    public async Task<EntityCacheEviction> Evict<TEntity, TKey>(
-        IAsyncEnumerable<Entity<TEntity, TKey>> entities,
+    public async Task<EntityCacheEviction> Evict<TEntity>(
+        IAsyncEnumerable<TEntity> entities,
         CancellationToken ct)
-        where TEntity : class, Koan.Data.Abstractions.IEntity<TKey>
-        where TKey : notnull
+        where TEntity : class, Koan.Data.Abstractions.IEntity
     {
         ArgumentNullException.ThrowIfNull(entities);
 
         // Resolve applicability and capture every ambient key axis before deferred enumeration begins.
+        var shape = EntityShape<TEntity>.Current;
         var plan = plans.Require(typeof(TEntity));
         var capturedDataContext = EntityContext.Current;
         var capturedCarriers = contextCarriers.Capture();
         string? routeNamespace;
         using (EnterContext(capturedDataContext, capturedCarriers))
-            routeNamespace = (data?.GetRepository<TEntity, TKey>() as IDataRouteBoundRepository)?.RouteNamespace;
+            routeNamespace = (ResolveRepository(data, shape) as IDataRouteBoundRepository)?.RouteNamespace;
         var enumerated = 0L;
         var removed = 0L;
         var absent = 0L;
@@ -51,8 +51,8 @@ internal sealed class EntityCacheEvictionCoordinator(
                 currentConfirmed = false;
                 enumerated++;
 
-                var id = entity.Id;
-                if (EqualityComparer<TKey>.Default.Equals(id, default!))
+                var id = shape.GetIdBoxed(entity);
+                if (IsDefaultKey(id, shape.KeyType))
                 {
                     skipped++;
                     currentConfirmed = true;
@@ -126,6 +126,20 @@ internal sealed class EntityCacheEvictionCoordinator(
                   "the outcome reports confirmed removals only.";
             throw new EntityCacheEvictionException(failure, message, Snapshot(), error);
         }
+    }
+
+    private static object? ResolveRepository(IDataService? data, EntityShape shape)
+    {
+        if (data is null) return null;
+        var method = data.GetType().GetMethod("GetRepository", Type.EmptyTypes)
+            ?? typeof(IDataService).GetMethod(nameof(IDataService.GetRepository));
+        return method?.MakeGenericMethod(shape.EntityType, shape.KeyType).Invoke(data, null);
+    }
+
+    private static bool IsDefaultKey(object? id, Type keyType)
+    {
+        if (id is null) return true;
+        return keyType.IsValueType && Equals(id, Activator.CreateInstance(keyType));
     }
 
     private IDisposable EnterContext(

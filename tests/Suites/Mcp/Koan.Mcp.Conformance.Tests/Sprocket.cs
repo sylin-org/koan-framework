@@ -12,7 +12,7 @@ namespace Koan.Mcp.Conformance.Tests;
 /// toolset-only entity is fully functional over the shared governed endpoint service.
 /// </summary>
 [StorageName("an_sprockets")]
-public sealed class Sprocket : Entity<Sprocket>
+public sealed class Sprocket : Entity
 {
     public string Name { get; set; } = "";
 }

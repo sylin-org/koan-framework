@@ -46,7 +46,7 @@ public sealed class EmbeddingHookRegistrationSpec : IAsyncLifetime
 
 /// <summary>A 1-arg <see cref="Entity{TEntity}"/> with <c>[Embedding]</c> — the shape that exposed the bug.</summary>
 [Embedding]
-public sealed class EmbeddingHookEntity : Entity<EmbeddingHookEntity>
+public sealed class EmbeddingHookEntity : Entity
 {
     public string Text { get; set; } = "";
 }

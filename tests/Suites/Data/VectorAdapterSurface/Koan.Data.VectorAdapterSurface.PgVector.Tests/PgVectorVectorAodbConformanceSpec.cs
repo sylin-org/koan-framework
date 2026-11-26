@@ -541,20 +541,20 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
 }
 
 [HostScoped]
-public sealed class PgVectorReadOnlyDoc : Koan.Data.Core.Model.Entity<PgVectorReadOnlyDoc>;
+public sealed class PgVectorReadOnlyDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class PgVectorExternalDoc : Koan.Data.Core.Model.Entity<PgVectorExternalDoc>;
+public sealed class PgVectorExternalDoc : Koan.Data.Core.Model.Entity;
 
-public sealed class PgVectorWrongShapeDoc : Koan.Data.Core.Model.Entity<PgVectorWrongShapeDoc>;
+public sealed class PgVectorWrongShapeDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class PgVectorCoexistDoc : Koan.Data.Core.Model.Entity<PgVectorCoexistDoc>
+public sealed class PgVectorCoexistDoc : Koan.Data.Core.Model.Entity
 {
     public string Title { get; set; } = string.Empty;
 }
 
 [HostScoped]
-public sealed class PgVectorEuclideanDoc : Koan.Data.Core.Model.Entity<PgVectorEuclideanDoc>;
+public sealed class PgVectorEuclideanDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class PgVectorDotProductDoc : Koan.Data.Core.Model.Entity<PgVectorDotProductDoc>;
+public sealed class PgVectorDotProductDoc : Koan.Data.Core.Model.Entity;

@@ -36,7 +36,7 @@ public sealed class DuckDbConditionalReplaceSpec
         stored.Text.Should().Be("replaced");
     }
 
-    private sealed class Revisioned : Entity<Revisioned>
+    private sealed class Revisioned : Entity
     {
         public string Revision { get; set; } = "";
         public string Text { get; set; } = "";

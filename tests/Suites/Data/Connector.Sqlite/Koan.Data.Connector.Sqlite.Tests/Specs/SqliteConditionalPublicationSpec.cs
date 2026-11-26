@@ -118,13 +118,13 @@ public sealed class SqliteConditionalPublicationSpec(SqliteFixture fixture, ITes
         }
     }
 
-    public sealed class Publication : Entity<Publication>
+    public sealed class Publication : Entity
     {
         public string Revision { get; set; } = "";
         public string Body { get; set; } = "";
     }
 
-    public sealed class MappedPublication : Entity<MappedPublication, long>
+    public sealed class MappedPublication : Entity<long>
     {
         public string Revision { get; set; } = "";
     }

@@ -243,13 +243,13 @@ public sealed class ConditionalPublicationCacheSpec
     }
 }
 
-public sealed class UncachedPublication : Entity<UncachedPublication>
+public sealed class UncachedPublication : Entity
 {
     public string Revision { get; set; } = "";
 }
 
 [Cacheable]
-public sealed class CachedPublication : Entity<CachedPublication>
+public sealed class CachedPublication : Entity
 {
     public string Revision { get; set; } = "";
 }

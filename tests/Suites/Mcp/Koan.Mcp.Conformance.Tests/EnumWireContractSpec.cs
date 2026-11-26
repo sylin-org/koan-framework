@@ -135,7 +135,7 @@ public sealed class EnumWireFixture : McpHarnessFixtureBase
 
 [McpEntity(Name = "enum-wire-record", Exposure = McpExposureMode.Full)]
 [Access(read: Access.Anyone, write: Access.Anyone, remove: Access.Anyone)]
-public sealed class EnumWireRecord : Entity<EnumWireRecord>
+public sealed class EnumWireRecord : Entity
 {
     public WidgetColor State { get; set; }
     public EnumWireDetail Detail { get; set; } = new();

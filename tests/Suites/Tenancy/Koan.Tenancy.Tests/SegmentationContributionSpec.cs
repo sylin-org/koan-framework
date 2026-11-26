@@ -15,10 +15,10 @@ namespace Koan.Tenancy.Tests;
 
 public sealed class SegmentationContributionSpec
 {
-    private sealed class TenantRecord : Entity<TenantRecord>;
+    private sealed class TenantRecord : Entity;
 
     [HostScoped]
-    private sealed class ControlRecord : Entity<ControlRecord>;
+    private sealed class ControlRecord : Entity;
 
     [Fact]
     public void AddKoan_compiles_exactly_one_tenant_dimension_from_reference_intent()

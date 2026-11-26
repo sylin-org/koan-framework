@@ -50,7 +50,7 @@ public sealed class CanonRuntimeExtensionsSpec
             T entity,
             CanonizationOptions? options = null,
             CancellationToken cancellationToken = default)
-            where T : CanonEntity<T>, new()
+            where T : CanonEntity, new()
         {
             await Task.Yield();
             CanonizeProvider = AppHost.Current;
@@ -64,7 +64,7 @@ public sealed class CanonRuntimeExtensionsSpec
             string canonicalId,
             string[]? views = null,
             CancellationToken cancellationToken = default)
-            where T : CanonEntity<T>, new()
+            where T : CanonEntity, new()
         {
             await Task.Yield();
             RebuildProvider = AppHost.Current;
@@ -72,6 +72,6 @@ public sealed class CanonRuntimeExtensionsSpec
 
     }
 
-    private sealed class ExtensionCanon : CanonEntity<ExtensionCanon>;
+    private sealed class ExtensionCanon : CanonEntity;
 
 }

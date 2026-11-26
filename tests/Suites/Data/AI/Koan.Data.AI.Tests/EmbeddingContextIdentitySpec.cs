@@ -76,7 +76,7 @@ public sealed class EmbeddingContextIdentitySpec : IAsyncLifetime
 }
 
 [Embedding(Async = true, Template = "{Text}")]
-public sealed class ContextQueuedDocument : Entity<ContextQueuedDocument>
+public sealed class ContextQueuedDocument : Entity
 {
     public string Text { get; set; } = "";
 }

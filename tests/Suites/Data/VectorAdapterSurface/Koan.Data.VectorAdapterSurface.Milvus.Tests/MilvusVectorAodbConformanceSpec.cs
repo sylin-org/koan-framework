@@ -448,11 +448,11 @@ public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
 }
 
 [HostScoped]
-public sealed class MilvusReadOnlyDoc : Koan.Data.Core.Model.Entity<MilvusReadOnlyDoc>;
+public sealed class MilvusReadOnlyDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class MilvusExternalDoc : Koan.Data.Core.Model.Entity<MilvusExternalDoc>;
-public sealed class MilvusWrongShapeDoc : Koan.Data.Core.Model.Entity<MilvusWrongShapeDoc>;
+public sealed class MilvusExternalDoc : Koan.Data.Core.Model.Entity;
+public sealed class MilvusWrongShapeDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class MilvusEuclideanDoc : Koan.Data.Core.Model.Entity<MilvusEuclideanDoc>;
+public sealed class MilvusEuclideanDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class MilvusDotProductDoc : Koan.Data.Core.Model.Entity<MilvusDotProductDoc>;
+public sealed class MilvusDotProductDoc : Koan.Data.Core.Model.Entity;

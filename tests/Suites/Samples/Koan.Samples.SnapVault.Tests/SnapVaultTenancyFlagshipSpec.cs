@@ -10,6 +10,7 @@ using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.AI;
 using Koan.Data.Core;
+using Koan.Storage.Model;
 using Koan.Data.Core.Axes;
 using Koan.Data.Core.Model;
 using Koan.Data.Vector;
@@ -301,7 +302,7 @@ public sealed class SnapVaultTenancyFlagshipSpec
 /// <c>PhotoProcessingJob</c>. It records the ambient tenant it executed under, proving the ARCH-0100 durable
 /// carrier rehydrates the submitting studio across the async hop within SnapVault's composition.
 /// </summary>
-public sealed class TenantProbeJob : Entity<TenantProbeJob>, IKoanJob<TenantProbeJob>
+public sealed class TenantProbeJob : Entity, IKoanJob<TenantProbeJob>
 {
     public string Slot { get; set; } = "";
     public static readonly ConcurrentDictionary<string, string?> Observed = new();

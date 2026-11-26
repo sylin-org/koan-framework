@@ -411,7 +411,7 @@ public sealed class TypedPatchDocumentSpec
 }
 
 [Access(read: Access.Anyone, write: Access.Anyone, remove: Access.Anyone)]
-public sealed class PatchDocumentEntity : Entity<PatchDocumentEntity>
+public sealed class PatchDocumentEntity : Entity
 {
     public string Name { get; set; } = "";
     public string Retained { get; private set; } = "constructor-state";
@@ -449,17 +449,17 @@ public sealed class PatchDocumentTags : IEnumerable<string>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 [Access(read: Access.Anyone, write: Access.Anyone, remove: Access.Anyone)]
-public class PatchFamilyRoot : Entity<PatchFamilyRoot>
+public class PatchFamilyRoot : Entity
 {
     public string Trunk { get; set; } = "";
 }
 [Access(read: Access.Anyone, write: Access.Anyone, remove: Access.Anyone)]
-public sealed class PatchFamilyAlpha : PatchFamilyRoot<PatchFamilyAlpha>
+public sealed class PatchFamilyAlpha : PatchFamilyRoot
 {
     public string AlphaOnly { get; set; } = "";
 }
 [Access(read: Access.Anyone, write: Access.Anyone, remove: Access.Anyone)]
-public sealed class PatchAliasKeyEntity : Entity<PatchAliasKeyEntity>
+public sealed class PatchAliasKeyEntity : Entity
 {
     [JsonProperty("key")]
     public new string Id { get => base.Id; set => base.Id = value; }

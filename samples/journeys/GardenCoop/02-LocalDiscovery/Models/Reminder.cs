@@ -12,7 +12,7 @@ public enum ReminderStatus
     Acknowledged
 }
 
-public sealed class Reminder : Entity<Reminder>
+public sealed class Reminder : Entity
 {
     [Parent(typeof(Plot))]
     public string PlotId { get; set; } = "";

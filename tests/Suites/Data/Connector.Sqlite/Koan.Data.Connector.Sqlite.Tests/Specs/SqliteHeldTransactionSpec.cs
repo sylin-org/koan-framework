@@ -28,20 +28,20 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
     : KoanDataSpec<SqliteFixture>(fixture, output)
 {
     [Storage(Name = "KOAN_HOLD_TICKET")]
-    public sealed class Ticket : Entity<Ticket>
+    public sealed class Ticket : Entity
     {
         public string Title { get; set; } = "";
         public bool Vetoed { get; set; }
     }
 
     [Storage(Name = "KOAN_HOLD_AUDIT")]
-    public sealed class Audit : Entity<Audit>
+    public sealed class Audit : Entity
     {
         public string TicketId { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_HOLD_CLAIM")]
-    public sealed class Claim : Entity<Claim>
+    public sealed class Claim : Entity
     {
         [Index(Name = "ix_hold_claim_code", Unique = true)] public string Code { get; set; } = "";
     }
@@ -239,7 +239,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
                 var inserts = await new Ticket { Title = "inserted" }.Insert();
                 inserts.Outcome.Should().Be(MutationOutcome.Inserted);
                 inserts.CommitOutcome.Should().Be(DataCommitOutcome.NotCommitted);
-                (await new Ticket { Id = inserts.Key, Title = "again" }.Insert()).Outcome.Should().Be(MutationOutcome.Conflict);
+                (await new Ticket { Id = (string)inserts.Key, Title = "again" }.Insert()).Outcome.Should().Be(MutationOutcome.Conflict);
                 await EntityContext.Commit();
             }
 

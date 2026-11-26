@@ -14,16 +14,15 @@ namespace Koan.Data.Core.Model;
 /// </summary>
 public static class EntityCacheFacetExtensions
 {
-    extension<TEntity, TKey>(Entity<TEntity, TKey>)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+    extension<TEntity>(TEntity)
+        where TEntity : class, IEntity
     {
         /// <summary>
         /// Gets cache policy inspection and entity-type-scoped cache operations for
         /// <typeparamref name="TEntity"/>. Operations resolve the active host when invoked and
         /// never retain services from an earlier host.
         /// </summary>
-        public static EntityCacheFacet<TEntity, TKey> Cache => default;
+        public static EntityCacheFacet<TEntity> Cache => default;
     }
 }
 
@@ -31,9 +30,8 @@ public static class EntityCacheFacetExtensions
 /// Cache policy inspection and compatibility operations scoped to one Entity type.
 /// This is not a cache-cluster administration surface.
 /// </summary>
-public readonly struct EntityCacheFacet<TEntity, TKey>
-    where TEntity : class, IEntity<TKey>
-    where TKey : notnull
+public readonly struct EntityCacheFacet<TEntity>
+    where TEntity : class, IEntity
 {
     private const string ExplainOperation = "entity cache policy explanation";
     private const string ControlOperation = "entity-type cache control";

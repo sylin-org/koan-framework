@@ -12,7 +12,7 @@ namespace Koan.FirstUse.Domain;
     Description = "A business request awaiting a decision",
     Exposure = McpExposureMode.Tools)]
 [Access(read: Access.Anyone, write: Access.Anyone, remove: FirstUseConstants.Agent.LocalOrigin)]
-public sealed class Approval : Entity<Approval>
+public sealed class Approval : Entity
 {
     public string Subject { get; set; } = "";
     public ApprovalState State { get; set; } = ApprovalState.Pending;

@@ -34,19 +34,19 @@ public sealed class StorageTenantIsolationSpec
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = p };
 
     [StorageBinding(Profile = "test", Container = "blobs")]
-    public sealed class TenantBlob : StorageEntity<TenantBlob> { }
+    public sealed class TenantBlob : StorageEntity { }
 
     [HostScoped]
     [StorageBinding(Profile = "test", Container = "sys")]
-    public sealed class SystemBlob : StorageEntity<SystemBlob> { }
+    public sealed class SystemBlob : StorageEntity { }
 
     // A MediaEntity proving that the higher-level media surface retains the same Storage boundary semantics.
     [StorageBinding(Profile = "test", Container = "media")]
-    public sealed class StudioPhoto : MediaEntity<StudioPhoto> { }
+    public sealed class StudioPhoto : MediaEntity { }
 
     // A cold tier the blob can be promoted to (CopyTo/MoveTo logical-key round-trip).
     [StorageBinding(Profile = "test", Container = "cold")]
-    public sealed class TenantBlobCold : StorageEntity<TenantBlobCold> { }
+    public sealed class TenantBlobCold : StorageEntity { }
 
     private sealed class CapturingPresignProvider : IStorageProvider, IPresignOperations
     {
@@ -113,11 +113,11 @@ public sealed class StorageTenantIsolationSpec
         using (Tenant.Use("globex")) await TenantBlob.Onboard("photo.jpg", Bytes("GLOBEX-PIXELS"));
 
         // Each tenant reads its OWN bytes for the same logical name — physical isolation (acme/photo.jpg vs globex/photo.jpg).
-        using (Tenant.Use("acme")) (await TenantBlob.Get("photo.jpg").ReadAllText()).Should().Be("ACME-PIXELS");
-        using (Tenant.Use("globex")) (await TenantBlob.Get("photo.jpg").ReadAllText()).Should().Be("GLOBEX-PIXELS");
+        using (Tenant.Use("acme")) (await TenantBlob.Ref("photo.jpg").ReadAllText()).Should().Be("ACME-PIXELS");
+        using (Tenant.Use("globex")) (await TenantBlob.Ref("photo.jpg").ReadAllText()).Should().Be("GLOBEX-PIXELS");
 
         // The persisted logical key is unprefixed (STOR-0011 §5: the entity holds the LOGICAL key, never acme/...).
-        using (Tenant.Use("acme")) TenantBlob.Get("photo.jpg").Key.Should().Be("photo.jpg");
+        using (Tenant.Use("acme")) TenantBlob.Ref("photo.jpg").Key.Should().Be("photo.jpg");
     }
 
     [Fact(DisplayName = "storage isolation: the MediaEntity surface (Upload + the OpenRead override) isolates — the surface PhotoAsset uses")]
@@ -268,8 +268,8 @@ public sealed class StorageTenantIsolationSpec
         runtime.ResetEntityCaches();
 
         await SystemBlob.Onboard("banner.png", Bytes("SHARED"));   // [HostScoped] ⇒ no tenant needed, no prefix
-        using (Tenant.Use("acme")) (await SystemBlob.Get("banner.png").ReadAllText()).Should().Be("SHARED");
-        using (Tenant.Use("globex")) (await SystemBlob.Get("banner.png").ReadAllText()).Should().Be("SHARED");
+        using (Tenant.Use("acme")) (await SystemBlob.Ref("banner.png").ReadAllText()).Should().Be("SHARED");
+        using (Tenant.Use("globex")) (await SystemBlob.Ref("banner.png").ReadAllText()).Should().Be("SHARED");
     }
 
     [Fact(DisplayName = "storage isolation: a write-return entity holds the LOGICAL key + name (not the physical composed key)")]
@@ -295,17 +295,17 @@ public sealed class StorageTenantIsolationSpec
         // [HostScoped] blob read through an IStorageObject-typed reference (binds the extension, not the scoped
         // instance method): must stay unprefixed (the extension declares StorageScope.For(obj.GetType())).
         await SystemBlob.Onboard("banner.png", Bytes("SHARED"));
-        IStorageObject hostBlob = SystemBlob.Get("banner.png");
+        IStorageObject hostBlob = SystemBlob.Ref("banner.png");
         using (Tenant.Use("acme")) (await hostBlob.ReadAllText()).Should().Be("SHARED");
 
         // CopyTo via the IStorageObject extension keeps the LOGICAL key (no physical round-trip ⇒ no double-prefix).
         using (Tenant.Use("acme"))
         {
             await TenantBlob.Onboard("doc.txt", Bytes("ACME-DOC"));
-            IStorageObject src = TenantBlob.Get("doc.txt");
+            IStorageObject src = TenantBlob.Ref("doc.txt");
             var cold = await src.CopyTo<TenantBlobCold>();
             cold.Key.Should().Be("doc.txt");                                              // logical, not "acme/doc.txt"
-            (await TenantBlobCold.Get("doc.txt").ReadAllText()).Should().Be("ACME-DOC");  // re-read by logical key (no double-prefix)
+            (await TenantBlobCold.Ref("doc.txt").ReadAllText()).Should().Be("ACME-DOC");  // re-read by logical key (no double-prefix)
         }
     }
 

@@ -207,9 +207,9 @@ public sealed class ToolsThatCannotStartSpec
     }
 
     [McpEntity]
-    public sealed class LongNamedRecord : Entity<LongNamedRecord>;
+    public sealed class LongNamedRecord : Entity;
 
-    public sealed class Memo : Entity<Memo>;
+    public sealed class Memo : Entity;
 
     /// <summary>Its entity's own tools would answer for it on MCP and never run it as a hook.</summary>
     [Route("/memos/hooked")]

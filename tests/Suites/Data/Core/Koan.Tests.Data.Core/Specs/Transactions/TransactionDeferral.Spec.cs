@@ -138,23 +138,23 @@ public sealed class TransactionDeferralSpec
         EntityContext.Current?.TransactionCoordinator.Should().BeNull("the scope is left even when the commit fails");
     }
 
-    private sealed class GuidTodo : Entity<GuidTodo, Guid>
+    private sealed class GuidTodo : Entity<Guid>
     {
         public string Title { get; set; } = "";
     }
 
-    private sealed class OrderedTodo : Entity<OrderedTodo>
+    private sealed class OrderedTodo : Entity
     {
         public string Title { get; set; } = "";
     }
 
-    private sealed class CancellingTodo : Entity<CancellingTodo>
+    private sealed class CancellingTodo : Entity
     {
         public string Title { get; set; } = "";
         public bool CancelAfter { get; set; }
     }
 
-    private sealed class FailingTodo : Entity<FailingTodo>
+    private sealed class FailingTodo : Entity
     {
         public string Title { get; set; } = "";
     }

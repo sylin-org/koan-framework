@@ -11,7 +11,7 @@ namespace Koan.Mcp.Conformance.Tests;
 /// </summary>
 [McpEntity(Name = "ticket", Description = "A support ticket", Exposure = McpExposureMode.Full)]
 [StorageName("nk007_tickets")]
-public sealed class Ticket : Entity<Ticket>
+public sealed class Ticket : Entity
 {
     public string Title { get; set; } = "";
 }

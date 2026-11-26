@@ -12,7 +12,7 @@ namespace Koan.Identity.Roles;
 /// <see cref="RoleMember"/> rows. Every role stands in one order (<see cref="Position"/>), and a bag manages the roles
 /// below its highest one (<see cref="RoleBag.Manages"/>).
 /// </summary>
-public sealed class Role : Entity<Role>, IAmbientExempt, IRequiresLifecycleEnforcement
+public sealed class Role : Entity, IAmbientExempt, IRequiresLifecycleEnforcement
 {
     /// <summary>The stable authorization token: <c>role:member</c>, <c>group:gardeners</c>, <c>everyone</c>.</summary>
     public string Key { get; set; } = "";

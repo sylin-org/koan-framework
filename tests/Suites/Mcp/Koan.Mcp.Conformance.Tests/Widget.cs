@@ -20,7 +20,7 @@ public enum WidgetColor { Red, Green, Blue }
 /// </list></summary>
 [McpEntity(Name = "widget", Description = "A widget", Exposure = McpExposureMode.Full)]
 [StorageName("an11_widgets")]
-public sealed class Widget : Entity<Widget>
+public sealed class Widget : Entity
 {
     [Required]
     public string Title { get; set; } = "";

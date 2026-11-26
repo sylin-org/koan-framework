@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Core;
 using Koan.Data.Core.Model;
 
 namespace Koan.Web.Auth.Server.Protocol;
@@ -9,7 +10,7 @@ namespace Koan.Web.Auth.Server.Protocol;
 /// pre-registration can supply deliberate non-loopback redirects. <c>redirect_uri</c> is matched
 /// <b>exact-string</b> (D4). Confidential clients/client secrets are not supported.
 /// </summary>
-public sealed class OAuthClient : Entity<OAuthClient>, IAmbientExempt
+public sealed class OAuthClient : Entity, IAmbientExempt
 {
     /// <summary>Untrusted display-only name (RFC 7591 <c>client_name</c>) — escape + label "unverified" on consent.</summary>
     public string ClientName { get; set; } = "";
@@ -46,7 +47,7 @@ public sealed class OAuthClient : Entity<OAuthClient>, IAmbientExempt
     /// finish a request it started while it had it (SEC-0024).
     /// </summary>
     internal static async Task<bool> Allows(string clientId, string grantType, DateTimeOffset now, CancellationToken ct)
-        => await Get(clientId, ct) is { } client && client.IsActive(now) && client.AllowsGrant(grantType);
+        => await OAuthClient.Get(clientId, ct) is { } client && client.IsActive(now) && client.AllowsGrant(grantType);
 
     /// <summary>RFC 6749 / SEC-0006 D4 — exact-string redirect match (no scheme/host/path normalization).</summary>
     public bool AllowsRedirect(string redirectUri)
