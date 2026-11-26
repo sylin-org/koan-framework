@@ -9,6 +9,7 @@
     ":/Directory.Build.targets",
     ":/Directory.Packages.props",
     ":/build",
-    ":/global.json"
+    ":/global.json",
+    ":/src/Koan.Core.Registry.Generators"
   ]
 }

@@ -41,7 +41,7 @@ public sealed class EndpointToolExecutor
     {
         if (!_registry.TryGetTool(toolName, out var registration, out var tool))
         {
-            return McpToolExecutionResult.Failure(CodeMode.Execution.CodeModeErrorCodes.ToolNotFound, $"Tool '{toolName}' is not registered.");
+            return McpToolExecutionResult.Failure(McpErrorCodes.ToolNotFound, $"Tool '{toolName}' is not registered.");
         }
 
         // WEB-0087: a controller's tools serve the partitions its routes serve, and refuse any other as its routes do.
@@ -59,7 +59,7 @@ public sealed class EndpointToolExecutor
                 registration.EntityType.Name,
                 registration.KeyType.Name);
             return McpToolExecutionResult.Failure(
-                CodeMode.Execution.CodeModeErrorCodes.ServiceUnavailable,
+                McpErrorCodes.ServiceUnavailable,
                 $"Entity endpoint service for '{registration.DisplayName}' is not available.");
         }
 
@@ -78,7 +78,7 @@ public sealed class EndpointToolExecutor
                     ["didYouMean"] = issues
                 };
                 return McpToolExecutionResult.Failure(
-                    CodeMode.Execution.CodeModeErrorCodes.InvalidPayload,
+                    McpErrorCodes.InvalidPayload,
                     "Validation failed — see didYouMean for schema-derived corrections.",
                     diag);
             }
@@ -93,7 +93,7 @@ public sealed class EndpointToolExecutor
         catch (Exception ex) when (ex is UnauthorizedAccessException or NotSupportedException
             or FilterParseException or InvalidFilterFieldException)
         {
-            return McpToolExecutionResult.Failure(CodeMode.Execution.CodeModeErrorCodes.InvalidPayload, ex.Message);
+            return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, ex.Message);
         }
         catch (JsonException ex)
         {
@@ -103,7 +103,7 @@ public sealed class EndpointToolExecutor
                 ["tool"] = toolName,
                 ["reason"] = "invalid_payload"
             };
-            return McpToolExecutionResult.Failure(CodeMode.Execution.CodeModeErrorCodes.InvalidPayload, ex.Message, diagnostics);
+            return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, ex.Message, diagnostics);
         }
         catch (OperationCanceledException)
         {
@@ -117,7 +117,7 @@ public sealed class EndpointToolExecutor
                 ["tool"] = toolName,
                 ["reason"] = "execution_error"
             };
-            return McpToolExecutionResult.Failure(CodeMode.Execution.CodeModeErrorCodes.ExecutionError, ex.Message, diagnostics);
+            return McpToolExecutionResult.Failure(McpErrorCodes.ExecutionError, ex.Message, diagnostics);
         }
     }
 

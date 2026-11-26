@@ -115,7 +115,7 @@ singleton. With none, `Koan:Mcp:Instructions` is told, and then the application'
 
 ## Names
 
-A tool's name is lower-case words joined by underscores, at most 64 characters, whichever door made it: `product_get_by_id`, `koan_code_execute`. Claude's Messages API refuses the dot MCP allows, so a name outside this rule stops the host at start (ARCH-0142).
+A tool's name is lower-case words joined by underscores, at most 64 characters, whichever door made it: `product_get_by_id`, `analytics_ask`. Claude's Messages API refuses the dot MCP allows, so a name outside this rule stops the host at start (ARCH-0142).
 
 ## Governance
 
@@ -176,8 +176,6 @@ produce startup warnings; add `[McpDescription]` only when richer agent guidance
   reach an entity's tools. `/mcp` takes `application/json` alone, and `Koan:Web:RefuseCrossSiteWrites` is on.
 - STDIO is a trusted local process-owner transport. Do not expose its streams through a remote shell or relay and
   infer HTTP-style identity guarantees.
-- Code Mode executes Jint JavaScript under bounded CPU, memory, recursion, code-length, and SDK-call controls. It is
-  not an operating-system sandbox and exposes only the Koan SDK bindings supplied by the package.
 - Session limits, resumable stream state, and dry-run projection do not provide exactly-once effects, distributed
   session durability, or rollback for arbitrary custom-tool side effects. Sessions are process-owned; a distributed
   deployment must route a session consistently or re-initialize after it moves.
@@ -186,7 +184,6 @@ produce startup warnings; add `[McpDescription]` only when richer agent guidance
   that a later insertion will succeed.
 - Typed field protection does not track values copied into unannotated DTOs, prebuilt JSON, or strings.
   Unprepared governed polymorphic values and unsupported converters refuse before a typed payload is returned.
-  Context-free Code Mode JSON conversion accepts projected JSON and refuses CLR contracts requiring field authority.
 
 ## Related packages
 

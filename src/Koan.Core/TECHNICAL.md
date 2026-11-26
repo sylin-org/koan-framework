@@ -151,15 +151,9 @@ source: src/Koan.Core/
 - ARCH-0113: `/docs/decisions/ARCH-0113-entity-capability-communication.md`
 - ARCH-0114: `/docs/decisions/ARCH-0114-layered-capability-activation.md`
 
-## Background-service configuration
+## Registry discovery ordering
 
-One host composes one background-service orchestrator. AddKoan binds `Koan:BackgroundServices` to
-`KoanBackgroundServiceOptions`: `Enabled=false` prevents the orchestrator from executing child services,
-`Services:<service-name>:Enabled` controls an individual child, and `StartupTimeoutSeconds` and
-`FailFastOnStartupFailure` read the same bound options. The orchestrator is registered once as a
-singleton; the hosted-service instance and a directly resolved instance are the same object.
-
-`AddKoanCore()` registers the orchestrator; the discovered background services and service-discovery adapters are
-registered by module initialization, after its assembly scan has put every reachable assembly's descriptors in
-`KoanRegistry` (ARCH-0139). A host composed before any of the application's code ran therefore has the application's
-services; a collection given only `AddKoanCore()` and never composed has none.
+Module initialization registers discovered service-discovery adapters after its assembly scan has put every reachable
+assembly's descriptors into `KoanRegistry` and filtered them against the compiled host constitution (ARCH-0138,
+ARCH-0139). A host composed before any of the application's code ran therefore has the active constitution's adapters;
+a collection given only `AddKoanCore()` and never composed has none.

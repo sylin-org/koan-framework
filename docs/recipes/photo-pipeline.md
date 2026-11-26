@@ -116,8 +116,8 @@ public sealed class PhotoProcessingJob : Entity<PhotoProcessingJob>, IKoanJob<Ph
 ## Boundaries
 
 - Nothing here provisions a model, backs up your disk, or scans uploads.
-- Analysis is a suggestion. If it drives anything a customer sees, add
-  [review before it ships](review-ai-output.md).
+- Analysis is a suggestion. If it drives anything a customer sees, require an explicit human approval
+  state before publishing.
 - Changing the embedding model invalidates the index; that is why `Version` exists.
 
 ## Interacts with

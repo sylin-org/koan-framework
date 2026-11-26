@@ -29,7 +29,6 @@ public static partial class Data<TEntity, TKey>
     where TKey : notnull
 {
     private const string DataOperation = "entity data access";
-    private const string IdentityOperation = "aggregate identity assignment";
 
     private static IDataService Service
         => AppHost.GetRequiredService<IDataService>(DataOperation);
@@ -513,23 +512,24 @@ public static partial class Data<TEntity, TKey>
         return tracked;
     }
 
-    private static async Task<int> TrackSaves(
+    private static Task<int> TrackSaves(
         IEnumerable<TEntity> models,
         EntityContext.ContextState context,
         string operation,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(models);
+        ct.ThrowIfCancellationRequested();
         ((IDataOperationGate)Repo).Demand(DataOperationEffect.Write, operation);
-        var manager = AppHost.GetRequiredService<IAggregateIdentityManager>(IdentityOperation);
+        var spec = AggregateMetadata.GetIdSpec(typeof(TEntity));
         var tracked = 0;
         foreach (var model in models)
         {
-            await manager.EnsureIdAsync<TEntity, TKey>(model, ct).ConfigureAwait(false);
+            AggregateIdentity.Ensure(model, spec);
             context.Deferring!.TrackSave<TEntity, TKey>(model, context);
             tracked++;
         }
-        return tracked;
+        return Task.FromResult(tracked);
     }
     public static Task<int> DeleteAll(CancellationToken ct = default) => Repo.DeleteAll(ct);
 
@@ -570,10 +570,10 @@ public static partial class Data<TEntity, TKey>
         var context = EntityContext.Current;
         if (context?.Deferring is { } deferring)
         {
+            ct.ThrowIfCancellationRequested();
             var repo = Repo;
             ((IDataOperationGate)repo).Demand(DataOperationEffect.Write, "deferred entity upsert");
-            var manager = AppHost.GetRequiredService<IAggregateIdentityManager>(IdentityOperation);
-            await manager.EnsureIdAsync<TEntity, TKey>(model, ct);
+            AggregateIdentity.Ensure(model, AggregateMetadata.GetIdSpec(typeof(TEntity)));
             deferring.TrackSave<TEntity, TKey>(model, context);
             return model;
         }

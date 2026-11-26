@@ -1,5 +1,3 @@
-using System;
-
 namespace Koan.Mcp;
 
 /// <summary>
@@ -8,27 +6,22 @@ namespace Koan.Mcp;
 public enum McpExposureMode
 {
     /// <summary>
-    /// Automatically detect client capabilities and adapt.
-    /// Falls back to Full if detection unavailable.
-    /// Best for: Production deployments, unknown client mix.
+    /// Automatically detect client capabilities and adapt (defaults to Full).
     /// </summary>
     Auto = 0,
 
     /// <summary>
-    /// Expose code execution only (koan_code_execute).
-    /// Best for: Modern LLM agents, token optimization.
+    /// Expose no MCP tools (resources and protocol handshake only).
     /// </summary>
-    Code = 1,
+    None = 1,
 
     /// <summary>
-    /// Expose traditional entity tools only (entity.operation).
-    /// Best for: Legacy MCP clients, explicit tool enumeration.
+    /// Expose governed entity tools and custom verbs.
     /// </summary>
     Tools = 2,
 
     /// <summary>
-    /// Expose both code execution and entity tools.
-    /// Best for: Development, migration, maximum compatibility.
+    /// Expose the full MCP tool surface.
     /// </summary>
     Full = 3
 }

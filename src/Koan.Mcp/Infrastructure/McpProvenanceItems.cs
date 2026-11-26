@@ -7,14 +7,11 @@ namespace Koan.Mcp.Infrastructure;
 internal static class McpProvenanceItems
 {
     private static readonly McpServerOptions Defaults = new();
-    private static readonly CodeModeOptions DefaultCodeMode = Defaults.CodeMode ?? new();
 
     private static readonly IReadOnlyCollection<string> TransportConsumers = new[] { "Koan.Mcp.Server" };
     private static readonly IReadOnlyCollection<string> ExposureConsumers = new[] { "Koan.Mcp.Capabilities" };
     private static readonly IReadOnlyCollection<string> RoutingConsumers = new[] { "Koan.Mcp.Routing" };
     private static readonly IReadOnlyCollection<string> EntitiesConsumers = new[] { "Koan.Mcp.EntityRegistry" };
-    private static readonly IReadOnlyCollection<string> CodeModeConsumers = new[] { "Koan.Mcp.CodeMode" };
-    private static readonly IReadOnlyCollection<string> SandboxConsumers = new[] { "Koan.Mcp.CodeMode.Sandbox" };
 
     internal static readonly ProvenanceItem EnableStdioTransport = new(
         ConfigurationConstants.FullKey(ConfigurationConstants.Keys.EnableStdioTransport),
@@ -68,44 +65,9 @@ internal static class McpProvenanceItems
     internal static readonly ProvenanceItem ExposureMode = new(
         ConfigurationConstants.FullKey(ConfigurationConstants.Keys.Exposure),
         "Exposure Mode",
-        "Controls which MCP capabilities are exposed (Auto, Code, Tools, Full).",
+        "Controls which MCP capabilities are exposed (Auto, None, Tools, Full).",
         DefaultValue: Defaults.Exposure?.ToString() ?? "Auto",
         DefaultConsumers: ExposureConsumers);
-
-    internal static readonly ProvenanceItem CodeModeEnabled = new(
-        $"{ConfigurationConstants.CodeMode.Section}:{ConfigurationConstants.CodeMode.Keys.Enabled}",
-        "Code Mode Enabled",
-        "Enables MCP code execution features.",
-        DefaultValue: BoolString(DefaultCodeMode.Enabled),
-        DefaultConsumers: CodeModeConsumers);
-
-    internal static readonly ProvenanceItem CodeModeRuntime = new(
-        $"{ConfigurationConstants.CodeMode.Section}:{ConfigurationConstants.CodeMode.Keys.Runtime}",
-        "Code Mode Runtime",
-        "JavaScript runtime used for code mode execution.",
-        DefaultValue: DefaultCodeMode.Runtime,
-        DefaultConsumers: CodeModeConsumers);
-
-    internal static readonly ProvenanceItem SandboxCpuMs = new(
-        $"{ConfigurationConstants.CodeMode.Sandbox.Section}:{ConfigurationConstants.CodeMode.Sandbox.Keys.CpuMilliseconds}",
-        "Sandbox CPU Budget (ms)",
-        "CPU time budget allocated per code execution.",
-        DefaultValue: DefaultCodeMode.Sandbox.CpuMilliseconds.ToString(),
-        DefaultConsumers: SandboxConsumers);
-
-    internal static readonly ProvenanceItem SandboxMemoryMb = new(
-        $"{ConfigurationConstants.CodeMode.Sandbox.Section}:{ConfigurationConstants.CodeMode.Sandbox.Keys.MemoryMegabytes}",
-        "Sandbox Memory Budget (MB)",
-        "Memory budget allocated per code execution.",
-        DefaultValue: DefaultCodeMode.Sandbox.MemoryMegabytes.ToString(),
-        DefaultConsumers: SandboxConsumers);
-
-    internal static readonly ProvenanceItem SandboxMaxRecursion = new(
-        $"{ConfigurationConstants.CodeMode.Sandbox.Section}:{ConfigurationConstants.CodeMode.Sandbox.Keys.MaxRecursionDepth}",
-        "Sandbox Max Recursion",
-        "Maximum recursion depth allowed within code execution.",
-        DefaultValue: DefaultCodeMode.Sandbox.MaxRecursionDepth.ToString(),
-        DefaultConsumers: SandboxConsumers);
 
     private static string BoolString(bool value) => value ? "true" : "false";
 

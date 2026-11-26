@@ -14,7 +14,7 @@ namespace Koan.Core.Concurrency;
 /// <para>
 /// This is <b>not</b> singleflight/coalescing. Every caller's action executes (serially); the gate
 /// only bounds concurrency to one-per-key and bounds the wait. Contrast with the in-flight
-/// <i>coalescer</i> <see cref="Koan.Core.Infrastructure.Singleflight"/>, where one execution is
+/// <i>coalescer</i>, where one execution is
 /// shared by all concurrent callers of a key and there is no lease timeout. Pick this gate when each
 /// caller must do its own work but only one at a time per key (e.g. cache fill with a bounded wait);
 /// pick the coalescer when the work is identical and a single result should fan out to all callers.

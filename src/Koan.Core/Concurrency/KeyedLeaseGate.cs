@@ -8,7 +8,7 @@ namespace Koan.Core.Concurrency;
 /// <summary>
 /// Per-key <see cref="SemaphoreSlim"/> serialize-and-lease-timeout gate with refcounted gate
 /// cleanup. Thread-safe; lives as a singleton in DI. See <see cref="IKeyedLeaseGate"/> for the
-/// distinction from the in-flight coalescer <see cref="Koan.Core.Infrastructure.Singleflight"/>.
+/// distinction from an in-flight coalescer where one execution is shared.
 /// </summary>
 internal sealed class KeyedLeaseGate : IKeyedLeaseGate
 {

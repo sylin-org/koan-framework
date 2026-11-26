@@ -28,7 +28,6 @@ internal sealed class DuckDbRepository<TEntity, TKey> :
     IQueryRepository<TEntity, TKey>,
     IRawQueryRepository<TEntity, TKey>,
     IBoundedQueryRepository<TEntity, TKey>,
-    IOptimizedDataRepository<TEntity, TKey>,
     IConditionalWriteRepository<TEntity, TKey>,
     IInstructionExecutor<TEntity>,
     IDescribesCapabilities,

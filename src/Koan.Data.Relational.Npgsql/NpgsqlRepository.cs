@@ -31,7 +31,6 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     IQueryRepository<TEntity, TKey>,
     IRawQueryRepository<TEntity, TKey>,
     IDescribesCapabilities,
-    IOptimizedDataRepository<TEntity, TKey>,
     IBulkUpsert<TKey>,
     IBulkDelete<TKey>,
     IConditionalWriteRepository<TEntity, TKey>,

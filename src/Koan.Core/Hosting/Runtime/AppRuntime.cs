@@ -208,7 +208,6 @@ internal sealed class AppRuntime : IAppRuntime
             var core = registry.GetOrCreateModule("", "Sylin.Koan.Core");
             core.Describe(typeof(AppRuntime).Assembly.GetName().Version?.ToString());
             Orchestration.ServiceDiscoveryBootstrap.Report(core);
-            BackgroundServices.KoanBackgroundServicesBootstrap.Report(core);
         }
         catch (Exception ex)
         {
@@ -216,7 +215,7 @@ internal sealed class AppRuntime : IAppRuntime
                 "provenance:Sylin.Koan.Core",
                 typeof(AppRuntime),
                 ex,
-                "Core could not report its service-discovery or background-service provenance."));
+                "Core could not report its service-discovery provenance."));
         }
 
     }

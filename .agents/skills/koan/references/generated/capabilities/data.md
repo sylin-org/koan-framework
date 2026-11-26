@@ -28,7 +28,6 @@ keeps saying `Recipe` while everything underneath changes.
 | "we outgrew SQLite" - move without rewriting verbs | [store cutover](data/store-cutover.md) |
 | "users delete things by accident" - undo | [recoverable deletion](data/recoverable-deletion.md) |
 | "emails/keys/regions keep arriving dirty" - trim and casing | [field hygiene](data/field-hygiene.md) |
-| "backups / disaster recovery" | [backups](data/backups.md) |
 | "search by meaning" | [semantic search](ai/semantic-search.md) |
 | "find records by the words they contain" - ranked, with excerpts | [lexical search](../reference/data/index.md#search-declared-text) |
 | "what can an `Entity<T>` become?" - the full hook map | [Entity capability hooks](data/entities.md) |

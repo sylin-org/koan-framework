@@ -48,7 +48,6 @@ recovery, and publish postures, then record what evidence still does not exist.
 
 - **Operator procedure and receipt:** [harden for production](../../recipes/harden-for-production.md)
 - **Constraint node:** [store cutover](../data/store-cutover.md)
-- **Decision guide:** [backups and recovery](../data/backups.md)
 - **Custody contract:** [field protection](../trust/field-protection.md)
 - **Proof contract:** [proof and observability](proof-and-observability.md)
 

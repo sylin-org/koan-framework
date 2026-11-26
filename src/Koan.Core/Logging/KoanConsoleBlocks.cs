@@ -64,7 +64,6 @@ internal static class KoanConsoleBlocks
             builder.AddLine("");
             builder.AddLine(FormatSectionDivider("Registry"));
             builder.AddLine(FormatKeyValue("Modules", FormatModuleSummary(registry.Value)));
-            builder.AddLine(FormatKeyValue("Background", FormatBackgroundSummary(registry.Value)));
             builder.AddLine(FormatKeyValue("Adapters", registry.Value.ServiceDiscoveryAdapters.ToString()));
 
             // P1.1 composition lockfile verdict: "composition: <n> modules · lockfile ok|DRIFT(<keys>)".
@@ -275,36 +274,6 @@ internal static class KoanConsoleBlocks
         }
 
         return value[..maxLength] + "…";
-    }
-
-    private static string FormatBackgroundSummary(RegistrySummarySnapshot summary)
-    {
-        if (summary.BackgroundServices == 0)
-        {
-            return "0";
-        }
-
-        var segments = new List<string>
-        {
-            summary.BackgroundServices.ToString()
-        };
-
-        var details = new List<string>();
-        if (summary.StartupBackgroundServices > 0)
-        {
-            details.Add($"startup={summary.StartupBackgroundServices}");
-        }
-        if (summary.PeriodicBackgroundServices > 0)
-        {
-            details.Add($"periodic={summary.PeriodicBackgroundServices}");
-        }
-
-        if (details.Count > 0)
-        {
-            segments.Add($"({string.Join(", ", details)})");
-        }
-
-        return string.Join(' ', segments);
     }
 
     private static string FormatInventoryHealth(HealthSnapshot? health, int registeredProbes)

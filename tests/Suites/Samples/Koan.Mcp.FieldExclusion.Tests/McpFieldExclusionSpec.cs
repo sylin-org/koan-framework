@@ -45,20 +45,6 @@ public class McpFieldExclusionSpec : IClassFixture<FieldExclusionFixture>
         text.Should().NotContain("SEED-WRITEONLY", "[McpIgnore(Output)] hides it from results");
     }
 
-    [Fact(DisplayName = "Code Mode results do not leak output-excluded fields")]
-    public async Task CodeMode_DoesNotLeakOutputExcludedField()
-    {
-        var id = await SeedViaRest("codemode-public", "CODEMODE-INTERNAL-SECRET", "codemode-server", "codemode-writeonly");
-
-        var code = "function run() { const x = SDK.Entities.CatalogItem.getById('" + id + "'); SDK.Out.answer(JSON.stringify(x)); }";
-        var result = await _fx.CallToolAsync("koan_code_execute", new JObject { ["code"] = code, ["correlationId"] = "field-exclusion-codemode" });
-        var text = ContentText(result);
-        text.Should().NotBeNullOrEmpty();
-
-        text!.Should().NotContain("CODEMODE-INTERNAL-SECRET", "Code Mode shares the result serialization path");
-        text.Should().Contain("codemode-public");
-    }
-
     [Fact(DisplayName = "Upsert cannot overwrite omitted input-excluded fields")]
     public async Task Upsert_RefusesReplacementWithInputExcludedFields()
     {

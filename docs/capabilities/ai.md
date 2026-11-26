@@ -4,13 +4,12 @@ domain: ai
 title: "AI capabilities"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-24
+last_updated: 2026-11-25
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-08-24
+  date_last_tested: 2026-11-25
   status: passed
-  scope: docs/capabilities/ai.md - route table verified against leaf targets; semantic-search,
-    review, RAG, models, and eval legs cold-executed this cycle
+  scope: docs/capabilities/ai.md - route table verified against active leaf targets
 ---
 
 # AI capabilities
@@ -21,20 +20,10 @@ Pick the capability; the node or leaf carries the constraints.
 
 - **Semantic search** - index entities by meaning, query by intent:
   [semantic-search](ai/semantic-search.md)
-- **Answer from your own data (RAG)** - grounded answers with citations; builds on semantic search:
-  [answer-from-my-data](../recipes/answer-from-my-data.md)
-- **Human review** - approve, reject or edit AI output before it lands:
-  [review](ai/review.md)
-- **Models** - discover, pull, deploy and inspect models across your runtimes:
-  [models](ai/models.md)
-- **Evaluation** - metric gates, regression and drift for model quality:
-  [eval](ai/eval.md)
 - **Chat and completion** - provider-neutral completion through one client facade:
   [AI reference](../reference/ai/index.md)
 - **Vision** - read and reason over images:
   [read-an-image](../recipes/read-an-image.md)
-- **Reasoning and orchestration** - RAG chains, branching, structured output
-  (installable, not yet assessed): [AI.Orchestration README](../../../src/Koan.AI.Orchestration/README.md)
 
 Constraints that span steps live on the capability nodes - read them before writing code.
 

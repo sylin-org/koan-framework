@@ -55,7 +55,6 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Store cutover | `Data.Source("Mongo").PromoteToDefault()` → `Plan`/`Run` | cross-store copy w/ readback proof; never auto-rollback | not assessed |
 | Relationships | `[Parent]` + `GetParent<T>`/`GetChildren<T>` | direct edges only; scan rejection | not assessed |
 | Soft delete | `Sylin.Koan.Data.SoftDelete` opt-in | recycle-bin/restore/purge grammar | not assessed |
-| Backup | `Sylin.Koan.Data.Backup` | **no product claim** — do not teach as product | — |
 | Conformance testing | `EntityConformanceSpecs<Todo>` | trait batteries skip when provider lacks capability | assessed |
 
 ## Web — HTTP projection
@@ -124,12 +123,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Vector spaces on sources | `koan.Data.Source("Semantic").Vector<Media>(s => s.Dimensions(1536).Metric(Cosine))` | immutable plans; `Top/Where/AtLeast/Text/SemanticWeight`; execution diagnostics | blind-run (search); clauses per-adapter |
 | Vector stores | SqliteVec · Qdrant · Weaviate ✅ · PgVector/Redis/Atlas/Mongo ⚠️ | no silent fallback ever | partial |
 | Entity embeddings | `[Embedding]` + the `Entity.Ai` gateway via `Sylin.Koan.Data.AI` | save-time indexing | blind-run |
-| RAG / structured output | `Sylin.Koan.AI.Orchestration` | answer-from-own-entities, branch, parse-to-type, stream | **rung validated** (Ollama path; citation-fidelity defect found + fixed same cycle, pending release) |
-| Bounded entity agents | `Sylin.Koan.AI.Agents` (`WithSearch<T>()`) | tools generated from Entity shape | **not assessed** |
-| Model artifact lifecycle | `Sylin.Koan.AI.Models` | acquire/convert/deploy/version | **not assessed** |
-| Review queues | `Sylin.Koan.AI.Review` | human approve/reject/edit over AI output | **not assessed** |
-| Evals/drift | `Sylin.Koan.AI.Eval` | gate on metrics | **not assessed** |
-| Compute fabric | `Koan.AI.Compute` · `.Training` | — | shipped? |
+| Deferred AI / backup prototypes | see [deferred capabilities](deferred-capabilities.md) | retired from `HEAD` pending greenfield v2 foundation | deferred |
 
 ## Agent surfaces — MCP
 

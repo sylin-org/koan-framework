@@ -85,16 +85,4 @@ public sealed class McpPagingSpec : IClassFixture<PagingFixture>
         McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToString());
         call["_meta"]!["diagnostics"]!["shortCircuitStatusCode"]!.Value<int>().Should().Be(413);
     }
-
-    [Fact]
-    public async Task Code_mode_pages_are_disjoint()
-    {
-        const string code = "const a = SDK.Entities.leaf.page(1, 3, { sort: 'name' }); const b = SDK.Entities.leaf.page(2, 3, { sort: 'name' });" +
-                            "SDK.Out.answer(JSON.stringify({ a: a.items.map(x => x.name), b: b.items.map(x => x.name) }));";
-        var call = await Call("koan_code_execute", new JObject { ["code"] = code });
-
-        var answer = JObject.Parse(McpHarnessFixtureBase.ContentText(call)!);
-        answer["a"]!.Values<string>().Should().Equal("n01", "n02", "n03");
-        answer["b"]!.Values<string>().Should().Equal("n04", "n05", "n06");
-    }
 }

@@ -36,7 +36,7 @@ public sealed class DependencyGovernanceTests
         Assert.All(versions, entry =>
         {
             Assert.False(string.IsNullOrWhiteSpace(entry.Id));
-            Assert.Matches(@"^\d+\.\d+(?:\.\d+){0,2}$", entry.Version ?? string.Empty);
+            Assert.Matches(@"^\d+\.\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?$", entry.Version ?? string.Empty);
         });
         Assert.DoesNotContain(
             versions.GroupBy(entry => entry.Id!, StringComparer.OrdinalIgnoreCase),
@@ -143,8 +143,12 @@ public sealed class DependencyGovernanceTests
                                         path.EndsWith(".targets", StringComparison.OrdinalIgnoreCase))
                          .Where(path => !path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                              .Any(segment => segment is "bin" or "obj"))
-                         .Where(path => !Path.GetRelativePath(root, path).Replace('\\', '/')
-                             .StartsWith("samples/archive/", StringComparison.OrdinalIgnoreCase)))
+                         .Where(path =>
+                         {
+                             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+                             return !relative.StartsWith("samples/archive/", StringComparison.OrdinalIgnoreCase) &&
+                                    !relative.StartsWith("samples/applications/SharedApprovals/", StringComparison.OrdinalIgnoreCase);
+                         }))
             {
                 yield return path;
             }

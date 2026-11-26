@@ -53,24 +53,4 @@ public sealed class PrincipalThreadingSpec : IClassFixture<GatedEntityFixture>
         McpHarnessFixtureBase.IsShortCircuited(result).Should().BeTrue(
             "anonymous is challenged by the gate: STDIO is local-trust for tool DISCOVERY, but gated DATA still needs a principal");
     }
-
-    [Fact]
-    public async Task Code_mode_entity_calls_run_as_the_caller_principal()
-    {
-        // Seed one coffer (write is open — only read is gated), then read it from INSIDE the sandbox.
-        var upsert = _fx.ResolveToolName("coffer", EntityEndpointOperationKind.Upsert);
-        await _fx.CallToolAsync(upsert, new JObject { ["model"] = new JObject { ["contents"] = "treasure" } });
-
-        const string code = "SDK.Out.answer(JSON.stringify(SDK.Entities.coffer.collection()));";
-
-        // Authed with the scope: the sandbox's read passes the gate → the seeded row is visible.
-        var authed = await _fx.CallToolAsAsync("koan_code_execute", new JObject { ["code"] = code }, McpHarnessFixtureBase.Principal(scopes: "coffer:read"));
-        McpHarnessFixtureBase.ContentText(authed).Should().Contain("treasure",
-            "the principal threads into the sandbox — the code runs AS the scoped caller and sees the row");
-
-        // Anonymous: the sandbox's read is gate-denied → it sees an empty collection, never the row.
-        var anon = await _fx.CallToolAsync("koan_code_execute", new JObject { ["code"] = code });
-        McpHarnessFixtureBase.ContentText(anon).Should().NotContain("treasure",
-            "an anonymous sandbox is gate-denied the read — code mode is not a bypass of the data-layer gate");
-    }
 }

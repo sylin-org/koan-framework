@@ -14,10 +14,6 @@ src/Koan.Cache.Abstractions/Koan.Cache.Abstractions.csproj
 src/Koan.Data.Abstractions/Koan.Data.Abstractions.csproj
 src/Koan.Data.Vector.Abstractions/Koan.Data.Vector.Abstractions.csproj
 src/Koan.Media.Abstractions/Koan.Media.Abstractions.csproj
-src/Koan.Orchestration.Abstractions/Koan.Orchestration.Abstractions.csproj
-src/Koan.Rag.Abstractions/Koan.Rag.Abstractions.csproj
-src/Koan.Recipe.Abstractions/Koan.Recipe.Abstractions.csproj
-src/Koan.Secrets.Abstractions/Koan.Secrets.Abstractions.csproj
-src/Koan.ServiceMesh.Abstractions/Koan.ServiceMesh.Abstractions.csproj
+src/Koan.Storage.Abstractions/Koan.Storage.Abstractions.csproj
 src/Koan.AI.Contracts/Koan.AI.Contracts.csproj
 src/Koan.AI.Contracts.Shared/Koan.AI.Contracts.Shared.csproj

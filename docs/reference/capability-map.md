@@ -71,7 +71,6 @@ without one — they are installable and documented, but nothing has been promis
 | Package | Why it is listed |
 |---|---|
 | `Sylin.Koan.Storage.Connector.S3` — **not assessed** | Remote object storage; its own README calls it shelved — prefer the local path |
-| `Sylin.Koan.AI.Connector.HuggingFace` — **not assessed** | The only hosted-model connector; the local providers are assessed |
 | `Sylin.Koan.Cache.Adapter.Redis` — **not assessed** | The only shared cache; the durable local adapter is assessed |
 | `Sylin.Koan.Data.AI` — **not assessed** | Owns `[Embedding]` and the `Entity.Ai` gateway — type-scoped semantic search and embed — which the search-by-meaning recipe teaches as the shortest path to vector indexing |
 | `Sylin.Koan.Data.Vector.Connector.PgVector` — **not assessed** | Reuses an application's PostgreSQL service for exact vector search when the `vector` extension is available |
@@ -204,13 +203,7 @@ connectors are local-first, and there is no OpenAI, Anthropic, or Gemini connect
 | LM Studio | `Sylin.Koan.AI.Connector.LMStudio` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/LMStudio/README.md) |
 | ONNX (in-process) | `Sylin.Koan.AI.Connector.Onnx` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Onnx/README.md) |
 | llama.cpp (llama-server) | `Sylin.Koan.AI.Connector.LlamaCpp` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/LlamaCpp/README.md) |
-| Hugging Face | `Sylin.Koan.AI.Connector.HuggingFace` — **not assessed** | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/HuggingFace/README.md) |
 | Inspectable prompts and HTTP projection | `Sylin.Koan.AI.Prompt` · `Sylin.Koan.AI.Web` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Prompt/README.md) |
-| Answer from your own Entities (RAG), branch, parse to a type, stream | `Sylin.Koan.AI.Orchestration` — **not assessed** | **a chat provider**; retrieval steps also need the Entity's embedding and vector path | [RAG recipe](../guides/ai-rag-howto.md) · [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Orchestration/README.md) |
-| Bounded agents whose tools are generated from `Entity<T>` | `Sylin.Koan.AI.Agents` — **not assessed** | **a chat provider**, plus the Data providers behind the Entity tools; `WithSearch<T>()` also needs the embedding and vector path | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Agents/README.md) |
-| Acquire, convert, deploy, and version model artifacts | `Sylin.Koan.AI.Models` — **not assessed** | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Models/README.md) |
-| Human approve/reject/edit queues over AI output | `Sylin.Koan.AI.Review` — **not assessed** | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Review/README.md) |
-| Measure results, gate on metrics, detect drift | `Sylin.Koan.AI.Eval` — **not assessed** | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Eval/README.md) |
 | `[Embedding]` on an Entity, and `Entity.Ai` search/embed operations | `Sylin.Koan.Data.AI` — **not assessed** | **an AI connector** to compute embeddings and **a vector connector** to store them | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.AI/README.md) |
 | Entity vector semantics | `Sylin.Koan.Data.Vector` | **one vector connector** from the rows below | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.Vector.Abstractions/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/ai/vector.md) |
 | In-memory vector index | `Sylin.Koan.Data.Vector.Connector.InMemory` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Data/Vector/InMemory/README.md) |

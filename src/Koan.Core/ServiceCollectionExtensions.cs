@@ -180,12 +180,11 @@ public static class ServiceCollectionExtensions
         // bridge fan those contributors into the push-first aggregator on probe.
         services.AddSingleton<IHealthRegistry, HealthRegistry>();
         services.AddHostedService<HealthContributorsBridge>();
-        // HealthProbeScheduler is a discovered Koan background service; the background-service
-        // orchestrator is its sole execution owner and preserves its pokeable + health aliases.
+        services.TryAddSingleton<HealthProbeScheduler>();
+        services.AddHostedService(sp => sp.GetRequiredService<HealthProbeScheduler>());
         // Kick a startup probe so readiness is populated early
         services.AddHostedService<StartupProbeService>();
         Orchestration.ServiceDiscoveryBootstrap.Register(services);
-        BackgroundServices.KoanBackgroundServicesBootstrap.Register(services);
         return services;
     }
 }

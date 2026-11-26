@@ -4,7 +4,7 @@ domain: framework
 title: "Koan recipes"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-27
+last_updated: 2026-11-25
 framework_version: v1.0.0
 validation:
   status: generated
@@ -35,20 +35,6 @@ application and say what each would cost, rather than naming a package.
 **Needs** — Entity-owned files · somewhere to put the bytes, user's choice · durable metadata row for the owning Entity · recipes and derivatives over HTTP (optional) · durable ingest and processing (optional)
 
 [Open the recipe](accept-and-serve-files.md)
-
-## Answer questions from my own data
-
-**Gets you** — A grounded answer to a natural-language question, with citations the reader can check.
-
-**Works if** — The application has Entity types carrying text, and can also do search by meaning.
-
-**Costs** — Runs offline on the local path. Every question costs one retrieval plus one model call.
-
-**Needs** — everything from search by meaning · model runtime, user's choice (one or more) · chain composition
-
-**Not yet** — hosted frontier chat model: no OpenAI, Anthropic, or Gemini connector exists
-
-[Open the recipe](answer-from-my-data.md)
 
 ## Control who can do what
 
@@ -109,20 +95,6 @@ application and say what each would cost, rather than naming a package.
 **Needs** — tests through a real host · real backing services in tests (optional) · OpenTelemetry export (optional)
 
 [Open the recipe](know-it-works.md)
-
-## Let an agent act on my data
-
-**Gets you** — A model that can look things up in the application — and, if you allow it, change them.
-
-**Works if** — The application has Entity types the model should be allowed to reach.
-
-**Costs** — Runs offline with a local chat model. Each request may cost several model calls, not one.
-
-**Needs** — AI runtime · chat model runtime, user's choice (one or more) · agent runtime · semantic retrieval for the agent's tools (optional)
-
-**Not yet** — hosted frontier model: no OpenAI, Anthropic, or Gemini connector exists
-
-[Open the recipe](let-an-agent-act.md)
 
 ## Let an outside agent use my application
 
@@ -233,18 +205,6 @@ application and say what each would cost, rather than naming a package.
 **Needs** — reconcile imperfect arrivals · review and commit over HTTP (optional) · durable ingestion of arrivals (optional)
 
 [Open the recipe](reconcile-messy-arrivals.md)
-
-## Review AI output before it ships
-
-**Gets you** — Model output waits in a queue until a person approves, edits, or rejects it.
-
-**Works if** — Something in the application produces output a person would want to check.
-
-**Costs** — Adds no service. Adds a human step, which is the point — plan for who does the reviewing.
-
-**Needs** — review queues · durable background work feeding the queue (optional)
-
-[Open the recipe](review-ai-output.md)
 
 ## Return quickly and finish the work reliably
 

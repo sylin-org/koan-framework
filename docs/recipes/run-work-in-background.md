@@ -117,5 +117,5 @@ appears to succeed.
 **AI.** Embedding, generation, and other model work belongs here rather than on the request, and this
 is where the ambient-context problem shows up first.
 
-**Human review.** A job that produces something a person must approve pairs with
-[review before it ships](review-ai-output.md).
+**Human review.** A job that produces something a person must approve should write a draft status and
+require an explicit approval transition before publishing.

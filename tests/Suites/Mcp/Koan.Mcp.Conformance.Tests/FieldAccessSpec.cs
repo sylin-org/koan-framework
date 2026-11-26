@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using Koan.Mcp.CodeMode.Json;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
@@ -317,30 +316,6 @@ public sealed class FieldAccessSpec(FieldAccessFixture fixture) : IClassFixture<
                 Payload(call)["claim_ids"].Should().BeNull();
         }
         schema.ToString().Should().Be(before);
-    }
-
-    [Fact]
-    public void Context_free_CodeMode_conversion_refuses_governed_CLR_but_accepts_projected_JSON()
-    {
-        var json = fixture.Services.GetRequiredService<IJsonFacade>();
-        var governed = () => json.FromObject(new FieldAccessRecord.Detail { OperatorCode = "unbound-secret" });
-        governed.Should().Throw<Exception>().Where(error => error.Message.Contains("request-bound serializer"));
-        var projected = new JObject { ["label"] = "ordinary-json" };
-        JToken.DeepEquals(json.FromObject(projected), projected).Should().BeTrue();
-    }
-
-    [Fact]
-    public void Context_free_converter_cannot_bypass_a_declared_governed_descendant()
-    {
-        var json = fixture.Services.GetRequiredService<IJsonFacade>();
-        var callsBefore = FieldAccessTools.DetailContainerConverter.Calls;
-        var container = new FieldAccessTools.DetailContainer { Value = new() { OperatorCode = "converter-secret" } };
-
-        var write = () => json.FromObject(container);
-        write.Should().Throw<Exception>().Where(error => error.Message.Contains("request-bound serializer"));
-        var read = () => json.ToObject<FieldAccessTools.DetailContainer>(new JValue("caller-secret"));
-        read.Should().Throw<Exception>().Where(error => error.Message.Contains("request-bound serializer"));
-        FieldAccessTools.DetailContainerConverter.Calls.Should().Be(callsBefore);
     }
 
     private string Tool(EntityEndpointOperationKind kind) => fixture.ResolveToolName("field-record", kind);

@@ -1,5 +1,4 @@
 using Koan.Core;
-using Koan.Core.BackgroundServices;
 using Koan.Core.Logging;
 using Koan.Core.Observability.Health;
 using Microsoft.Extensions.Configuration;
@@ -20,26 +19,11 @@ public sealed class HealthProbeSchedulerOwnershipSpec
     {
         var services = CreateServices(out _);
 
-        services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                                     && descriptor.ImplementationType == typeof(HealthProbeScheduler))
-            .Should().BeEmpty("the Koan background-service orchestrator owns scheduler execution");
         using var provider = services.BuildServiceProvider();
-        provider.GetServices<IHostedService>().OfType<KoanBackgroundServiceOrchestrator>()
-            .Should().ContainSingle().Which.Should()
-            .BeSameAs(provider.GetRequiredService<KoanBackgroundServiceOrchestrator>());
         var scheduler = provider.GetRequiredService<HealthProbeScheduler>();
-        provider.GetServices<IKoanBackgroundService>()
-            .Where(service => service is HealthProbeScheduler)
-            .Should().ContainSingle()
-            .Which.Should().BeSameAs(scheduler);
-        provider.GetServices<IKoanPokableService>()
-            .Where(service => service is HealthProbeScheduler)
-            .Should().ContainSingle()
-            .Which.Should().BeSameAs(scheduler);
-        provider.GetServices<IHealthContributor>()
-            .Where(service => service is HealthProbeScheduler)
-            .Should().ContainSingle()
-            .Which.Should().BeSameAs(scheduler);
+        provider.GetServices<IHostedService>().OfType<HealthProbeScheduler>()
+            .Should().ContainSingle().Which.Should()
+            .BeSameAs(scheduler);
     }
 
     [Fact]
