@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Minio;
 using Minio.DataModel.Args;
 using MinioItem = Minio.DataModel.Item;
+using System.IO.Pipelines;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -63,34 +64,51 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         var client = GetClient();
         var bucket = ResolveBucket(container);
 
+        long objectSize = -1;
+        if (content.CanSeek)
+        {
+            try { objectSize = content.Length - content.Position; }
+            catch (NotSupportedException) { objectSize = -1; }
+        }
+
         // No EnsureBucketAsync — Moss auto-creates bucket directories on write.
         var args = new PutObjectArgs()
             .WithBucket(bucket)
             .WithObject(key)
             .WithStreamData(content)
-            .WithObjectSize(content.CanSeek ? content.Length - content.Position : -1)
+            .WithObjectSize(objectSize)
             .WithContentType(contentType ?? "application/octet-stream");
 
         await client.PutObjectAsync(args, ct);
     }
 
-    public async Task<Stream> OpenRead(string container, string key, CancellationToken ct = default)
+    public Task<Stream> OpenRead(string container, string key, CancellationToken ct = default)
     {
         var client = GetClient();
         var bucket = ResolveBucket(container);
 
-        var ms = new MemoryStream();
-        var args = new GetObjectArgs()
-            .WithBucket(bucket)
-            .WithObject(key)
-            .WithCallbackStream(async (stream, token) =>
-            {
-                await stream.CopyToAsync(ms, token);
-            });
+        return OpenPipeStreamAsync(
+            client,
+            container,
+            key,
+            callback => new GetObjectArgs()
+                .WithBucket(bucket)
+                .WithObject(key)
+                .WithCallbackStream(callback),
+            ct);
+    }
 
+    public async Task<(Stream Stream, long? Length)> OpenReadRange(string container, string key, long? from, long? to, CancellationToken ct = default)
+    {
+        var client = GetClient();
+        var bucket = ResolveBucket(container);
+
+        // Get total size first for range calculation
+        Minio.DataModel.ObjectStat stat;
         try
         {
-            await client.GetObjectAsync(args, ct);
+            var statArgs = new StatObjectArgs().WithBucket(bucket).WithObject(key);
+            stat = await client.StatObjectAsync(statArgs, ct).ConfigureAwait(false);
         }
         catch (Minio.Exceptions.BucketNotFoundException)
         {
@@ -101,36 +119,181 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
             throw new FileNotFoundException($"Object '{key}' not found in container '{container}'.", key);
         }
 
-        ms.Position = 0;
-        return ms;
+        long start = from ?? 0;
+        if (stat.Size == 0 && start == 0 && !to.HasValue)
+        {
+            return (Stream.Null, 0);
+        }
+
+        long end = to.HasValue ? Math.Min(to.Value, stat.Size - 1) : stat.Size - 1;
+        if (start < 0 || start >= stat.Size || end < start)
+        {
+            throw new ArgumentOutOfRangeException(nameof(from));
+        }
+
+        long length = end - start + 1;
+        var stream = await OpenPipeStreamAsync(
+            client,
+            container,
+            key,
+            callback => new GetObjectArgs()
+                .WithBucket(bucket)
+                .WithObject(key)
+                .WithOffsetAndLength(start, length)
+                .WithCallbackStream(callback),
+            ct).ConfigureAwait(false);
+        return (stream, length);
     }
 
-    public async Task<(Stream Stream, long? Length)> OpenReadRange(string container, string key, long? from, long? to, CancellationToken ct = default)
+    private static async Task<Stream> OpenPipeStreamAsync(
+        IMinioClient client,
+        string container,
+        string key,
+        Func<Func<Stream, CancellationToken, Task>, GetObjectArgs> buildArgs,
+        CancellationToken ct)
     {
-        var client = GetClient();
-        var bucket = ResolveBucket(container);
+        var pipe = new Pipe(new PipeOptions(
+            pauseWriterThreshold: 256 * 1024,
+            resumeWriterThreshold: 128 * 1024,
+            useSynchronizationContext: false));
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var producerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
-        // Get total size first for range calculation
-        var statArgs = new StatObjectArgs().WithBucket(bucket).WithObject(key);
-        var stat = await client.StatObjectAsync(statArgs, ct);
-
-        long start = from ?? 0;
-        long end = to.HasValue ? Math.Min(to.Value, stat.Size - 1) : stat.Size - 1;
-        long length = end - start + 1;
-
-        var ms = new MemoryStream((int)Math.Min(length, int.MaxValue));
-        var args = new GetObjectArgs()
-            .WithBucket(bucket)
-            .WithObject(key)
-            .WithOffsetAndLength(start, length)
-            .WithCallbackStream(async (stream, token) =>
+        var args = buildArgs(async (source, token) =>
+        {
+            ready.TrySetResult();
+            while (true)
             {
-                await stream.CopyToAsync(ms, token);
-            });
+                var memory = pipe.Writer.GetMemory(64 * 1024);
+                var read = await source.ReadAsync(memory, token).ConfigureAwait(false);
+                if (read == 0) break;
+                pipe.Writer.Advance(read);
+                var flush = await pipe.Writer.FlushAsync(token).ConfigureAwait(false);
+                if (flush.IsCanceled || flush.IsCompleted) break;
+            }
+        });
 
-        await client.GetObjectAsync(args, ct);
-        ms.Position = 0;
-        return (ms, length);
+        var producerTask = PumpAsync(client, args, container, key, pipe.Writer, ready, producerCts.Token);
+
+        try
+        {
+            await ready.Task.ConfigureAwait(false);
+        }
+        catch
+        {
+            try { producerCts.Cancel(); } catch { }
+            await pipe.Reader.CompleteAsync().ConfigureAwait(false);
+            try { await producerTask.ConfigureAwait(false); } catch { }
+            producerCts.Dispose();
+            throw;
+        }
+
+        return new S3PipeReadStream(pipe.Reader, producerTask, producerCts);
+    }
+
+    private static async Task PumpAsync(
+        IMinioClient client,
+        GetObjectArgs args,
+        string container,
+        string key,
+        PipeWriter writer,
+        TaskCompletionSource ready,
+        CancellationToken producerCt)
+    {
+        try
+        {
+            await client.GetObjectAsync(args, producerCt).ConfigureAwait(false);
+            await writer.CompleteAsync().ConfigureAwait(false);
+            ready.TrySetResult();
+        }
+        catch (Minio.Exceptions.BucketNotFoundException)
+        {
+            var notFound = new FileNotFoundException($"Container '{container}' does not exist.", key);
+            await writer.CompleteAsync(notFound).ConfigureAwait(false);
+            ready.TrySetException(notFound);
+        }
+        catch (Minio.Exceptions.ObjectNotFoundException)
+        {
+            var notFound = new FileNotFoundException($"Object '{key}' not found in container '{container}'.", key);
+            await writer.CompleteAsync(notFound).ConfigureAwait(false);
+            ready.TrySetException(notFound);
+        }
+        catch (OperationCanceledException oce) when (producerCt.IsCancellationRequested)
+        {
+            await writer.CompleteAsync(oce).ConfigureAwait(false);
+            ready.TrySetCanceled(oce.CancellationToken);
+        }
+        catch (Exception ex)
+        {
+            await writer.CompleteAsync(ex).ConfigureAwait(false);
+            ready.TrySetException(ex);
+        }
+    }
+
+    private sealed class S3PipeReadStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly Task _producerTask;
+        private readonly CancellationTokenSource _producerCts;
+        private int _disposed;
+
+        public S3PipeReadStream(PipeReader reader, Task producerTask, CancellationTokenSource producerCts)
+        {
+            _inner = reader.AsStream(leaveOpen: false);
+            _producerTask = producerTask;
+            _producerCts = producerCts;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => _inner.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => _inner.FlushAsync(cancellationToken);
+
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => _inner.ReadAsync(buffer, offset, count, cancellationToken);
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => _inner.ReadAsync(buffer, cancellationToken);
+
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+            => _inner.CopyToAsync(destination, bufferSize, cancellationToken);
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                try { _producerCts.Cancel(); } catch { }
+                _inner.Dispose();
+                try { _producerTask.GetAwaiter().GetResult(); } catch { }
+                _producerCts.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+
+            try { _producerCts.Cancel(); } catch { }
+            await _inner.DisposeAsync().ConfigureAwait(false);
+            try { await _producerTask.ConfigureAwait(false); } catch { }
+            _producerCts.Dispose();
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     public async Task<bool> Delete(string container, string key, CancellationToken ct = default)

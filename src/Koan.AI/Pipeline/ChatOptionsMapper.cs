@@ -25,6 +25,7 @@ internal static class ChatOptionsMapper
         };
 
         ApplyPromptOptions(options, request.Options);
+        ApplyTools(options, request.Tools);
         ApplyRouteHints(options, request.Route);
         ApplyContext(options, request.Context);
 
@@ -55,6 +56,7 @@ internal static class ChatOptionsMapper
             Messages = ChatMessageMapper.ToAiMessages(messages),
             Model = options?.ModelId,
             Options = ExtractPromptOptions(options),
+            Tools = ExtractTools(options),
             Route = ExtractRouteHints(options),
             Context = ExtractContext(options),
         };
@@ -110,9 +112,11 @@ internal static class ChatOptionsMapper
 
         if (!string.IsNullOrWhiteSpace(prompt.ResponseFormat))
         {
-            options.ResponseFormat = prompt.ResponseFormat.Equals("json", System.StringComparison.OrdinalIgnoreCase)
-                ? ChatResponseFormat.Json
-                : ChatResponseFormat.Text;
+            options.ResponseFormat =
+                prompt.ResponseFormat.Equals("json", System.StringComparison.OrdinalIgnoreCase) ||
+                prompt.ResponseFormat.Equals("json_object", System.StringComparison.OrdinalIgnoreCase)
+                    ? ChatResponseFormat.Json
+                    : ChatResponseFormat.Text;
         }
 
         options.AdditionalProperties ??= new AdditionalPropertiesDictionary();
@@ -270,6 +274,44 @@ internal static class ChatOptionsMapper
             Tags = TryGetAdditional<IDictionary<string, string>>(options, ContextTagsKey),
             GroundingReferences = TryGetAdditional<IList<string>>(options, ContextGroundingKey),
         };
+    }
+
+    private static void ApplyTools(ChatOptions options, IReadOnlyList<AiToolDefinition>? tools)
+    {
+        if (tools is null || tools.Count == 0)
+        {
+            return;
+        }
+
+        options.Tools ??= new List<AITool>(tools.Count);
+        foreach (var tool in tools)
+        {
+            var schemaJson = string.IsNullOrWhiteSpace(tool.ParametersSchema) ? "{}" : tool.ParametersSchema;
+            using var doc = JsonDocument.Parse(schemaJson);
+            options.Tools.Add(AIFunctionFactory.CreateDeclaration(tool.Name, tool.Description, doc.RootElement.Clone()));
+        }
+    }
+
+    private static IReadOnlyList<AiToolDefinition>? ExtractTools(ChatOptions? options)
+    {
+        if (options?.Tools is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var extracted = new List<AiToolDefinition>(options.Tools.Count);
+        foreach (var tool in options.Tools)
+        {
+            if (tool is AIFunctionDeclaration declaration)
+            {
+                var schema = declaration.JsonSchema.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
+                    ? null
+                    : declaration.JsonSchema.GetRawText();
+                extracted.Add(new AiToolDefinition(declaration.Name, declaration.Description, schema));
+            }
+        }
+
+        return extracted.Count > 0 ? extracted : null;
     }
 
     private static T? TryGetAdditional<T>(ChatOptions options, string key)

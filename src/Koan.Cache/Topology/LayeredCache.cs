@@ -59,9 +59,9 @@ internal sealed class LayeredCache
             var l2Result = await remote.Store.Fetch(key, options, ct).ConfigureAwait(false);
             if (l2Result.Hit)
             {
-                if (tier == CacheTier.Layered && _topology.LocalRoute is { } backfillTarget && l2Result.Value is not null)
+                if (tier == CacheTier.Layered && _topology.LocalRoute is { } backfillTarget && l2Result.Value is not null
+                    && TryBuildBackfillWriteOptions(l2Result, backfillTarget, out var backfillWrite))
                 {
-                    var backfillWrite = BuildBackfillWriteOptions(l2Result);
                     try
                     {
                         RequireWriteCapabilities(backfillTarget, l2Result.Value, backfillWrite);
@@ -190,21 +190,45 @@ internal sealed class LayeredCache
         return options with { AbsoluteTtl = effective };
     }
 
-    private static CacheWriteOptions BuildBackfillWriteOptions(CacheFetchResult l2Result)
+    private static bool TryBuildBackfillWriteOptions(
+        CacheFetchResult l2Result,
+        CacheStoreRoute backfillTarget,
+        out CacheWriteOptions backfillWrite)
     {
-        // Backfill uses the L1 TTL derivation; do NOT broadcast a coherence invalidation
-        // because no data change occurred — this is a cache populate from a cold read.
-        var remoteAbs = l2Result.AbsoluteExpiration;
-        var ttl = remoteAbs.HasValue ? remoteAbs.Value - DateTimeOffset.UtcNow : (TimeSpan?)null;
-        return new CacheWriteOptions(
-            AbsoluteTtl: ttl,
-            L1AbsoluteTtl: null,            // derive in GetEffectiveL1Ttl
-            SlidingTtl: null,
-            AllowStaleFor: null,
-            Tags: new HashSet<string>(),
-            Region: null,
-            ScopeId: null,
+        // Backfill uses the remaining L2 TTL (clamped for L1); skip if L2 already elapsed (stale serve),
+        // and never broadcast a coherence invalidation on a cache populate from a cold read.
+        TimeSpan? remainingTtl = null;
+        if (l2Result.AbsoluteExpiration is { } remoteAbs)
+        {
+            var delta = remoteAbs - DateTimeOffset.UtcNow;
+            if (delta <= TimeSpan.Zero)
+            {
+                backfillWrite = default!;
+                return false;
+            }
+            remainingTtl = delta;
+        }
+
+        var l1AbsoluteTtl = l2Result.Options.L1AbsoluteTtl;
+        if (remainingTtl.HasValue && l1AbsoluteTtl.HasValue && l1AbsoluteTtl.Value > remainingTtl.Value)
+            l1AbsoluteTtl = remainingTtl;
+
+        IReadOnlySet<string> tags = backfillTarget.Capabilities.Has(CacheCaps.Tags) && l2Result.Options.Tags is { Count: > 0 }
+            ? l2Result.Options.Tags
+            : new HashSet<string>();
+
+        var raw = new CacheWriteOptions(
+            AbsoluteTtl: remainingTtl,
+            L1AbsoluteTtl: l1AbsoluteTtl,
+            SlidingTtl: l2Result.Options.SlidingTtl,
+            AllowStaleFor: l2Result.Options.AllowStaleFor,
+            Tags: tags,
+            Region: l2Result.Options.Region,
+            ScopeId: l2Result.Options.ScopeId,
             ForceCoherenceBroadcast: false);
+
+        backfillWrite = ApplyL1Ttl(raw);
+        return true;
     }
 
     private static void RequireReadCapabilities(CacheStoreRoute route, CacheReadOptions options)

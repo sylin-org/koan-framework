@@ -20,6 +20,7 @@ internal sealed class DefaultMatchingContributor<TModel> : ICanonPipelineContrib
     internal const string ExistingMetadataContextKey = Infrastructure.Constants.Context.ExistingMetadata;
     internal const string ArrivalTokenContextKey = Infrastructure.Constants.Context.ArrivalToken;
     internal const string PendingIndexesContextKey = Infrastructure.Constants.Context.PendingIndexes;
+    internal const string SupersededIdsContextKey = Infrastructure.Constants.Context.SupersededIds;
 
     private readonly CanonModelRules _metadata;
     private readonly string _entityType;
@@ -123,7 +124,10 @@ internal sealed class DefaultMatchingContributor<TModel> : ICanonPipelineContrib
             return assignedId;
         }
 
-        var canonicalId = candidateIds.OrderBy(static id => id, StringComparer.Ordinal).First();
+        var canonicalId = candidateIds
+            .OrderBy(static id => id, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static id => id, StringComparer.Ordinal)
+            .First();
         if (!string.Equals(context.Entity.Id, canonicalId, StringComparison.OrdinalIgnoreCase))
         {
             context.Entity.Id = canonicalId;
@@ -140,6 +144,7 @@ internal sealed class DefaultMatchingContributor<TModel> : ICanonPipelineContrib
 
             if (merged.Length > 0)
             {
+                context.SetItem(SupersededIdsContextKey, merged);
                 foreach (var absorbed in merged)
                 {
                     context.Metadata.Lineage.MarkSuperseded(absorbed, "identity-union");

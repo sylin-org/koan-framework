@@ -8,7 +8,7 @@ namespace Koan.Core.Semantics;
 /// <remarks>
 /// The session travels with its descriptor, so a collection copied before it freezes (<c>StartKoan()</c> copies the
 /// caller's descriptors into a new host builder) carries the same session. Everything the session writes therefore goes
-/// to the collection whose outermost <see cref="Enter"/> is open, never to the collection it was first created for: a
+/// to the collection whose outermost <see cref="Enter()"/> is open, never to the collection it was first created for: a
 /// plan committed into an abandoned collection would leave the running host on an empty plan (NK-035).
 /// </remarks>
 internal sealed class SemanticCompositionSession
@@ -41,7 +41,7 @@ internal sealed class SemanticCompositionSession
         }
     }
 
-    /// <summary>True while an <see cref="Enter"/> lease is open, so module work can tell whether it will be compiled.</summary>
+    /// <summary>True while an <see cref="Enter()"/> lease is open, so module work can tell whether it will be compiled.</summary>
     public bool IsComposing
     {
         get

@@ -5,6 +5,7 @@ using Koan.Storage.Model;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 
 namespace Koan.Media.Web.Controllers;
 
@@ -55,28 +56,8 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
         if (stat is null) return NotFound();
 
         // Conditional GET — ETag / If-Modified-Since
-        if (Request.Headers.TryGetValue(HttpHeaderNames.IfNoneMatch, out var inm)
-            && !string.IsNullOrWhiteSpace(stat.ETag)
-            && inm.Any(v => string.Equals(v, stat.ETag, StringComparison.Ordinal)))
-        {
-            SetEntityHeaders(stat, key);
-            return StatusCode(StatusCodes.Status304NotModified);
-        }
-        if (Request.Headers.TryGetValue(HttpHeaderNames.IfModifiedSince, out var ims)
-            && stat.LastModified.HasValue
-            && DateTimeOffset.TryParse(ims.ToString(), out var since))
-        {
-            var lastModUtc = stat.LastModified.Value.ToUniversalTime();
-            var lastModTruncated = new DateTimeOffset(
-                lastModUtc.Year, lastModUtc.Month, lastModUtc.Day,
-                lastModUtc.Hour, lastModUtc.Minute, lastModUtc.Second,
-                TimeSpan.Zero);
-            if (lastModTruncated <= since.ToUniversalTime())
-            {
-                SetEntityHeaders(stat, key);
-                return StatusCode(StatusCodes.Status304NotModified);
-            }
-        }
+        if (TryCheckNotModified(stat, key, out var notModified))
+            return notModified;
 
         // Range request handling
         if (Request.Headers.TryGetValue(HttpHeaderNames.Range, out var rangeHeader) && rangeHeader.Count > 0)
@@ -132,12 +113,60 @@ public abstract class StorageMediaController<TEntity> : ControllerBase
     {
         var stat = await StorageEntity.HeadCore<TEntity>(key, ct);
         if (stat is null) return NotFound();
+        if (TryCheckNotModified(stat, key, out var notModified))
+            return notModified;
         Response.Headers[HttpHeaderNames.AcceptRanges] = "bytes";
         SetEntityHeaders(stat, key);
         ConfigureResponse(HttpContext.Response, stat);
         if (stat.Length.HasValue) Response.ContentLength = stat.Length.Value;
         Response.ContentType = ResolveContentType(stat, key);
         return Ok();
+    }
+
+    private bool TryCheckNotModified(ObjectStat stat, string key, out IActionResult notModified)
+    {
+        var typedHeaders = Request.GetTypedHeaders();
+        if (typedHeaders.IfNoneMatch is { Count: > 0 } ifNoneMatch)
+        {
+            if (!string.IsNullOrWhiteSpace(stat.ETag))
+            {
+                var normalized = stat.ETag.StartsWith('"') || stat.ETag.StartsWith("W/\"", StringComparison.Ordinal)
+                    ? stat.ETag
+                    : $"\"{stat.ETag}\"";
+                if (EntityTagHeaderValue.TryParse(normalized, out var expected)
+                    && ifNoneMatch.Any(candidate =>
+                        candidate == EntityTagHeaderValue.Any
+                        || candidate.Compare(expected, useStrongComparison: false)))
+                {
+                    SetEntityHeaders(stat, key);
+                    notModified = StatusCode(StatusCodes.Status304NotModified);
+                    return true;
+                }
+            }
+
+            notModified = default!;
+            return false;
+        }
+
+        if (Request.Headers.TryGetValue(HttpHeaderNames.IfModifiedSince, out var ims)
+            && stat.LastModified.HasValue
+            && DateTimeOffset.TryParse(ims.ToString(), out var since))
+        {
+            var lastModUtc = stat.LastModified.Value.ToUniversalTime();
+            var lastModTruncated = new DateTimeOffset(
+                lastModUtc.Year, lastModUtc.Month, lastModUtc.Day,
+                lastModUtc.Hour, lastModUtc.Minute, lastModUtc.Second,
+                TimeSpan.Zero);
+            if (lastModTruncated <= since.ToUniversalTime())
+            {
+                SetEntityHeaders(stat, key);
+                notModified = StatusCode(StatusCodes.Status304NotModified);
+                return true;
+            }
+        }
+
+        notModified = default!;
+        return false;
     }
 
     private async Task<IActionResult> SendFull(string key, ObjectStat stat, CancellationToken ct)

@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Koan.Tests.AI.Unit" />
+    <InternalsVisibleTo Include="Koan.Data.AI.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -21,6 +22,7 @@
     <ProjectReference Include="..\Koan.AI.Contracts\Koan.AI.Contracts.csproj" />
     <ProjectReference Include="..\Koan.AI\Koan.AI.csproj" />
     <ProjectReference Include="..\Koan.Core\Koan.Core.csproj" />
+    <ProjectReference Include="..\Koan.Jobs\Koan.Jobs.csproj" />
   </ItemGroup>
 
   <ItemGroup>

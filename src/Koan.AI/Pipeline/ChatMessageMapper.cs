@@ -1,6 +1,9 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using Koan.AI.Contracts.Models;
+using Koan.Core.Json;
 using Microsoft.Extensions.AI;
 
 namespace Koan.AI.Pipeline;
@@ -13,7 +16,51 @@ internal static class ChatMessageMapper
         foreach (var message in source)
         {
             var role = string.IsNullOrWhiteSpace(message.Role) ? ChatRole.User : new ChatRole(message.Role!);
-            var chatMessage = new ChatMessage(role, message.Content ?? "")
+            var contents = new List<AIContent>();
+
+            if (message.Parts is { Count: > 0 })
+            {
+                foreach (var part in message.Parts)
+                {
+                    if (part.Type.Equals("text", StringComparison.OrdinalIgnoreCase) && part.Text is not null)
+                    {
+                        contents.Add(new TextContent(part.Text));
+                    }
+                    else if (part.Type.Equals("tool-call", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (TryReadToolCall(part, out var toolCall))
+                        {
+                            contents.Add(new FunctionCallContent(
+                                callId: toolCall.Id ?? toolCall.Name,
+                                name: toolCall.Name,
+                                arguments: ChatResponseMapper.ParseArguments(toolCall.ArgumentsJson)));
+                        }
+                    }
+                    else if (part.Type.Equals("tool-result", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (part.Data is ToolResultPartData resultData)
+                        {
+                            contents.Add(new FunctionResultContent(resultData.CallId, resultData.Result));
+                        }
+                        else
+                        {
+                            var callId = message.ToolCallId ?? message.Name ?? "";
+                            contents.Add(new FunctionResultContent(callId, part.Data ?? part.Text));
+                        }
+                    }
+                }
+            }
+            else if (role == ChatRole.Tool && !string.IsNullOrWhiteSpace(message.ToolCallId))
+            {
+                contents.Add(new FunctionResultContent(message.ToolCallId, message.Content));
+            }
+
+            if (contents.Count == 0)
+            {
+                contents.Add(new TextContent(message.Content ?? ""));
+            }
+
+            var chatMessage = new ChatMessage(role, contents)
             {
                 AuthorName = message.Name,
                 MessageId = message.ToolCallId,
@@ -28,23 +75,6 @@ internal static class ChatMessageMapper
                 }
             }
 
-            if (message.Parts is { Count: > 0 })
-            {
-                chatMessage.Contents.Clear();
-                foreach (var part in message.Parts)
-                {
-                    if (part.Type.Equals("text", System.StringComparison.OrdinalIgnoreCase) && part.Text is not null)
-                    {
-                        chatMessage.Contents.Add(new TextContent(part.Text));
-                    }
-                }
-
-                if (chatMessage.Contents.Count == 0)
-                {
-                    chatMessage.Contents.Add(new TextContent(message.Content ?? ""));
-                }
-            }
-
             result.Add(chatMessage);
         }
 
@@ -56,11 +86,76 @@ internal static class ChatMessageMapper
         List<AiMessage> result = new();
         foreach (var message in source)
         {
-            var text = message.Text ?? "";
+            var parts = new List<AiMessagePart>();
+            var textFragments = new List<string>();
+            var toolCallId = message.MessageId;
+
+            if (message.Contents is { Count: > 0 })
+            {
+                foreach (var content in message.Contents)
+                {
+                    switch (content)
+                    {
+                        case TextContent textContent:
+                            parts.Add(new AiMessagePart
+                            {
+                                Type = "text",
+                                Text = textContent.Text,
+                            });
+                            if (!string.IsNullOrEmpty(textContent.Text))
+                            {
+                                textFragments.Add(textContent.Text);
+                            }
+                            break;
+
+                        case FunctionCallContent callContent:
+                            var argsJson = callContent.Arguments is null
+                                ? "{}"
+                                : JsonSerializer.Serialize(callContent.Arguments, KoanJson.WireOptions);
+                            var toolCall = new AiToolCall
+                            {
+                                Id = callContent.CallId,
+                                Name = callContent.Name,
+                                ArgumentsJson = argsJson,
+                            };
+                            parts.Add(new AiMessagePart
+                            {
+                                Type = "tool-call",
+                                Text = argsJson,
+                                Data = toolCall,
+                                MimeType = "application/json",
+                            });
+                            toolCallId ??= callContent.CallId;
+                            break;
+
+                        case FunctionResultContent resultContent:
+                            var serializedResult = SerializeToolResult(resultContent);
+                            parts.Add(new AiMessagePart
+                            {
+                                Type = "tool-result",
+                                Text = serializedResult,
+                                Data = new ToolResultPartData(resultContent.CallId, resultContent.Result),
+                                MimeType = resultContent.Result is string ? "text/plain" : "application/json",
+                            });
+                            toolCallId ??= resultContent.CallId;
+                            if (!string.IsNullOrEmpty(serializedResult))
+                            {
+                                textFragments.Add(serializedResult);
+                            }
+                            break;
+                    }
+                }
+            }
+
+            var text = !string.IsNullOrEmpty(message.Text)
+                ? message.Text
+                : string.Concat(textFragments);
+
             var aiMessage = new AiMessage(message.Role.Value, text)
             {
                 Name = message.AuthorName,
-                ToolCallId = message.MessageId,
+                ToolCallId = toolCallId,
+                Parts = parts.Count > 0 ? parts : null,
             };
 
             if (message.AdditionalProperties is { Count: > 0 })
@@ -70,30 +165,50 @@ internal static class ChatMessageMapper
                 aiMessage = aiMessage with { Metadata = metadata };
             }
 
-            if (message.Contents is { Count: > 0 })
-            {
-                var parts = new List<AiMessagePart>();
-                foreach (var content in message.Contents)
-                {
-                    if (content is TextContent textContent)
-                    {
-                        parts.Add(new AiMessagePart
-                        {
-                            Type = "text",
-                            Text = textContent.Text,
-                        });
-                    }
-                }
-
-                if (parts.Count > 0)
-                {
-                    aiMessage = aiMessage with { Parts = parts };
-                }
-            }
-
             result.Add(aiMessage);
         }
 
         return result;
     }
+
+    private static string SerializeToolResult(FunctionResultContent resultContent)
+    {
+        if (resultContent.Result is null)
+        {
+            return resultContent.Exception?.Message ?? "";
+        }
+
+        return resultContent.Result switch
+        {
+            string s => s,
+            JsonElement element => element.ValueKind == JsonValueKind.String
+                ? element.GetString() ?? ""
+                : element.GetRawText(),
+            _ => JsonSerializer.Serialize(resultContent.Result, resultContent.Result.GetType(), KoanJson.WireOptions),
+        };
+    }
+
+    private static bool TryReadToolCall(AiMessagePart part, out AiToolCall toolCall)
+    {
+        if (part.Data is AiToolCall direct)
+        {
+            toolCall = direct;
+            return true;
+        }
+
+        if (part.Data is JsonElement element && element.ValueKind == JsonValueKind.Object)
+        {
+            var parsed = element.Deserialize<AiToolCall>(KoanJson.WireOptions);
+            if (parsed is not null)
+            {
+                toolCall = parsed;
+                return true;
+            }
+        }
+
+        toolCall = null!;
+        return false;
+    }
+
+    private sealed record ToolResultPartData(string CallId, object? Result);
 }

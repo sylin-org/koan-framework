@@ -20,7 +20,7 @@
          reference, registers no vector adapter (so the single-vector-adapter rule still holds), and yields
          to any configured record source. -->
     <ProjectReference Include="..\..\..\..\..\src\Connectors\Data\Json\Koan.Data.Connector.Json.csproj" />
-    <ProjectReference Include="..\..\..\..\..\src\Connectors\Data\ElasticSearch\Koan.Data.Connector.ElasticSearch.csproj" />
+    <ProjectReference Include="..\..\..\..\..\src\Connectors\Data\Vector\ElasticSearch\Koan.Data.Vector.Connector.ElasticSearch.csproj" />
     <!-- The production-adapter AODB isolation spec boots a real AddKoan() host (tenancy + a Database-mode axis)
          against the live Elasticsearch container, beyond the custom-SP surface harness. -->
     <ProjectReference Include="..\..\..\..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />

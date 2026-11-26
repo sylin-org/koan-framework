@@ -27,7 +27,8 @@ public static class JobsServiceCollectionExtensions
         // Capability election. No durable adapter → in-memory only (Local tier). Durable adapter present →
         // RoutingJobLedger so [JobPersistence(InMemory)] types stay volatile while Auto/DataStore types persist.
         services.TryAddSingleton<IJobLedger>(CreateLedger);
-        services.TryAddSingleton(_ => JobTypeRegistry.FromDiscovery());
+        services.TryAddSingleton(sp =>
+            JobTypeRegistry.FromDiscovery(sp.GetServices<IJobTypeContributor>().SelectMany(c => c.GetWorkTypes(sp))));
         ScopeParticipation.Declare(
             services,
             new ScopeParticipation(

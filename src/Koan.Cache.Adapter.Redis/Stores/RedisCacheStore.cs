@@ -318,6 +318,18 @@ public sealed class RedisCacheStore : ICacheStore
         await IndexTags(redisKey, cachedOptions.Tags, expiry).ConfigureAwait(false);
     }
 
+    private const string IndexTagScript = """
+        local currentMs = redis.call('PTTL', KEYS[1])
+        redis.call('SADD', KEYS[1], ARGV[1])
+        local ttlMs = tonumber(ARGV[2])
+        if ttlMs < 0 then
+            redis.call('PERSIST', KEYS[1])
+        elseif currentMs == -2 or (currentMs >= 0 and ttlMs > currentMs) then
+            redis.call('PEXPIRE', KEYS[1], ttlMs)
+        end
+        return 1
+        """;
+
     private async Task IndexTags(RedisKey redisKey, IEnumerable<string> tags, TimeSpan? expiry)
     {
         var normalized = tags?.Where(static t => !string.IsNullOrWhiteSpace(t))
@@ -327,16 +339,22 @@ public sealed class RedisCacheStore : ICacheStore
 
         if (normalized.Length == 0) return;
 
+        var keyString = redisKey.ToString();
+        if (string.IsNullOrEmpty(keyString)) return;
+
+        var namespacedKey = (RedisValue)keyString!;
+        var ttlMs = expiry.HasValue
+            ? Math.Max(1L, (long)Math.Ceiling(expiry.Value.TotalMilliseconds))
+            : -1L;
+
         foreach (var tag in normalized)
         {
             var tagKey = BuildTagKey(tag);
-            var keyString = redisKey.ToString();
-            if (string.IsNullOrEmpty(keyString)) continue;
-
-            var namespacedKey = (RedisValue)keyString!;
-            await _database.SetAddAsync(tagKey, namespacedKey).ConfigureAwait(false);
-            if (expiry.HasValue)
-                await _database.KeyExpireAsync(tagKey, expiry).ConfigureAwait(false);
+            await _database.ScriptEvaluateAsync(
+                    IndexTagScript,
+                    [tagKey],
+                    [namespacedKey, ttlMs])
+                .ConfigureAwait(false);
         }
     }
 

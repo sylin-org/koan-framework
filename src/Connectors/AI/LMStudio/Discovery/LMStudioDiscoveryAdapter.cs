@@ -1,7 +1,5 @@
-using System.Text.Json;
+using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Connector.LMStudio.Infrastructure;
-using Koan.Core.Orchestration;
-using Koan.Core.Orchestration.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -10,92 +8,10 @@ namespace Koan.AI.Connector.LMStudio.Discovery;
 internal sealed class LMStudioDiscoveryAdapter(
     IConfiguration configuration,
     ILogger<LMStudioDiscoveryAdapter> logger)
-    : ServiceDiscoveryAdapterBase(configuration, logger)
+    : OpenAiCompatibleDiscoveryAdapterBase(configuration, logger, "LMStudio")
 {
     public override string ServiceName => Constants.Adapter.Type;
     public override string[] Aliases => ["lm-studio"];
 
     protected override Type GetFactoryType() => typeof(LMStudioServiceDescriptor);
-
-    protected override string? ReadExplicitConfiguration() =>
-        _configuration.GetConnectionString("LMStudio");
-
-    protected override string? ReadAspireServiceDiscovery() =>
-        _configuration[$"services:{ServiceName}:default:0"];
-
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
-    {
-        using var client = new HttpClient { Timeout = context.HealthCheckTimeout };
-        var endpoint = new Uri(
-            new Uri(serviceUrl.TrimEnd('/') + "/"),
-            Constants.Discovery.ModelsPath.TrimStart('/'));
-        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
-
-        if (context.Parameters?.TryGetValue("apiKey", out var keyValue) == true
-            && keyValue is string apiKey
-            && !string.IsNullOrWhiteSpace(apiKey))
-        {
-            request.Headers.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
-        }
-
-        using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) return false;
-
-        if (context.Parameters?.TryGetValue("requiredModel", out var modelValue) != true
-            || modelValue is not string requiredModel
-            || string.IsNullOrWhiteSpace(requiredModel))
-        {
-            return true;
-        }
-
-        var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        return EndpointHasModel(payload, requiredModel);
-    }
-
-    private static bool EndpointHasModel(string payload, string requiredModel)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(payload);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
-                !doc.RootElement.TryGetProperty("data", out var models) ||
-                models.ValueKind != JsonValueKind.Array)
-            {
-                return false;
-            }
-
-            foreach (var model in models.EnumerateArray())
-            {
-                if (model.ValueKind == JsonValueKind.Object &&
-                    model.TryGetProperty("id", out var idProp))
-                {
-                    var candidate = idProp.ValueKind switch
-                    {
-                        JsonValueKind.String => idProp.GetString(),
-                        JsonValueKind.Null or JsonValueKind.Undefined => null,
-                        _ => idProp.ToString()
-                    };
-                    if (ModelMatches(candidate, requiredModel))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool ModelMatches(string? candidate, string requiredModel) =>
-        !string.IsNullOrWhiteSpace(candidate)
-        && (string.Equals(candidate, requiredModel, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(candidate.Split(':')[0], requiredModel, StringComparison.OrdinalIgnoreCase));
 }

@@ -1,4 +1,5 @@
 using Koan.Core.Capabilities;
+using Koan.Core.Composition;
 using Koan.Core.Providers;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Abstractions.Capabilities;
@@ -35,6 +36,14 @@ internal sealed class StorageProviderCatalog
             _providers.Candidates.Where(candidate => candidate.Value.Placement == placement),
             static (left, right) => right.Priority.CompareTo(left.Priority));
         return provider is null ? null : _descriptions[provider];
+    }
+
+    public bool IsDirect(StorageProviderCandidate candidate, KoanApplicationReferenceManifest references)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(references);
+        if (!references.IsPresent) return false;
+        return _providers.Direct(references).Any(provider => ReferenceEquals(provider, candidate.Provider));
     }
 
     private static ProviderCandidateDescriptor DescribeProvider(IStorageProvider provider)

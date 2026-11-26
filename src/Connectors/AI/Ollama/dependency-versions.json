@@ -1,7 +1,7 @@
 {
-  "Sylin.Koan.Core": "1.0.39",
-  "Sylin.Koan.AI": "1.0.29",
-  "Sylin.Koan.AI.Contracts": "1.0.22",
-  "Sylin.Koan.ZenGarden.Contracts": "1.0.13",
-  "$transitive": "647765A46510FD4CC18AFA8E3D62E882907C1835CF10FF781D8383A81E6A4166"
+  "Sylin.Koan.Core": "1.0.52",
+  "Sylin.Koan.AI": "1.0.35",
+  "Sylin.Koan.AI.Contracts": "1.0.27",
+  "Sylin.Koan.ZenGarden.Contracts": "1.0.18",
+  "$transitive": "9DF16917BD941BE7BE5E555FD2FDDEC6AEDB9739F458E4E7FD2C975C550AAD27"
 }

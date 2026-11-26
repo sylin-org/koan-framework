@@ -3,6 +3,9 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Core.Context;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
+using Koan.Jobs;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Data.AI;
 
@@ -12,7 +15,8 @@ namespace Koan.Data.AI;
 /// </summary>
 /// <typeparam name="TEntity">Entity type with [Embedding] attribute</typeparam>
 [Storage(Name = "EmbedJobs")]
-public class EmbedJob<TEntity> : Entity, IAmbientExempt
+[JobIdempotent(nameof(ContentSignature))]
+public class EmbedJob<TEntity> : Entity, IKoanJob<EmbedJob<TEntity>>, IAmbientExempt
     where TEntity : class, IEntity<string>
 {
     /// <summary>
@@ -78,6 +82,77 @@ public class EmbedJob<TEntity> : Entity, IAmbientExempt
     /// When job completed or failed (null if not finished)
     /// </summary>
     public DateTimeOffset? CompletedAt { get; set; }
+
+    /// <summary>
+    /// Earliest time a failed legacy-worker attempt becomes eligible for retry without blocking the poll loop.
+    /// </summary>
+    public DateTimeOffset? NextRetryAt { get; set; }
+
+    /// <summary>
+    /// True when this job is dispatched and leased through <c>Koan.Jobs</c>.
+    /// </summary>
+    public bool IsJobsManaged { get; set; }
+
+    /// <summary>Executes one embedding work-item via <c>Koan.Jobs</c>.</summary>
+    public static async Task Execute(EmbedJob<TEntity> job, JobContext ctx, CancellationToken ct)
+    {
+        var workerOptions = ctx.Services.GetService<IOptions<EmbeddingWorkerOptions>>()?.Value;
+        if (workerOptions is { Enabled: false })
+        {
+            return;
+        }
+
+        var contextCarriers = ctx.Services.GetRequiredService<KoanContextCarrierRegistry>();
+        var telemetry = ctx.Services.GetService<Telemetry.EmbeddingTelemetry>();
+
+        job.Status = EmbedJobStatus.Processing;
+        job.StartedAt = DateTimeOffset.UtcNow;
+
+        try
+        {
+            await Workers.EmbeddingJobRunner.RunAsync(job, contextCarriers, telemetry, ctx.Logger, ct).ConfigureAwait(false);
+            job.Status = EmbedJobStatus.Completed;
+            job.Error = null;
+            job.NextRetryAt = null;
+            job.CompletedAt = DateTimeOffset.UtcNow;
+            job.Owner = null;
+            job.LeaseUntil = null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            job.Error = ex.Message;
+            job.RetryCount++;
+
+            var maxRetries = workerOptions?.MaxRetries ?? 3;
+            if (job.RetryCount >= maxRetries)
+            {
+                job.Status = EmbedJobStatus.FailedPermanent;
+                job.NextRetryAt = null;
+                job.CompletedAt = DateTimeOffset.UtcNow;
+                job.Owner = null;
+                job.LeaseUntil = null;
+                await job.Save(ct).ConfigureAwait(false);
+                throw;
+            }
+
+            var initial = workerOptions?.InitialRetryDelay ?? TimeSpan.FromSeconds(1);
+            var multiplier = workerOptions?.RetryBackoffMultiplier ?? 2.0;
+            var maxDelay = workerOptions?.MaxRetryDelay ?? TimeSpan.FromMinutes(5);
+            var delaySeconds = Math.Min(initial.TotalSeconds * Math.Pow(multiplier, job.RetryCount - 1), maxDelay.TotalSeconds);
+            var delay = TimeSpan.FromSeconds(delaySeconds);
+
+            job.Status = EmbedJobStatus.Pending;
+            job.StartedAt = null;
+            job.CompletedAt = null;
+            job.Owner = null;
+            job.LeaseUntil = null;
+            ctx.Reschedule(delay);
+        }
+    }
 
     /// <summary>
     /// Creates the durable queue identity for one Entity in one captured Koan context. The unscoped form retains the

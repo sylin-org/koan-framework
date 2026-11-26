@@ -38,6 +38,44 @@ public class MediaEntitySource<TEntity> : IMediaSource
     where TEntity : MediaEntity
 {
     /// <inheritdoc />
+    public async Task<MediaSourceHead?> HeadAsync(string id, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+
+        // Entity-layer resolve. EntityInterceptorPipeline folds in every active read predicate (tenant +
+        // Web-contributed context): a gated-out request yields null here → 404 upstream.
+        var entity = await Data<TEntity, string>.Get(id, ct).ConfigureAwait(false);
+        if (entity is null) return null;
+
+        long? contentLength = entity.Size > 0 ? entity.Size : null;
+        var contentType = string.IsNullOrEmpty(entity.ContentType) ? null : entity.ContentType;
+        DateTimeOffset? lastModified = entity.UpdatedAt ?? (entity.CreatedAt != default ? entity.CreatedAt : null);
+
+        if (!contentLength.HasValue || string.IsNullOrEmpty(contentType))
+        {
+            var stat = await entity.Head(ct).ConfigureAwait(false);
+            if (stat is not null)
+            {
+                contentLength ??= stat.Length;
+                if (string.IsNullOrEmpty(contentType) && !string.IsNullOrEmpty(stat.ContentType))
+                    contentType = stat.ContentType;
+                lastModified ??= stat.LastModified;
+            }
+        }
+
+        var hash = !string.IsNullOrEmpty(entity.ContentHash) ? entity.ContentHash!
+                 : !string.IsNullOrEmpty(entity.Key) ? entity.Key!
+                 : id;
+
+        return new MediaSourceHead(
+            Id: id,
+            ContentHashHex: hash,
+            LastModified: lastModified,
+            ContentType: string.IsNullOrEmpty(contentType) ? "application/octet-stream" : contentType,
+            ContentLength: contentLength);
+    }
+
+    /// <inheritdoc />
     public async Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
@@ -70,6 +108,26 @@ public class MediaEntitySource<TEntity> : IMediaSource
     // ----- Derivation cache (MEDIA-0007): persist recipe renders so repeat requests skip the pipeline. -----
     // The controller calls OpenAsync (the access gate) BEFORE OpenDerivationAsync, so a cached render is only
     // ever served to a caller who already resolved the source — the cache cannot bypass access scoping.
+
+    /// <inheritdoc />
+    public async Task<MediaDerivationHead?> HeadDerivationAsync(
+        string sourceId, string recipeFingerprint, CancellationToken ct = default)
+    {
+        var row = await MediaDerivation
+            .Get(MediaDerivation.KeyFor(sourceId, recipeFingerprint), ct).ConfigureAwait(false);
+        if (row is null) return null;
+
+        long? contentLength = row.Size > 0 ? row.Size : null;
+        if (!contentLength.HasValue)
+        {
+            var stat = await row.Head(ct).ConfigureAwait(false);
+            contentLength = stat?.Length;
+        }
+
+        return new MediaDerivationHead(
+            ContentLength: contentLength,
+            ContentType: string.IsNullOrEmpty(row.ContentType) ? "application/octet-stream" : row.ContentType!);
+    }
 
     /// <inheritdoc />
     public async Task<MediaDerivationHandle?> OpenDerivationAsync(

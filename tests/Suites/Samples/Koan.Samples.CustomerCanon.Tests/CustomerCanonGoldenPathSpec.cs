@@ -54,7 +54,7 @@ public sealed class CustomerCanonGoldenPathSpec
             var customerModel = modelItems[0];
             customerModel.GetProperty("slug").GetString().Should().Be("customer");
             customerModel.GetProperty("hasPipeline").GetBoolean().Should().BeTrue();
-            customerModel.GetProperty("aggregationKeys").EnumerateArray()
+            customerModel.GetProperty("matchKeys").EnumerateArray()
                 .Select(static value => value.GetString()).Should().ContainSingle().Which.Should().Be("Email");
 
             (await client.GetAsync("/api/canon/admin/records")).StatusCode.Should().Be(HttpStatusCode.NotFound);

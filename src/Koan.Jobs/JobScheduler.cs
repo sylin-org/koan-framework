@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Cronos;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -23,7 +24,7 @@ internal sealed class JobScheduler
     private readonly ILogger<JobScheduler> _logger;
     private readonly Dictionary<(string Type, string Action), DateTimeOffset> _lastRun = new();
     private readonly Dictionary<(string Type, string Action), string> _continuousRun = new();
-    private readonly Dictionary<string, CronExpression?> _cronCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, CronExpression?> _cronCache = new(StringComparer.Ordinal);
 
     public JobScheduler(IJobCoordinator coordinator, IJobLedger ledger, JobTypeRegistry registry, JobOrchestrator orchestrator,
         IOptions<JobsOptions> options, TimeProvider clock, ILogger<JobScheduler> logger)
@@ -117,14 +118,11 @@ internal sealed class JobScheduler
     }
 
     private CronExpression? GetCron(string schedule)
-    {
-        if (_cronCache.TryGetValue(schedule, out var cached)) return cached;
-        CronExpression? parsed;
-        try { parsed = CronExpression.Parse(StripCronWrapper(schedule)); }
-        catch (CronFormatException) { parsed = null; }
-        _cronCache[schedule] = parsed;
-        return parsed;
-    }
+        => _cronCache.GetOrAdd(schedule, static key =>
+        {
+            try { return CronExpression.Parse(StripCronWrapper(key)); }
+            catch (CronFormatException) { return null; }
+        });
 
     /// <summary>Accept both a bare cron expression (<c>"0 2 * * *"</c>) and a <c>cron(...)</c> wrapper.</summary>
     private static string StripCronWrapper(string s)

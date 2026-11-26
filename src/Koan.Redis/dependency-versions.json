@@ -1,5 +1,5 @@
 {
-  "Sylin.Koan.Core": "1.0.39",
-  "Sylin.Koan.Redis.Abstractions": "1.0.12",
-  "$transitive": "58C680ADE949BF217072990E8B9244FCB130B456FBE72815807D25EC5DE701E7"
+  "Sylin.Koan.Core": "1.0.52",
+  "Sylin.Koan.Redis.Abstractions": "1.0.17",
+  "$transitive": "268FFBBA99D8A558E97CBC9D57733B46660E607C3DEDA1C51C4930861C7B2968"
 }

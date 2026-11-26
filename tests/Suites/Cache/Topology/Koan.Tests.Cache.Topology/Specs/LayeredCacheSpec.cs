@@ -186,4 +186,78 @@ public sealed class LayeredCacheSpec
         l1.FetchCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task Read_L1Miss_L2Hit_backfill_preserves_metadata_and_clamps_L1_ttl()
+    {
+        var l1 = new FakeCacheStore("memory", CacheStorePlacement.Local);
+        var l2 = new FakeCacheStore("remote", CacheStorePlacement.Remote);
+        var now = DateTimeOffset.UtcNow;
+        var l2Opts = new CacheEntryOptions
+        {
+            AbsoluteTtl = TimeSpan.FromMinutes(5),
+            L1AbsoluteTtl = TimeSpan.FromSeconds(60),
+            SlidingTtl = TimeSpan.FromSeconds(15),
+            AllowStaleFor = TimeSpan.FromSeconds(30),
+            Tags = new HashSet<string>(["t1", "t2"], StringComparer.OrdinalIgnoreCase),
+            Region = "eu-west",
+            ScopeId = "tenant-a"
+        };
+        l2.SeedEntry(Key, Value, l2Opts, absoluteExpiration: now.AddSeconds(10), staleUntil: now.AddSeconds(40));
+
+        var layered = BuildLayered(l1, l2);
+        var result = await layered.Read(Key, ReadOpts, CacheTier.Layered, CancellationToken.None);
+
+        result.Hit.Should().BeTrue();
+        l1.SetCount.Should().Be(1);
+        l1.LastWriteOptions.Should().NotBeNull();
+        l1.LastWriteOptions!.ForceCoherenceBroadcast.Should().BeFalse();
+        l1.LastWriteOptions.AbsoluteTtl.Should().NotBeNull();
+        l1.LastWriteOptions.AbsoluteTtl!.Value.Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(10));
+        l1.LastWriteOptions.L1AbsoluteTtl.Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(10));
+        l1.LastWriteOptions.Tags.Should().BeEquivalentTo(["t1", "t2"]);
+        l1.LastWriteOptions.SlidingTtl.Should().Be(TimeSpan.FromSeconds(15));
+        l1.LastWriteOptions.AllowStaleFor.Should().Be(TimeSpan.FromSeconds(30));
+        l1.LastWriteOptions.Region.Should().Be("eu-west");
+        l1.LastWriteOptions.ScopeId.Should().Be("tenant-a");
+    }
+
+    [Fact]
+    public async Task Read_L1Miss_L2Hit_backfill_omits_tags_when_L1_lacks_tag_capability()
+    {
+        var l1 = new FakeCacheStore("memory-no-tags", CacheStorePlacement.Local, supportsTags: false);
+        var l2 = new FakeCacheStore("remote", CacheStorePlacement.Remote);
+        await l2.Set(Key, Value, WriteOpts with { Tags = new HashSet<string>(["t1"]) }, CancellationToken.None);
+
+        var layered = BuildLayered(l1, l2);
+        var result = await layered.Read(Key, ReadOpts, CacheTier.Layered, CancellationToken.None);
+
+        result.Hit.Should().BeTrue();
+        l1.SetCount.Should().Be(1);
+        l1.LastWriteOptions!.Tags.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Read_L1Miss_L2Hit_skips_L1_backfill_when_absolute_expiration_elapsed()
+    {
+        var l1 = new FakeCacheStore("memory", CacheStorePlacement.Local);
+        var l2 = new FakeCacheStore("remote", CacheStorePlacement.Remote);
+        var now = DateTimeOffset.UtcNow;
+        l2.SeedEntry(
+            Key,
+            Value,
+            new CacheEntryOptions { AllowStaleFor = TimeSpan.FromMinutes(1) },
+            absoluteExpiration: now.AddSeconds(-5),
+            staleUntil: now.AddMinutes(1));
+
+        var layered = BuildLayered(l1, l2);
+        var result = await layered.Read(
+            Key,
+            ReadOpts with { AllowStaleFor = TimeSpan.FromMinutes(1) },
+            CacheTier.Layered,
+            CancellationToken.None);
+
+        result.Hit.Should().BeTrue("L2 stale value is still returned");
+        l1.SetCount.Should().Be(0, "elapsed L2 entry must not be backfilled into L1");
+    }
+
 }

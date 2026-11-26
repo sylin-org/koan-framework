@@ -1,6 +1,6 @@
 {
-  "Sylin.Koan.Core": "1.0.39",
-  "Sylin.Koan.Data.Core": "1.0.73",
-  "Sylin.Koan.AI.Contracts": "1.0.22",
-  "$transitive": "957D1E70130165681CE724FA6ED2C9C9612C5EA96DAA80039938D78EA4981EBD"
+  "Sylin.Koan.Core": "1.0.52",
+  "Sylin.Koan.Data.Core": "1.0.168",
+  "Sylin.Koan.AI.Contracts": "1.0.27",
+  "$transitive": "CC5FA6A53F592037D7C81DB0BE845B4219C1C5F28528F6BDECF1A9D046F31E3E"
 }

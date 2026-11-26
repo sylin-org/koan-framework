@@ -1,9 +1,10 @@
 {
-  "Sylin.Koan.Data.Abstractions": "1.0.41",
-  "Sylin.Koan.Data.Core": "1.0.73",
-  "Sylin.Koan.Data.Vector": "1.0.49",
-  "Sylin.Koan.AI.Contracts": "1.0.22",
-  "Sylin.Koan.AI": "1.0.29",
-  "Sylin.Koan.Core": "1.0.39",
-  "$transitive": "5B6A103D0FD86523F50D836DFF96FBB8F4E1833A388C46BEEF1005164AFD2D26"
+  "Sylin.Koan.Data.Abstractions": "1.0.74",
+  "Sylin.Koan.Data.Core": "1.0.168",
+  "Sylin.Koan.Data.Vector": "1.0.56",
+  "Sylin.Koan.AI.Contracts": "1.0.27",
+  "Sylin.Koan.AI": "1.0.35",
+  "Sylin.Koan.Core": "1.0.52",
+  "Sylin.Koan.Jobs": "1.0.77",
+  "$transitive": "8CF95026A7A49F55C7F8D0A9BEE72920B8F4FC7D1A724EF4B201B647E641241E"
 }

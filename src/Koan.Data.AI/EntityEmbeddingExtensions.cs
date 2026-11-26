@@ -1,4 +1,5 @@
 using Koan.AI;
+using Koan.AI.Contracts.Options;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Vector;
@@ -27,14 +28,8 @@ public static class EntityEmbeddingExtensions
     {
         var metadata = EmbeddingMetadata.Resolve<TEntity>();
 
-        // Generate embedding for query text with source routing
-        float[] queryEmbedding;
-        using (metadata.Source != null || metadata.Model != null
-            ? Client.Scope(all: metadata.Source)
-            : null)
-        {
-            queryEmbedding = await Client.Embed(query, ct);
-        }
+        // Generate embedding for query text with source + model routing
+        var queryEmbedding = await EmbedQueryAsync(query, metadata, ct);
 
         // Search for similar vectors
         var vectorResults = await Vector<TEntity>.Search(
@@ -73,13 +68,7 @@ public static class EntityEmbeddingExtensions
     {
         var metadata = EmbeddingMetadata.Resolve<TEntity>();
 
-        float[] queryEmbedding;
-        using (metadata.Source != null || metadata.Model != null
-            ? Client.Scope(all: metadata.Source)
-            : null)
-        {
-            queryEmbedding = await Client.Embed(query, ct);
-        }
+        var queryEmbedding = await EmbedQueryAsync(query, metadata, ct);
 
         var vectorResults = await Vector<TEntity>.Search(
             queryEmbedding,
@@ -118,15 +107,9 @@ public static class EntityEmbeddingExtensions
     {
         var metadata = EmbeddingMetadata.Resolve<TEntity>();
 
-        // Generate embedding from entity content with source routing
+        // Generate embedding from entity content with source + model routing
         var text = metadata.BuildEmbeddingText(entity);
-        float[] queryEmbedding;
-        using (metadata.Source != null || metadata.Model != null
-            ? Client.Scope(all: metadata.Source)
-            : null)
-        {
-            queryEmbedding = await Client.Embed(text, ct);
-        }
+        var queryEmbedding = await EmbedQueryAsync(text, metadata, ct);
 
         // Search for similar vectors (fetch +1 to account for filtering source)
         var searchLimit = includeSource ? limit : limit + 1;
@@ -160,6 +143,19 @@ public static class EntityEmbeddingExtensions
         }
 
         return entities;
+    }
+
+    private static async Task<float[]> EmbedQueryAsync(
+        string text,
+        EmbeddingMetadata metadata,
+        CancellationToken ct)
+    {
+        using (metadata.Source is not null ? Client.Scope(embed: metadata.Source) : null)
+        {
+            return metadata.Model is not null
+                ? await Client.Embed(text, new EmbedOptions { Model = metadata.Model }, ct)
+                : await Client.Embed(text, ct);
+        }
     }
 
     private static async Task<TEntity?> LoadEntity<TEntity>(

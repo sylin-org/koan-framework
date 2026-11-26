@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Analytics;
@@ -316,7 +317,7 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
         }
     }
 
-    private bool TryGetQuestion(string recipe, out AnalyticsQuestion question, out IActionResult? notFound)
+    private bool TryGetQuestion(string recipe, out AnalyticsQuestion question, [NotNullWhen(false)] out IActionResult? notFound)
     {
         question = null!;
         notFound = null;

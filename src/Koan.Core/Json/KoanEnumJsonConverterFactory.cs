@@ -78,6 +78,17 @@ public sealed class KoanEnumJsonConverterFactory : JsonConverterFactory
         public override void Write(Utf8JsonWriter writer, TEnum value, JsonSerializerOptions options)
             => writer.WriteStringValue(Map.Format(value));
 
+        public override TEnum ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var text = reader.GetString();
+            if (string.IsNullOrWhiteSpace(text))
+                throw new JsonException($"Cannot convert empty property name to enum '{typeof(TEnum).FullName}'.");
+            return (TEnum)Map.Parse(text, allowIntegerStrings: allowIntegerValues);
+        }
+
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, TEnum value, JsonSerializerOptions options)
+            => writer.WritePropertyName(Map.Format(value));
+
         private static object ReadNumericValue(ref Utf8JsonReader reader, Type underlyingType)
         {
             if (underlyingType == typeof(int) && reader.TryGetInt32(out var i32)) return i32;
