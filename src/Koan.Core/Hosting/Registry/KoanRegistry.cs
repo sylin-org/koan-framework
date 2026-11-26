@@ -16,6 +16,7 @@ public static partial class KoanRegistry
     private static readonly ConcurrentDictionary<Type, SemanticComponentDescriptor> _semanticModules = new(TypeEqualityComparer.Instance);
     // Generic [KoanDiscoverable] discovery: implementer types keyed by the marked interface Type (ARCH-0086).
     private static readonly ConcurrentDictionary<Type, ConcurrentDictionary<Type, byte>> _discoveredImplementors = new(TypeEqualityComparer.Instance);
+    private static readonly ConcurrentDictionary<Type, Action> _entityConfigurations = new(TypeEqualityComparer.Instance);
 
     public static void RegisterServiceDiscoveryAdapters(IEnumerable<ServiceDiscoveryAdapterDescriptor> descriptors)
     {
@@ -119,11 +120,45 @@ public static partial class KoanRegistry
             : discovered.Where(type => !inactive.Contains(type.Assembly)).ToArray();
     }
 
+    /// <summary>Generated-code ABI for compile-time <see cref="IConfiguredEntity"/> declarations.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void RegisterEntityConfiguration(Type entityType, Action configure)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(configure);
+        _entityConfigurations.TryAdd(entityType, configure);
+    }
+
+    internal static KeyValuePair<Type, Action>[] GetEntityConfigurations(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var entries = _entityConfigurations
+            .OrderBy(static entry => entry.Key.AssemblyQualifiedName, StringComparer.Ordinal)
+            .ToArray();
+        var constitution = services
+            .Select(static descriptor => descriptor.ImplementationInstance)
+            .OfType<SemanticCompositionSession>()
+            .FirstOrDefault()?.Constitution;
+        if (constitution is null || constitution.IsDegraded || entries.Length == 0) return entries;
+
+        var active = constitution.ActiveDescriptors
+            .Select(static descriptor => descriptor.ImplementationType.Assembly)
+            .ToHashSet();
+        var inactive = constitution.InactiveDescriptors
+            .Select(static descriptor => descriptor.ImplementationType.Assembly)
+            .Where(assembly => !active.Contains(assembly))
+            .ToHashSet();
+        return inactive.Count == 0
+            ? entries
+            : entries.Where(entry => !inactive.Contains(entry.Key.Assembly)).ToArray();
+    }
+
     internal static void ResetForTesting()
     {
         _serviceDiscoveryAdapters.Clear();
         _semanticModules.Clear();
         _discoveredImplementors.Clear();
+        _entityConfigurations.Clear();
     }
 
     public readonly record struct ServiceDiscoveryAdapterDescriptor(

@@ -56,11 +56,10 @@ source; no application registration helper, rendering controller, or recipe loop
 
 | Package | Owns |
 |---|---|
-| `Sylin.Koan.Media.Abstractions` | inert recipes, steps, pipeline/media contracts, output values |
-| `Sylin.Koan.Media.Core` | `MediaEntity<TEntity>`, recipe discovery/configuration, startup validation/facts, image engine |
+| `Sylin.Koan.Media.Core` | `MediaEntity<TEntity>`, recipe contracts, recipe discovery/configuration, startup validation/facts, image engine |
 | `Sylin.Koan.Media.Web` | Entity source, recipe controller, request bounds, format negotiation, HTTP diagnostics |
 
-`Sylin.Koan.Media.Web` brings the other two packages transitively. Applications still reference concrete Data
+`Sylin.Koan.Media.Web` brings `Sylin.Koan.Media.Core` transitively. Applications still reference concrete Data
 and Storage providers appropriate to their environment.
 
 ## Entity-backed originals

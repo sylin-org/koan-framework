@@ -21,20 +21,6 @@ public static class S3StorageConstants
         }
     }
 
-    public static class ZenGarden
-    {
-        /// <summary>
-        /// Adapter ID used in ZenGarden offering binding.
-        /// Maps to "storage" offering type in the garden.
-        /// </summary>
-        public const string AdapterId = "s3";
-
-        /// <summary>
-        /// Default offering name in Zen Garden tool registry.
-        /// </summary>
-        public const string DefaultOffering = "storage";
-    }
-
     internal static class Logging
     {
         public const string Configuration = "storage.s3.config";

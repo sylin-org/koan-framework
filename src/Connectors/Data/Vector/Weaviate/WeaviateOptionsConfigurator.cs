@@ -3,7 +3,6 @@ using Koan.Core.Adapters;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Adapters.Configuration;
-using Koan.ZenGarden;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -75,9 +74,9 @@ internal sealed class WeaviateOptionsConfigurator : AdapterOptionsConfigurator<W
 
     private string ResolveConfiguredConnection(string connection)
     {
-        if (!ZenGardenConnectionIntent.TryParse(connection, out var intent)) return connection;
+        if (!TryParseZenGardenIntent(connection, out var intentUri)) return connection;
         if (_discovery is null)
-            throw ExplicitIntentFailure(intent!, "Koan's service-discovery coordinator is unavailable.");
+            throw ExplicitIntentFailure(intentUri!, "Koan's service-discovery coordinator is unavailable.");
 
         var result = _discovery.ResolveServiceIntent(
                 Infrastructure.Constants.Provider.Name,
@@ -86,9 +85,23 @@ internal sealed class WeaviateOptionsConfigurator : AdapterOptionsConfigurator<W
             .GetAwaiter()
             .GetResult();
         if (!result.IsSuccessful || string.IsNullOrWhiteSpace(result.ServiceUrl))
-            throw ExplicitIntentFailure(intent!, result.ErrorMessage);
+            throw ExplicitIntentFailure(intentUri!, result.ErrorMessage);
 
         return result.ServiceUrl;
+    }
+
+    private static bool TryParseZenGardenIntent(string? raw, out Uri? intentUri)
+    {
+        if (!string.IsNullOrWhiteSpace(raw) &&
+            Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var uri) &&
+            string.Equals(uri.Scheme, "zen-garden", StringComparison.OrdinalIgnoreCase))
+        {
+            intentUri = uri;
+            return true;
+        }
+
+        intentUri = null;
+        return false;
     }
 
     private static DiscoveryContext DiscoveryContext() => new()
@@ -98,12 +111,15 @@ internal sealed class WeaviateOptionsConfigurator : AdapterOptionsConfigurator<W
     };
 
     private static InvalidOperationException ExplicitIntentFailure(
-        ZenGardenConnectionIntent intent,
-        string? reason) => new(
-        $"Weaviate explicit Zen Garden intent for '{intent.ToOfferingSelector()}' could not be satisfied. " +
-        $"{reason ?? "No ready Weaviate offering was found."} " +
-        "Reference and enable Koan.ZenGarden with a ready 'weaviate' offering, choose 'auto', " +
-        "or provide a native Weaviate endpoint.");
+        Uri intentUri,
+        string? reason)
+    {
+        var selector = string.IsNullOrWhiteSpace(intentUri.Host) ? intentUri.ToString() : intentUri.Host;
+        return new(
+            $"Weaviate explicit Zen Garden intent for '{selector}' could not be satisfied. " +
+            $"{reason ?? "No ready Weaviate offering was found."} " +
+            "Choose 'auto' or provide a native Weaviate endpoint.");
+    }
 
     private static bool IsAutomatic(string value) =>
         string.Equals(value.Trim(), Infrastructure.Constants.Configuration.Automatic, StringComparison.OrdinalIgnoreCase);

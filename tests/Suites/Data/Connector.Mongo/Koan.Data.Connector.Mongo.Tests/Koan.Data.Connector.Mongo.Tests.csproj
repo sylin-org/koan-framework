@@ -33,7 +33,6 @@
     <ProjectReference Include="..\..\..\..\..\src\Koan.Data.Core\Koan.Data.Core.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Web\Koan.Web.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Mcp\Koan.Mcp.csproj" />
-    <ProjectReference Include="..\..\..\..\..\src\Koan.ZenGarden\Koan.ZenGarden.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Connectors\Data\Mongo\Koan.Data.Connector.Mongo.csproj" />
     <ProjectReference Include="..\..\AdapterSurface\Koan.Data.AdapterSurface.TestKit\Koan.Data.AdapterSurface.TestKit.csproj" />
   </ItemGroup>

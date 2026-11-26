@@ -75,6 +75,13 @@ public static class ServiceCollectionExtensions
             using var declarationScope = Composition.KoanCompositionScope.Enter(services);
             services.AddKoanCore();
             AppBootstrapper.InitializeModules(services);
+            if (session.TryBeginEntityConfiguration())
+            {
+                foreach (var (_, entityConfigure) in Hosting.Registry.KoanRegistry.GetEntityConfigurations(services))
+                {
+                    entityConfigure();
+                }
+            }
             configure?.Invoke();
             lease.Complete();
             return services;

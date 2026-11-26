@@ -7,7 +7,6 @@ using Koan.Core;
 using Koan.Core.Logging;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
-using Koan.ZenGarden;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -105,7 +104,7 @@ internal sealed class OllamaAdapterContributor : IAiProviderActivator
         OllamaOptions options,
         CancellationToken cancellationToken)
     {
-        if (!ZenGardenConnectionIntent.TryParse(connection, out _)) return connection;
+        if (!IsZenGardenIntent(connection)) return connection;
 
         var coordinator = services.GetRequiredService<IServiceDiscoveryCoordinator>();
         var result = await coordinator.ResolveServiceIntent(
@@ -119,6 +118,11 @@ internal sealed class OllamaAdapterContributor : IAiProviderActivator
             "Ollama explicit Zen Garden intent could not be satisfied. Reference and enable Koan.ZenGarden with " +
             "a ready Ollama offering, choose automatic discovery, or configure a native Ollama HTTP endpoint.");
     }
+
+    private static bool IsZenGardenIntent(string? raw) =>
+        !string.IsNullOrWhiteSpace(raw) &&
+        Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var uri) &&
+        string.Equals(uri.Scheme, "zen-garden", StringComparison.OrdinalIgnoreCase);
 
     private static async Task<string?> Discover(
         IServiceProvider services,

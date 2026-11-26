@@ -64,7 +64,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(inputs, static (spc, tuple) =>
         {
             var ((rawCandidates, compilation), settings) = tuple;
-            if (!compilation.HasRegistryInfrastructure || rawCandidates.IsDefaultOrEmpty)
+            if (rawCandidates.IsDefaultOrEmpty)
             {
                 return;
             }
@@ -94,7 +94,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     string.Join(", ", model.SemanticModules.Select(static module => module.TypeName))));
             }
 
-            if (!model.HasEntries) return;
+            if (!compilation.HasRegistryInfrastructure || !model.HasEntries) return;
 
             var assemblyName = compilation.AssemblyName ?? "Koan.Generated";
             var hintName = $"KoanRegistry_{RegistryEmitter.Sanitize(assemblyName)}.g.cs";
@@ -121,6 +121,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var koanModuleType = compilation.GetTypeByMetadataName("Koan.Core.KoanModule");
         var contributionInterface = compilation.GetTypeByMetadataName("Koan.Core.Semantics.Contributions.IContributeTo`1");
         var serviceDiscoveryInterface = compilation.GetTypeByMetadataName("Koan.Core.Orchestration.Abstractions.IServiceDiscoveryAdapter");
+        var configuredEntityInterface = compilation.GetTypeByMetadataName("Koan.Core.IConfiguredEntity");
         var discoverableAttribute = compilation.GetTypeByMetadataName("Koan.Core.KoanDiscoverableAttribute");
         var embeddingAttribute = compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingAttribute");
         var providesAttribute = compilation.GetTypeByMetadataName("Koan.Core.ProvidesCapabilityAttribute");
@@ -133,6 +134,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var isConcreteModule = symbol.TypeKind == TypeKind.Class
             && !symbol.IsAbstract
             && !symbol.IsGenericType
+            && !HasOpenGenericContainingType(symbol)
             && accessibleFromGeneratedCode
             && koanModuleType is not null
             && InheritsFrom(symbol, koanModuleType);
@@ -143,6 +145,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
 
         if (symbol.IsAbstract
             || symbol.IsGenericType
+            || HasOpenGenericContainingType(symbol)
             || symbol.TypeKind != TypeKind.Class
             || !accessibleFromGeneratedCode)
         {
@@ -157,6 +160,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     EquatableArray<string>.Empty,
                     IsServiceDiscoveryAdapter: false,
                     IsEmbeddingEntity: false,
+                    IsConfiguredEntity: false,
                     EquatableArray<string>.Empty,
                     location)
                 : null;
@@ -176,6 +180,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             && Implements(symbol, serviceDiscoveryInterface);
         var isEmbeddingEntity = embeddingAttribute is not null
             && FindAttribute(symbol, embeddingAttribute) is not null;
+        var isConfiguredEntity = configuredEntityInterface is not null
+            && Implements(symbol, configuredEntityInterface);
 
         EquatableArray<string> discoveredContracts;
         if (discoverableAttribute is not null)
@@ -202,6 +208,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             && !isInvalidContributionOwner
             && !isServiceDiscoveryAdapter
             && !isEmbeddingEntity
+            && !isConfiguredEntity
             && discoveredContracts.IsEmpty)
         {
             return null;
@@ -217,6 +224,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             activatesWhen,
             isServiceDiscoveryAdapter,
             isEmbeddingEntity,
+            isConfiguredEntity,
             discoveredContracts,
             location);
     }
@@ -337,6 +345,19 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         return true;
     }
 
+    private static bool HasOpenGenericContainingType(INamedTypeSymbol type)
+    {
+        for (var current = type.ContainingType; current is not null; current = current.ContainingType)
+        {
+            if (current.IsGenericType)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static EquatableArray<string> GetContributionTargets(
         INamedTypeSymbol type,
         INamedTypeSymbol? contributionInterface)
@@ -360,8 +381,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             : new EquatableArray<string>(targets);
     }
 
-    private static AttributeData? FindAttribute(INamedTypeSymbol symbol, INamedTypeSymbol attributeSymbol)
+    private static AttributeData? FindAttribute(ISymbol symbol, INamedTypeSymbol? attributeSymbol)
     {
+        if (attributeSymbol is null) return null;
+
         foreach (var attributeData in symbol.GetAttributes())
         {
             if (attributeData.AttributeClass is null) continue;
@@ -418,6 +441,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         EquatableArray<string> ActivatesWhen,
         bool IsServiceDiscoveryAdapter,
         bool IsEmbeddingEntity,
+        bool IsConfiguredEntity,
         EquatableArray<string> DiscoveredContracts,
         DiagnosticLocationInfo Location);
 
@@ -482,6 +506,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         ImmutableArray<SemanticModuleInfo> SemanticModules,
         ImmutableArray<string> ServiceDiscoveryAdapters,
         ImmutableArray<string> EmbeddingEntities,
+        ImmutableArray<string> ConfiguredEntities,
         ImmutableArray<DiscoverableInfo> DiscoveredImplementors,
         ImmutableArray<InvalidContributionOwnerInfo> InvalidContributionOwners,
         bool HasEmbeddingRegistry)
@@ -490,6 +515,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             SemanticModules.Length > 0 ||
             ServiceDiscoveryAdapters.Length > 0 ||
             EmbeddingEntities.Length > 0 ||
+            ConfiguredEntities.Length > 0 ||
             DiscoveredImplementors.Length > 0;
 
         internal static RegistryModel Create(
@@ -501,6 +527,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             var semanticModules = ImmutableArray.CreateBuilder<SemanticModuleInfo>();
             var serviceDiscoveryAdapters = ImmutableArray.CreateBuilder<string>();
             var embeddingEntities = ImmutableArray.CreateBuilder<string>();
+            var configuredEntities = ImmutableArray.CreateBuilder<string>();
             var discoveredImplementors = ImmutableArray.CreateBuilder<DiscoverableInfo>();
             var invalidContributionOwners = ImmutableArray.CreateBuilder<InvalidContributionOwnerInfo>();
 
@@ -542,6 +569,11 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     embeddingEntities.Add(candidate.DisplayName);
                 }
 
+                if (candidate.IsConfiguredEntity)
+                {
+                    configuredEntities.Add(candidate.DisplayName);
+                }
+
                 foreach (var contract in candidate.DiscoveredContracts)
                 {
                     discoveredImplementors.Add(new DiscoverableInfo(contract, candidate.DisplayName));
@@ -554,6 +586,9 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     .OrderBy(static s => s, StringComparer.Ordinal)
                     .ToImmutableArray(),
                 embeddingEntities
+                    .OrderBy(static s => s, StringComparer.Ordinal)
+                    .ToImmutableArray(),
+                configuredEntities
                     .OrderBy(static s => s, StringComparer.Ordinal)
                     .ToImmutableArray(),
                 discoveredImplementors
@@ -655,7 +690,26 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 sb.AppendLine("        });");
             }
 
+            if (model.ConfiguredEntities.Length > 0)
+            {
+                foreach (var typeName in model.ConfiguredEntities)
+                {
+                    sb.Append("        global::Koan.Core.Hosting.Registry.KoanRegistry.RegisterEntityConfiguration(typeof(")
+                        .Append(typeName)
+                        .Append("), static () => InvokeConfigure<")
+                        .Append(typeName)
+                        .AppendLine(">());");
+                }
+            }
+
             sb.AppendLine("    }");
+
+            if (model.ConfiguredEntities.Length > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("    private static void InvokeConfigure<T>() where T : global::Koan.Core.IConfiguredEntity => T.Configure();");
+            }
+
             sb.AppendLine("}");
 
             return sb.ToString();

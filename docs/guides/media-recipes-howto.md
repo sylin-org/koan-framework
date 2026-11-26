@@ -31,7 +31,7 @@ For a Koan web app with Data and Storage providers already selected:
 dotnet add package Sylin.Koan.Media.Web
 ```
 
-`Media.Web` brings `Media.Core` and `Media.Abstractions` transitively.
+`Media.Web` brings `Media.Core` transitively.
 
 ## 2. Try one direct transform
 

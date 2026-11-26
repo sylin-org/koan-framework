@@ -1,7 +1,7 @@
 # Sylin.Koan.AI.Prompt
 
 Optional Entity-backed storage for named, versioned Koan AI prompts. The in-memory `Prompt` value belongs to
-`Sylin.Koan.AI.Contracts` and is available through the normal AI runtime; reference this package only when prompts
+`Sylin.Koan.AI`; reference this package only when prompts
 must be edited or selected from persisted application data.
 
 ## Install

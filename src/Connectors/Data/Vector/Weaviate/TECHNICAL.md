@@ -11,7 +11,7 @@ The adapter has four runtime responsibilities:
 
 An explicit HTTP endpoint is authoritative. `auto` uses the service-discovery coordinator and may fall back to the
 local default when no healthy candidate wins. A `zen-garden://...` connection intent is different: the options owner
-parses it through `Koan.ZenGarden.Contracts`, requests required resolution from the coordinator, and fails before
+parses it directly, requests required resolution from the coordinator, and fails before
 connector I/O when no matching ready offering exists. Required intent never enters the autonomous fallback branch.
 
 ## Physical shape

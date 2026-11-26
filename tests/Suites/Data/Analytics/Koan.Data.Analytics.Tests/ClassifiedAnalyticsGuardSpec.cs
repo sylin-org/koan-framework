@@ -18,8 +18,10 @@ public sealed class ClassifiedAnalyticsGuardSpec
         [Secret]
         public string Secret { get; set; } = "";
 
+#pragma warning disable KOAN002
         [Secret]
         public decimal SecretAmount { get; set; }
+#pragma warning restore KOAN002
 
         [IgnoreStorage]
         public string ComputedTag { get; set; } = "";

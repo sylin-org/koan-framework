@@ -17,6 +17,7 @@ internal static class RegistryManifestLoader
 {
     private static readonly Type ModuleType = typeof(KoanModule);
     private static readonly Type DiscoveryAdapterInterface = typeof(IServiceDiscoveryAdapter);
+    private static readonly Type ConfiguredEntityInterface = typeof(IConfiguredEntity);
 
     private static readonly string[] SkipPrefixes =
     {
@@ -105,6 +106,15 @@ internal static class RegistryManifestLoader
                     discoveryAdapters.Add(new KoanRegistry.ServiceDiscoveryAdapterDescriptor(type));
                 }
 
+                if (!type.ContainsGenericParameters && ConfiguredEntityInterface.IsAssignableFrom(type))
+                {
+                    var configure = ResolveEntityConfigureAction(type);
+                    if (configure is not null)
+                    {
+                        KoanRegistry.RegisterEntityConfiguration(type, configure);
+                    }
+                }
+
                 foreach (var contract in type.GetInterfaces())
                 {
                     if (contract.GetCustomAttribute<KoanDiscoverableAttribute>(inherit: false) is null) continue;
@@ -163,6 +173,39 @@ internal static class RegistryManifestLoader
             typeof(TTarget),
             static (module, target) =>
                 ((IContributeTo<TTarget>)module).Contribute((TTarget)target));
+
+    private static Action? ResolveEntityConfigureAction(Type type)
+    {
+        MethodInfo? method = null;
+        try
+        {
+            var map = type.GetInterfaceMap(ConfiguredEntityInterface);
+            for (var i = 0; i < map.InterfaceMethods.Length; i++)
+            {
+                if (string.Equals(map.InterfaceMethods[i].Name, nameof(IConfiguredEntity.Configure), StringComparison.Ordinal)
+                    && map.InterfaceMethods[i].GetParameters().Length == 0)
+                {
+                    method = map.TargetMethods[i];
+                    break;
+                }
+            }
+        }
+        catch (ArgumentException)
+        {
+            // Fallback to direct public static lookup if interface mapping is unavailable for this type shape.
+        }
+
+        method ??= type.GetMethod(
+            nameof(IConfiguredEntity.Configure),
+            BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy,
+            binder: null,
+            types: Type.EmptyTypes,
+            modifiers: null);
+
+        return method is not null && method.IsStatic && method.ReturnType == typeof(void) && !method.ContainsGenericParameters
+            ? (Action)Delegate.CreateDelegate(typeof(Action), method)
+            : null;
+    }
 
     private static bool ShouldSkipAssembly(Assembly assembly)
     {

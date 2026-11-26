@@ -198,7 +198,7 @@ connectors are local-first, and there is no OpenAI, Anthropic, or Gemini connect
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| Model operations | `Sylin.Koan.AI` | **one AI connector** from the rows below | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Contracts/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/ai/index.md) |
+| Model operations | `Sylin.Koan.AI` | **one AI connector** from the rows below | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/ai/index.md) |
 | Ollama | `Sylin.Koan.AI.Connector.Ollama` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Ollama/README.md) |
 | LM Studio | `Sylin.Koan.AI.Connector.LMStudio` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/LMStudio/README.md) |
 | ONNX (in-process) | `Sylin.Koan.AI.Connector.Onnx` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Onnx/README.md) |

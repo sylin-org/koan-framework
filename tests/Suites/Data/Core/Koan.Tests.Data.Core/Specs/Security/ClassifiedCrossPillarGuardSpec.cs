@@ -31,6 +31,7 @@ public sealed class ClassifiedCrossPillarGuardSpec
         public string Transient { get; set; } = "";
     }
 
+#pragma warning disable KOAN001
     private sealed class IndexedClassifiedEntity
     {
         public string Id { get; set; } = "";
@@ -93,6 +94,7 @@ public sealed class ClassifiedCrossPillarGuardSpec
         [NotMapped]
         public string Notes { get; set; } = "";
     }
+#pragma warning restore KOAN001
 
     [Embedding(Policy = EmbeddingPolicy.AllPublic)]
     private sealed class EmbeddedAllPublicEntity : Entity

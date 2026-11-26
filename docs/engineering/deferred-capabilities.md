@@ -132,3 +132,20 @@ Provide `koan up` / `koan doctor` Docker Compose topology provisioning and `.NET
 
 ### Greenfield Re-Entry Design
 - Integrate `.NET Aspire` via a thin, standard `Aspire.Hosting` integration package that feeds connection strings into `IConfiguration` (`ConnectionStrings:{source}`), where Koan's `ServiceDiscoveryCoordinator` already resolves them without custom parsers.
+
+---
+
+## 9. ZenGarden (Autonomous Local Stone/Offering Sidecar Discovery) (`Koan.ZenGarden` & `Koan.ZenGarden.Contracts`)
+
+### Original Intent
+Give local-first Koan applications zero-config sidecar discovery of infrastructure offerings (`mongodb`, `ollama`, `weaviate`, S3 seed-banks) via `zen-garden://` connection-intent URIs, UDP/SSE Moss/Koi topology discovery, disk-persisted stone rosters, and runtime capability wishes (`ZenGarden.Offering`, `ZenGarden.Storage`, `ZenGarden.Capability`).
+
+### Why v1 Was Retired
+- `ZenGardenClient` grew into a `3,493`-LOC god-class combining UDP broadcast probing, HTTP/SSE topology streaming, disk roster caching, container-host fallback heuristics, and capability-wish state machines.
+- Constructor and initialization paths performed blocking network/UDP/SSE I/O and static `AppHost.Current` service-locator lookups instead of participating cleanly as a DI-managed `IHostedService` and `IServiceDiscoveryAdapter`.
+- Tightly coupled into connectors (`S3StorageProvider` injected `IZenGardenClient?` and performed two-hop synchronous HTTP discovery inside `GetClient()`), leaking `Koan.ZenGarden.Contracts` into connector dependency graphs even when ZenGarden was absent.
+
+### Greenfield Re-Entry Design
+- Re-introduce as an optional, self-contained `IServiceDiscoveryAdapter` package (`Sylin.Koan.Discovery.ZenGarden`) that integrates exclusively through `Koan.Core`'s `IServiceDiscoveryCoordinator` with zero contract assembly references in connectors.
+- Decompose UDP/Koi probing, SSE topology streaming, and roster caching into small, single-responsibility DI-owned services with zero constructor I/O and bounded cancellation timeouts.
+- Preserve explicit-intent fail-closed semantics (`zen-garden://` scheme rejection when no discovery adapter can satisfy the intent).

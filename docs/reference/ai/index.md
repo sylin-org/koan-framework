@@ -103,7 +103,7 @@ var summary = await Client.Chat(prompt, new { orderId = order.Id });
 ```
 
 `Prompt.Parse`, `Prompt.Create`, `Resolve`, `UnresolvedVariables`, and `With` are in-memory semantics carried by
-`Sylin.Koan.AI.Contracts` and brought transitively by the runtime.
+`Sylin.Koan.AI`.
 
 When prompts must be ordinary editable application data, add `Sylin.Koan.AI.Prompt` plus a Data provider:
 

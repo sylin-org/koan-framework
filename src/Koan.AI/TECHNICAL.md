@@ -61,10 +61,7 @@ disposed host, and missing pipeline with `KoanHostContextException`.
 
 ## Extension contract
 
-Provider authors implement narrow interfaces from `Sylin.Koan.AI.Contracts`, register the adapter as a singleton in
+Provider authors implement narrow interfaces under `Koan.AI.Contracts.*` in `Sylin.Koan.AI`, register the adapter as a singleton in
 a normal `KoanModule`, and contribute one runtime activator through `AiProviderContributionTarget`. The activator
 describes what is usable in this host; it does not mutate a global registry. Endpoint-backed providers should use the
 AI-owned source builder and Core discovery rather than duplicating topology, precedence, probing, or naming policy.
-
-Contracts that other modules may consume remain in the isolated contracts package. Referencing those contracts alone
-activates no AI runtime.

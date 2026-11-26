@@ -4,8 +4,8 @@
 
 `StorageModule` is the only supported registration path. It binds `Koan:Storage`, compiles one provider catalog and
 one immutable routing plan, registers the physical-identity decorator, forces plan construction during module start,
-and projects the same decisions into composition facts. Contract vocabulary lives in inert
-`Sylin.Koan.Storage.Abstractions`.
+and projects the same decisions into composition facts. Contract vocabulary lives under `Koan.Storage.Abstractions.*` in
+`Sylin.Koan.Storage`.
 
 ## Provider catalog and routing plan
 
