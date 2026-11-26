@@ -1,5 +1,5 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
+using Koan.Core.Security;
 using Koan.Identity;
 using Koan.Identity.Impersonation;
 
@@ -24,8 +24,7 @@ internal sealed class HttpContextActorAccessor : IIdentityActorAccessor
             var user = _http.HttpContext?.User;
             if (user is null) return null;
             return ImpersonationClaims.ActorOf(user)
-                ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                ?? user.FindFirst("sub")?.Value;
+                ?? AuthSubject.Id(user);
         }
     }
 }

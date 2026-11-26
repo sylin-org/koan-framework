@@ -1,12 +1,13 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Koan.Core.Security;
 
 namespace Koan.Security.Trust;
 
 /// <summary>
 /// SEC-0001 — a channel-agnostic read of the current principal (whether it arrived by cookie or by the
 /// inbound bearer scheme), projecting the coarse identity the fabric standardizes on. Produced by
-/// <see cref="Identity.Current"/>.
+/// <see cref="WorkloadIdentity.Current"/>.
 /// </summary>
 public readonly struct KoanIdentity
 {
@@ -20,9 +21,7 @@ public readonly struct KoanIdentity
     public bool IsAuthenticated => _principal?.Identity?.IsAuthenticated == true;
 
     /// <summary>Subject id — <c>sub</c> for a bearer token, <c>NameIdentifier</c> for a cookie principal.</summary>
-    public string? Id =>
-        _principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
-        ?? _principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+    public string? Id => AuthSubject.Id(Principal);
 
     public string? Name =>
         _principal?.Identity?.Name

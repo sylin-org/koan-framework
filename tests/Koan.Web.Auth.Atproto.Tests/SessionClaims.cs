@@ -181,7 +181,7 @@ public sealed class SessionClaims
     [Fact]
     public async Task Ended_and_expired_sessions_are_pruned_on_a_store_without_conditional_delete()
     {
-        await using var world = await SessionWorld.Start(accounts: 2, adapter: "duckdb");
+        await using var world = await SessionWorld.Start(accounts: 2, adapter: "duckdb", withoutConditionalDelete: true);
         var (ended, expired) = (world.Dids[0], world.Dids[1]);
         var node = world.Node();
         Assert.False(Data<AtprotoSession, string>.Capabilities.Has(DataCaps.Write.ConditionalDelete));

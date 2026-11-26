@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Koan.Core.Security;
 using Koan.Web.Auth.Domain;
 
 namespace Koan.Web.Auth.Infrastructure;
@@ -18,7 +19,7 @@ public sealed class DefaultCurrentUserProjector : ICurrentUserProjector
 {
     public Task<CurrentUserDto> Project(ClaimsPrincipal principal, IReadOnlyList<ExternalIdentity> links, CancellationToken ct)
     {
-        var userId = principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? principal.FindFirstValue("sub");
+        var userId = AuthSubject.Id(principal);
         var displayName = principal.FindFirstValue(ClaimTypes.Name)
             ?? principal.FindFirstValue("name")
             ?? principal.Identity?.Name;

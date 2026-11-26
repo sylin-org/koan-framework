@@ -11,6 +11,7 @@ using Koan.Identity.Tenancy.Deprovisioning;
 using Koan.Identity.Tenancy.Resolvers;
 using Koan.Tenancy;
 using Koan.Web.Context;
+using Koan.Web.Extensions;
 
 namespace Koan.Identity.Tenancy.Initialization;
 
@@ -21,10 +22,13 @@ namespace Koan.Identity.Tenancy.Initialization;
 /// scopes the request to an active membership-authorized tenant, and lifecycle closure with integrity-checked
 /// receipts. Project dependencies express availability; registrations are order-independent.
 /// </summary>
+[ProvidesCapability("koan.identity.tenancy")]
+[ActivatesWhen("koan.identity", "koan.tenancy")]
 public sealed class IdentityTenancyModule : KoanModule
 {
     public override void Register(IServiceCollection services)
     {
+        services.AddKoanControllersFrom<Koan.Tenancy.Web.Controllers.TenancyInvitationAcceptanceController>();
         services.AddKoanOptions<TenancyResolutionOptions>(TenancyResolutionOptions.SectionPath)
             .Validate(
                 static value => !string.IsNullOrWhiteSpace(value.ClaimType),

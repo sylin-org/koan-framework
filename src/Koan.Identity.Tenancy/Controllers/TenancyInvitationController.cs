@@ -1,7 +1,7 @@
+using Koan.Core.Security;
+using Koan.Identity.Tenancy.Invitations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Koan.Identity.Tenancy.Invitations;
-using Koan.Tenancy.Web.Authorization;
 
 namespace Koan.Tenancy.Web.Controllers;
 
@@ -25,8 +25,7 @@ public sealed class TenancyInvitationAcceptanceController(
     [Authorize]
     public async Task<IActionResult> Accept([FromBody] AcceptInvitationRequest request, CancellationToken ct)
     {
-        var identityId = User?.FindFirst("sub")?.Value
-                         ?? User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var identityId = AuthSubject.Id(User);
         if (string.IsNullOrWhiteSpace(identityId)) return Unauthorized();
 
         var result = await acceptance.AcceptAsync(request.Token, identityId, ct).ConfigureAwait(false);
@@ -40,7 +39,7 @@ public sealed class TenancyInvitationAcceptanceController(
 }
 
 [Route("api/tenancy/invitations")]
-[Authorize(Policy = TenancyWebPolicies.Operator)]
+[Authorize(Policy = "koan:tenancy-operator")]
 public sealed class TenancyInvitationAdminController(
     InviteIssuanceService issuance) : ControllerBase
 {
@@ -62,8 +61,7 @@ public sealed class TenancyInvitationAdminController(
     }
 
     private string Actor()
-        => User?.FindFirst("sub")?.Value
-           ?? User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+        => AuthSubject.Id(User)
            ?? User?.Identity?.Name
            ?? "operator (unattributed)";
 }

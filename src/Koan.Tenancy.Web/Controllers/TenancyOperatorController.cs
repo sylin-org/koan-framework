@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Koan.Core.Security;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Core.Sorting;
@@ -35,13 +36,19 @@ public sealed class TenancyOperatorController : ControllerBase
     }
 
     [HttpGet("tenants")]
-    public async Task<ActionResult<TenantRoster>> Roster(CancellationToken ct)
+    public async Task<ActionResult<TenantRoster>> Roster(
+        [FromQuery] int page = 1,
+        [FromQuery] int size = 100,
+        CancellationToken ct = default)
     {
-        var tenants = await TenantRecord.All(ct).ConfigureAwait(false);
-        var memberships = await Membership.All(ct).ConfigureAwait(false);
-        var seatCounts = memberships
-            .GroupBy(membership => membership.TenantId)
-            .ToDictionary(group => group.Key, group => group.Count());
+        var pageSize = Math.Clamp(size, 1, 200);
+        var tenants = await TenantRecord.Page(Math.Max(1, page), pageSize, sort => sort.OrderBy(t => t.Name), ct).ConfigureAwait(false);
+        var tenantIds = tenants.Select(t => t.Id).Distinct(StringComparer.Ordinal).ToArray();
+        var seatCounts = tenantIds.Length == 0
+            ? new Dictionary<string, int>(StringComparer.Ordinal)
+            : (await Membership.Query(m => tenantIds.Contains(m.TenantId), ct).ConfigureAwait(false))
+                .GroupBy(membership => membership.TenantId)
+                .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
 
         var rows = tenants
             .OrderBy(tenant => tenant.Name, StringComparer.OrdinalIgnoreCase)
@@ -146,8 +153,7 @@ public sealed class TenancyOperatorController : ControllerBase
     }
 
     private string Actor()
-        => User?.FindFirst("sub")?.Value
-           ?? User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+        => AuthSubject.Id(User)
            ?? User?.Identity?.Name
            ?? User?.FindFirst(ClaimTypes.Email)?.Value
            ?? User?.FindFirst("client_id")?.Value

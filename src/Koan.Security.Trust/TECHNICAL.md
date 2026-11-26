@@ -4,7 +4,7 @@
 
 `TrustModule` is the single composition owner. Package discovery under `AddKoan()` binds issuer and development
 identity options, selects an `IIssuerKeyStore`, registers one `IIssuer`, adds `Koan.bearer`, and supplies
-`IHttpContextAccessor` for `Identity.Current`. `AddAuthentication()` is additive and does not replace Web Auth's cookie
+`IHttpContextAccessor` for `WorkloadIdentity.Current`. `AddAuthentication()` is additive and does not replace Web Auth's cookie
 defaults.
 
 Package reference is activation intent. The bearer-registration extension is internal; functional consumers do not
@@ -54,7 +54,7 @@ trailing slash (ordinal, RFC 7519) or the token has no `sub`, and otherwise the 
 
 ## Ambient and development identity
 
-`Identity.Current` reads the current `HttpContext.User` through the ambient application host and returns a
+`WorkloadIdentity.Current` reads the current `HttpContext.User` through the ambient application host and returns a
 `KoanIdentity` projection of subject, name, roles, authentication state, and underlying principal. It is
 unauthenticated outside an active request.
 

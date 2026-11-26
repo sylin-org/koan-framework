@@ -68,7 +68,7 @@ The rest of this guide is the **seam beneath** the entity model — use it for c
 ```
 [RequireCapability] / [Authorize] / IAuthorize.AuthorizeAsync(...)   ← requirement sources (the WHAT)
                               │
-                          IAuthorize  ← the one decision seam (subject defaults to Identity.Current)
+                          IAuthorize  ← the one decision seam (subject defaults to WorkloadIdentity.Current)
                               │  runs providers in Order; first non-null wins; else AuthorizeOptions.DefaultDecision
         ┌─────────────────────┼───────────────────────────────┐
   RbacAuthorizationProvider   PolicyAuthorizationProvider       (your) PDP / ReBAC provider
@@ -133,7 +133,7 @@ public sealed class ReportController(IAuthorize authorize) : ControllerBase
     {
         var decision = await authorize.AuthorizeAsync(new AuthorizeRequest
         {
-            Subject = User,                    // or omit to use Identity.Current
+            Subject = User,                    // or omit to use WorkloadIdentity.Current
             Action = "report.export",
             RequiredRoles = new[] { "analyst" },
         });

@@ -9,6 +9,7 @@ using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Hosting.Registry;
 using Koan.Core.Json;
 using Koan.Core.Scope;
+using Koan.Core.Security;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;

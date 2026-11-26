@@ -1,9 +1,13 @@
 using System.Security.Claims;
+using Koan.Core.Security;
 using Koan.Data.Core;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Koan.Identity.Impersonation;
+using Koan.Identity.Management;
+using Koan.Identity.Roles;
 
 namespace Koan.Identity.Web;
 
@@ -13,19 +17,30 @@ namespace Koan.Identity.Web;
 /// God-mode) lives in <see cref="ImpersonationGuard"/> + the actor-claim model, not here.
 /// </summary>
 [ApiController]
-[Authorize(Roles = IdentityRoles.Operator)]
+[Authorize]
 [Route("api/identity/admin/impersonation")]
 public sealed class ImpersonationController : ControllerBase
 {
     private readonly ImpersonationService _impersonation;
+    private readonly RoleCollection? _roles;
+    private readonly SessionService? _sessions;
 
-    public ImpersonationController(ImpersonationService impersonation) => _impersonation = impersonation;
+    public ImpersonationController(
+        ImpersonationService impersonation,
+        RoleCollection? roles = null,
+        SessionService? sessions = null)
+    {
+        _impersonation = impersonation;
+        _roles = roles;
+        _sessions = sessions;
+    }
 
-    private string? Actor => User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value;
+    private string? Actor => AuthSubject.Id(User);
 
     public sealed record RequestBody(string Target, string Reason, string? Ticket);
 
     [HttpPost("request")]
+    [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<ActionResult<ImpersonationGrant>> RequestImpersonation([FromBody] RequestBody body, CancellationToken ct)
     {
         if (Actor is null) return Unauthorized();
@@ -37,6 +52,7 @@ public sealed class ImpersonationController : ControllerBase
     public sealed record ApproveBody(int TtlMinutes);
 
     [HttpPost("{grantId}/approve")]
+    [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<ActionResult<ImpersonationGrant>> Approve([FromRoute] string grantId, [FromBody] ApproveBody body, CancellationToken ct)
     {
         if (Actor is null) return Unauthorized();
@@ -50,17 +66,22 @@ public sealed class ImpersonationController : ControllerBase
     }
 
     [HttpDelete("{grantId}")]
+    [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<IActionResult> Revoke([FromRoute] string grantId, CancellationToken ct)
         => await _impersonation.RevokeAsync(grantId, ct) ? NoContent() : NotFound();
 
     [HttpGet("for/{target}")]
+    [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<ActionResult<IReadOnlyList<ImpersonationGrant>>> ForTarget([FromRoute] string target, CancellationToken ct)
         => Ok(await _impersonation.ForTargetAsync(target, ct));
 
     /// <summary>Start an impersonation session — issues a cookie with sub=target + the actor claim (fail-closed on no active grant).</summary>
     [HttpPost("{grantId}/start")]
+    [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<IActionResult> Start([FromRoute] string grantId, CancellationToken ct)
     {
+        if (ImpersonationGuard.IsBlocked(User, "impersonate.start"))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Nested impersonation is forbidden." });
         if (Actor is null) return Unauthorized();
         var grant = await ImpersonationGrant.Get(grantId, ct);
         if (grant is null || grant.Actor != Actor) return NotFound();
@@ -74,14 +95,45 @@ public sealed class ImpersonationController : ControllerBase
 
     /// <summary>Stop impersonating — restores the operator's own session.</summary>
     [HttpPost("stop")]
-    public async Task<IActionResult> Stop()
+    [Authorize]
+    public async Task<IActionResult> Stop(CancellationToken ct = default)
     {
         var actor = ImpersonationClaims.ActorOf(User);
-        if (actor is null) return Ok(new { impersonating = (string?)null });
+        if (string.IsNullOrWhiteSpace(actor))
+            return Forbid();
+
+        var actorIdentity = await Identity.Get(actor, ct).ConfigureAwait(false);
+        if (actorIdentity is null || !actorIdentity.IsActive)
+        {
+            await RevokeCurrentSessionAsync(ct).ConfigureAwait(false);
+            await HttpContext.SignOutAsync().ConfigureAwait(false);
+            return Forbid();
+        }
+
+        if (_roles is not null)
+        {
+            var bag = await _roles.Bag(actor, authenticated: true, ct).ConfigureAwait(false);
+            if (!bag.InRole(IdentityRoles.Operator))
+            {
+                await RevokeCurrentSessionAsync(ct).ConfigureAwait(false);
+                await HttpContext.SignOutAsync().ConfigureAwait(false);
+                return Forbid();
+            }
+        }
+
+        await RevokeCurrentSessionAsync(ct).ConfigureAwait(false);
 
         var identity = new ClaimsIdentity("cookie");
         identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, actor));
-        await HttpContext.SignInAsync(new ClaimsPrincipal(identity));
+        identity.AddClaim(new Claim(AuthSubject.SubClaim, actor));
+        await HttpContext.SignInAsync(new ClaimsPrincipal(identity)).ConfigureAwait(false);
         return Ok(new { stopped = true });
+    }
+
+    private async Task RevokeCurrentSessionAsync(CancellationToken ct)
+    {
+        var sid = User.FindFirst(SessionGuard.SessionClaim)?.Value;
+        if (!string.IsNullOrEmpty(sid) && _sessions is not null)
+            await _sessions.RevokeAsync(sid, ct).ConfigureAwait(false);
     }
 }

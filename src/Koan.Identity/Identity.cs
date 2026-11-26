@@ -10,12 +10,12 @@ namespace Koan.Identity;
 /// resolves to. The entity <c>Id</c> is Koan's own, a GUID v7 made when a login is first seen (SEC-0040), never a
 /// provider's subject; the logins it holds are its <see cref="ExternalIdentityLink"/>s. A person stored before SEC-0040
 /// keeps the subject of their first login as their id, which that login still resolves to. The ambient
-/// <c>Koan.Security.Trust.Identity.Current</c> is the transient
+/// <c>Koan.Security.Trust.WorkloadIdentity.Current</c> is the transient
 /// <i>claims view</i> of this durable person — a different concern (see the CA1724 suppression below).
 /// </summary>
 [SuppressMessage("Design", "CA1724:TypeNamesShouldNotMatchNamespaces",
     Justification = "SEC-0007 D1: the durable person entity is intentionally named Identity; the ambient " +
-                    "Koan.Security.Trust.Identity is the claims view and is FQN-disambiguated. Renaming to Person " +
+                    "Koan.Security.Trust.WorkloadIdentity is the claims view and is FQN-disambiguated. Renaming to Person " +
                     "was considered and rejected — Identity is the domain noun.")]
 public sealed class Identity : Entity, IAmbientExempt
 {

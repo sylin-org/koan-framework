@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Koan.Core.Security;
 using Koan.Data.Core;
 
 namespace Koan.Identity;
@@ -17,7 +18,7 @@ internal static class SessionGuard
 
     public static async Task<bool> ShouldRejectAsync(ClaimsPrincipal principal, CancellationToken ct = default)
     {
-        var subject = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? principal.FindFirst("sub")?.Value;
+        var subject = AuthSubject.Id(principal);
         if (string.IsNullOrEmpty(subject)) return false;
 
         // Deprovisioning: a suspended/deactivated person cannot act. We reject only when we can CONFIRM a non-active

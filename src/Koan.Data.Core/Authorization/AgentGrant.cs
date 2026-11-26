@@ -13,7 +13,7 @@ namespace Koan.Web.Authorization;
 /// <summary>
 /// SEC-0005 — a server-side, queryable, revocable grant of a capability to an agent, BEYOND whatever its token
 /// carries. When the token alone is denied a gated action, the gate materializes the subject's active grants as
-/// scoped effective-claims and re-evaluates (see <see cref="EntityFloorAuthorizationProvider"/>), so a grant
+/// scoped effective-claims and re-evaluates (see <c>EntityFloorAuthorizationProvider</c>), so a grant
 /// satisfies the coarse <c>Needs</c> without bypassing row <c>Constrain</c>. Grants are entities — the Koan move:
 /// <c>Save()</c> to issue, <c>Remove()</c> to revoke (fleet-wide on the next call), <see cref="ExpiresAt"/> to
 /// time-box, <c>Query(...)</c> to observe. A grant Koan's authorization server issues is one approval of one client,

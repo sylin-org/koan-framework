@@ -3,6 +3,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Koan.Core.Security;
 using Koan.Data.Core;
 using Koan.Data.Core.Commands;
 using Koan.Web.Authorization;
@@ -63,5 +64,5 @@ internal static class OpsGate
         }.Save();
 
     private static string Subject(ClaimsPrincipal? p)
-        => p?.FindFirst("sub")?.Value ?? p?.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "";
+        => AuthSubject.Id(p) ?? string.Empty;
 }

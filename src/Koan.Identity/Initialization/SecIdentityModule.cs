@@ -29,6 +29,7 @@ public sealed class SecIdentityModule : KoanModule
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<IdentityOptions>(IdentityOptions.SectionPath);
+        services.AddHttpContextAccessor();
         services.TryAddSingleton<IIdentityReconciler, IdentityReconciler>();
 
         // Layer 1 — management services (offline-capable; the optional Web package exposes them as APIs).

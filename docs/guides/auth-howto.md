@@ -60,17 +60,17 @@ and the maintained OIDC callback establishes a real signed session; `GET /me` no
 
 ---
 
-## 1. Who am I? `Identity.Current`
+## 1. Who am I? `WorkloadIdentity.Current`
 
-`Koan.Security.Trust.Identity.Current` is the ambient identity for the current request—available in a controller, a service, or a background job, with no `HttpContext` plumbing:
+`Koan.Security.Trust.WorkloadIdentity.Current` is the ambient identity for the current request—available in a controller, a service, or a background job, with no `HttpContext` plumbing:
 
 ```csharp
-if (!Identity.Current.IsAuthenticated)
+if (!WorkloadIdentity.Current.IsAuthenticated)
     return; // anonymous
 
-var who   = Identity.Current.Id;        // the subject (e.g. "dev", "alice", a service name)
-var roles = Identity.Current.Roles;     // the roles carried on the credential
-if (Identity.Current.Is("admin")) { /* ... */ }
+var who   = WorkloadIdentity.Current.Id;        // the subject (e.g. "dev", "alice", a service name)
+var roles = WorkloadIdentity.Current.Roles;     // the roles carried on the credential
+if (WorkloadIdentity.Current.Is("admin")) { /* ... */ }
 ```
 
 Whether the caller arrived with a browser cookie, a service bearer token, or a `?_as=` persona, they all land in the same place. You read identity one way.
@@ -212,7 +212,7 @@ That's a seam of its own: `IAuthorize` and its capability-graded provider ladder
 
 → **[Authorization How-To](authorization-howto.md)**
 
-The one-line bridge: **identity** (this guide) establishes *who you are*; **authorization** (that guide) decides *what you may do*. They meet at `Identity.Current`.
+The one-line bridge: **identity** (this guide) establishes *who you are*; **authorization** (that guide) decides *what you may do*. They meet at `WorkloadIdentity.Current`.
 
 ---
 

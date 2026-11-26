@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Core.Security;
 using Koan.Data.Core;
 using Koan.Identity.Impersonation;
+using Koan.Identity.Infrastructure;
 using Koan.Identity.Management;
 using Koan.Identity.Roles;
 using Koan.Web.Auth.Contributors;
@@ -30,8 +32,16 @@ public sealed class IdentityAuthFlowHandler : IKoanAuthFlowHandler
         var subject = ctx.UserId;
         if (string.IsNullOrWhiteSpace(subject)) return; // fail-closed: no id → no person (mirrors AuthSchemeSeeder)
 
-        var reconciler = ctx.Services.GetService<IIdentityReconciler>();
-        if (reconciler is not null)
+        string? reconciledPersonId = null;
+        if (ctx.HttpContext.Items.TryGetValue(IdentityExternalIdentityStore.ReconciledItemKey, out var raw)
+            && raw is IdentityExternalIdentityStore.ReconciledExternalLogin cached
+            && !string.IsNullOrWhiteSpace(cached.PersonId)
+            && (string.IsNullOrWhiteSpace(ctx.Provider)
+                || string.Equals(cached.Provider, ctx.Provider, StringComparison.OrdinalIgnoreCase)))
+        {
+            reconciledPersonId = cached.PersonId;
+        }
+        else if (ctx.Services.GetService<IIdentityReconciler>() is { } reconciler)
         {
             var claims = ctx.Identity;
             var displayName = claims.FindFirst(ClaimTypes.Name)?.Value ?? claims.FindFirst("name")?.Value;
@@ -40,20 +50,24 @@ public sealed class IdentityAuthFlowHandler : IKoanAuthFlowHandler
             var emailVerified = string.Equals(claims.FindFirst(SignInProof.EmailVerifiedClaim)?.Value, "true", StringComparison.OrdinalIgnoreCase);
             var person = await reconciler.ReconcileAsync(
                 new IdentityClaims(subject, displayName, picture, email, emailVerified, ctx.Provider), ct).ConfigureAwait(false);
+            reconciledPersonId = person.Id;
+        }
 
+        if (!string.IsNullOrWhiteSpace(reconciledPersonId))
+        {
             // A provider's subject is not the person (SEC-0040): the cookie's subject becomes the person's own id, so
             // downstream (roles, session, Membership) all resolve to ONE identity. The login's own claims stay.
-            if (!string.Equals(person.Id, subject, StringComparison.Ordinal))
+            if (!string.Equals(reconciledPersonId, subject, StringComparison.Ordinal))
             {
                 if (ctx.Identity.FindFirst(ClaimTypes.NameIdentifier) is { } nameId) ctx.Identity.RemoveClaim(nameId);
-                ctx.Identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, person.Id));
+                ctx.Identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, reconciledPersonId));
                 // A token reads its subject from this claim first, so a provider's own would name no one here.
-                if (ctx.Identity.FindFirst("sub") is { } sub)
+                if (ctx.Identity.FindFirst(AuthSubject.SubClaim) is { } sub)
                 {
                     ctx.Identity.RemoveClaim(sub);
-                    ctx.Identity.AddClaim(new Claim("sub", person.Id));
+                    ctx.Identity.AddClaim(new Claim(AuthSubject.SubClaim, reconciledPersonId));
                 }
-                subject = person.Id;
+                subject = reconciledPersonId;
             }
         }
 
@@ -80,7 +94,7 @@ public sealed class IdentityAuthFlowHandler : IKoanAuthFlowHandler
         if (ImpersonationClaims.IsImpersonating(principal))
         {
             var actor = ImpersonationClaims.ActorOf(principal);
-            var target = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? principal.FindFirst("sub")?.Value;
+            var target = AuthSubject.Id(principal);
             var impersonation = ctx.Services.GetService<ImpersonationService>();
             if (actor is not null && target is not null && impersonation is not null
                 && !await impersonation.IsActiveAsync(actor, target, ct).ConfigureAwait(false))
@@ -100,7 +114,7 @@ public sealed class IdentityAuthFlowHandler : IKoanAuthFlowHandler
     /// </summary>
     private static async Task ProjectRoles(AuthValidatePrincipalContext ctx, ClaimsPrincipal principal, CancellationToken ct)
     {
-        var subject = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? principal.FindFirst("sub")?.Value;
+        var subject = AuthSubject.Id(principal);
         if (string.IsNullOrEmpty(subject) || ctx.Services.GetService<RoleCollection>() is not { } roles) return;
 
         var bag = await roles.Bag(subject, true, ct).ConfigureAwait(false);

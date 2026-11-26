@@ -1,6 +1,6 @@
 {
-  "Sylin.Koan.Web": "1.0.144",
-  "Sylin.Koan.Identity.Tenancy": "1.0.86",
-  "Sylin.Koan.Tenancy": "1.0.57",
-  "$transitive": "18F1765249ACFD1E3A4578BD73B8871E9813C8095ACE4E74EADDA63DD02D8EF3"
+  "Sylin.Koan.Web": "1.0.145",
+  "Sylin.Koan.Web.Auth.Abstractions": "1.0.34",
+  "Sylin.Koan.Tenancy": "1.0.58",
+  "$transitive": "85A66BFCD87EAD128CE9D97168851E3B43EEB1CCA735824249CC335509AE6772"
 }

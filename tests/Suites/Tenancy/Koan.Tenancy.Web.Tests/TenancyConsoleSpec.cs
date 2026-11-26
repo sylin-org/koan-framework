@@ -108,7 +108,7 @@ public sealed class TenancyConsoleSpec
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
 
-        var result = await controller.Roster(default);
+        var result = await controller.Roster(ct: default);
         var roster = (result.Result as OkObjectResult)!.Value.Should().BeOfType<TenantRoster>().Subject;
         roster.Posture.Should().Be("Closed");
         roster.Tenants.Single(row => row.Id == tenant.Id).SeatCount.Should().Be(2);
@@ -246,6 +246,21 @@ public sealed class TenancyConsoleSpec
         var disabled = new TenancyConsoleOptions { Enabled = false };
         (await RunExposure("/tenancy", "any", disabled)).Should().Be((404, false));
         (await RunExposure("/health/live", "any", disabled)).NextCalled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Tenancy_web_alone_boots_without_activating_identity_or_bridge()
+    {
+        await using var host = await ConsoleHostFixture.CreateAsync();
+
+        var loadedNames = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(static assembly => assembly.GetName().Name)
+            .ToArray();
+        loadedNames.Should().NotContain("Koan.Identity");
+        loadedNames.Should().NotContain("Koan.Identity.Tenancy");
+        Directory.GetFiles(AppContext.BaseDirectory, "Koan.Identity*.dll").Should().BeEmpty();
+        host.Services.GetService(typeof(TenancyRuntime)).Should().NotBeNull();
+        host.Services.GetService(typeof(TenantAdministrationService)).Should().NotBeNull();
     }
 
     private sealed class StubEnvironment : IHostEnvironment

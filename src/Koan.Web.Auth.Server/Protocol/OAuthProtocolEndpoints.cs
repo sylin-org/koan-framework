@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Koan.Core.Security;
 using Koan.Data.Core;
 using Koan.Security.Trust.Issuer;
 using Koan.Web.Auth.Extensions;
@@ -421,8 +422,31 @@ internal static class OAuthProtocolEndpoints
         // time-out ends, and a store that cannot answer costs the client nothing.
         if (await Current(ctx, new GrantedIdentity(rt.Subject, rt.SubjectName, rt.SubjectEmail, rt.Roles, rt.GrantedScopes)) is not { } id) return;
 
-        rt.Rotated = true; // rotate — this token is now spent
-        await rt.Save(ctx.RequestAborted);
+        // OAuth 2.1 §4.3.1 — atomic rotation: replace only if still unrotated on a fresh copy so the in-memory store
+        // snapshot is never aliased before the conditional replace evaluates.
+        var rotated = new RefreshToken
+        {
+            Id = rt.Id,
+            FamilyId = rt.FamilyId,
+            ClientId = rt.ClientId,
+            Resource = rt.Resource,
+            Subject = rt.Subject,
+            SubjectName = rt.SubjectName,
+            SubjectEmail = rt.SubjectEmail,
+            Roles = [.. rt.Roles],
+            GrantedScopes = [.. rt.GrantedScopes],
+            GrantId = rt.GrantId,
+            Rotated = true,
+            ExpiresUtc = rt.ExpiresUtc,
+        };
+        if (!await rotated.ReplaceIf(stored => !stored.Rotated, ct: ctx.RequestAborted))
+        {
+            await OAuthGrants.RevokeFamilyAsync(rt.FamilyId, ctx.RequestAborted);
+            await OAuthGrants.RevokeGrantAsync(rt.GrantId, ctx.RequestAborted);
+            await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant",
+                "Refresh token reuse detected; the session has been revoked.");
+            return;
+        }
 
         await IssueTokens(ctx, options, id, rt.ClientId, rt.Resource, rt.FamilyId, rt.GrantId, now);
     }
@@ -617,10 +641,7 @@ internal static class OAuthProtocolEndpoints
     internal static string[] Requested(string? scope)
         => (scope ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    internal static string? Subject(ClaimsPrincipal user)
-        => user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
-           ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value
-           ?? user.FindFirst("sub")?.Value;
+    internal static string? Subject(ClaimsPrincipal user) => AuthSubject.Id(user);
 
     private static Dictionary<string, string?> BuildPairs(params (string Key, string? Value)[] pairs)
     {

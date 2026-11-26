@@ -224,4 +224,26 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
         (await act.Should().ThrowAsync<InvalidOperationException>())
             .WithMessage("*reserved host role*");
     }
+
+    [Fact]
+    public void Identity_tenancy_bridge_declares_activatable_capability_and_owns_invitation_controllers()
+    {
+        var moduleType = typeof(Koan.Identity.Tenancy.Initialization.IdentityTenancyModule);
+        var provides = moduleType.GetCustomAttributes(typeof(Koan.Core.ProvidesCapabilityAttribute), inherit: false)
+            .Cast<Koan.Core.ProvidesCapabilityAttribute>()
+            .Select(static a => a.Capability)
+            .ToArray();
+        var activatesWhen = moduleType.GetCustomAttributes(typeof(Koan.Core.ActivatesWhenAttribute), inherit: false)
+            .Cast<Koan.Core.ActivatesWhenAttribute>()
+            .SelectMany(static a => a.Capabilities)
+            .ToArray();
+
+        provides.Should().Contain("koan.identity.tenancy");
+        activatesWhen.Should().BeEquivalentTo(["koan.identity", "koan.tenancy"]);
+
+        typeof(Koan.Tenancy.Web.Controllers.TenancyInvitationAcceptanceController).Assembly.GetName().Name
+            .Should().Be("Koan.Identity.Tenancy");
+        typeof(Koan.Tenancy.Web.Controllers.TenancyInvitationAdminController).Assembly.GetName().Name
+            .Should().Be("Koan.Identity.Tenancy");
+    }
 }

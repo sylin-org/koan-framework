@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Identity.Impersonation;
 using Koan.Identity.Management;
@@ -20,16 +21,21 @@ public sealed class IdentityAdminController : ControllerBase
     public IdentityAdminController(IdentityLifecycleService lifecycle) => _lifecycle = lifecycle;
 
     [HttpGet("identities")]
-    public async Task<ActionResult<IReadOnlyList<Identity>>> List([FromQuery] string? q, [FromQuery] int size = 50, CancellationToken ct = default)
+    public async Task<ActionResult<IReadOnlyList<Identity>>> List(
+        [FromQuery] string? q,
+        [FromQuery] int size = 50,
+        [FromQuery] int page = 1,
+        CancellationToken ct = default)
     {
+        size = Math.Clamp(size, 1, 200);
+        page = Math.Max(1, page);
         if (string.IsNullOrWhiteSpace(q))
-            return Ok(await Identity.FirstPage(size, ct));
+            return Ok(await Identity.Page(page, size, ct));
 
-        var matches = (await Identity.All(ct))
-            .Where(i => (i.DisplayName ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)
-                        || i.Id.Contains(q, StringComparison.OrdinalIgnoreCase))
-            .Take(size)
-            .ToList();
+        var matches = await Identity.Query(
+            i => (i.DisplayName != null && i.DisplayName.Contains(q)) || i.Id.Contains(q),
+            new QueryDefinition().WithPagination(page, size),
+            ct);
         return Ok(matches);
     }
 

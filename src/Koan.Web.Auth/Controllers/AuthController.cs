@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using Koan.Core.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -56,7 +56,7 @@ public sealed class AuthController(IAuthProviderCatalog providers, IOptions<Auth
         if (!TryProperties(returnUrl, failurePath, out var props, out var refused)) return refused;
 
         var current = await HttpContext.AuthenticateAsync(AuthenticationExtensions.CookieScheme);
-        var person = current.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? current.Principal?.FindFirst("sub")?.Value;
+        var person = AuthSubject.Id(current.Principal);
         if (string.IsNullOrEmpty(person))
             return SignInFirst(props, "Sign in first: binding adds a login to the person signed in.");
         var reConsent = authOptions.Value.ReConsent;

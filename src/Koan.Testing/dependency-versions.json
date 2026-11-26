@@ -1,7 +1,7 @@
 {
-  "Sylin.Koan.Testing.Hosting": "1.0.20",
+  "Sylin.Koan.Testing.Hosting": "1.0.21",
   "Sylin.Koan.Core": "1.0.54",
-  "Sylin.Koan.Data.Core": "1.0.171",
-  "Sylin.Koan.Data.Abstractions": "1.0.77",
-  "$transitive": "459D585258F288443B8FA38369DC40AB05D33FFAAE902A9C1BD309FE7B361BE3"
+  "Sylin.Koan.Data.Core": "1.0.172",
+  "Sylin.Koan.Data.Abstractions": "1.0.78",
+  "$transitive": "A7BF1B1E8861C97D0E42CC0C534491D8681EB9CA526AE7774FC46FF2782C32E5"
 }

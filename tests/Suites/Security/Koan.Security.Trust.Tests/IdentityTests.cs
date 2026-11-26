@@ -9,7 +9,7 @@ using Xunit;
 namespace Koan.Security.Trust.Tests;
 
 /// <summary>
-/// SEC-0001 Phase 2 (2e): the ambient identity projects a principal uniformly, and Identity.Current
+/// SEC-0001 Phase 2 (2e): the ambient identity projects a principal uniformly, and WorkloadIdentity.Current
 /// surfaces the current request's principal through the ambient AppHost provider.
 /// </summary>
 public sealed class IdentityTests
@@ -54,9 +54,9 @@ public sealed class IdentityTests
 
         using (AppHost.PushScope(sp)) // flow-scoped, parallel-safe — no global pollution
         {
-            Identity.Current.IsAuthenticated.Should().BeTrue();
-            Identity.Current.Id.Should().Be("bob");
-            Identity.Current.Is("editor").Should().BeTrue();
+            WorkloadIdentity.Current.IsAuthenticated.Should().BeTrue();
+            WorkloadIdentity.Current.Id.Should().Be("bob");
+            WorkloadIdentity.Current.Is("editor").Should().BeTrue();
         }
     }
 }

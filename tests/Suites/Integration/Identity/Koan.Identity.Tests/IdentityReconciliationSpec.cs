@@ -342,6 +342,62 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
         (await store.Bind(self, Login("targets-own", "discord", "{}"))).Should().Be(BindOutcome.Bound);
     }
 
+    [Fact]
+    public async Task External_login_reconciles_once_across_link_and_signin_on_same_http_context()
+    {
+        var inner = Reconciler;
+        var spy = new CountingReconciler(inner);
+        var http = new DefaultHttpContext();
+        var accessor = new HttpContextAccessor { HttpContext = http };
+        var store = new IdentityExternalIdentityStore(
+            spy,
+            _fx.Services.GetRequiredService<IdentityLinkService>(),
+            accessor);
+
+        var services = new ServiceCollection()
+            .AddSingleton<IIdentityReconciler>(spy)
+            .BuildServiceProvider();
+        http.RequestServices = services;
+
+        var provider = "google";
+        var externalSub = $"memo-{Guid.CreateVersion7():N}";
+        await store.Link(Login(externalSub, provider, "{\"name\":\"Memoized\",\"email\":\"memo@example.com\",\"email_verified\":true}"));
+        spy.Calls.Should().Be(1);
+
+        var ci = new ClaimsIdentity(authenticationType: "test");
+        ci.AddClaim(new Claim(ClaimTypes.NameIdentifier, externalSub));
+        ci.AddClaim(new Claim("sub", externalSub));
+        ci.AddClaim(new Claim(ClaimTypes.Name, "Memoized"));
+        await new IdentityAuthFlowHandler().OnSignIn(
+            new AuthSignInContext { Provider = provider, Identity = ci, Services = services, HttpContext = http },
+            default);
+
+        spy.Calls.Should().Be(1, "OnSignIn reuses the person reconciled by Link on the same HttpContext");
+        var expectedPersonId = await PersonOf(externalSub, provider);
+        ci.FindFirst(ClaimTypes.NameIdentifier)!.Value.Should().Be(expectedPersonId);
+        ci.FindFirst("sub")!.Value.Should().Be(expectedPersonId);
+        ci.FindFirst(SessionGuard.SessionClaim).Should().NotBeNull();
+
+        // Direct programmatic SignIn without prior Link on the HttpContext still reconciles normally.
+        var directHttp = new DefaultHttpContext { RequestServices = services };
+        var directCi = new ClaimsIdentity(authenticationType: "test");
+        directCi.AddClaim(new Claim(ClaimTypes.NameIdentifier, $"direct-{Guid.CreateVersion7():N}"));
+        await new IdentityAuthFlowHandler().OnSignIn(
+            new AuthSignInContext { Provider = null, Identity = directCi, Services = services, HttpContext = directHttp },
+            default);
+        spy.Calls.Should().Be(2);
+    }
+
+    private sealed class CountingReconciler(IIdentityReconciler inner) : IIdentityReconciler
+    {
+        public int Calls { get; private set; }
+        public Task<Identity> ReconcileAsync(IdentityClaims claims, CancellationToken ct = default)
+        {
+            Calls++;
+            return inner.ReconcileAsync(claims, ct);
+        }
+    }
+
     private static ExternalIdentity Login(string subject, string provider, string claimsJson) => new()
     {
         Subject = subject,
