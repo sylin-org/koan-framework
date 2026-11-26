@@ -23,7 +23,7 @@ internal sealed class AesGcmFieldCipher : IFieldCipher
     /// <summary>256-bit key — AES-256.</summary>
     public const int KeySize = 32;
 
-    public FieldCipherEnvelope Encrypt(ReadOnlySpan<byte> plaintext, ClassificationDataKey key)
+    public FieldCipherEnvelope Encrypt(ReadOnlySpan<byte> plaintext, ClassificationDataKey key, ReadOnlySpan<byte> associatedData = default)
     {
         var keyBytes = key.Key.Span;
         if (keyBytes.Length != KeySize)
@@ -35,12 +35,12 @@ internal sealed class AesGcmFieldCipher : IFieldCipher
         var tag = new byte[TagSize];
 
         using var aes = new AesGcm(keyBytes, TagSize);
-        aes.Encrypt(nonce, plaintext, ciphertext, tag);
+        aes.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
 
         return new FieldCipherEnvelope(key.KeyId, nonce, ciphertext, tag);
     }
 
-    public byte[] Decrypt(FieldCipherEnvelope envelope, ClassificationDataKey key)
+    public byte[] Decrypt(FieldCipherEnvelope envelope, ClassificationDataKey key, ReadOnlySpan<byte> associatedData = default)
     {
         ArgumentNullException.ThrowIfNull(envelope);
         var keyBytes = key.Key.Span;
@@ -51,7 +51,7 @@ internal sealed class AesGcmFieldCipher : IFieldCipher
         try
         {
             using var aes = new AesGcm(keyBytes, TagSize);
-            aes.Decrypt(envelope.Nonce, envelope.Ciphertext, envelope.Tag, plaintext);
+            aes.Decrypt(envelope.Nonce, envelope.Ciphertext, envelope.Tag, plaintext, associatedData);
         }
         catch (CryptographicException exception)
         {

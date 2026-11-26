@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
+using System.Reflection;
 using Koan.Core.Naming;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Core.Scope;
@@ -370,11 +372,19 @@ internal sealed class RelationalSchemaOrchestrator(
                      binding.Shape == MappingValueShape.Scalar &&
                      binding.LogicalPath.Segments.Count == 1 &&
                      !taken.Contains(binding.LogicalPath.Leaf)))
+        {
+            var prop = mapping.EntityType.GetProperty(
+                binding.LogicalPath.Leaf,
+                BindingFlags.Instance | BindingFlags.Public);
+            if (prop is not null && prop.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+                continue;
+
             yield return new RelationalColumnDefinition(
                 binding.LogicalPath.Leaf,
                 binding.PhysicalType,
                 IsProjected: true,
                 ProjectedFrom: binding.PhysicalPath);
+        }
     }
 
     /// <summary>

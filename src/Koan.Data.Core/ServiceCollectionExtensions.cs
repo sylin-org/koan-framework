@@ -151,7 +151,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<DataDiagnostics>();
         services.AddSingleton<IDataDiagnostics>(sp => sp.GetRequiredService<DataDiagnostics>());
         // Decorate repositories registered as IDataRepository<,>
-        services.TryDecorate(typeof(IDataRepository<,>), typeof(RepositoryFacade<,>));
+        services.TryDecorate(typeof(IDataRepository<,>), typeof(EntityInterceptorPipeline<,>));
         // Relationship metadata scanning (ParentAttribute, etc.)
         services.TryAddSingleton<Koan.Data.Core.Relationships.IRelationshipMetadata, Koan.Data.Core.Relationships.RelationshipMetadataService>();
         services.TryAddSingleton<Koan.Data.Core.Relationships.IRelationshipQueryExecutor, Koan.Data.Core.Relationships.RelationshipQueryExecutor>();

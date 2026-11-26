@@ -23,7 +23,7 @@ public sealed class EphemeralClassificationKeyProvider : IClassificationKeyProvi
         public readonly object Gate = new();
     }
 
-    private sealed record KeyEntry(byte[] Material);
+    private sealed record KeyEntry(string Scope, byte[] Material);
 
     public EphemeralClassificationKeyProvider(long rotateAfter = DefaultRotateAfter)
     {
@@ -39,14 +39,14 @@ public sealed class EphemeralClassificationKeyProvider : IClassificationKeyProvi
 
         var scoped = _byScope.GetOrAdd(
             scope,
-            static (_, self) => new ScopeKeys { Active = self.NewKey() },
+            static (s, self) => new ScopeKeys { Active = self.NewKey(s) },
             this);
         lock (scoped.Gate)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             if (scoped.Count >= _rotateAfter)
             {
-                scoped.Active = NewKey();
+                scoped.Active = NewKey(scope);
                 scoped.Count = 0;
             }
 
@@ -55,11 +55,12 @@ public sealed class EphemeralClassificationKeyProvider : IClassificationKeyProvi
         }
     }
 
-    public ClassificationDataKey GetForDecrypt(string keyId)
+    public ClassificationDataKey GetForDecrypt(string keyId, string scope)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
-        if (_byKeyId.TryGetValue(keyId, out var entry))
+        ArgumentException.ThrowIfNullOrWhiteSpace(scope);
+        if (_byKeyId.TryGetValue(keyId, out var entry) && string.Equals(entry.Scope, scope, StringComparison.Ordinal))
             return new ClassificationDataKey(keyId, entry.Material);
         throw new ClassificationKeyUnavailableException(keyId);
     }
@@ -73,14 +74,14 @@ public sealed class EphemeralClassificationKeyProvider : IClassificationKeyProvi
         _byScope.Clear();
     }
 
-    private ClassificationDataKey NewKey()
+    private ClassificationDataKey NewKey(string scope)
     {
         var material = RandomNumberGenerator.GetBytes(AesGcmFieldCipher.KeySize);
         var keyId = Guid.NewGuid().ToString("N");
-        if (!_byKeyId.TryAdd(keyId, new KeyEntry(material)))
+        if (!_byKeyId.TryAdd(keyId, new KeyEntry(scope, material)))
         {
             CryptographicOperations.ZeroMemory(material);
-            return NewKey();
+            return NewKey(scope);
         }
 
         return new ClassificationDataKey(keyId, material);

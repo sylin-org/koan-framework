@@ -2,7 +2,7 @@ namespace Koan.Data.Core.Pipeline;
 
 /// <summary>
 /// A generic, tenancy-agnostic <b>fail-closed pre-operation check</b> at the data chokepoint
-/// (DATA-0105 §0). The <c>RepositoryFacade</c> invokes every registered guard before an operation touches the
+/// (DATA-0105 §0). The <c>EntityInterceptorPipeline</c> invokes every registered guard before an operation touches the
 /// store; a guard throws to block. Cross-cutting modules register their own guards — <c>Koan.Tenancy</c>
 /// registers the tenant gate (ARCH-0095 P1) — and the data core never names them. No registered guard ⇒ the
 /// loop is empty ⇒ no-op (structural absence; Reference = Intent).

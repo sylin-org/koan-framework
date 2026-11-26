@@ -70,17 +70,17 @@ internal sealed class StorageFieldTransformPlan : IFieldTransformInspector
 
         public IReadOnlyList<string> ContributorIds { get; }
 
-        public object CloneForWrite(object entity)
+        public object CloneForWrite(object entity, in FieldTransformContext context = default)
         {
             var clone = EntityCloner.ShallowClone(entity);
-            foreach (var transform in _transforms) transform.ApplyOnWrite(clone);
+            foreach (var transform in _transforms) transform.ApplyOnWrite(clone, in context);
             return clone;
         }
 
-        public void ApplyOnRead(object entity)
+        public void ApplyOnRead(object entity, in FieldTransformContext context = default)
         {
             for (var index = _transforms.Length - 1; index >= 0; index--)
-                _transforms[index].ApplyOnRead(entity);
+                _transforms[index].ApplyOnRead(entity, in context);
         }
     }
 }

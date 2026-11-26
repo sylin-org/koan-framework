@@ -20,7 +20,17 @@ internal sealed class CouchDbClientManager : IDisposable
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, CouchDbClient> _clients = new(StringComparer.Ordinal);
+    private readonly Func<CouchDbRoute, CouchDbClient>? _clientFactory;
     private const int MaximumClients = 8;
+
+    public CouchDbClientManager()
+    {
+    }
+
+    internal CouchDbClientManager(Func<CouchDbRoute, CouchDbClient> clientFactory)
+    {
+        _clientFactory = clientFactory ?? throw new ArgumentNullException(nameof(clientFactory));
+    }
 
     public CouchDbClient Get(CouchDbRoute route)
     {
@@ -30,7 +40,9 @@ internal sealed class CouchDbClientManager : IDisposable
             if (_clients.Count >= MaximumClients)
                 throw new InvalidOperationException(
                     $"CouchDB reached the host bound of {MaximumClients} server endpoints. Reduce routed sources.");
-            return _clients[route.Endpoint] = new CouchDbClient(route.Endpoint, route.UserId, route.Password);
+            return _clients[route.Endpoint] = _clientFactory is not null
+                ? _clientFactory(route)
+                : new CouchDbClient(route.Endpoint, route.UserId, route.Password);
         }
     }
 

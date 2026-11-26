@@ -5,7 +5,7 @@ namespace Koan.Data.Core.Pipeline;
 
 /// <summary>
 /// A generic, axis-agnostic <b>read-scoping seam</b> (DATA-0106) — the predicate-shaped sibling of
-/// <see cref="IStorageGuard"/> and the <c>ManagedFieldDescriptor</c> write-stamp. The <c>RepositoryFacade</c> folds
+/// <see cref="IStorageGuard"/> and the <c>ManagedFieldDescriptor</c> write-stamp. The <c>EntityInterceptorPipeline</c> folds
 /// every registered contributor's predicate into every read (Query/Count and the key-op IDOR lowering) of an entity.
 /// A cross-cutting module returns a <see cref="Filter"/> that scopes what the current ambient may see — tenancy's
 /// scalar equality (the built-in default, <c>ManagedEqualityReadContributor</c>), or a future moderation capability's

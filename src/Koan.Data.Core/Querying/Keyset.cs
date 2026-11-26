@@ -44,6 +44,8 @@ public sealed class Keyset<TEntity> where TEntity : class
         var order = new List<SortSpec>();
         foreach (var spec in named)
         {
+            foreach (var member in spec.Path.Members)
+                MemberPathResolver.EnsureSortable(typeof(TEntity), member);
             if (IsIdentity(spec.Path, identity))
             {
                 order.Add(spec);

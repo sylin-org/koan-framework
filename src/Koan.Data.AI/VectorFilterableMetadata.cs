@@ -1,5 +1,7 @@
 using System.Collections;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.AI.Attributes;
 
 namespace Koan.Data.AI;
@@ -34,6 +36,10 @@ public static class VectorFilterableMetadata
             if (!prop.CanRead || prop.GetIndexParameters().Length > 0) continue;
             if (Excluded.Contains(prop.Name)) continue;
             if (prop.GetCustomAttribute<EmbeddingIgnoreAttribute>() is not null) continue;
+            if (prop.IsDefined(typeof(ClassifiedAttribute), inherit: true) ||
+                prop.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
+                prop.IsDefined(typeof(NotMappedAttribute), inherit: true))
+                continue;
 
             object? value;
             try { value = prop.GetValue(entity); }

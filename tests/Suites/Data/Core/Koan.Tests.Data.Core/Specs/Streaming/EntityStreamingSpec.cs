@@ -249,6 +249,18 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_keyset_page_on_a_provider_without_bounded_paging_is_refused_before_it_reads()
+    {
+        _repository.Reset(Rows(1, 2, 3), advertiseBoundedPaging: false);
+        var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence));
+
+        var read = () => StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
+
+        (await read.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("provider-bounded paging");
+        _repository.QueryCalls.Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_keyset_order_over_a_member_that_holds_many_values_or_a_nested_object_is_refused()
     {
         var detail = () => Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Detail));

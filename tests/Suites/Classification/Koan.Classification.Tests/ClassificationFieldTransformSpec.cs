@@ -17,17 +17,23 @@ public sealed class ClassificationFieldTransformSpec
         public string Plain { get; set; } = "";
     }
 
+    private sealed class OtherPatient
+    {
+        [Pii] public string Name { get; set; } = "";
+    }
+
     private sealed class BadEntity
     {
         [Pii] public int Ssn { get; set; }
     }
 
-    private static ClassificationFieldTransform Transform(IClassificationKeyProvider? keys = null)
+    private static ClassificationFieldTransform Transform(IClassificationKeyProvider? keys = null, Type? entityType = null)
         => new(
+            entityType ?? typeof(Patient),
             new AesGcmFieldCipher(),
             keys ?? new EphemeralClassificationKeyProvider(),
             ScopePlan.Empty.Untyped,
-            new ClassifiedPropertyBag(typeof(Patient)));
+            new ClassifiedPropertyBag(entityType ?? typeof(Patient)));
 
     [Fact]
     public void Encrypts_classified_fields_and_leaves_plain_ones()
@@ -62,14 +68,108 @@ public sealed class ClassificationFieldTransformSpec
     }
 
     [Fact]
-    public void Protected_write_is_idempotent()
+    public void Caller_supplied_kfe1_literal_is_encrypted_and_round_trips_losslessly()
+    {
+        var transform = Transform();
+        const string literal = "kfe1:literal-user-input";
+        var patient = new Patient { Name = literal };
+
+        transform.ApplyOnWrite(patient);
+        patient.Name.Should().NotBe(literal);
+        FieldCipherEnvelope.TryParse(patient.Name, out _).Should().BeTrue();
+
+        transform.ApplyOnRead(patient);
+        patient.Name.Should().Be(literal);
+    }
+
+    [Fact]
+    public void Injected_victim_ciphertext_on_write_never_decrypts_to_victim_plaintext()
+    {
+        var keys = new EphemeralClassificationKeyProvider();
+        var transform = Transform(keys);
+
+        var victim = new Patient { Name = "victim-ssn-999" };
+        transform.ApplyOnWrite(victim);
+        var victimCiphertext = victim.Name;
+
+        var attacker = new Patient { Name = victimCiphertext };
+        transform.ApplyOnWrite(attacker);
+        attacker.Name.Should().NotBe(victimCiphertext);
+
+        transform.ApplyOnRead(attacker);
+        attacker.Name.Should().Be(victimCiphertext);
+        attacker.Name.Should().NotBe("victim-ssn-999");
+    }
+
+    [Fact]
+    public void Cross_field_aad_tamper_fails_decryption()
+    {
+        var transform = Transform();
+        var patient = new Patient { Name = "Ada", Diagnosis = "influenza" };
+        transform.ApplyOnWrite(patient);
+
+        // Copy ciphertext produced for Name into Diagnosis on the raw stored object.
+        patient.Diagnosis = patient.Name;
+
+        var read = () => transform.ApplyOnRead(patient);
+        read.Should().Throw<ClassificationIntegrityException>();
+    }
+
+    [Fact]
+    public void Cross_entity_aad_tamper_fails_decryption()
+    {
+        var keys = new EphemeralClassificationKeyProvider();
+        var transformPatient = Transform(keys, typeof(Patient));
+        var transformOther = Transform(keys, typeof(OtherPatient));
+
+        var patient = new Patient { Name = "victim-secret" };
+        transformPatient.ApplyOnWrite(patient);
+
+        var other = new OtherPatient { Name = patient.Name };
+        var read = () => transformOther.ApplyOnRead(other);
+        read.Should().Throw<ClassificationIntegrityException>();
+    }
+
+    [Fact]
+    public void Context_scope_bindings_isolate_key_and_aad()
+    {
+        var keys = new EphemeralClassificationKeyProvider();
+        var transform = Transform(keys);
+        var tenantAContext = new FieldTransformContext([new ScopeBinding("tenant", "tenant-a", IsolationGrade.Logical)]);
+        var tenantBContext = new FieldTransformContext([new ScopeBinding("tenant", "tenant-b", IsolationGrade.Logical)]);
+
+        var patient = new Patient { Name = "Ada" };
+        transform.ApplyOnWrite(patient, in tenantAContext);
+        var ciphertext = patient.Name;
+
+        var wrongTenantRead = () => transform.ApplyOnRead(new Patient { Name = ciphertext }, in tenantBContext);
+        wrongTenantRead.Should().Throw<ClassificationKeyUnavailableException>();
+
+        var hostRead = () => transform.ApplyOnRead(new Patient { Name = ciphertext });
+        hostRead.Should().Throw<ClassificationKeyUnavailableException>();
+
+        var rightTenantPatient = new Patient { Name = ciphertext };
+        transform.ApplyOnRead(rightTenantPatient, in tenantAContext);
+        rightTenantPatient.Name.Should().Be("Ada");
+    }
+
+    [Fact]
+    public void Raw_transfer_scope_preserves_valid_envelope_and_rejects_malformed_one()
     {
         var transform = Transform();
         var patient = new Patient { Name = "Ada" };
         transform.ApplyOnWrite(patient);
         var stored = patient.Name;
-        transform.ApplyOnWrite(patient);
-        patient.Name.Should().Be(stored);
+
+        using (ClassificationRawTransferScope.Enter())
+        {
+            transform.ApplyOnWrite(patient);
+            patient.Name.Should().Be(stored);
+
+            var malformed = new Patient { Name = "kfe1:AAAA" };
+            var writeMalformed = () => transform.ApplyOnWrite(malformed);
+            writeMalformed.Should().Throw<ClassificationIntegrityException>();
+        }
     }
 
     [Fact]

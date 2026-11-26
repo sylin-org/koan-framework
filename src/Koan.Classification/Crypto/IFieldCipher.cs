@@ -8,12 +8,12 @@ namespace Koan.Classification.Crypto;
 /// </summary>
 internal interface IFieldCipher
 {
-    /// <summary>Encrypt <paramref name="plaintext"/> under <paramref name="key"/>, returning a fresh-nonce envelope.</summary>
-    FieldCipherEnvelope Encrypt(ReadOnlySpan<byte> plaintext, ClassificationDataKey key);
+    /// <summary>Encrypt <paramref name="plaintext"/> under <paramref name="key"/> with optional <paramref name="associatedData"/>, returning a fresh-nonce envelope.</summary>
+    FieldCipherEnvelope Encrypt(ReadOnlySpan<byte> plaintext, ClassificationDataKey key, ReadOnlySpan<byte> associatedData = default);
 
     /// <summary>
-    /// Decrypt and authenticate <paramref name="envelope"/> with <paramref name="key"/>. Throws
-    /// <see cref="ClassificationIntegrityException"/> if the tag does not verify.
+    /// Decrypt and authenticate <paramref name="envelope"/> with <paramref name="key"/> and <paramref name="associatedData"/>.
+    /// Throws <see cref="ClassificationIntegrityException"/> if the tag does not verify.
     /// </summary>
-    byte[] Decrypt(FieldCipherEnvelope envelope, ClassificationDataKey key);
+    byte[] Decrypt(FieldCipherEnvelope envelope, ClassificationDataKey key, ReadOnlySpan<byte> associatedData = default);
 }

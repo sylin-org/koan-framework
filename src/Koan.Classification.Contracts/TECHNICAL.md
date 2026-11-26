@@ -10,8 +10,9 @@ hook, configuration binding, or default implementation.
 
 - `GetActiveKey(scope)` returns the current key for the opaque scope supplied by Koan. Treat scope as an exact opaque
   identity; do not parse it or derive application meaning from it.
-- `GetForDecrypt(keyId)` resolves every retained key id that may still appear in stored envelopes. Throw
-  `ClassificationKeyUnavailableException` when custody cannot be recovered.
+- `GetForDecrypt(keyId, scope)` resolves every retained key id that may still appear in stored envelopes, verifying
+  that `keyId` belongs to `scope`. Throw `ClassificationKeyUnavailableException(keyId)` both when custody cannot be
+  recovered and when `keyId` is owned by a different scope (zero cross-tenant key-existence oracle).
 - Return an opaque stable key id and exactly 32 bytes of key material. Never log either key material or the scope.
 - Own material lifetime, zeroing, durable storage, access control, rotation policy, and historical-key retention.
 - Make concurrent calls safe. The functional runtime may share one provider across Entity types and operations.

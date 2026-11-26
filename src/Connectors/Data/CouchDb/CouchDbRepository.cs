@@ -1,5 +1,8 @@
 using System.Collections.Frozen;
+using System.Globalization;
 using System.Linq.Expressions;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
@@ -315,22 +318,25 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
     private async Task BulkPut(string container, IReadOnlyList<TEntity> models, CancellationToken ct)
     {
         var client = _clients.Get(_route);
-        var keys = models.Select(_entity.IdentityId).ToArray();
+        var keys = models.Select(_entity.IdentityId).Distinct(StringComparer.Ordinal).ToArray();
         var rows = await client.GetDocumentsAsync(container, keys, ct).ConfigureAwait(false);
-        var revs = rows.Where(static row => row.Doc is not null)
-            .ToDictionary(static row => row.Id, static row => row.Rev, StringComparer.Ordinal);
+        var storedById = new Dictionary<string, (JsonObject? Doc, string? Rev)>(StringComparer.Ordinal);
+        foreach (var row in rows)
+            storedById[row.Id] = (row.Doc, row.Rev);
+
         var docs = new List<JsonObject>(models.Count);
         foreach (var model in models)
         {
             var key = _entity.IdentityId(model);
-            if (revs.TryGetValue(key, out var stored))
-            {
-                var (found, document) = await client.GetDocumentAsync(container, key, ct).ConfigureAwait(false);
-                if (found && document is not null) DemandScope(document, key);
-            }
             var body = _entity.Write(model);
             body[Constants.Storage.Identity] = key;
-            if (revs.TryGetValue(key, out var rev)) body[Constants.Storage.Rev] = rev;
+            if (storedById.TryGetValue(key, out var existing))
+            {
+                if (existing.Doc is not null)
+                    DemandScope(existing.Doc, key);
+                if (existing.Rev is not null)
+                    body[Constants.Storage.Rev] = existing.Rev;
+            }
             docs.Add(body);
         }
         var results = await client.BulkDocsAsync(container, docs, ct).ConfigureAwait(false);
@@ -413,11 +419,47 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
 
     internal static string DatabaseFor(string collection, string prefix)
     {
-        var name = $"{prefix}_{collection}".ToLowerInvariant();
-        var builder = new System.Text.StringBuilder(name.Length);
-        foreach (var character in name)
-            builder.Append(char.IsLetterOrDigit(character) ? character : '_');
-        return builder.ToString();
+        ArgumentNullException.ThrowIfNull(collection);
+        ArgumentNullException.ThrowIfNull(prefix);
+
+        var canonical = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{prefix.Length}:{prefix}\0{collection.Length}:{collection}");
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
+        var hash = Convert.ToHexStringLower(digest.AsSpan(0, 6));
+
+        var p = SanitizeDatabaseSegment(prefix, 48);
+        var c = SanitizeDatabaseSegment(collection, 60);
+        var stem = (p.Length, c.Length) switch
+        {
+            (> 0, > 0) => $"{p}_{c}",
+            (> 0, 0) => p,
+            (0, > 0) => c,
+            _ => string.Empty
+        };
+
+        if (stem.Length == 0 || stem[0] is < 'a' or > 'z')
+            stem = "k_" + stem;
+        if (stem.Length > 115)
+            stem = stem[..115];
+
+        return $"{stem}_{hash}";
+    }
+
+    private static string SanitizeDatabaseSegment(string value, int maxLength)
+    {
+        if (value.Length == 0) return string.Empty;
+        var lowered = value.ToLowerInvariant();
+        var builder = new StringBuilder(lowered.Length);
+        foreach (var ch in lowered)
+        {
+            var legal = ch is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_' or '-';
+            builder.Append(legal ? ch : '_');
+        }
+        var trimmed = builder.ToString().Trim('_');
+        if (trimmed.Length > maxLength)
+            trimmed = trimmed[..maxLength].TrimEnd('_');
+        return trimmed;
     }
 
     private (IReadOnlyList<JsonObject>? Sort, IReadOnlySet<SortSpec> Handled) Sort(IReadOnlyList<SortSpec> sort)
@@ -470,6 +512,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
 
         public async Task<BatchResult> Save(BatchOptions? options = null, CancellationToken ct = default)
         {
+            await repository.DemandWrite("batch save", ct).ConfigureAwait(false);
             var total = _adds.Count + _updates.Count + _mutations.Count + _deletes.Count;
             if (total == 0) return new BatchResult(0, 0, 0);
             if (options?.MaxItems is { } bound && total > bound)
@@ -483,10 +526,23 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             var mutationModels = new List<TEntity>(_mutations.Count);
             if (_mutations.Count > 0)
             {
-                var loaded = await repository.GetMany(_mutations.Select(static mutation => mutation.Id), ct).ConfigureAwait(false);
+                var mutationKeys = _mutations.Select(mutation => repository._entity.IdentityId(mutation.Id)).ToArray();
+                var distinctMutationKeys = mutationKeys.Distinct(StringComparer.Ordinal).ToArray();
+                var mutationRows = await client.GetDocumentsAsync(container, distinctMutationKeys, ct).ConfigureAwait(false);
+                var mutationDocs = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+                foreach (var row in mutationRows)
+                    if (row.Doc is not null)
+                        mutationDocs[row.Id] = row.Doc;
+
                 for (var index = 0; index < _mutations.Count; index++)
                 {
-                    if (loaded[index] is not { } current) continue;
+                    var key = mutationKeys[index];
+                    if (!mutationDocs.TryGetValue(key, out var storedDoc))
+                        throw new BatchMutationTargetNotFoundException(
+                            typeof(TEntity).FullName ?? typeof(TEntity).Name,
+                            index);
+                    repository.DemandScope(storedDoc, key);
+                    var current = repository._entity.Read(storedDoc);
                     _mutations[index].Mutate(current);
                     mutationModels.Add(current);
                 }
@@ -498,26 +554,43 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             var updated = 0;
             if (writes.Length > 0)
             {
-                var keys = writes.Select(repository._entity.IdentityId).ToArray();
-                var rows = await client.GetDocumentsAsync(container, keys, ct).ConfigureAwait(false);
-                var revs = rows.Where(static row => row.Doc is not null)
-                    .ToDictionary(static row => row.Id, static row => row.Rev, StringComparer.Ordinal);
+                var writeKeys = writes.Select(repository._entity.IdentityId).ToArray();
+                var distinctWriteKeys = writeKeys.Distinct(StringComparer.Ordinal).ToArray();
+                var rows = await client.GetDocumentsAsync(container, distinctWriteKeys, ct).ConfigureAwait(false);
+                var storedById = new Dictionary<string, (JsonObject? Doc, string? Rev)>(StringComparer.Ordinal);
+                foreach (var row in rows)
+                    storedById[row.Id] = (row.Doc, row.Rev);
+
                 var docs = new List<JsonObject>(writes.Length);
-                foreach (var model in writes)
+                for (var index = 0; index < writes.Length; index++)
                 {
-                    var key = repository._entity.IdentityId(model);
-                    var body = repository._entity.Write(model);
+                    var key = writeKeys[index];
+                    var body = repository._entity.Write(writes[index]);
                     body[Constants.Storage.Identity] = key;
-                    if (revs.TryGetValue(key, out var rev)) body[Constants.Storage.Rev] = rev;
+                    if (storedById.TryGetValue(key, out var existing))
+                    {
+                        if (existing.Doc is not null)
+                            repository.DemandScope(existing.Doc, key);
+                        if (existing.Rev is not null)
+                            body[Constants.Storage.Rev] = existing.Rev;
+                    }
                     docs.Add(body);
                 }
+
                 var results = await client.BulkDocsAsync(container, docs, ct).ConfigureAwait(false);
-                for (var index = 0; index < results.Count; index++)
+                if (results.Count != writes.Length)
+                    throw new InvalidOperationException(
+                        $"CouchDB returned {results.Count} bulk write outcomes for {writes.Length} queued documents in '{container}'.");
+
+                for (var index = 0; index < writes.Length; index++)
                 {
                     var ok = IsRowOk(results[index]);
-                    if (index < _adds.Count) added += ok ? 1 : 0;
+                    var isAdd = index < _adds.Count;
+                    if (isAdd) added += ok ? 1 : 0;
                     else updated += ok ? 1 : 0;
-                    outcomes.Add(new BatchItemResult(index, index < _adds.Count ? BatchOperation.Add : BatchOperation.Update,
+                    outcomes.Add(new BatchItemResult(
+                        index,
+                        isAdd ? BatchOperation.Add : BatchOperation.Update,
                         ok ? BatchItemOutcome.Applied : BatchItemOutcome.Conflict));
                 }
             }
@@ -525,23 +598,74 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             var deleted = 0;
             if (_deletes.Count > 0)
             {
-                var keys = _deletes.Select(repository._entity.IdentityId).ToArray();
-                var rows = await client.GetDocumentsAsync(container, keys, ct).ConfigureAwait(false);
-                var docs = rows.Where(static row => row.Doc is not null && row.Rev is not null)
-                    .Select(row => new JsonObject
-                    {
-                        [Constants.Storage.Identity] = row.Id,
-                        [Constants.Storage.Rev] = row.Rev!,
-                        ["_deleted"] = true
-                    }).ToArray();
-                var results = await client.BulkDocsAsync(container, docs, ct).ConfigureAwait(false);
-                var index = writes.Length;
-                foreach (var row in results)
+                var deleteKeys = _deletes.Select(repository._entity.IdentityId).ToArray();
+                var distinctDeleteKeys = deleteKeys.Distinct(StringComparer.Ordinal).ToArray();
+                var rows = await client.GetDocumentsAsync(container, distinctDeleteKeys, ct).ConfigureAwait(false);
+                var foundRevs = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var row in rows)
                 {
-                    var ok = IsRowOk(row);
-                    deleted += ok ? 1 : 0;
-                    outcomes.Add(new BatchItemResult(index++, BatchOperation.Delete,
-                        ok ? BatchItemOutcome.Applied : BatchItemOutcome.Missing));
+                    if (row.Doc is null || row.Rev is null) continue;
+                    repository.DemandScope(row.Doc, row.Id);
+                    foundRevs[row.Id] = row.Rev;
+                }
+
+                var docs = new List<JsonObject>(_deletes.Count);
+                var slotToDocIndex = new int[_deletes.Count];
+                var seenDeleteKeys = new HashSet<string>(StringComparer.Ordinal);
+                for (var i = 0; i < _deletes.Count; i++)
+                {
+                    var key = deleteKeys[i];
+                    if (foundRevs.TryGetValue(key, out var rev) && seenDeleteKeys.Add(key))
+                    {
+                        slotToDocIndex[i] = docs.Count;
+                        docs.Add(new JsonObject
+                        {
+                            [Constants.Storage.Identity] = key,
+                            [Constants.Storage.Rev] = rev,
+                            ["_deleted"] = true
+                        });
+                    }
+                    else
+                    {
+                        slotToDocIndex[i] = -1;
+                    }
+                }
+
+                IReadOnlyList<JsonObject> results = docs.Count > 0
+                    ? await client.BulkDocsAsync(container, docs, ct).ConfigureAwait(false)
+                    : [];
+                if (results.Count != docs.Count)
+                    throw new InvalidOperationException(
+                        $"CouchDB returned {results.Count} bulk delete outcomes for {docs.Count} documents in '{container}'.");
+
+                var baseIndex = writes.Length;
+                for (var i = 0; i < _deletes.Count; i++)
+                {
+                    var docIndex = slotToDocIndex[i];
+                    BatchItemOutcome outcome;
+                    if (docIndex < 0)
+                    {
+                        outcome = BatchItemOutcome.Missing;
+                    }
+                    else
+                    {
+                        var row = results[docIndex];
+                        if (IsRowOk(row))
+                        {
+                            outcome = BatchItemOutcome.Applied;
+                            deleted++;
+                        }
+                        else if (string.Equals(row["error"]?.GetValue<string>(), "conflict", StringComparison.OrdinalIgnoreCase))
+                        {
+                            outcome = BatchItemOutcome.Conflict;
+                        }
+                        else
+                        {
+                            outcome = BatchItemOutcome.Missing;
+                        }
+                    }
+
+                    outcomes.Add(new BatchItemResult(baseIndex + i, BatchOperation.Delete, outcome));
                 }
             }
 

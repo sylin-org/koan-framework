@@ -32,7 +32,8 @@ internal sealed class ClassificationRuntimeFixture : IAsyncDisposable
 
     public static async Task<ClassificationRuntimeFixture> CreateAsync(
         IReadOnlyDictionary<string, string?>? extra = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        Action<KoanApplicationBuilder>? configureKoan = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "Koan-Classification", Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
@@ -56,7 +57,10 @@ internal sealed class ClassificationRuntimeFixture : IAsyncDisposable
             .ConfigureServices(services =>
             {
                 configureServices?.Invoke(services);
-                services.AddKoan();
+                if (configureKoan is not null)
+                    services.AddKoan(configureKoan);
+                else
+                    services.AddKoan();
             })
             .StartAsync()
             .ConfigureAwait(false);

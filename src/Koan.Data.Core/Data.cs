@@ -54,7 +54,7 @@ public static partial class Data<TEntity, TKey>
         string operation,
         CancellationToken ct)
     {
-        if (repository is not RepositoryFacade<TEntity, TKey> { RouteBinding: { } binding })
+        if (repository is not EntityInterceptorPipeline<TEntity, TKey> { RouteBinding: { } binding })
             throw new InvalidOperationException(
                 $"The repository for '{typeof(TEntity).FullName}' is not bound to a physical Data route.");
         return AppHost.GetRequiredService<DataOperationHorizon>(operation)
@@ -869,11 +869,15 @@ public static partial class Data<TEntity, TKey>
         using var partition = EntityContext.With(partition: query.Partition);
         var repo = Repo;
         var q = repo as IQueryRepository<TEntity, TKey> ?? RequireQuery(repo);
-        var provider = repo.GetType().Name;
+        var provider = (repo as Axes.IAxisScopeDiagnostics)?.AdapterName ?? repo.GetType().Name;
+        var capabilities = DataCaps.Describe(repo, provider);
         if (!order.Pushes(ResolveFilterSupport(repo)))
             throw new NotSupportedException(
                 $"The adapter {provider} backing {typeof(TEntity).Name} cannot compare a keyset order's members in its store, so it cannot continue a list " +
                 "from a key. Use a provider that pushes comparisons, or read the rows with a numbered page.");
+        if (!capabilities.Has(DataCaps.Query.ProviderBoundedPaging))
+            throw new NotSupportedException(
+                $"The adapter {provider} backing {typeof(TEntity).Name} does not advertise provider-bounded paging (DataCaps.Query.ProviderBoundedPaging), so a keyset page would materialize the set in memory. Use a provider-bounded adapter or numbered Page().");
 
         // One row past the page says whether a next page exists, and the page itself is the key it continues from.
         var read = order.Continue(query with { Filter = Filter.Snapshot(query.Filter) }, after, checked(size + 1));
@@ -884,7 +888,7 @@ public static partial class Data<TEntity, TKey>
                 $"The adapter {provider} backing {typeof(TEntity).Name} cannot apply the whole filter of a keyset page in its store, so the page " +
                 "would be taken in memory over every row after the key. Narrow by what the provider compares in its store, or use a provider that applies the filter.");
         var result = await DataQueryExecution<TEntity, TKey>.QueryCandidates(repo, q, adapterQuery, ct).ConfigureAwait(false);
-        if (!result.SortFullyHandled(adapterQuery) || !result.PaginationHandled)
+        if (result.MaterializedAllCandidates || !result.SortFullyHandled(adapterQuery) || !result.PaginationHandled)
             throw new NotSupportedException(
                 $"The adapter {provider} backing {typeof(TEntity).Name} did not apply a keyset order {(result.SortFullyHandled(adapterQuery) ? "page" : "itself")}, " +
                 "so a page in memory could repeat or skip a row the store orders differently. Use a provider that orders and pages in its store.");

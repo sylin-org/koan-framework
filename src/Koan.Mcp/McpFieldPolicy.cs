@@ -1,6 +1,8 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Koan.Data.Abstractions.Annotations;
 
 namespace Koan.Mcp;
 
@@ -21,7 +23,11 @@ internal static class McpFieldPolicy
     public static bool IsExcludedFromInput(MemberInfo member)
     {
         var attribute = member.GetCustomAttribute<McpIgnoreAttribute>(inherit: true);
-        return attribute is not null && (attribute.Direction & McpFieldDirection.Input) != 0;
+        if (attribute is not null && (attribute.Direction & McpFieldDirection.Input) != 0)
+            return true;
+
+        return member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
+            || member.IsDefined(typeof(NotMappedAttribute), inherit: true);
     }
 
     /// <summary>

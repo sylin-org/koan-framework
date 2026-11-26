@@ -16,23 +16,32 @@ contributor order before Data calls the selected repository. On materialization,
 order. The original write instance remains plaintext.
 
 `ClassifiedPropertyBag` compiles property getters and setters once. A classified property must be a writable
-`string`; plan construction rejects unsupported shapes. Null values remain null. A value carrying the reserved
-`kfe1:` prefix must be a valid envelope; malformed protected data fails closed. Plaintext without the prefix remains
-readable and is encrypted on its next supported write.
+`string`; plan construction rejects unsupported shapes. Null values remain null. On writes, every non-null string
+is encrypted unconditionally (unless an internal `ClassificationRawTransferScope` explicitly preserves validated
+ciphertext), so caller-supplied strings beginning with `kfe1:` are encrypted as literal plaintext and round-trip
+without ever decrypting stored envelopes. On reads, a value carrying the reserved `kfe1:` prefix must be a valid
+envelope whose AES-GCM tag verifies against the canonical length-prefixed AAD
+(`[0x01][RootType][StoragePropertyName][CanonicalScopeKey]`); malformed protected data or AAD/key mismatch fails
+closed with `ClassificationIntegrityException`. Plaintext without the prefix remains readable and is encrypted on
+its next supported write.
 
 The envelope carries only version marker, opaque key id, nonce, authentication tag, and ciphertext. AES-GCM uses a
-96-bit nonce and 128-bit tag with a 256-bit key.
+96-bit nonce and 128-bit tag with a 256-bit key, bound to the entity root type, storage property name, and compiled
+segmentation scope via GCM Associated Authenticated Data (AAD).
 
 ## Key scope and custody
 
-The contributor receives Core's host-owned `SegmentationPlan` and compiles the scope applicable to each Entity type.
-At write time it binds active hard dimensions once, length-prefixes dimension ids and values, and hashes the result
-to an opaque `seg:` scope. With no applicable dimensions it uses `host`. Raw segmentation values never enter the
-envelope, key id, logs, or runtime facts.
+The contributor receives Core's host-owned `ScopePlan` and compiles the scope applicable to each Entity type.
+When Data passes pre-bound `ScopeBindings` in `FieldTransformContext`, Classification reuses them directly without a
+second ambient bind; otherwise it binds active hard dimensions once, length-prefixes dimension ids and values, and
+hashes the result to an opaque `seg:` scope (or `host` with no applicable dimensions). Raw segmentation values never
+enter the envelope, key id, logs, or runtime facts.
 
 The runtime asks `IClassificationKeyProvider.GetActiveKey(scope)` only when a non-null plaintext field needs
-encryption. Reads resolve the envelope's key id with `GetForDecrypt(keyId)`; they do not rely on the caller's current
-scope, which permits retained keys to decrypt data after rotation.
+encryption. Reads resolve the envelope's key id with `GetForDecrypt(keyId, scope)`; providers verify that `keyId`
+belongs to `scope` and throw `ClassificationKeyUnavailableException(keyId)` identically whether the key is absent or
+owned by another scope, preventing cross-tenant key-existence oracles while permitting retained keys to decrypt data
+after rotation within the owning scope.
 
 `LocalFileClassificationKeyProvider` is the registered default. It keeps a per-scope active key plus every key it
 has ever issued in a JSON keyring at `.koan/keys/classification.json` (owner-only where the filesystem expresses

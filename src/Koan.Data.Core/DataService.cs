@@ -139,7 +139,7 @@ public sealed class DataService : IDataService
         var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity>>();
         var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
-        var facade = new RepositoryFacade<TEntity, TKey>(
+        var facade = new EntityInterceptorPipeline<TEntity, TKey>(
             decorated,
             guards,
             readContributors,
@@ -196,7 +196,7 @@ public sealed class DataService : IDataService
         var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity>>();
         var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
-        return new RepositoryFacade<TEntity, TKey>(
+        return new EntityInterceptorPipeline<TEntity, TKey>(
             repo,
             guards,
             readContributors,

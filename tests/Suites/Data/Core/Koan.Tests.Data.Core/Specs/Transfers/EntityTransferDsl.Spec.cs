@@ -1193,7 +1193,7 @@ public sealed class EntityTransferDslSpec
         runtime.BindHost();
 
         await new TransferTodo { Id = "kept", Title = "kept", Active = true }.Save();
-        var route = ((RepositoryFacade<TransferTodo, string>)runtime.Services.GetRequiredService<IDataService>()
+        var route = ((EntityInterceptorPipeline<TransferTodo, string>)runtime.Services.GetRequiredService<IDataService>()
             .GetRepository<TransferTodo, string>()).RouteBinding!;
         var horizon = runtime.Services.GetRequiredService<DataOperationHorizon>();
 

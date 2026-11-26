@@ -100,7 +100,7 @@ validation:
 
 - `TEntity.Lifecycle` declares persistence behavior inside `AddKoan(() => ...)` or Koan module
   registration. The builder is static syntax; every plan and handler list belongs to one host.
-- The outer `RepositoryFacade` is the single execution boundary. Provider/module decorators sit
+- The outer `EntityInterceptorPipeline` is the single execution boundary. Provider/module decorators sit
   inside it, so cache hits and generated REST/MCP operations cannot bypass Lifecycle, isolation,
   transforms, or storage guards.
 - Registering an equal delegate instance repeatedly is idempotent. Distinct handlers retain FIFO
@@ -130,7 +130,7 @@ validation:
   The plan is minted once per (source, adapter), at start, and its connection identity is the store the provider
   resolves (`IDataAdapterFactory.ResolveStoreIdentity`), so gates, cutover, drift detection and Direct key on one
   physical identity; a route record saved under the older declared identity is rewritten once on load (DATA-0147).
-- `RepositoryFacade` applies the plan's typed operation-effect gate before cancellation observation,
+- `EntityInterceptorPipeline` applies the plan's typed operation-effect gate before cancellation observation,
   segmentation/guard callbacks, readiness, Entity lifecycle, or provider dispatch. A constrained source never
   enters the provisioning-ready seam, which serves `Managed + ReadWrite` alone.
 - Known build provenance admits directly referenced connectors plus the deliberate JSON floor. A transitive
@@ -474,7 +474,7 @@ validation:
 - `RelationshipQueryPolicy.Bounded(maxCandidates, maxResults)` explicitly accepts finite scan or
   residual work. Providers implementing `IBoundedQueryRepository` refuse before returning partial
   data when the candidate limit is exceeded.
-- `RepositoryFacade` applies storage guards and managed/read-scope filters to bounded reads exactly as
+- `EntityInterceptorPipeline` applies storage guards and managed/read-scope filters to bounded reads exactly as
   it does ordinary queries; field transforms are reversed before results leave the facade.
 - `RelationshipQueryRejectedException` carries safe relationship/provider/reason/correction fields.
   The latest selected or rejected mode is recorded as `koan.data.relationship.execution` in the
@@ -545,7 +545,7 @@ reused by typed transport binding. Data retains the separate private-setter and 
 via `EntityJsonSerialization`.
 ## Counterpart query execution
 
-RepositoryFacade binds QueryDefinition.Partition before read scope and dispatch. For counterpart
+EntityInterceptorPipeline binds QueryDefinition.Partition before read scope and dispatch. For counterpart
 queries it captures segmentation and legacy managed equality values once per operand, compares
 isolation and route bindings, folds target read contributors, and captures the provider target
 inside that target context. Target contexts end before native outer dispatch. Native execution
@@ -561,7 +561,7 @@ not establish a shared count/page snapshot or permission for rows added by later
 ## Conditional replacement
 
 Entity ReplaceIf lowers its lambda synchronously, enters the requested partition, resolves the
-existing conditional repository and awaits it through completion. RepositoryFacade strictly snapshots
+existing conditional repository and awaits it through completion. EntityInterceptorPipeline strictly snapshots
 the Filter before its first await and requires a complete native row guard and conditional capability.
 It rejects default/unstable keys, variants, classified/managed guard fields, residual/CLR/counterpart
 nodes, active managed/read scopes and deferred coordination. Source policy/operation leases still apply.

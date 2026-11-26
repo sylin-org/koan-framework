@@ -10,8 +10,10 @@ public interface IClassificationKeyProvider
     ClassificationDataKey GetActiveKey(string scope);
 
     /// <summary>
-    /// Resolve the key embedded in a stored envelope, independent of the current ambient scope.
-    /// Throw <see cref="ClassificationKeyUnavailableException"/> when it cannot be recovered.
+    /// Resolve the key embedded in a stored envelope, verifying that <paramref name="keyId"/> belongs to
+    /// <paramref name="scope"/>. Implementations MUST verify scope ownership and throw
+    /// <see cref="ClassificationKeyUnavailableException"/> both when <paramref name="keyId"/> is absent and when
+    /// it is owned by a different scope (zero cross-tenant key-existence oracle).
     /// </summary>
-    ClassificationDataKey GetForDecrypt(string keyId);
+    ClassificationDataKey GetForDecrypt(string keyId, string scope);
 }

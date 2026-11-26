@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Koan.Data.Abstractions.Annotations;
@@ -31,6 +32,15 @@ public static class LexicalMetadata
         {
             var attribute = property.GetCustomAttribute<LexicalAttribute>(inherit: true);
             if (attribute is null) continue;
+            if (property.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+                throw new InvalidOperationException(
+                    $"[Lexical] on {entityType.Name}.{property.Name} is not supported because the property is marked [Classified]. " +
+                    "Classified fields are encrypted at rest and cannot be tokenized into a plaintext lexical index; remove [Lexical] from the classified property.");
+            if (property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
+                property.IsDefined(typeof(NotMappedAttribute), inherit: true))
+                throw new InvalidOperationException(
+                    $"[Lexical] on {entityType.Name}.{property.Name} is not supported because the property is marked [IgnoreStorage] or [NotMapped]. " +
+                    "Unpersisted properties cannot participate in a lexical index; remove [Lexical] or persist the property.");
             if (property.PropertyType != typeof(string))
                 throw new InvalidOperationException(
                     $"[Lexical] on {entityType.Name}.{property.Name} requires a string property; " +

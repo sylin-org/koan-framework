@@ -42,7 +42,7 @@ public class MediaEntitySource<TEntity> : IMediaSource
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
 
-        // Entity-layer resolve. RepositoryFacade folds in every active read predicate (tenant +
+        // Entity-layer resolve. EntityInterceptorPipeline folds in every active read predicate (tenant +
         // Web-contributed context): a gated-out request yields null here → 404 upstream.
         var entity = await Data<TEntity, string>.Get(id, ct).ConfigureAwait(false);
         if (entity is null) return null;

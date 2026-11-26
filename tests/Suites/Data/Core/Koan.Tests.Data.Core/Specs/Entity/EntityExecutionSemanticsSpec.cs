@@ -32,7 +32,7 @@ public sealed class EntityExecutionSemanticsSpec
             }
         };
         var model = new ReceiptEntity { Id = "one", Value = "plain" };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository,
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository,
             fieldTransforms: new StorageFieldTransformPlan([new InsertTransform(changeIdentity)]));
         if (changeIdentity)
         {
@@ -84,7 +84,7 @@ public sealed class EntityExecutionSemanticsSpec
                 conflict ? null : model,
                 conflict ? DataCommitOutcome.NotCommitted : DataCommitOutcome.Committed)
         };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository, lifecycle: lifecycle);
         var result = await facade.Insert(new ReceiptEntity { Id = "one" });
         result.Outcome.Should().Be(conflict ? MutationOutcome.Conflict : MutationOutcome.Inserted);
         before.Should().Be(1);
@@ -100,7 +100,7 @@ public sealed class EntityExecutionSemanticsSpec
         var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
         lifecycle.AddBeforeUpsert(_ => throw new Exception("Lifecycle must not run"));
         var repository = new ReceiptRepository();
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository, lifecycle: lifecycle);
         await ((Func<Task>)(() => facade.Insert(new ReceiptEntity()))).Should().ThrowAsync<NotSupportedException>();
         repository.InsertCalls.Should().Be(0);
         repository.GetCalls.Should().Be(0);
@@ -126,7 +126,7 @@ public sealed class EntityExecutionSemanticsSpec
                 _ => new(model.Id, MutationOutcome.Conflict, model, DataCommitOutcome.NotCommitted)
             }
         };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository, lifecycle: lifecycle);
         var error = await ((Func<Task>)(() => facade.Insert(new ReceiptEntity { Id = "one" })))
             .Should().ThrowAsync<MutationReceiptRejectedException>();
         error.Which.CommitOutcome.Should().Be(DataCommitOutcome.Unknown);
@@ -144,7 +144,7 @@ public sealed class EntityExecutionSemanticsSpec
         {
             GetManyResult = [two, one]
         };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
 
         var result = await facade.GetMany(["one", "missing", "two", "one"]);
 
@@ -162,7 +162,7 @@ public sealed class EntityExecutionSemanticsSpec
         {
             GetManyResult = [new ReceiptEntity { Id = "other" }]
         };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
 
         var read = () => facade.GetMany(["requested"]);
 
@@ -173,7 +173,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Atomic_batch_rejects_before_deferred_load_or_native_save_without_exact_seam()
     {
         var repository = new ReceiptRepository(advertiseAtomic: true);
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
         var batch = facade.CreateBatch().Update("missing", entity => entity.Value = "changed");
 
         var save = () => batch.Save(new BatchOptions(RequireAtomic: true));
@@ -187,7 +187,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Deferred_mutation_missing_target_fails_before_native_save()
     {
         var repository = new ReceiptRepository();
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
 
         var save = () => facade.CreateBatch()
             .Update("missing", entity => entity.Value = "changed")
@@ -204,7 +204,7 @@ public sealed class EntityExecutionSemanticsSpec
         var repository = new ReceiptRepository(advertiseAtomic: true);
         repository.Batch.Capabilities = BatchExecutionCapabilities.Atomic;
         repository.Batch.ResultAtomicity = BatchAtomicity.Atomic;
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
 
         var result = await facade.CreateBatch()
             .Add(new ReceiptEntity { Id = "one" })
@@ -221,7 +221,7 @@ public sealed class EntityExecutionSemanticsSpec
         qualified.Batch.Capabilities = BatchExecutionCapabilities.Atomic |
                                        BatchExecutionCapabilities.CompleteItemOutcomes;
 
-        var qualifiedBatch = new RepositoryFacade<ReceiptEntity, string>(qualified).CreateBatch();
+        var qualifiedBatch = new EntityInterceptorPipeline<ReceiptEntity, string>(qualified).CreateBatch();
 
         qualifiedBatch.ExecutionCapabilities.Should().Be(
             BatchExecutionCapabilities.Atomic | BatchExecutionCapabilities.CompleteItemOutcomes);
@@ -230,7 +230,7 @@ public sealed class EntityExecutionSemanticsSpec
         unadvertised.Batch.Capabilities = BatchExecutionCapabilities.Atomic |
                                           BatchExecutionCapabilities.CompleteItemOutcomes;
 
-        var conservativeBatch = new RepositoryFacade<ReceiptEntity, string>(unadvertised).CreateBatch();
+        var conservativeBatch = new EntityInterceptorPipeline<ReceiptEntity, string>(unadvertised).CreateBatch();
 
         conservativeBatch.ExecutionCapabilities.Should().Be(
             BatchExecutionCapabilities.CompleteItemOutcomes,
@@ -243,7 +243,7 @@ public sealed class EntityExecutionSemanticsSpec
         var repository = new ReceiptRepository(advertiseAtomic: true);
         repository.Batch.Capabilities = BatchExecutionCapabilities.Atomic;
         repository.Batch.ResultAtomicity = BatchAtomicity.NotGuaranteed;
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
 
         var save = () => facade.CreateBatch()
             .Add(new ReceiptEntity { Id = "one" })
@@ -258,7 +258,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Batch_applies_the_same_timestamp_plan_as_single_upsert()
     {
         var repository = new ReceiptRepository();
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
         var entity = new ReceiptEntity { Value = "new" };
 
         await facade.CreateBatch().Add(entity).Save();
@@ -287,7 +287,7 @@ public sealed class EntityExecutionSemanticsSpec
             return ValueTask.CompletedTask;
         });
         var repository = new ReceiptRepository();
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository, lifecycle: lifecycle);
         var entities = new[]
         {
             new ReceiptEntity { Id = "one", Value = "a" },
@@ -308,7 +308,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Inexact_bulk_receipt_is_unknown_and_never_replayed()
     {
         var repository = new ReceiptRepository { UpsertManyResult = 1 };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
 
         var save = () => facade.UpsertMany(
         [
@@ -330,7 +330,7 @@ public sealed class EntityExecutionSemanticsSpec
         {
             UpsertOutcome = MutationOutcome.Inserted
         };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
         var entity = new ReceiptEntity { Id = "one", Value = "new" };
 
         var result = await ((IDataMutationOutcomes<ReceiptEntity, string>)facade)
@@ -346,7 +346,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Delete_outcome_reports_missing_without_native_mutation()
     {
         var repository = new ReceiptRepository();
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
 
         var result = await ((IDataMutationOutcomes<ReceiptEntity, string>)facade)
             .DeleteWithOutcome("missing", default);
@@ -359,7 +359,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Conditional_replace_requires_capability_and_native_seam_before_dispatch()
     {
         var unadvertised = new ReceiptRepository();
-        var facade = new RepositoryFacade<ReceiptEntity, string>(unadvertised);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(unadvertised);
 
         var unsupported = () => facade.ConditionalReplaceAsync(
             new ReceiptEntity { Id = "one" }, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<ReceiptEntity>(entity => entity.Value == "prior"));
@@ -371,7 +371,7 @@ public sealed class EntityExecutionSemanticsSpec
         {
             ConditionalResult = false
         };
-        facade = new RepositoryFacade<ReceiptEntity, string>(advertised);
+        facade = new EntityInterceptorPipeline<ReceiptEntity, string>(advertised);
         var lostRace = await facade.ConditionalReplaceAsync(
             new ReceiptEntity { Id = "one" }, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<ReceiptEntity>(entity => entity.Value == "prior"));
 
@@ -401,7 +401,7 @@ public sealed class EntityExecutionSemanticsSpec
                 ]
             }
         };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository, lifecycle: lifecycle);
         var boundary = (IDataQueryBoundary<ReceiptEntity, string>)facade;
         var requested = QueryDefinition.All
             .Where(Filter.Eq(nameof(ReceiptEntity.Value), "keep"))
@@ -434,7 +434,7 @@ public sealed class EntityExecutionSemanticsSpec
                 new BatchItemResult(2, BatchOperation.Delete, BatchItemOutcome.Missing)
             ]
         };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
 
         var result = await facade.CreateBatch()
             .Delete("gone")
@@ -478,7 +478,7 @@ public sealed class EntityExecutionSemanticsSpec
                 new BatchItemResult(1, BatchOperation.Delete, BatchItemOutcome.Applied)
             ]
         };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository, lifecycle: lifecycle);
 
         var result = await facade.CreateBatch()
             .Delete("missing")
@@ -508,7 +508,7 @@ public sealed class EntityExecutionSemanticsSpec
         var repository = new ReceiptRepository();
         repository.Batch.Capabilities = BatchExecutionCapabilities.CompleteItemOutcomes;
         repository.Batch.SaveResult = new BatchResult(0, 0, 0) { HasCompleteItemOutcomes = true, Items = [] };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository, lifecycle: lifecycle);
 
         var result = await facade.CreateBatch().Delete("foreign").Save();
 
@@ -539,7 +539,7 @@ public sealed class EntityExecutionSemanticsSpec
                 new BatchItemResult(1, BatchOperation.Delete, BatchItemOutcome.Applied)
             ]
         };
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository, lifecycle: lifecycle);
 
         var result = await facade.CreateBatch().Delete("raced").Delete("kept").Save();
 
@@ -560,12 +560,152 @@ public sealed class EntityExecutionSemanticsSpec
         });
         var repository = new ReceiptRepository { GetResult = id => new ReceiptEntity { Id = id } };
         repository.Batch.SaveResult = new BatchResult(0, 0, 1);
-        var facade = new RepositoryFacade<ReceiptEntity, string>(repository, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository, lifecycle: lifecycle);
 
         var act = () => facade.CreateBatch().Delete("raced").Delete("kept").Save();
 
         await act.Should().ThrowAsync<BatchReceiptRejectedException>().WithMessage("*1 of 2*");
         after.Should().BeEmpty("no remove can be shown to have completed");
+    }
+
+    [Fact]
+    public async Task Generated_identity_propagates_to_caller_instances_across_cloned_writes()
+    {
+        var repository = new GeneratedIntRepository();
+        var pipeline = new EntityInterceptorPipeline<IntReceiptEntity, int>(
+            repository,
+            fieldTransforms: new StorageFieldTransformPlan([new IntValueTransform()]));
+
+        var upsertModel = new IntReceiptEntity { Value = "plain-1" };
+        var upserted = await pipeline.Upsert(upsertModel);
+        upserted.Should().BeSameAs(upsertModel);
+        upsertModel.Id.Should().Be(1);
+        upsertModel.Value.Should().Be("plain-1");
+
+        var outcomeModel = new IntReceiptEntity { Value = "plain-2" };
+        var outcomeResult = await ((IDataMutationOutcomes<IntReceiptEntity, int>)pipeline)
+            .UpsertWithOutcome(outcomeModel, default);
+        outcomeResult.Key.Should().Be(2);
+        outcomeResult.Entity.Should().BeSameAs(outcomeModel);
+        outcomeModel.Id.Should().Be(2);
+        outcomeModel.Value.Should().Be("plain-2");
+
+        var manyOne = new IntReceiptEntity { Value = "plain-3" };
+        var manyTwo = new IntReceiptEntity { Value = "plain-4" };
+        var manyCount = await pipeline.UpsertMany([manyOne, manyTwo]);
+        manyCount.Should().Be(2);
+        manyOne.Id.Should().Be(3);
+        manyTwo.Id.Should().Be(4);
+        manyOne.Value.Should().Be("plain-3");
+        manyTwo.Value.Should().Be("plain-4");
+
+        var batchAdd = new IntReceiptEntity { Value = "plain-5" };
+        var batchUpdate = new IntReceiptEntity { Value = "plain-6" };
+        await pipeline.CreateBatch().Add(batchAdd).Update(batchUpdate).Save();
+        batchAdd.Id.Should().Be(5);
+        batchUpdate.Id.Should().Be(6);
+        batchAdd.Value.Should().Be("plain-5");
+        batchUpdate.Value.Should().Be("plain-6");
+    }
+
+    private sealed class IntReceiptEntity : Entity<int>
+    {
+        [Identifier]
+        public override int Id { get; set; }
+
+        public string Value { get; set; } = string.Empty;
+    }
+
+    private sealed class IntValueTransform : IFieldTransformContributor, IFieldTransform
+    {
+        public string Id => "int-value-transform";
+        public IFieldTransform? Build(Type entityType) => entityType == typeof(IntReceiptEntity) ? this : null;
+        public void ApplyOnWrite(object entity) => ((IntReceiptEntity)entity).Value = "ENCODED";
+        public void ApplyOnRead(object entity) { }
+    }
+
+    private sealed class GeneratedIntRepository :
+        IDataRepository<IntReceiptEntity, int>,
+        IMutationOutcomeRepository<IntReceiptEntity, int>,
+        IDescribesCapabilities
+    {
+        private int _nextId;
+        private readonly GeneratedIntBatch _batch;
+
+        public GeneratedIntRepository() => _batch = new GeneratedIntBatch(this);
+
+        public void Describe(ICapabilities capabilities)
+            => capabilities.Add(DataCaps.Write.MutationOutcomes);
+
+        internal int NextId() => ++_nextId;
+
+        public Task<IntReceiptEntity?> Get(int id, CancellationToken ct = default) => Task.FromResult<IntReceiptEntity?>(null);
+        public Task<IReadOnlyList<IntReceiptEntity?>> GetMany(IEnumerable<int> ids, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<IntReceiptEntity?>>([]);
+
+        public Task<IntReceiptEntity> Upsert(IntReceiptEntity model, CancellationToken ct = default)
+        {
+            model.Value.Should().Be("ENCODED");
+            if (model.Id == 0) model.Id = NextId();
+            return Task.FromResult(model);
+        }
+
+        public Task<MutationResult<IntReceiptEntity, int>> UpsertWithOutcome(IntReceiptEntity model, CancellationToken ct = default)
+        {
+            model.Value.Should().Be("ENCODED");
+            if (model.Id == 0) model.Id = NextId();
+            return Task.FromResult(new MutationResult<IntReceiptEntity, int>(
+                model.Id,
+                MutationOutcome.Inserted,
+                model,
+                DataCommitOutcome.Committed));
+        }
+
+        public Task<int> UpsertMany(IEnumerable<IntReceiptEntity> models, CancellationToken ct = default)
+        {
+            var list = models.ToList();
+            foreach (var model in list)
+            {
+                model.Value.Should().Be("ENCODED");
+                if (model.Id == 0) model.Id = NextId();
+            }
+            return Task.FromResult(list.Count);
+        }
+
+        public Task<bool> Delete(int id, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<int> DeleteMany(IEnumerable<int> ids, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<int> DeleteAll(CancellationToken ct = default) => Task.FromResult(0);
+        public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => Task.FromResult(0L);
+        public IBatchSet<IntReceiptEntity, int> CreateBatch() => _batch;
+
+        private sealed class GeneratedIntBatch(GeneratedIntRepository owner) : IBatchSet<IntReceiptEntity, int>
+        {
+            private readonly List<IntReceiptEntity> _adds = [];
+            private readonly List<IntReceiptEntity> _updates = [];
+
+            public BatchExecutionCapabilities ExecutionCapabilities => BatchExecutionCapabilities.None;
+
+            public IBatchSet<IntReceiptEntity, int> Add(IntReceiptEntity entity) { _adds.Add(entity); return this; }
+            public IBatchSet<IntReceiptEntity, int> Update(IntReceiptEntity entity) { _updates.Add(entity); return this; }
+            public IBatchSet<IntReceiptEntity, int> Update(int id, Action<IntReceiptEntity> mutate) => this;
+            public IBatchSet<IntReceiptEntity, int> Delete(int id) => this;
+            public IBatchSet<IntReceiptEntity, int> Clear() { _adds.Clear(); _updates.Clear(); return this; }
+
+            public Task<BatchResult> Save(BatchOptions? options = null, CancellationToken ct = default)
+            {
+                foreach (var entity in _adds)
+                {
+                    entity.Value.Should().Be("ENCODED");
+                    if (entity.Id == 0) entity.Id = owner.NextId();
+                }
+                foreach (var entity in _updates)
+                {
+                    entity.Value.Should().Be("ENCODED");
+                    if (entity.Id == 0) entity.Id = owner.NextId();
+                }
+                return Task.FromResult(new BatchResult(_adds.Count, _updates.Count, 0));
+            }
+        }
     }
 
     private sealed class ReceiptEntity : Entity<string>

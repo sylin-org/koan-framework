@@ -1,8 +1,10 @@
 using System.Collections;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Microsoft.Extensions.Options;
 using Koan.Core.Reflection;
 
@@ -95,7 +97,9 @@ internal sealed class VectorMetadataMaterializer
                     $"The host Vector metadata-shape cache reached its configured limit of {_capacity}. " +
                     "Reduce metadata POCO shapes or increase VectorDefaults:MetadataShapeEntries.");
             var created = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Where(static property => property.CanRead && property.GetIndexParameters().Length == 0)
+                .Where(static property => property.CanRead
+                    && property.GetIndexParameters().Length == 0
+                    && !IsExcludedFromMetadata(property))
                 .OrderBy(static property => DeclarationOrder.Of(property))
                 .Select(CreateAccessor)
                 .ToArray();
@@ -106,6 +110,11 @@ internal sealed class VectorMetadataMaterializer
             return created;
         }
     }
+
+    private static bool IsExcludedFromMetadata(PropertyInfo property) =>
+        property.IsDefined(typeof(ClassifiedAttribute), inherit: true) ||
+        property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
+        property.IsDefined(typeof(NotMappedAttribute), inherit: true);
 
     private static Accessor CreateAccessor(PropertyInfo property)
     {

@@ -10,7 +10,7 @@ namespace Koan.Data.Core.Metadata;
 /// <summary>
 /// Caches metadata for [Timestamp] attribute auto-update functionality.
 /// Performs reflection scan once per entity type and compiles fast delegates.
-/// Cached at RepositoryFacade construction for hot path optimization.
+/// Cached at EntityInterceptorPipeline construction for hot path optimization.
 ///
 /// Two behaviors:
 ///   - OnSave = false (default): set-once semantics — stamped only when value is default (CreatedAt).
@@ -29,7 +29,7 @@ public sealed class TimestampPropertyBag
 
     /// <summary>
     /// Scans entity type for [Timestamp] DateTimeOffset properties and compiles delegates.
-    /// Executes once per entity type at RepositoryFacade construction.
+    /// Executes once per entity type at EntityInterceptorPipeline construction.
     /// </summary>
     public TimestampPropertyBag(Type entityType)
     {
