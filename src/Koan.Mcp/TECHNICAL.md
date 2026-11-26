@@ -82,12 +82,11 @@ JSON-RPC message, `initialize` included, is authorized as its own credential, an
 JSON object; a `GET` that is not a browser's and a `DELETE` answer `405`. Nothing is kept between
 requests, so there is no server push, no resumption and no `listChanged`. HTTP and STDIO delegate to
 the same dispatcher, authorization, and projection core. Transport choices are host-level options; every enabled edge projects the same governed capability
-surface. Application-owned inputs, Entity results, custom-tool results, and Code Mode objects share
+surface. Application-owned inputs, Entity results, and custom-tool results share
 one camelCase JSON contract while protocol envelopes retain their specification-defined names.
 
 The standard typed application serializer writes enums as member-name strings, including nested
-entities, terminal summaries, relationship graphs, custom-tool results and mutation deltas. Code
-Mode's existing JSON facade uses the same output converter. Unnamed enum values fail serialization
+entities, terminal summaries, relationship graphs, custom-tool results and mutation deltas. Unnamed enum values fail serialization
 instead of emitting a number. The converter applies only to writes: Newtonsoft numeric enum
 input remains accepted where existing schema and admission rules permit it. It does not reinterpret numbers
 inside prebuilt JSON or strings, and explicit application converters retain their own contract.
@@ -140,9 +139,7 @@ an unreadable descendant therefore cannot create a parent-field delta. Protocol 
 existing shape; rejected calls have no mutation delta or returned data.
 
 Schemas remain structural. Conditional fields are a caller-neutral superset, while unconditional
-MCP input exclusions remain absent from input schemas. Code Mode Entity calls receive already-governed
-tool results; its context-free JSON facade cannot acquire grants and refuses Access-decorated CLR
-contracts. Unrelated JSON conversion remains supported.
+MCP input exclusions remain absent from input schemas.
 
 This protects supported typed member contracts, not arbitrary application dataflow. Copying a secret
 into an unannotated view, string, or prebuilt JToken discards its field provenance. Unknown governed

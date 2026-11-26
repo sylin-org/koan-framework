@@ -30,7 +30,6 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     IQueryRepository<TEntity, TKey>,
     IRawQueryRepository<TEntity, TKey>,
     IBoundedQueryRepository<TEntity, TKey>,
-    IOptimizedDataRepository<TEntity, TKey>,
     IConditionalWriteRepository<TEntity, TKey>,
     IConditionalDeleteRepository<TEntity, TKey>,
     IInsertOnlyRepository<TEntity, TKey>,

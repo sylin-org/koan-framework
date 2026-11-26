@@ -78,8 +78,6 @@
       href: guides/canon-capabilities-howto.md
     - name: Search by meaning
       href: guides/ai-vector-howto.md
-    - name: Answer questions from your data
-      href: guides/ai-rag-howto.md
     - name: Let an agent use the app
       href: guides/mcp-agent-native-howto.md
     - name: Reach MCP over HTTP
@@ -116,6 +114,8 @@
   items:
     - name: Capability directory
       href: engineering/capability-directory.md
+    - name: Deferred capabilities
+      href: engineering/deferred-capabilities.md
     - name: Media & storage shaping register
       href: engineering/media-shaping-register.md
     - name: MSBuild/NuGet/AOT debugging notes

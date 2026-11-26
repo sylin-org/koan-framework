@@ -2,15 +2,34 @@
   "schemaVersion": 1,
   "source": "evaluated-msbuild-package-graph",
   "summary": {
-    "packages": 108,
+    "packages": 101,
     "repairRequired": 0,
-    "reviewRequired": 0,
-    "structurallyReady": 108,
-    "ownedReadmes": 108,
-    "technicalCompanions": 108,
-    "findings": 0
+    "reviewRequired": 2,
+    "structurallyReady": 99,
+    "ownedReadmes": 101,
+    "technicalCompanions": 101,
+    "findings": 6
   },
-  "findingDefinitions": [],
+  "findingDefinitions": [
+    {
+      "code": "docs.readme.boundaries.missing",
+      "severity": "warning",
+      "summary": "The README has no recognizable guarantees, requirements, failure, or limitation section.",
+      "correction": "State defaults, prerequisites, corrective failures, and unsupported guarantees proportionate to the package role."
+    },
+    {
+      "code": "docs.readme.install.missing",
+      "severity": "warning",
+      "summary": "The README does not show the package-specific install or reference expression.",
+      "correction": "Add the shortest supported dotnet add/tool/template installation command and state any current publication boundary."
+    },
+    {
+      "code": "docs.readme.meaningful-use.missing",
+      "severity": "warning",
+      "summary": "The README has no recognizable meaningful-use or behavior section.",
+      "correction": "Show the smallest honest result and explain what referencing the package makes available."
+    }
+  ],
   "packages": [
     {
       "packageId": "Sylin.Koan",
@@ -50,52 +69,6 @@
       ],
       "readme": "src/Koan.AI/README.md",
       "technicalDocumentation": "src/Koan.AI/TECHNICAL.md",
-      "packageIcon": "icon.png",
-      "findings": []
-    },
-    {
-      "packageId": "Sylin.Koan.AI.Agents",
-      "projectPath": "src/Koan.AI.Agents/Koan.AI.Agents.csproj",
-      "shape": "library",
-      "role": "capability",
-      "status": "structurally-ready",
-      "description": "Entity-aware autonomous agents for Koan AI: auto-generated tools from Entity\u003CT\u003E with ReAct reasoning.",
-      "targetFrameworks": [
-        "net10.0"
-      ],
-      "dependencies": [
-        "Sylin.Koan.AI",
-        "Sylin.Koan.AI.Contracts",
-        "Sylin.Koan.AI.Contracts.Shared",
-        "Sylin.Koan.AI.Orchestration",
-        "Sylin.Koan.Core",
-        "Sylin.Koan.Data.Core",
-        "Sylin.Koan.Data.Vector"
-      ],
-      "readme": "src/Koan.AI.Agents/README.md",
-      "technicalDocumentation": "src/Koan.AI.Agents/TECHNICAL.md",
-      "packageIcon": "icon.png",
-      "findings": []
-    },
-    {
-      "packageId": "Sylin.Koan.AI.Connector.HuggingFace",
-      "projectPath": "src/Connectors/AI/HuggingFace/Koan.AI.Connector.HuggingFace.csproj",
-      "shape": "library",
-      "role": "provider",
-      "status": "structurally-ready",
-      "description": "HuggingFace Hub connector for Koan AI: search, metadata, and download via adapter capabilities.",
-      "targetFrameworks": [
-        "net10.0"
-      ],
-      "dependencies": [
-        "Sylin.Koan.AI",
-        "Sylin.Koan.AI.Contracts",
-        "Sylin.Koan.AI.Contracts.Shared",
-        "Sylin.Koan.AI.Models",
-        "Sylin.Koan.Core"
-      ],
-      "readme": "src/Connectors/AI/HuggingFace/README.md",
-      "technicalDocumentation": "src/Connectors/AI/HuggingFace/TECHNICAL.md",
       "packageIcon": "icon.png",
       "findings": []
     },
@@ -215,74 +188,6 @@
       "findings": []
     },
     {
-      "packageId": "Sylin.Koan.AI.Eval",
-      "projectPath": "src/Koan.AI.Eval/Koan.AI.Eval.csproj",
-      "shape": "library",
-      "role": "capability",
-      "status": "structurally-ready",
-      "description": "Model evaluation, quality gates, regression detection, and drift monitoring for Koan AI.",
-      "targetFrameworks": [
-        "net10.0"
-      ],
-      "dependencies": [
-        "Sylin.Koan.AI",
-        "Sylin.Koan.AI.Contracts",
-        "Sylin.Koan.AI.Contracts.Shared",
-        "Sylin.Koan.Core",
-        "Sylin.Koan.Data.Core"
-      ],
-      "readme": "src/Koan.AI.Eval/README.md",
-      "technicalDocumentation": "src/Koan.AI.Eval/TECHNICAL.md",
-      "packageIcon": "icon.png",
-      "findings": []
-    },
-    {
-      "packageId": "Sylin.Koan.AI.Models",
-      "projectPath": "src/Koan.AI.Models/Koan.AI.Models.csproj",
-      "shape": "library",
-      "role": "capability",
-      "status": "structurally-ready",
-      "description": "Centralized model lifecycle for Koan AI: pull, convert, deploy, version, and manage models across runtimes.",
-      "targetFrameworks": [
-        "net10.0"
-      ],
-      "dependencies": [
-        "Sylin.Koan.AI",
-        "Sylin.Koan.AI.Contracts",
-        "Sylin.Koan.AI.Contracts.Shared",
-        "Sylin.Koan.Core",
-        "Sylin.Koan.Data.Core"
-      ],
-      "readme": "src/Koan.AI.Models/README.md",
-      "technicalDocumentation": "src/Koan.AI.Models/TECHNICAL.md",
-      "packageIcon": "icon.png",
-      "findings": []
-    },
-    {
-      "packageId": "Sylin.Koan.AI.Orchestration",
-      "projectPath": "src/Koan.AI.Orchestration/Koan.AI.Orchestration.csproj",
-      "shape": "library",
-      "role": "capability",
-      "status": "structurally-ready",
-      "description": "Typed, immutable chain composition for Koan AI: RAG, branching, structured output, and streaming.",
-      "targetFrameworks": [
-        "net10.0"
-      ],
-      "dependencies": [
-        "Sylin.Koan.AI",
-        "Sylin.Koan.AI.Contracts",
-        "Sylin.Koan.AI.Contracts.Shared",
-        "Sylin.Koan.AI.Prompt",
-        "Sylin.Koan.Core",
-        "Sylin.Koan.Data.Core",
-        "Sylin.Koan.Data.Vector"
-      ],
-      "readme": "src/Koan.AI.Orchestration/README.md",
-      "technicalDocumentation": "src/Koan.AI.Orchestration/TECHNICAL.md",
-      "packageIcon": "icon.png",
-      "findings": []
-    },
-    {
       "packageId": "Sylin.Koan.AI.Prompt",
       "projectPath": "src/Koan.AI.Prompt/Koan.AI.Prompt.csproj",
       "shape": "library",
@@ -299,25 +204,6 @@
       ],
       "readme": "src/Koan.AI.Prompt/README.md",
       "technicalDocumentation": "src/Koan.AI.Prompt/TECHNICAL.md",
-      "packageIcon": "icon.png",
-      "findings": []
-    },
-    {
-      "packageId": "Sylin.Koan.AI.Review",
-      "projectPath": "src/Koan.AI.Review/Koan.AI.Review.csproj",
-      "shape": "library",
-      "role": "capability",
-      "status": "structurally-ready",
-      "description": "Human-in-the-loop review queues for Koan AI: approve, reject, edit, and label AI outputs to close the feedback loop.",
-      "targetFrameworks": [
-        "net10.0"
-      ],
-      "dependencies": [
-        "Sylin.Koan.Core",
-        "Sylin.Koan.Data.Core"
-      ],
-      "readme": "src/Koan.AI.Review/README.md",
-      "technicalDocumentation": "src/Koan.AI.Review/TECHNICAL.md",
       "packageIcon": "icon.png",
       "findings": []
     },
@@ -652,33 +538,10 @@
         "Sylin.Koan.Core",
         "Sylin.Koan.Data.Analytics",
         "Sylin.Koan.Data.Core",
-        "Sylin.Koan.Mcp",
         "Sylin.Koan.Web"
       ],
       "readme": "src/Koan.Data.Analytics.Web/README.md",
       "technicalDocumentation": "src/Koan.Data.Analytics.Web/TECHNICAL.md",
-      "packageIcon": "icon.png",
-      "findings": []
-    },
-    {
-      "packageId": "Sylin.Koan.Data.Backup",
-      "projectPath": "src/Koan.Data.Backup/Koan.Data.Backup.csproj",
-      "shape": "library",
-      "role": "capability",
-      "status": "structurally-ready",
-      "description": "Integrity-checked, provider-bounded Entity archive creation and recovery through Koan Storage.",
-      "targetFrameworks": [
-        "net10.0"
-      ],
-      "dependencies": [
-        "Sylin.Koan.Core",
-        "Sylin.Koan.Data.Abstractions",
-        "Sylin.Koan.Data.Core",
-        "Sylin.Koan.Storage",
-        "Sylin.Koan.Storage.Abstractions"
-      ],
-      "readme": "src/Koan.Data.Backup/README.md",
-      "technicalDocumentation": "src/Koan.Data.Backup/TECHNICAL.md",
       "packageIcon": "icon.png",
       "findings": []
     },
@@ -980,7 +843,6 @@
       ],
       "dependencies": [
         "Sylin.Koan.Data.Abstractions",
-        "Sylin.Koan.Data.Analytics",
         "Sylin.Koan.Data.Core",
         "Sylin.Koan.Data.Relational"
       ],
@@ -1391,7 +1253,7 @@
       "projectPath": "src/Koan.Identity/Koan.Identity.csproj",
       "shape": "library",
       "role": "capability",
-      "status": "structurally-ready",
+      "status": "review-required",
       "description": "SEC-0007 \u2014 the durable person (Identity) and the sign-in \u2192 identity reconciliation seam. Implements Koan.Web.Auth\u0027s IUserStore / IExternalIdentityStore with Entity\u003C\u003E-backed durable stores, upserts an Identity from claims on every sign-in, and gives Membership.IdentityId a real backing entity. Reference = Intent.",
       "targetFrameworks": [
         "net10.0"
@@ -1405,7 +1267,11 @@
       "readme": "src/Koan.Identity/README.md",
       "technicalDocumentation": "src/Koan.Identity/TECHNICAL.md",
       "packageIcon": "icon.png",
-      "findings": []
+      "findings": [
+        "docs.readme.boundaries.missing",
+        "docs.readme.install.missing",
+        "docs.readme.meaningful-use.missing"
+      ]
     },
     {
       "packageId": "Sylin.Koan.Identity.Tenancy",
@@ -1432,7 +1298,7 @@
       "projectPath": "src/Koan.Identity.Web/Koan.Identity.Web.csproj",
       "shape": "library",
       "role": "projection",
-      "status": "structurally-ready",
+      "status": "review-required",
       "description": "Reference-activated authenticated HTTP management for Koan.Identity: subject-scoped self-service, role-gated operator lifecycle and access APIs, and dual-control impersonation.",
       "targetFrameworks": [
         "net10.0"
@@ -1444,7 +1310,11 @@
       "readme": "src/Koan.Identity.Web/README.md",
       "technicalDocumentation": "src/Koan.Identity.Web/TECHNICAL.md",
       "packageIcon": "icon.png",
-      "findings": []
+      "findings": [
+        "docs.readme.boundaries.missing",
+        "docs.readme.install.missing",
+        "docs.readme.meaningful-use.missing"
+      ]
     },
     {
       "packageId": "Sylin.Koan.Jobs",
@@ -1498,9 +1368,7 @@
       "dependencies": [
         "Sylin.Koan.Core",
         "Sylin.Koan.Data.Core",
-        "Sylin.Koan.Security.Trust",
-        "Sylin.Koan.Web",
-        "Sylin.Koan.Web.Sse"
+        "Sylin.Koan.Web"
       ],
       "readme": "src/Koan.Mcp/README.md",
       "technicalDocumentation": "src/Koan.Mcp/TECHNICAL.md",
@@ -1763,7 +1631,7 @@
       "shape": "template",
       "role": "template",
       "status": "structurally-ready",
-      "description": "\u0060dotnet new\u0060 templates for the Koan Framework: koan-web (minimal Entity \u002B EntityController web API), koan-semsearch (semantic search over your Entities via [Embedding] \u002B SqliteVec \u002B Ollama), koan-review (human-in-the-loop review queue over IReviewable Entities), and koan-console (Entity CRUD console app), all ready to run.",
+      "description": "\u0060dotnet new\u0060 templates for the Koan Framework: koan-web (minimal Entity \u002B EntityController web API), koan-semsearch (semantic search over your Entities via [Embedding] \u002B SqliteVec \u002B Ollama), and koan-console (Entity CRUD console app), all ready to run.",
       "targetFrameworks": [
         "net10.0"
       ],
@@ -1864,7 +1732,9 @@
       "targetFrameworks": [
         "net10.0"
       ],
-      "dependencies": [],
+      "dependencies": [
+        "Sylin.Koan.Core"
+      ],
       "readme": "src/Koan.Testing.Hosting/README.md",
       "technicalDocumentation": "src/Koan.Testing.Hosting/TECHNICAL.md",
       "packageIcon": "icon.png",
@@ -1959,6 +1829,7 @@
       ],
       "dependencies": [
         "Sylin.Koan.Core",
+        "Sylin.Koan.Data.Core",
         "Sylin.Koan.Web.Auth",
         "Sylin.Koan.Web.Auth.Abstractions"
       ],
@@ -2053,7 +1924,7 @@
       "shape": "library",
       "role": "projection",
       "status": "structurally-ready",
-      "description": "SEC-0006 embedded OAuth 2.1 Authorization Server for Koan: the MCP auth on-ramp. Mints asymmetric (ES256) access tokens for OAuth clients via Authorization Code \u002B PKCE and the Device Authorization Grant, advertises itself per the MCP authorization spec, and reuses the trust fabric for issuance. Opt-in leaf (Reference = Intent).",
+      "description": "SEC-0006 embedded OAuth 2.1 Authorization Server for Koan. Mints asymmetric (ES256) access tokens for the application\u0027s own resource via Authorization Code \u002B PKCE and the Device Authorization Grant, read by Web Auth\u0027s resource edge on every route, /mcp included, and reuses the trust fabric for issuance. Opt-in leaf (Reference = Intent).",
       "targetFrameworks": [
         "net10.0"
       ],
@@ -2121,7 +1992,6 @@
         "net10.0"
       ],
       "dependencies": [
-        "Sylin.Koan.Cache.Abstractions",
         "Sylin.Koan.Core",
         "Sylin.Koan.Data.Core",
         "Sylin.Koan.Web"

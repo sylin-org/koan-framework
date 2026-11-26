@@ -1,4 +1,6 @@
 using System.Threading.Tasks;
+using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Core.Model;
 using Koan.Mcp.Options;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
@@ -6,23 +8,29 @@ using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
-/// <summary>Boots an open entity and the conformance custom verbs under <c>Exposure = Code</c>.</summary>
-public sealed class CodeExposureFixture : McpHarnessFixtureBase
+[McpEntity(Name = "marble", Exposure = McpExposureMode.Full)]
+[StorageName("conformance_marbles")]
+public sealed class Marble : Entity<Marble>
 {
-    protected override McpExposureMode Exposure => McpExposureMode.Code;
+    public string Tag { get; set; } = "";
+}
+
+/// <summary>Boots an open entity and the conformance custom verbs under <c>Exposure = None</c>.</summary>
+public sealed class NoneExposureFixture : McpHarnessFixtureBase
+{
+    protected override McpExposureMode Exposure => McpExposureMode.None;
 
     protected override void ConfigureMcp(McpServerOptions options) => options.AllowedEntities.Add("marble");
 }
 
 /// <summary>
-/// SEC-0014: under <c>Exposure = Code</c> entity tools and custom verbs are neither listed nor callable by name; the
-/// sandbox's SDK calls still run.
+/// SEC-0014: under <c>Exposure = None</c> entity tools and custom verbs are neither listed nor callable by name.
 /// </summary>
-public sealed class ExposureEnforcementSpec : IClassFixture<CodeExposureFixture>
+public sealed class ExposureEnforcementSpec : IClassFixture<NoneExposureFixture>
 {
-    private readonly CodeExposureFixture _fx;
+    private readonly NoneExposureFixture _fx;
 
-    public ExposureEnforcementSpec(CodeExposureFixture fx) => _fx = fx;
+    public ExposureEnforcementSpec(NoneExposureFixture fx) => _fx = fx;
 
     [Fact]
     public async Task An_entity_tool_is_refused_by_name()
@@ -40,15 +48,5 @@ public sealed class ExposureEnforcementSpec : IClassFixture<CodeExposureFixture>
 
         McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToString());
         call["_meta"]!["errorCode"]!.Value<string>().Should().Be("exposure_mode");
-    }
-
-    [Fact]
-    public async Task The_sandbox_still_reaches_entities()
-    {
-        var call = await _fx.CallToolAsync("koan_code_execute",
-            new JObject { ["code"] = "SDK.Out.answer('' + SDK.Entities.marble.collection().count);" });
-
-        McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToString());
-        McpHarnessFixtureBase.ContentText(call).Should().MatchRegex("^[0-9]+$");
     }
 }

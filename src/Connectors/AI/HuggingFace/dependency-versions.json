@@ -1,8 +1,0 @@
-{
-  "Sylin.Koan.Core": "1.0.39",
-  "Sylin.Koan.AI.Models": "1.0.45",
-  "Sylin.Koan.AI": "1.0.29",
-  "Sylin.Koan.AI.Contracts": "1.0.22",
-  "Sylin.Koan.AI.Contracts.Shared": "1.0.12",
-  "$transitive": "BDC085FBEC1126D1089975A6DA1FDAA0796BE3E5E79FD39D3ED168544FE68660"
-}

@@ -95,5 +95,5 @@ this one.
 
 **Authorization and tenancy.** Both must reach the agent surface, or it becomes the way around them.
 
-**Human review.** Agent-initiated writes plus [review before it ships](review-ai-output.md) is the
-shape most teams actually want before letting a model change records.
+**Human review.** Agent-initiated writes into an explicit draft state with human approval transitions
+is the shape most teams want before letting a model publish records directly.

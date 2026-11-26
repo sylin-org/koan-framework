@@ -5,38 +5,18 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$repoRoot = Resolve-Path -Path (Join-Path $PSScriptRoot "..")
+$repoRoot = (Resolve-Path -Path (Join-Path $PSScriptRoot "..")).ProviderPath
 $solutionPath = Join-Path $repoRoot $Solution
-$solutionName = [System.IO.Path]::GetFileNameWithoutExtension($solutionPath)
-
-Write-Host "Rebuilding solution '$Solution' at $repoRoot" -ForegroundColor Cyan
 
 Push-Location $repoRoot
 try {
-    if (Test-Path $solutionPath) {
-        Write-Host "Removing existing solution file $solutionPath" -ForegroundColor DarkYellow
-        Remove-Item $solutionPath -Force
+    $listed = @(dotnet sln $solutionPath list | Select-Object -Skip 2 | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $missing = @($listed | Where-Object { -not (Test-Path (Join-Path $repoRoot $_)) })
+    if ($missing.Count -gt 0) {
+        Write-Host "Removing $($missing.Count) missing project(s) from $Solution..." -ForegroundColor Yellow
+        dotnet sln $solutionPath remove @missing
     }
-
-    Write-Host "Creating empty solution $solutionName" -ForegroundColor Cyan
-    dotnet new sln --name $solutionName --force | Out-Null
-
-    Write-Host "Discovering projects..." -ForegroundColor Cyan
-    $projects = Get-ChildItem -Path $repoRoot -Filter *.csproj -Recurse | Where-Object {
-        $_.FullName -notlike '*\bin\*' -and $_.FullName -notlike '*\obj\*'
-    } | Sort-Object FullName
-
-    if (-not $projects) {
-        throw "No projects (.csproj) found under $repoRoot"
-    }
-
-    foreach ($project in $projects) {
-        $relativePath = Resolve-Path -Path $project.FullName -Relative
-        Write-Host "Adding project $relativePath" -ForegroundColor Gray
-        dotnet sln $solutionPath add $relativePath | Out-Null
-    }
-
-    Write-Host "Solution rebuilt. Added $($projects.Count) projects." -ForegroundColor Green
+    Write-Host "Verified $Solution ($($listed.Count - $missing.Count) active projects)." -ForegroundColor Green
 }
 finally {
     Pop-Location

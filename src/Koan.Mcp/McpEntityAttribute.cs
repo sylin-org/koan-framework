@@ -36,16 +36,9 @@ public sealed class McpEntityAttribute : Attribute
     private McpExposureMode? _exposure;
 
     /// <summary>
-    /// Determines how this entity is exposed via MCP (Auto, Code, Tools, Full).
+    /// Determines how this entity is exposed via MCP (Auto, None, Tools, Full).
     /// Null = inherit from assembly/configuration defaults.
-    /// Valid string values: "auto", "code", "tools", "full"
     /// </summary>
-    /// <example>
-    /// <code>
-    /// [McpEntity(Name = "Todo", Exposure = "code")]
-    /// [McpEntity(Name = "AuditLog", Exposure = McpExposureMode.Tools)]
-    /// </code>
-    /// </example>
     public object? Exposure
     {
         get => _exposure;
@@ -56,21 +49,18 @@ public sealed class McpEntityAttribute : Attribute
             string s => s.ToLowerInvariant() switch
             {
                 "auto" => McpExposureMode.Auto,
-                "code" => McpExposureMode.Code,
+                "none" => McpExposureMode.None,
                 "tools" => McpExposureMode.Tools,
                 "full" => McpExposureMode.Full,
                 _ => throw new ArgumentException(
-                    $"Invalid exposure mode '{s}'. Valid values: auto, code, tools, full",
+                    $"Invalid exposure mode '{s}'. Valid values: auto, none, tools, full",
                     nameof(value))
             },
             _ => throw new ArgumentException(
-                "Exposure must be McpExposureMode enum or string literal (auto, code, tools, full)",
+                "Exposure must be McpExposureMode enum or string literal (auto, none, tools, full)",
                 nameof(value))
         };
     }
 
-    /// <summary>
-    /// Typed accessor for internal use.
-    /// </summary>
     internal McpExposureMode? ExposureMode => _exposure;
 }

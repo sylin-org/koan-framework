@@ -12,8 +12,7 @@ public static class McpExposure
 {
     /// <summary>
     /// The active mode: <see cref="McpServerOptions.Exposure"/> when set and not <c>Auto</c>, else the first assembly
-    /// <see cref="McpDefaultsAttribute"/>, else <c>Full</c> (<c>Auto</c> is treated as <c>Full</c> until client
-    /// capability detection exists).
+    /// <see cref="McpDefaultsAttribute"/>, else <c>Full</c>.
     /// </summary>
     public static McpExposureMode Resolve(McpServerOptions options)
     {
@@ -31,9 +30,6 @@ public static class McpExposure
         return McpExposureMode.Full;
     }
 
-    /// <summary>Entity tools and custom <c>[McpTool]</c> verbs are listed and callable.</summary>
+    /// <summary>Entity tools and custom <c>[McpTool]</c> / <c>[Tool]</c> verbs are listed and callable.</summary>
     public static bool ExposesTools(McpExposureMode mode) => mode is McpExposureMode.Tools or McpExposureMode.Full;
-
-    /// <summary>The <c>koan_code_*</c> tools are listed and callable.</summary>
-    public static bool ExposesCode(McpExposureMode mode) => mode is McpExposureMode.Code or McpExposureMode.Full;
 }

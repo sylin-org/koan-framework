@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Immutable;
-using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -105,7 +104,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
 
     private readonly record struct RegistryModel(
         ImmutableArray<SemanticModuleInfo> SemanticModules,
-        ImmutableArray<BackgroundServiceInfo> BackgroundServices,
         ImmutableArray<string> ServiceDiscoveryAdapters,
         ImmutableArray<string> EmbeddingEntities,
         ImmutableArray<DiscoverableInfo> DiscoveredImplementors,
@@ -115,7 +113,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
     {
         public bool HasEntries =>
             SemanticModules.Length > 0 ||
-            BackgroundServices.Length > 0 ||
             ServiceDiscoveryAdapters.Length > 0 ||
             EmbeddingEntities.Length > 0 ||
             DiscoveredImplementors.Length > 0;
@@ -127,7 +124,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             ImmutableArray<INamedTypeSymbol> symbols)
         {
             var semanticModules = ImmutableArray.CreateBuilder<SemanticModuleInfo>();
-            var backgroundServices = ImmutableArray.CreateBuilder<BackgroundServiceInfo>();
             var serviceDiscoveryAdapters = ImmutableArray.CreateBuilder<string>();
             var embeddingEntities = ImmutableArray.CreateBuilder<string>();
             var discoveredImplementors = ImmutableArray.CreateBuilder<DiscoverableInfo>();
@@ -135,14 +131,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
 
             var koanModuleType = compilation.GetTypeByMetadataName("Koan.Core.KoanModule");
             var contributionInterface = compilation.GetTypeByMetadataName("Koan.Core.Semantics.Contributions.IContributeTo`1");
-            var backgroundServiceInterface = compilation.GetTypeByMetadataName("Koan.Core.BackgroundServices.IKoanBackgroundService");
-            var pokableInterface = compilation.GetTypeByMetadataName("Koan.Core.BackgroundServices.IKoanPokableService");
-            var periodicInterface = compilation.GetTypeByMetadataName("Koan.Core.BackgroundServices.IKoanPeriodicService");
-            var startupInterface = compilation.GetTypeByMetadataName("Koan.Core.BackgroundServices.IKoanStartupService");
-            var healthContributorInterface = compilation.GetTypeByMetadataName("Koan.Core.IHealthContributor");
             var serviceDiscoveryInterface = compilation.GetTypeByMetadataName("Koan.Core.Orchestration.Abstractions.IServiceDiscoveryAdapter");
             var discoverableAttribute = compilation.GetTypeByMetadataName("Koan.Core.KoanDiscoverableAttribute");
-            var backgroundAttribute = compilation.GetTypeByMetadataName("Koan.Core.BackgroundServices.KoanBackgroundServiceAttribute");
             var embeddingAttribute = compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingAttribute");
             var embeddingRegistry = compilation.GetTypeByMetadataName("Koan.Data.AI.EmbeddingRegistry");
             var registryInfrastructure = compilation.GetTypeByMetadataName("Koan.Core.Hosting.Registry.KoanRegistry");
@@ -151,7 +141,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             {
                 return new RegistryModel(
                     ImmutableArray<SemanticModuleInfo>.Empty,
-                    ImmutableArray<BackgroundServiceInfo>.Empty,
                     ImmutableArray<string>.Empty,
                     ImmutableArray<string>.Empty,
                     ImmutableArray<DiscoverableInfo>.Empty,
@@ -200,11 +189,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                         symbol.Locations.FirstOrDefault() ?? Location.None));
                 }
 
-                if (backgroundServiceInterface is not null && Implements(symbol, backgroundServiceInterface))
-                {
-                    backgroundServices.Add(BuildBackgroundServiceInfo(symbol, displayName, backgroundAttribute, periodicInterface, startupInterface, pokableInterface, healthContributorInterface));
-                }
-
                 if (serviceDiscoveryInterface is not null && Implements(symbol, serviceDiscoveryInterface))
                 {
                     serviceDiscoveryAdapters.Add(displayName);
@@ -229,62 +213,12 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
 
             return new RegistryModel(
                 semanticModules.ToImmutable(),
-                backgroundServices.ToImmutable(),
                 serviceDiscoveryAdapters.ToImmutable(),
                 embeddingEntities.ToImmutable(),
                 discoveredImplementors.ToImmutable(),
                 invalidContributionOwners.ToImmutable(),
                 embeddingRegistry is not null,
                 HasRegistryInfrastructure: true);
-        }
-
-        private static BackgroundServiceInfo BuildBackgroundServiceInfo(
-            INamedTypeSymbol symbol,
-            string displayName,
-            INamedTypeSymbol? backgroundAttribute,
-            INamedTypeSymbol? periodicInterface,
-            INamedTypeSymbol? startupInterface,
-            INamedTypeSymbol? pokableInterface,
-            INamedTypeSymbol? healthContributorInterface)
-        {
-            var enabled = true;
-            string? configurationSection = null;
-            var lifetime = 0;
-            var priority = 100;
-            var runDev = true;
-            var runProd = true;
-            var runTest = false;
-
-            if (backgroundAttribute is not null)
-            {
-                var attribute = FindAttribute(symbol, backgroundAttribute);
-                if (attribute is not null)
-                {
-                    enabled = GetNamedArgument(attribute, "Enabled", true);
-                    configurationSection = GetNamedArgument(attribute, "ConfigurationSection", (string?)null);
-                    lifetime = GetNamedArgument(attribute, "Lifetime", lifetime);
-                    priority = GetNamedArgument(attribute, "Priority", priority);
-                    runDev = GetNamedArgument(attribute, "RunInDevelopment", runDev);
-                    runProd = GetNamedArgument(attribute, "RunInProduction", runProd);
-                    runTest = GetNamedArgument(attribute, "RunInTesting", runTest);
-                }
-            }
-
-            var info = new BackgroundServiceInfo(
-                displayName,
-                enabled,
-                configurationSection,
-                lifetime,
-                priority,
-                runDev,
-                runProd,
-                runTest,
-                periodicInterface is not null && Implements(symbol, periodicInterface),
-                startupInterface is not null && Implements(symbol, startupInterface),
-                pokableInterface is not null && Implements(symbol, pokableInterface),
-                healthContributorInterface is not null && Implements(symbol, healthContributorInterface));
-
-            return info;
         }
 
         private static bool Implements(INamedTypeSymbol type, INamedTypeSymbol interfaceSymbol)
@@ -362,68 +296,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
 
             return false;
         }
-
-        private static T GetNamedArgument<T>(AttributeData attribute, string name, T fallback)
-        {
-            foreach (var namedArgument in attribute.NamedArguments)
-            {
-                if (!string.Equals(namedArgument.Key, name, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                var typedConstant = namedArgument.Value;
-
-                if (typedConstant.Value is null)
-                {
-                    return fallback;
-                }
-
-                try
-                {
-                    if (typedConstant.Value is T exact)
-                    {
-                        return exact;
-                    }
-
-                    var targetType = typeof(T);
-                    if (targetType.IsEnum && typedConstant.Value is int enumValue)
-                    {
-                        return (T)Enum.ToObject(targetType, enumValue);
-                    }
-
-                    if (targetType == typeof(bool) && typedConstant.Value is bool boolValue)
-                    {
-                        return (T)(object)boolValue;
-                    }
-
-                    if (targetType == typeof(string) && typedConstant.Value is string strValue)
-                    {
-                        return (T)(object)strValue;
-                    }
-
-                    if (targetType == typeof(int))
-                    {
-                        if (typedConstant.Value is int iv)
-                        {
-                            return (T)(object)iv;
-                        }
-
-                        if (typedConstant.Value is IConvertible convertible)
-                        {
-                            return (T)(object)convertible.ToInt32(CultureInfo.InvariantCulture);
-                        }
-                    }
-                }
-                catch
-                {
-                    return fallback;
-                }
-            }
-
-            return fallback;
-        }
-
     }
 
     private readonly record struct SemanticModuleInfo(
@@ -435,20 +307,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
     private readonly record struct InvalidContributionOwnerInfo(string TypeName, Location Location);
 
     private readonly record struct DiscoverableInfo(string Contract, string Implementer);
-
-    private readonly record struct BackgroundServiceInfo(
-        string TypeName,
-        bool Enabled,
-        string? ConfigurationSection,
-        int Lifetime,
-        int Priority,
-        bool RunInDevelopment,
-        bool RunInProduction,
-        bool RunInTesting,
-        bool IsPeriodic,
-        bool IsStartup,
-        bool IsPokable,
-        bool ImplementsHealthContributor);
 
     private static class RegistryEmitter
     {
@@ -473,29 +331,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 sb.Append("            typeof(").Append(module.TypeName).AppendLine("),");
                 sb.Append("            static () => new ").Append(module.TypeName).AppendLine("(),");
                 sb.Append("            ").Append(ToContributionBindings(module.TypeName, module.ContributionTargets)).AppendLine(");");
-            }
-
-            if (model.BackgroundServices.Length > 0)
-            {
-                sb.AppendLine("        global::Koan.Core.Hosting.Registry.KoanRegistry.RegisterBackgroundServices(new global::Koan.Core.Hosting.Registry.KoanRegistry.BackgroundServiceDescriptor[]");
-                sb.AppendLine("        {");
-                foreach (var service in model.BackgroundServices)
-                {
-                    sb.AppendLine("            new global::Koan.Core.Hosting.Registry.KoanRegistry.BackgroundServiceDescriptor(");
-                    sb.Append("                ServiceType: typeof(").Append(service.TypeName).AppendLine("),");
-                    sb.Append("                Enabled: ").Append(service.Enabled ? "true" : "false").AppendLine(",");
-                    sb.Append("                ConfigurationSection: ").Append(ToLiteral(service.ConfigurationSection)).AppendLine(",");
-                    sb.Append("                Lifetime: (global::Microsoft.Extensions.DependencyInjection.ServiceLifetime)").Append(service.Lifetime).AppendLine(",");
-                    sb.Append("                Priority: ").Append(service.Priority).AppendLine(",");
-                    sb.Append("                RunInDevelopment: ").Append(service.RunInDevelopment ? "true" : "false").AppendLine(",");
-                    sb.Append("                RunInProduction: ").Append(service.RunInProduction ? "true" : "false").AppendLine(",");
-                    sb.Append("                RunInTesting: ").Append(service.RunInTesting ? "true" : "false").AppendLine(",");
-                    sb.Append("                IsPeriodic: ").Append(service.IsPeriodic ? "true" : "false").AppendLine(",");
-                    sb.Append("                IsStartup: ").Append(service.IsStartup ? "true" : "false").AppendLine(",");
-                    sb.Append("                IsPokable: ").Append(service.IsPokable ? "true" : "false").AppendLine(",");
-                    sb.Append("                ImplementsHealthContributor: ").Append(service.ImplementsHealthContributor ? "true" : "false").AppendLine("),");
-                }
-                sb.AppendLine("        });");
             }
 
             if (model.ServiceDiscoveryAdapters.Length > 0)
@@ -568,12 +403,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         }
 
         private static string ToLiteral(string? value) => value is null ? "null" : SymbolDisplay.FormatLiteral(value, true);
-
-        private static string ToStringArray(ImmutableArray<string> values)
-        {
-            if (values.IsDefaultOrEmpty) return "global::System.Array.Empty<string>()";
-            return "new string[] { " + string.Join(", ", values.Select(ToLiteral)) + " }";
-        }
 
         private static string ToContributionBindings(
             string moduleType,

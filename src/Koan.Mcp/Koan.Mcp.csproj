@@ -16,9 +16,6 @@
     <PackageReference Include="MessagePack" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Microsoft.AspNetCore.JsonPatch" />
-  <PackageReference Include="Jint" />
-  <!-- Explicitly include Acornima to satisfy deps manifest when running tests under net10 preview -->
-  <PackageReference Include="Acornima" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Koan.Core\Koan.Core.csproj" />

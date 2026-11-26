@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Koan.Mcp.CodeMode.Execution;
 using Koan.Mcp.CustomTools;
 using Koan.Web.Controllers;
 using Koan.Web.Authorization;
@@ -197,7 +196,7 @@ public sealed class ResponseTranslator
                 ? $"The caller may not call '{tool.Name}'."
                 : $"The caller may not call '{tool.Name}'; it {needs}.";
         return McpToolExecutionResult.Refused(
-            challenged ? CodeModeErrorCodes.Unauthenticated : CodeModeErrorCodes.Forbidden,
+            challenged ? McpErrorCodes.Unauthenticated : McpErrorCodes.Forbidden,
             message, rendered, headers, warnings, diagnostics);
     }
 
@@ -223,10 +222,10 @@ public sealed class ResponseTranslator
 
     private static string CodeFor(int status) => status switch
     {
-        StatusCodes.Status401Unauthorized => CodeModeErrorCodes.Unauthenticated,
-        StatusCodes.Status403Forbidden => CodeModeErrorCodes.Forbidden,
-        StatusCodes.Status404NotFound => CodeModeErrorCodes.NotFound,
-        _ => CodeModeErrorCodes.Rejected
+        StatusCodes.Status401Unauthorized => McpErrorCodes.Unauthenticated,
+        StatusCodes.Status403Forbidden => McpErrorCodes.Forbidden,
+        StatusCodes.Status404NotFound => McpErrorCodes.NotFound,
+        _ => McpErrorCodes.Rejected
     };
 
     // The refusal's own words: its problem's, or its body's ({ message } or { error }), else the status.

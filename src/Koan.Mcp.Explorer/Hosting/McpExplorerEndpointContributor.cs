@@ -144,7 +144,7 @@ internal sealed class McpExplorerEndpointContributor : IKoanEndpointContributor
         {
             await WriteJson(context, StatusCodes.Status403Forbidden, new JObject
             {
-                ["error"] = Koan.Mcp.CodeMode.Execution.CodeModeErrorCodes.ExposureMode,
+                ["error"] = McpErrorCodes.ExposureMode,
                 ["message"] = $"Tools are not exposed under exposure mode '{exposure}'.",
             });
             return;

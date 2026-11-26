@@ -12,6 +12,5 @@
     <ProjectReference Include="..\Koan.Data.Core\Koan.Data.Core.csproj" />
     <ProjectReference Include="..\Koan.Data.Analytics\Koan.Data.Analytics.csproj" />
     <ProjectReference Include="..\Koan.Web\Koan.Web.csproj" />
-    <ProjectReference Include="..\Koan.Mcp\Koan.Mcp.csproj" />
   </ItemGroup>
 </Project>

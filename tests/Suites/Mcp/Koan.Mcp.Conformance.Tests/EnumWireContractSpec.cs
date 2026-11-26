@@ -1,7 +1,6 @@
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
-using Koan.Mcp.CodeMode.Json;
 using Koan.Mcp.TestKit;
 using Koan.Web.Authorization;
 using Koan.Web.Endpoints;
@@ -99,8 +98,6 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
         var body = Body(await fixture.CallToolAsync("enum_wire_echo",
             new JObject { ["value"] = new JObject { ["state"] = 1 } }));
         Named(body["state"], "Green");
-        var json = fixture.Services.GetRequiredService<IJsonFacade>();
-        json.ToObject<EnumWireSummary>(new JObject { ["state"] = 1 })!.State.Should().Be(WidgetColor.Green);
     }
 
     [Fact]
@@ -108,17 +105,6 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
     {
         var call = await fixture.CallToolAsync("enum_wire_undefined", null);
         McpHarnessFixtureBase.IsError(call).Should().BeTrue();
-    }
-
-    [Fact]
-    public void CodeMode_named_output_and_undefined_refusal_preserve_conditional_guard()
-    {
-        var json = fixture.Services.GetRequiredService<IJsonFacade>();
-        Named(json.FromObject(new EnumWireSummary { State = WidgetColor.Green })["state"], "Green");
-        var undefined = () => json.FromObject(new EnumWireSummary { State = (WidgetColor)99 });
-        undefined.Should().Throw<Exception>();
-        var governed = () => json.FromObject(new EnumWireDetail());
-        governed.Should().Throw<Exception>().Where(error => error.Message.Contains("request-bound serializer"));
     }
 
     private Task<JToken> Call(EntityEndpointOperationKind operation, JObject args, bool admin = false)

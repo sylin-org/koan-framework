@@ -211,15 +211,8 @@ public static class AppBootstrapper
         var applicationAssembly = Assembly.GetEntryAssembly();
         var referenceManifest = KoanApplicationReferenceManifest.Load(applicationAssembly);
 
-        var backgroundServices = KoanRegistry.GetBackgroundServices();
         var serviceDiscoveryAdapters = KoanRegistry.GetServiceDiscoveryAdapters();
         var semanticDescriptors = KoanRegistry.GetSemanticModuleDescriptors();
-
-        // The registry is complete only here: an assembly's descriptors arrive when its module initializer first runs
-        // or when the scan above reaches it, so services read from the registry any earlier would depend on which
-        // application code the process happened to run before composing (ARCH-0139).
-        Koan.Core.BackgroundServices.KoanBackgroundServicesBootstrap.RegisterDiscovered(services, backgroundServices);
-        Koan.Core.Orchestration.ServiceDiscoveryBootstrap.RegisterDiscovered(services, serviceDiscoveryAdapters);
 
         // Filter and validate every descriptor before invoking any factory, then complete the entire
         // construction barrier before registration begins.
@@ -232,9 +225,13 @@ public static class AppBootstrapper
             services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, KoanModuleHost>());
         }
 
+        // Only register service-discovery adapters belonging to active constitution assemblies (ARCH-0138/ARCH-0139).
+        var activeDiscoveryAdapters = FilterActiveDiscoveryAdapters(constitution, serviceDiscoveryAdapters);
+        Koan.Core.Orchestration.ServiceDiscoveryBootstrap.RegisterDiscovered(services, activeDiscoveryAdapters);
+
         // Publish an early snapshot (no failures yet) so a fail-fast crash still leaves the registry
         // summary populated for any best-effort boot-report rendering up the stack.
-        _registrySummary = BuildRegistrySummary(semanticModules, backgroundServices, serviceDiscoveryAdapters);
+        _registrySummary = BuildRegistrySummary(semanticModules, activeDiscoveryAdapters);
 
         // One retained instance owns registration, startup, composition evidence, and provenance.
         // A registration failure rejects the compiled constitution; there is no partial/legacy lane.
@@ -251,7 +248,7 @@ public static class AppBootstrapper
                 assembly.Name ?? "<unknown>",
                 "register",
                 exception);
-            _registrySummary = BuildRegistrySummary(semanticModules, backgroundServices, serviceDiscoveryAdapters);
+            _registrySummary = BuildRegistrySummary(semanticModules, activeDiscoveryAdapters);
             throw new KoanBootException(
                 moduleType,
                 assembly.Name ?? "<unknown>",
@@ -263,11 +260,29 @@ public static class AppBootstrapper
 
         // Re-publish the registry summary now that the failures list is fully populated so the boot
         // report (AppRuntime → KoanConsoleBlocks) can render a MODULES-FAILED block in lenient mode.
-        var registrySummary = BuildRegistrySummary(semanticModules, backgroundServices, serviceDiscoveryAdapters);
+        var registrySummary = BuildRegistrySummary(semanticModules, activeDiscoveryAdapters);
         _registrySummary = registrySummary;
         services.AddSingleton(new KoanBootstrapSnapshot(registrySummary, (_bootFacts ?? []).ToArray()));
 
         KoanStartupTimeline.Mark(KoanStartupStage.DataReady);
+    }
+
+    private static IReadOnlyCollection<KoanRegistry.ServiceDiscoveryAdapterDescriptor> FilterActiveDiscoveryAdapters(
+        SemanticHostConstitution constitution,
+        KoanRegistry.ServiceDiscoveryAdapterDescriptor[] adapters)
+    {
+        if (constitution.IsDegraded || adapters.Length == 0) return adapters;
+
+        var active = constitution.ActiveDescriptors
+            .Select(static descriptor => descriptor.ImplementationType.Assembly)
+            .ToHashSet();
+        var inactive = constitution.InactiveDescriptors
+            .Select(static descriptor => descriptor.ImplementationType.Assembly)
+            .Where(assembly => !active.Contains(assembly))
+            .ToHashSet();
+        return inactive.Count == 0
+            ? adapters
+            : adapters.Where(adapter => !inactive.Contains(adapter.ServiceType.Assembly)).ToArray();
     }
 
     /// <summary>The build-embedded module manifest resource (one <c>Koan.*</c> assembly name per line). Emitted
@@ -404,7 +419,6 @@ public static class AppBootstrapper
 
     private static RegistrySummarySnapshot BuildRegistrySummary(
         SemanticModuleRuntime modules,
-        IReadOnlyCollection<KoanRegistry.BackgroundServiceDescriptor> backgroundServices,
         IReadOnlyCollection<KoanRegistry.ServiceDiscoveryAdapterDescriptor> serviceDiscoveryAdapters)
     {
         static string ClassifyNamespace(Type type)
@@ -426,11 +440,6 @@ public static class AppBootstrapper
             .Select(g => (Namespace: g.Key, Count: g.Count()))
             .ToArray();
 
-        var startupServices = backgroundServices.Count(b => b.IsStartup);
-        var periodicServices = backgroundServices.Count(b => b.IsPeriodic);
-
-        // Snapshot the accumulated boot failures (MODULES-FAILED channel) so the boot report can
-        // render them — the partial mechanism fail-fast.json identified as "just isn't wired".
         IReadOnlyList<ModuleFailure> failures = _bootFailures is { Count: > 0 }
             ? _bootFailures.ToArray()
             : Array.Empty<ModuleFailure>();
@@ -438,9 +447,6 @@ public static class AppBootstrapper
         return new RegistrySummarySnapshot(
             moduleTypes.Count,
             moduleBreakdown,
-            backgroundServices.Count,
-            startupServices,
-            periodicServices,
             serviceDiscoveryAdapters.Count,
             failures);
     }
@@ -520,9 +526,6 @@ public static class AppBootstrapper
 internal readonly record struct RegistrySummarySnapshot(
     int Modules,
     IReadOnlyList<(string Namespace, int Count)> ModuleBreakdown,
-    int BackgroundServices,
-    int StartupBackgroundServices,
-    int PeriodicBackgroundServices,
     int ServiceDiscoveryAdapters,
     IReadOnlyList<ModuleFailure> ModuleFailures);
 

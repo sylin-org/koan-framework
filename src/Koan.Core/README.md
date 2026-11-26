@@ -70,14 +70,6 @@ must never be interpreted as implicit success.
 See [TECHNICAL.md](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Core/TECHNICAL.md) for lifecycle,
 context, facts, provider-catalog, and build-target contracts.
 
-## Background-service configuration
-
-One host composes one background-service orchestrator. AddKoan binds `Koan:BackgroundServices` to
-`KoanBackgroundServiceOptions`: `Enabled=false` prevents the orchestrator from executing child services,
-`Services:<service-name>:Enabled` controls an individual child, and `StartupTimeoutSeconds` and
-`FailFastOnStartupFailure` read the same bound options. The orchestrator is registered once as a
-singleton; the hosted-service instance and a directly resolved instance are the same object.
-
 ## Shared JSON collection construction
 
 Data and standard typed Web input reuse Core's additive collection construction. A concrete

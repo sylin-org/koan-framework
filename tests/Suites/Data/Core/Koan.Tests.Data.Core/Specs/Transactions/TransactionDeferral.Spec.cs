@@ -63,7 +63,6 @@ public sealed class TransactionDeferralSpec
     [InlineData("Batch")]
     [InlineData("Execute")]
     [InlineData("Copy")]
-    [InlineData("UntypedUpsert")]
     public async Task Verbs_that_cannot_defer_refuse_before_any_write(string verb)
     {
         await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
@@ -81,26 +80,15 @@ public sealed class TransactionDeferralSpec
                 "Batch" => () => TodoEntity.Batch().Delete(existing.Id).Save(),
                 "Execute" => () => Data<TodoEntity, string>.Execute<int>(new Instruction(DataInstructions.Clear)),
                 "Copy" => () => TodoEntity.Copy().To(partition: "copy-target").Run(),
-                "UntypedUpsert" => () => AggregateExtensions.Upsert((object)new GuidTodo { Title = "g" }),
                 _ => throw new ArgumentOutOfRangeException(nameof(verb))
             };
-            if (verb == "UntypedUpsert")
-            {
-                await act();
-                (await GuidTodo.All()).Should().BeEmpty("the untyped upsert is deferred like Save");
-                await EntityContext.Rollback();
-            }
-            else
-            {
-                var assertion = await act.Should().ThrowAsync<Exception>();
-                assertion.Which.Should().Match(e => e is NotSupportedException || e is InvalidOperationException);
-                await EntityContext.Rollback();
-            }
+            var assertion = await act.Should().ThrowAsync<Exception>();
+            assertion.Which.Should().Match(e => e is NotSupportedException || e is InvalidOperationException);
+            await EntityContext.Rollback();
         }
 
         (await TodoEntity.Get(existing.Id))!.Title.Should().Be("existing");
         (await TodoEntity.All()).Should().HaveCount(1);
-        (await GuidTodo.All()).Should().BeEmpty();
     }
 
     [Fact]

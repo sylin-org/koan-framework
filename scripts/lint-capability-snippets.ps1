@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Compiles capability-book code blocks classified as "compilable" in the manifest.
     The manifest (docs/capabilities/snippets.manifest.json) is produced by an LLM
@@ -52,10 +52,7 @@ $packages = @(
     'Sylin.Koan.Data.Connector.Sqlite',
     'Sylin.Koan.Data.Vector.Connector.InMemory',
     'Sylin.Koan.Data.Connector.InMemory',
-    'Sylin.Koan.AI.Connector.Ollama',
-    'Sylin.Koan.AI.Eval',
-    'Sylin.Koan.AI.Models',
-    'Sylin.Koan.AI.Review'
+    'Sylin.Koan.AI.Connector.Ollama'
 )
 
 $treeProjects = @{
@@ -70,9 +67,6 @@ $treeProjects = @{
     'Sylin.Koan.Data.Vector.Connector.InMemory'    = 'src/Connectors/Data/Vector/InMemory/Koan.Data.Vector.Connector.InMemory.csproj'
     'Sylin.Koan.Data.Connector.InMemory'           = 'src/Connectors/Data/InMemory/Koan.Data.Connector.InMemory.csproj'
     'Sylin.Koan.AI.Connector.Ollama'               = 'src/Connectors/AI/Ollama/Koan.AI.Connector.Ollama.csproj'
-    'Sylin.Koan.AI.Eval'                           = 'src/Koan.AI.Eval/Koan.AI.Eval.csproj'
-    'Sylin.Koan.AI.Models'                         = 'src/Koan.AI.Models/Koan.AI.Models.csproj'
-    'Sylin.Koan.AI.Review'                         = 'src/Koan.AI.Review/Koan.AI.Review.csproj'
 }
 
 $preamble = @'

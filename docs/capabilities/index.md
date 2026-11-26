@@ -24,7 +24,7 @@ Entity code and provider mechanics. Stop when the leaf lets you act.
   dependencies, inherited constraints, and three-part proof across several capabilities:
   [solution compositions](solutions.md)
 
-- **AI** - chat, embeddings, semantic search, vision, reasoning, model operations, evaluation:
+- **AI** - chat, embeddings, semantic search, vision, and prompts:
   [ai.md](ai.md)
 - **Data** - Entity grammar, relationships, stores, named sources, migration and cutover:
   [data.md](data.md)

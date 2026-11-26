@@ -97,9 +97,6 @@ public sealed class BootHealthLineRenderSpec
         => new RegistrySummarySnapshot(
             Modules: 0,
             ModuleBreakdown: Array.Empty<(string, int)>(),
-            BackgroundServices: 0,
-            StartupBackgroundServices: 0,
-            PeriodicBackgroundServices: 0,
             ServiceDiscoveryAdapters: 0,
             ModuleFailures: Array.Empty<ModuleFailure>());
 

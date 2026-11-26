@@ -22,42 +22,6 @@ namespace Koan.Data.Core.Model
         where TEntity : class, Koan.Data.Abstractions.IEntity<TKey>
         where TKey : notnull
     {
-        // Cached method delegates for fast facade/method access
-        private static readonly Dictionary<(Type, string), Func<object, object?[], object?>> MethodDelegateCache = new();
-        private static readonly object MethodDelegateLock = new();
-
-        protected static Func<object, object?[], object?> GetMethodDelegate(Type type, string methodName)
-        {
-            var key = (type, methodName);
-            if (MethodDelegateCache.TryGetValue(key, out var del))
-                return del;
-            lock (MethodDelegateLock)
-            {
-                if (MethodDelegateCache.TryGetValue(key, out del))
-                    return del;
-                var method = type.GetMethod(methodName);
-                if (method == null)
-                    throw new ArgumentException($"Method '{methodName}' not found on type '{type.Name}'");
-                var instanceParam = System.Linq.Expressions.Expression.Parameter(typeof(object), "obj");
-                var argsParam = System.Linq.Expressions.Expression.Parameter(typeof(object[]), "args");
-                var castInstance = System.Linq.Expressions.Expression.Convert(instanceParam, type);
-                var parameters = method.GetParameters();
-                var callArgs = new System.Linq.Expressions.Expression[parameters.Length];
-                for (int i = 0; i < parameters.Length; i++)
-                {
-                    var argAccess = System.Linq.Expressions.Expression.ArrayIndex(argsParam, System.Linq.Expressions.Expression.Constant(i));
-                    callArgs[i] = System.Linq.Expressions.Expression.Convert(argAccess, parameters[i].ParameterType);
-                }
-                var call = System.Linq.Expressions.Expression.Call(castInstance, method, callArgs);
-                var convertResult = System.Linq.Expressions.Expression.Convert(call, typeof(object));
-                var lambda = System.Linq.Expressions.Expression.Lambda<Func<object, object?[], object?>>(convertResult, instanceParam, argsParam);
-                del = lambda.Compile();
-                MethodDelegateCache[key] = del;
-                return del;
-            }
-        }
-        // Example usage:
-        // var result = GetMethodDelegate(typeof(TEntity), "FacadeMethodName")(entity, new object?[] { arg1, arg2 });
         [Key]
         public virtual TKey Id { get; set; } = default!;
 

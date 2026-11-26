@@ -101,50 +101,6 @@ public sealed class McpModule : KoanModule
             exposure.Value,
             sourceKey: exposure.ResolvedKey,
             usedDefault: exposure.UsedDefault);
-
-        var codeEnabled = Configuration.ReadWithSource(configuration, $"{ConfigurationConstants.CodeMode.Section}:{ConfigurationConstants.CodeMode.Keys.Enabled}", true);
-        module.AddSetting(
-            McpProvenanceItems.CodeModeEnabled,
-            FromConfigurationValue(codeEnabled),
-            codeEnabled.Value,
-            sourceKey: codeEnabled.ResolvedKey,
-            usedDefault: codeEnabled.UsedDefault);
-
-        if (codeEnabled.Value)
-        {
-            var runtime = Configuration.ReadWithSource(configuration, $"{ConfigurationConstants.CodeMode.Section}:{ConfigurationConstants.CodeMode.Keys.Runtime}", "Jint");
-            module.AddSetting(
-                McpProvenanceItems.CodeModeRuntime,
-                FromConfigurationValue(runtime),
-                runtime.Value,
-                sourceKey: runtime.ResolvedKey,
-                usedDefault: runtime.UsedDefault);
-
-            var cpuMs = Configuration.ReadWithSource(configuration, $"{ConfigurationConstants.CodeMode.Sandbox.Section}:{ConfigurationConstants.CodeMode.Sandbox.Keys.CpuMilliseconds}", 2000);
-            module.AddSetting(
-                McpProvenanceItems.SandboxCpuMs,
-                FromConfigurationValue(cpuMs),
-                cpuMs.Value,
-                sourceKey: cpuMs.ResolvedKey,
-                usedDefault: cpuMs.UsedDefault);
-
-            var memoryMb = Configuration.ReadWithSource(configuration, $"{ConfigurationConstants.CodeMode.Sandbox.Section}:{ConfigurationConstants.CodeMode.Sandbox.Keys.MemoryMegabytes}", 64);
-            module.AddSetting(
-                McpProvenanceItems.SandboxMemoryMb,
-                FromConfigurationValue(memoryMb),
-                memoryMb.Value,
-                sourceKey: memoryMb.ResolvedKey,
-                usedDefault: memoryMb.UsedDefault);
-
-            var maxRecursion = Configuration.ReadWithSource(configuration, $"{ConfigurationConstants.CodeMode.Sandbox.Section}:{ConfigurationConstants.CodeMode.Sandbox.Keys.MaxRecursionDepth}", 100);
-            module.AddSetting(
-                McpProvenanceItems.SandboxMaxRecursion,
-                FromConfigurationValue(maxRecursion),
-                maxRecursion.Value,
-                sourceKey: maxRecursion.ResolvedKey,
-                usedDefault: maxRecursion.UsedDefault);
-        }
-
     }
 
     private static ConfigurationArrayValue ReadStringArray(IConfiguration configuration, string key)

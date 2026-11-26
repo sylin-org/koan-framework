@@ -310,13 +310,7 @@ validation:
   re-reads those rows from the destination when it replays them into the source, so the source receives the row the
   destination's adapter materializes (runtime family type, defaults, non-public setters, dictionary keys) and never a
   JSON round trip of the entity. A winner deleted from the destination in between is skipped.
-- `entity.MoveToPartition(to, fromPartition?, copy?)` takes its source from `fromPartition`, else the ambient
-  partition, else the base set. A source that resolves to the target's own container (the same `TransferPlace`
-  comparison as transfers) throws `ArgumentException` before anything is written. It returns a plain `Task`, the
-  shape compiled callers already bind to; `entity.TryMoveToPartition(...)` takes the same arguments and returns
-  `Task<bool>`, `false` when a move found no source row to remove (the row is still written to the target). A
-  string-keyed overload of each infers the key type.
-- Bulk reads (`Data<T,K>.BulkRead`: transfers and backup) stream only when the provider advertises bounded paging
+- Bulk reads (`Data<T,K>.BulkRead`: transfers) stream only when the provider advertises bounded paging
   and the key is a proven stream tie-breaker (string, Guid, int, long). An Entity with any other key on a bounded
   provider takes the materialized read with the reason in the `koan.data.stream.execution` fact and the transfer's
   warning, instead of the stream's unsupported-sort rejection (DATA-0113, NK-016). The stream reads in identity order

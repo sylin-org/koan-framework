@@ -55,7 +55,6 @@ var open = await Todo.Query(item => !item.Done, ct);
 | Declare who may read or change it | `[Access(...)]` and row constraints | [access rules](../trust/access-rules.md) |
 | Index and retrieve it by meaning | `[Embedding(...)]`, then `Client.Embed` + `Vector<T>.Search` | [semantic search](../ai/semantic-search.md) |
 | Expose it to an outside agent | `[McpEntity(...)]` | [Entity MCP surface](../agents/entity-mcp.md) |
-| Let an in-application model use it as a tool | `Agent.Create().WithEntities<T>()` | [in-application agent](../agents/in-app-agent.md) |
 | Announce a business occurrence | `entity.Events.Raise<TEvent>()` | [Events and Transport](../work/events-and-transport.md) |
 | Send a snapshot of current state | `entity.Transport.Send()` | [Events and Transport](../work/events-and-transport.md) |
 | Own retryable or scheduled execution | `Entity<T>, IKoanJob<T>` with static `Execute` | [background Jobs](../work/background-jobs.md) |

@@ -27,7 +27,7 @@ namespace Koan.Data.Connector.MySql.Runtime;
 
 internal sealed class MySqlRepository<TEntity, TKey> :
     IDataRepository<TEntity, TKey>, IQueryRepository<TEntity, TKey>, IRawQueryRepository<TEntity, TKey>,
-    IDescribesCapabilities, IOptimizedDataRepository<TEntity, TKey>, IBulkUpsert<TKey>, IBulkDelete<TKey>,
+    IDescribesCapabilities, IBulkUpsert<TKey>, IBulkDelete<TKey>,
     IConditionalWriteRepository<TEntity, TKey>, IInstructionExecutor<TEntity>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull

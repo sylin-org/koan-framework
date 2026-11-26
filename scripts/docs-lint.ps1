@@ -315,6 +315,12 @@ foreach ($entry in $docEntries) {
         }
     }
 
+    # Records that describe the tree as it was -- decisions, initiatives, assessments, archives --
+    # keep historical source/test/sample pointers intact rather than rewriting dated records.
+    $isHistoricalRecord = ($relativePath -match '^docs/(decisions|initiatives|assessment|epic-assessment|archive|proposals|migration)/') -or
+        ($relativePath -match '(-ledger|-implementation-plan)\.md$') -or
+        ([System.IO.Path]::GetFileName($relativePath) -like '_*')
+
     # Link checks
     foreach ($link in $entry.Links) {
         if ($link.IsExternal) { continue }
@@ -336,6 +342,9 @@ foreach ($entry in $docEntries) {
 
         $targetFullPath = Join-Path $repoRoot $link.Path
         if (-not (Test-Path $targetFullPath)) {
+            if ($isHistoricalRecord -and $link.Path -notmatch '^docs/') {
+                continue
+            }
             Add-Issue -Path $relativePath -Severity "Error" -Check "Links" -Message "Target '$($link.Raw)' does not exist"
             continue
         }
@@ -358,13 +367,7 @@ foreach ($entry in $docEntries) {
 
     # Repository paths cited in backticks rather than as markdown links. The Links check above
     # only sees [text](target); a path written as `docs/guides/x.md` is invisible to it, which is
-    # how three dead references survived every sweep. Records that describe the tree as it was --
-    # decisions, initiatives, assessments, archives -- are exempt by design.
-    $isHistoricalRecord = ($relativePath -match '^docs/(decisions|initiatives|assessment|epic-assessment|archive|proposals|migration)/') -or
-        # A ledger records where things went, a plan proposes where they will go, and a
-        # template ships a placeholder. All three name paths that do not resolve today.
-        ($relativePath -match '(-ledger|-implementation-plan)\.md$') -or
-        ([System.IO.Path]::GetFileName($relativePath) -like '_*')
+    # how three dead references survived every sweep.
     if (-not $isHistoricalRecord) {
         $citedPaths = [regex]::Matches(
             $entry.Content,

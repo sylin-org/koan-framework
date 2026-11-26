@@ -4,7 +4,7 @@ namespace Koan.Data.Core;
 
 /// <summary>
 /// Shared identifier generation — the single id-gen used by both the write-stamp pipeline
-/// (<see cref="Pipeline.IdentityWriteStamp"/>) and the transaction-path <see cref="IAggregateIdentityManager"/>,
+/// (<see cref="Pipeline.IdentityWriteStamp"/>) and deferred transaction tracking,
 /// so the rule cannot drift between the two. Generates a GUID v7 (Guid id) or a sortable string id when the
 /// identifier is still at its default; otherwise leaves the caller's id untouched.
 /// </summary>

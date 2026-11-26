@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Koan.Core;
-using Koan.Core.BackgroundServices;
 using Koan.Core.Context;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Failures;
@@ -11,6 +10,7 @@ using Koan.Data.Core.Transactions;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
@@ -258,13 +258,12 @@ public sealed class CarriedValue : IKoanContextCarrier
     }
 }
 
-/// <summary>A startup service that sends with no token, as a seed does. Generic, so that only a spec that registers it runs it.</summary>
-public sealed class SeedAtStartup<TCommand>(Func<Task<Outcome<CommandSlip>>> send) : IKoanStartupService
+/// <summary>A startup hosted service that sends with no token, as a seed does. Generic, so that only a spec that registers it runs it.</summary>
+public sealed class SeedAtStartup<TCommand>(Func<Task<Outcome<CommandSlip>>> send) : IHostedService
 {
     public TaskCompletionSource<Outcome<CommandSlip>> Answered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    public string Name => "seed";
-    public int StartupOrder => 0;
-    public async Task Execute(CancellationToken cancellationToken) => Answered.TrySetResult(await send());
+    public async Task StartAsync(CancellationToken cancellationToken) => Answered.TrySetResult(await send());
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -915,27 +914,11 @@ public sealed class SqliteCommandSpec(SqliteFixture fixture, ITestOutputHelper o
                 .ConfigureServices(services =>
                 {
                     services.AddKoan();
-                    services.AddSingleton<IKoanBackgroundService>(seed);
+                    services.AddSingleton<IHostedService>(seed);
                 })
                 .StartAsync(Cancellation);
             await using (host)
                 Done(await seed.Answered.Task.WaitAsync(Bound, Cancellation)).Number.Should().Be(1);
-        }
-        finally { Delete(path); }
-    }
-
-    [Fact]
-    public async Task A_send_is_answered_with_background_services_turned_off()
-    {
-        RequireBackingStore();
-        var path = TempDatabase("services-off");
-        try
-        {
-            var settings = Settings(path);
-            settings["Koan:BackgroundServices:Enabled"] = "false";
-            await using var host = await Start(settings);
-
-            Done(await new CreateSlip("off", "s", 0, "body").Send().WaitAsync(Bound, Cancellation)).Number.Should().Be(1);
         }
         finally { Delete(path); }
     }

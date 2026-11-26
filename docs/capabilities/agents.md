@@ -4,26 +4,25 @@ domain: mcp
 title: "Agent surfaces"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-23
+last_updated: 2026-11-25
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-08-23
+  date_last_tested: 2026-11-25
   status: passed
   scope: docs/capabilities/agents.md - route table verified against leaf targets
 ---
 
 # Agent surfaces
 
-There is no second agent-specific domain model to drift. An in-application agent is
-orchestration your app invokes; MCP is a surface an outside client invokes. Both read the same
-Entities and enforce the same `[Access]` rules as HTTP - the agent sees only what you exposed.
+There is no second agent-specific domain model to drift. MCP projects your application's Entities
+and `[Tool]` / `[McpTool]` routes to external clients while enforcing the exact same `[Access]`
+rules as HTTP - the agent sees only what you exposed.
 
 ## Route by need
 
 | The request says | Fetch |
 |---|---|
 | "let Claude (or any MCP client) work with my Entities" | [Entity MCP surface](agents/entity-mcp.md) |
-| "give a local model bounded tools for a multi-step task" | [in-application agent](agents/in-app-agent.md) |
 | "what would an agent actually see?" | [Entity MCP surface](agents/entity-mcp.md) - caller-visible operations, then `$koan-explain` |
 
 ## Standing constraints

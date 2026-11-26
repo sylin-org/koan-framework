@@ -4,7 +4,7 @@ domain: framework
 title: "Koan connector matrix"
 audience: [ai-agents, developers, architects]
 status: current
-last_updated: 2026-09-12
+last_updated: 2026-11-25
 framework_version: v1.0.0
 validation:
   status: generated

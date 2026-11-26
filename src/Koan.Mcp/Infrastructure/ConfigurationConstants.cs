@@ -16,34 +16,6 @@ internal static class ConfigurationConstants
         public const string Exposure = nameof(Exposure);
     }
 
-    public static class CodeMode
-    {
-        public const string Section = ConfigurationConstants.Section + ":CodeMode";
-
-        public static class Keys
-        {
-            public const string Enabled = nameof(Enabled);
-            public const string Runtime = nameof(Runtime);
-        }
-
-        public static class Sandbox
-        {
-            public const string Section = CodeMode.Section + ":Sandbox";
-
-            public static class Keys
-            {
-                public const string CpuMilliseconds = nameof(CpuMilliseconds);
-                public const string MemoryMegabytes = nameof(MemoryMegabytes);
-                public const string MaxRecursionDepth = nameof(MaxRecursionDepth);
-            }
-        }
-
-        public static class TypeScript
-        {
-            public const string Section = CodeMode.Section + ":TypeScript";
-        }
-    }
-
     /// <summary>
     /// Builds full configuration path: "Koan:Mcp:{key}".
     /// </summary>

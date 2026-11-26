@@ -159,47 +159,6 @@ public static class AggregateExtensions
         where TEntity : class, IEntity<string>
         => model.UpsertId<TEntity, string>(ct);
 
-    // Non-generic instance Upsert() with runtime inference
-    /// <summary>
-    /// Runtime Upsert for unknown entity types; reflects the repository and UpsertAsync method.
-    /// </summary>
-    public static async Task<object?> Upsert(this object model, CancellationToken ct = default)
-    {
-        if (model is null) throw new System.ArgumentNullException(nameof(model));
-        var (aggType, keyType) = ResolveAggregateContract(model.GetType());
-        _ = DataService(); // Preserve the standard missing-host failure contract.
-        // Through Data<,>.Upsert, not the repository, so the untyped receiver keeps deferral and every Data rule (NK-088).
-        var upsert = typeof(Data<,>).MakeGenericType(aggType, keyType)
-            .GetMethod("Upsert", [aggType, typeof(CancellationToken)])!;
-        var task = (Task)upsert.Invoke(null, new object[] { model, ct })!;
-        await task;
-        var resultProp = task.GetType().GetProperty("Result");
-        return resultProp?.GetValue(task);
-    }
-
-    // Explicit runtime compatibility path for callers that truly do not know the entity type.
-    // Deliberately not an extension: arbitrary objects must not advertise persistence verbs.
-    /// <summary>
-    /// Runtime compatibility path for deleting an entity whose type is unknown at compile time.
-    /// Typed application code should call <c>entity.Remove()</c> instead.
-    /// </summary>
-    [Obsolete("Use entity.Remove() for typed Entity code. Runtime-only callers may temporarily use AggregateExtensions.Delete(model) until they adopt a typed boundary.")]
-    public static async Task<bool> Delete(object model, CancellationToken ct = default)
-    {
-        if (model is null) throw new System.ArgumentNullException(nameof(model));
-        var type = model.GetType();
-        var (aggType, keyType) = ResolveAggregateContract(type);
-        var id = AggregateMetadata.GetIdValue(model) ?? throw new System.InvalidOperationException("Model has no identifier");
-        var data = DataService();
-        var getRepo = typeof(IDataService).GetMethod(nameof(IDataService.GetRepository))!;
-        var repo = getRepo.MakeGenericMethod(aggType, keyType).Invoke(data, Array.Empty<object>())!;
-        var del = repo.GetType().GetMethod("Delete")!;
-        var task = (Task)del.Invoke(repo, new object[] { id, ct })!;
-        await task;
-        var resultProp = task.GetType().GetProperty("Result");
-        return resultProp is not null && resultProp.GetValue(task) is bool b && b;
-    }
-
     // Typed instance Remove mirroring Entity<TEntity,TKey>.Remove()
     /// <summary>
     /// Remove a single entity by its id (typed convenience mirroring Entity.Remove).

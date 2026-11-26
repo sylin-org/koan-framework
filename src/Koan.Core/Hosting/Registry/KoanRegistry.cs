@@ -12,20 +12,10 @@ namespace Koan.Core.Hosting.Registry;
 /// </summary>
 public static partial class KoanRegistry
 {
-    private static readonly ConcurrentDictionary<Type, BackgroundServiceDescriptor> _backgroundServices = new(TypeEqualityComparer.Instance);
     private static readonly ConcurrentDictionary<Type, ServiceDiscoveryAdapterDescriptor> _serviceDiscoveryAdapters = new(TypeEqualityComparer.Instance);
     private static readonly ConcurrentDictionary<Type, SemanticComponentDescriptor> _semanticModules = new(TypeEqualityComparer.Instance);
     // Generic [KoanDiscoverable] discovery: implementer types keyed by the marked interface Type (ARCH-0086).
     private static readonly ConcurrentDictionary<Type, ConcurrentDictionary<Type, byte>> _discoveredImplementors = new(TypeEqualityComparer.Instance);
-
-    public static void RegisterBackgroundServices(IEnumerable<BackgroundServiceDescriptor> descriptors)
-    {
-        foreach (var descriptor in descriptors)
-        {
-            if (descriptor.ServiceType is null) continue;
-            _backgroundServices.TryAdd(descriptor.ServiceType, descriptor);
-        }
-    }
 
     public static void RegisterServiceDiscoveryAdapters(IEnumerable<ServiceDiscoveryAdapterDescriptor> descriptors)
     {
@@ -66,11 +56,6 @@ public static partial class KoanRegistry
     }
 
     /// <summary>
-    /// Returns background service descriptors registered for the current AppDomain.
-    /// </summary>
-    public static BackgroundServiceDescriptor[] GetBackgroundServices() => _backgroundServices.Values.ToArray();
-
-    /// <summary>
     /// Returns service discovery adapter descriptors registered for the current AppDomain.
     /// </summary>
     public static ServiceDiscoveryAdapterDescriptor[] GetServiceDiscoveryAdapters() => _serviceDiscoveryAdapters.Values.ToArray();
@@ -82,8 +67,7 @@ public static partial class KoanRegistry
 
     /// <summary>
     /// Registers concrete implementers of a <c>[KoanDiscoverable]</c>-marked interface, keyed by that
-    /// interface <see cref="Type"/>. Populated by the source generator (build-time) and
-    /// <c>RegistryManifestLoader</c> (runtime fallback). Idempotent. See ARCH-0086.
+    /// interface <see cref="Type"/>.
     /// </summary>
     public static void RegisterDiscoveredImplementors(Type contract, IEnumerable<Type> implementers)
     {
@@ -97,8 +81,7 @@ public static partial class KoanRegistry
     }
 
     /// <summary>
-    /// Returns the discovered concrete implementers of a <c>[KoanDiscoverable]</c>-marked interface —
-    /// the registry-backed replacement for bespoke <c>AppDomain</c> reflection scans (ARCH-0086).
+    /// Returns the discovered concrete implementers of a <c>[KoanDiscoverable]</c>-marked interface.
     /// </summary>
     public static Type[] GetDiscoveredImplementors(Type contract)
         => contract is not null && _discoveredImplementors.TryGetValue(contract, out var set)
@@ -106,11 +89,7 @@ public static partial class KoanRegistry
             : Array.Empty<Type>();
 
     /// <summary>
-    /// Returns the discovered implementers that may contribute to the host <paramref name="services"/> composes: those
-    /// declared in an assembly whose Koan modules the host's constitution left inactive (present but not referenced,
-    /// or side-loaded) are excluded. An assembly with no Koan module, and every assembly under a degraded constitution
-    /// (no reference manifest, every loaded module active), is kept. Before module initialization the full set is
-    /// returned (ARCH-0138).
+    /// Returns the discovered implementers that may contribute to the host <paramref name="services"/> composes.
     /// </summary>
     public static Type[] GetDiscoveredImplementors(Type contract, IServiceCollection services)
     {
@@ -134,34 +113,12 @@ public static partial class KoanRegistry
             : discovered.Where(type => !inactive.Contains(type.Assembly)).ToArray();
     }
 
-    /// <summary>
-    /// Clears all registered items; intended for testing only.
-    /// </summary>
     internal static void ResetForTesting()
     {
-        _backgroundServices.Clear();
         _serviceDiscoveryAdapters.Clear();
         _semanticModules.Clear();
         _discoveredImplementors.Clear();
     }
-
-    // The ServiceType of a discovered descriptor reaches DI as a bare Type (Describe/TryAddSingleton by
-    // typeof), so ILC must keep its constructors alive or ValidateOnBuild dies with "no suitable
-    // constructor" in an AOT binary that published clean — the annotation is what roots them.
-    public readonly record struct BackgroundServiceDescriptor(
-        [param: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
-        [property: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type ServiceType,
-        bool Enabled,
-        string? ConfigurationSection,
-        ServiceLifetime Lifetime,
-        int Priority,
-        bool RunInDevelopment,
-        bool RunInProduction,
-        bool RunInTesting,
-        bool IsPeriodic,
-        bool IsStartup,
-        bool IsPokable,
-        bool ImplementsHealthContributor);
 
     public readonly record struct ServiceDiscoveryAdapterDescriptor(
         [param: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]

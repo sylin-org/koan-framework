@@ -1,8 +1,5 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Hosting.Registry;
 using Koan.Core.Orchestration.Abstractions;
@@ -33,27 +30,16 @@ internal static class ServiceDiscoveryBootstrap
                 }
             });
 
-        // Baseline/manual hosts have a complete empty plan. Semantic composition replaces this with a
-        // compiled host plan when optional discovery layers are active.
         services.TryAddSingleton(ServiceDiscoveryPlan.Empty);
         services.TryAddSingleton(provider => new ServiceDiscoveryRuntime(
             provider,
             provider.GetRequiredService<ServiceDiscoveryPlan>()));
 
-        // Register the service discovery coordinator as singleton
         services.TryAddSingleton<IServiceDiscoveryCoordinator, ServiceDiscoveryCoordinator>();
-
-        // Register OrchestrationAwareServiceDiscovery to delegate to coordinator
-        services.TryAddScoped<IOrchestrationAwareServiceDiscovery>(provider =>
-            new OrchestrationAwareServiceDiscovery(
-                provider.GetRequiredService<IServiceDiscoveryCoordinator>(),
-                provider.GetRequiredService<IConfiguration>(),
-                provider.GetRequiredService<ILogger<OrchestrationAwareServiceDiscovery>>()));
     }
 
     /// <summary>
-    /// Registers the discovered <see cref="IServiceDiscoveryAdapter"/> implementations. Module initialization calls this
-    /// once its assembly scan has handed every reachable assembly's descriptors to the registry (ARCH-0139).
+    /// Registers the discovered <see cref="IServiceDiscoveryAdapter"/> implementations belonging to active modules.
     /// </summary>
     public static void RegisterDiscovered(
         IServiceCollection services,
@@ -61,7 +47,7 @@ internal static class ServiceDiscoveryBootstrap
     {
         foreach (var adapter in adapters)
         {
-            services.TryAddSingleton(typeof(IServiceDiscoveryAdapter), adapter.ServiceType);
+            services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IServiceDiscoveryAdapter), adapter.ServiceType));
         }
     }
 

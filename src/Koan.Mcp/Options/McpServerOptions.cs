@@ -68,18 +68,9 @@ public sealed class McpServerOptions
     public bool ReadByAddress { get; set; }
 
     /// <summary>
-    /// Determines how MCP capabilities are exposed to clients (Auto, Code, Tools, Full).
-    /// Auto: Detect client capabilities and adapt (default).
-    /// Code: Expose code execution only (token optimized).
-    /// Tools: Expose entity tools only (legacy compatibility).
-    /// Full: Expose both code and tools (maximum compatibility).
+    /// Determines how MCP capabilities are exposed to clients (Auto, None, Tools, Full).
     /// </summary>
     public McpExposureMode? Exposure { get; set; }
-
-    /// <summary>
-    /// Code mode execution configuration.
-    /// </summary>
-    public CodeModeOptions? CodeMode { get; set; }
 
     /// <summary>
     /// When supplied only entities listed here are exposed (matched against full name or simple name).

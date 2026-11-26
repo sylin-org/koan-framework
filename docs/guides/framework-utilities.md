@@ -37,37 +37,6 @@ capability negotiation, or provenance in ways a local copy will not be.
 
 ## Orchestration & Discovery
 
-### ConnectionStringParser
-
-`src/Koan.Core/Orchestration/ConnectionStringParser.cs`
-
-One parse and one build, both told which provider's dialect to use. Recognised provider types are
-`postgres`/`postgresql`, `sqlserver`/`mssql`, `sqlite`, `redis`, and `mongodb`/`mongo`; anything else
-falls back to generic key/value parsing rather than failing.
-
-```csharp
-public static ConnectionStringComponents Parse(string connectionString, string providerType);
-public static string Build(ConnectionStringComponents components, string providerType);
-public static (string Host, int Port) ExtractEndpoint(string connectionString, string providerType);
-```
-
-`ConnectionStringComponents` is a record of `Host`, `Port`, `Database`, `Username`, `Password`, and a
-`Parameters` dictionary for whatever else the string carried. An empty or whitespace connection string
-parses to `ConnectionStringComponents.Empty` rather than throwing.
-
-```csharp
-var components = ConnectionStringParser.Parse(
-    "Host=localhost;Port=5432;Database=mydb;Username=admin;Password=secret", "postgres");
-
-var (host, port) = ConnectionStringParser.ExtractEndpoint(connectionString, "postgres");
-```
-
-Use it in discovery adapters building a health probe, in connector factories reading configuration,
-and in test fixtures composing a connection string -- anywhere provider-specific string handling would
-otherwise be written twice.
-
----
-
 ### ServiceDiscoveryAdapterBase
 
 **Location**: `src/Koan.Core/Orchestration/ServiceDiscoveryAdapterBase.cs`
@@ -121,14 +90,12 @@ internal sealed class PostgresDiscoveryAdapter : ServiceDiscoveryAdapterBase
 
     protected override async Task<bool> ValidateServiceHealth(string serviceUrl, DiscoveryContext context, CancellationToken cancellationToken)
     {
-        var components = ConnectionStringParser.Parse(serviceUrl, "postgres") with
+        var builder = new NpgsqlConnectionStringBuilder(serviceUrl)
         {
             Database = context.Parameters.GetValueOrDefault("database", "postgres")
         };
 
-        var connectionString = ConnectionStringParser.Build(components, "postgres");
-
-        using var connection = new NpgsqlConnection(connectionString);
+        await using var connection = new NpgsqlConnection(builder.ConnectionString);
         await connection.OpenAsync(cancellationToken);
         return true;
     }
@@ -199,8 +166,8 @@ public sealed class MyPillarModule : KoanModule
 ```
 
 #### When to Use
-New framework or capability-package modules. Recurring periodic/pokable work stays on the
-`IKoanBackgroundService` family — `Start` models one-time ordered startup only. Code that registers
+New framework or capability-package modules. Recurring background work uses standard .NET `BackgroundService`
+(`IHostedService`) — `Start` models one-time ordered startup only. Code that registers
 services belongs in `Register`, not `Start`. `ReportComposition` is a fail-soft projection of canonical
 plans/receipts; never create a separate discoverable reporter or place configuration values, credentials,
 ambient context values, or business payloads in it. Application developers normally need only `AddKoan()`.
@@ -581,23 +548,6 @@ Two defaults make *an entity a consistency unit*, so handlers don't lose writes:
 
 ## Common Patterns
 
-### Guard Clauses
-
-`src/Koan.Core/Utilities/Guard/`
-
-Fluent, zero-allocation parameter validation that captures the parameter name for you:
-
-```csharp
-var validTitle = title.Must().NotBe.Blank();
-var validPriority = priority.Must().Be.InRange(1, 5);
-```
-
-The [guard utilities reference](../reference/core/guard-utilities.md) is the complete surface --
-every `Be` and `NotBe` member, the `RangeType` options, and where guards stop and batch validation
-begins. It is the one place that contract is written down.
-
----
-
 ### Provenance & Boot Reporting
 
 **Location**: `src/Koan.Core/Provenance/ProvenanceModuleWriter.cs` and
@@ -666,14 +616,13 @@ public void Describe(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnv
 
 Before creating new helper methods, check if these already exist:
 
-1. **Connection String Parsing** → Use `ConnectionStringParser`
-2. **Options Configuration** → Use `OptionsExtensions`
-3. **Query Parsing** → Use `EntityQueryParser`
-4. **Patch Normalization** → Use `PatchNormalizer`
-5. **Guard Clauses** → Use `Must`, `Be`, `NotBe` guards
-6. **Discovery Logic** → Inherit from `ServiceDiscoveryAdapterBase`
-7. **Config reading with source** → Use `Configuration.ReadWithSource<T>()`
-8. **Boot report writing** → Use `ProvenanceModuleWriter` methods (not custom `Publish()` helpers)
+1. **Options Configuration** → Use `OptionsExtensions`
+2. **Query Parsing** → Use `EntityQueryParser`
+3. **Patch Normalization** → Use `PatchNormalizer`
+4. **Argument Validation** → Use BCL `ArgumentNullException.ThrowIfNull` / `ArgumentException.ThrowIfNullOrWhiteSpace`
+5. **Discovery Logic** → Inherit from `ServiceDiscoveryAdapterBase`
+6. **Config reading with source** → Use `Configuration.ReadWithSource<T>()`
+7. **Boot report writing** → Use `ProvenanceModuleWriter` methods (not custom `Publish()` helpers)
 
 ### ❌ Don't Inject Services for Pure Functions
 
@@ -684,21 +633,6 @@ If a method:
 - Is stateless
 
 → Make it a **static helper** instead of an injected service.
-
-**Example:**
-```csharp
-// ❌ BAD - Unnecessary service
-public interface IConnectionStringParser
-{
-    string BuildPostgresConnectionString(string host, int port, string database);
-}
-
-// ✅ GOOD - Static utility
-public static class ConnectionStringParser
-{
-    public static string BuildPostgresConnectionString(string host, int port, string database) { }
-}
-```
 
 ---
 

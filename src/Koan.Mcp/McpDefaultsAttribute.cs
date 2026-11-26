@@ -6,11 +6,6 @@ namespace Koan.Mcp;
 /// Assembly-level defaults for MCP behavior.
 /// Can be overridden by configuration or entity-level attributes.
 /// </summary>
-/// <example>
-/// <code>
-/// [assembly: McpDefaults(Exposure = "code")]
-/// </code>
-/// </example>
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = false, Inherited = false)]
 public sealed class McpDefaultsAttribute : Attribute
 {
@@ -18,7 +13,7 @@ public sealed class McpDefaultsAttribute : Attribute
 
     /// <summary>
     /// Default exposure mode for all entities in this assembly.
-    /// Valid values: "auto", "code", "tools", "full", or null to use framework default.
+    /// Valid values: "auto", "none", "tools", "full", or null to use framework default.
     /// </summary>
     public object? Exposure
     {
@@ -30,15 +25,15 @@ public sealed class McpDefaultsAttribute : Attribute
             string s => s.ToLowerInvariant() switch
             {
                 "auto" => McpExposureMode.Auto,
-                "code" => McpExposureMode.Code,
+                "none" => McpExposureMode.None,
                 "tools" => McpExposureMode.Tools,
                 "full" => McpExposureMode.Full,
                 _ => throw new ArgumentException(
-                    $"Invalid exposure mode '{s}'. Valid values: auto, code, tools, full",
+                    $"Invalid exposure mode '{s}'. Valid values: auto, none, tools, full",
                     nameof(value))
             },
             _ => throw new ArgumentException(
-                "Exposure must be McpExposureMode enum or string literal (auto, code, tools, full)",
+                "Exposure must be McpExposureMode enum or string literal (auto, none, tools, full)",
                 nameof(value))
         };
     }
@@ -48,8 +43,5 @@ public sealed class McpDefaultsAttribute : Attribute
     /// </summary>
     public bool? RequireAuthentication { get; set; }
 
-    /// <summary>
-    /// Typed accessor for internal use.
-    /// </summary>
     internal McpExposureMode? ExposureMode => _exposure;
 }
