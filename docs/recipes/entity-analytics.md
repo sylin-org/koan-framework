@@ -53,14 +53,14 @@ dotnet add package Sylin.Koan.Data.Connector.Sqlite   # the record store (usuall
 Declare questions where the entity lives:
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
     static Todo()
     {
-        Analytics.Question<Todo, Guid>("open-count",
+        Analytics.Question<Todo>("open-count",
             q => q.Where(t => !t.Done).Count());
 
-        Analytics.Question<Todo, Guid>("open-count-by-priority",
+        Analytics.Question<Todo>("open-count-by-priority",
             q => q.Where(t => !t.Done).By(t => t.Priority).Count());
     }
 }
@@ -69,7 +69,7 @@ public sealed class Todo : Entity<Todo>
 Run them:
 
 ```csharp
-var answer = await Analytics.Of<Todo, Guid>().Run("open-count-by-priority");
+var answer = await Analytics.Of<Todo>().Run("open-count-by-priority");
 foreach (var row in answer.Rows)
     Console.WriteLine($"{row.Values["Priority"]}: {row.Values["count"]}");
 ```
@@ -87,10 +87,10 @@ The host refuses to start if questions are declared but no engine is elected —
 
 ## Serve it everywhere
 
-- Code: `Analytics.Of<Todo, Guid>().Run("open-count-by-priority")`.
+- Code: `Analytics.Of<Todo>().Run("open-count-by-priority")`.
 - HTTP: `GET /analytics/catalog` and `GET /analytics/run/open-count-by-priority`.
 - Agents (MCP): `analytics_list_questions` and `analytics_ask(name)`.
-- The entity's own controller: derive `AnalyticsController<Todo, Guid>` with a route and get
+- The entity's own controller: derive `AnalyticsController<Todo>` with a route and get
   `GET .../recipes` (the recipe sheet) plus `GET .../results/{recipe}?n=100` (any recipe, bounded) —
   governed by the same auth and access machinery as the entity.
 - CSV: `GET /analytics/run/...` answers and materialized rows export via `?format=csv` on the
@@ -103,7 +103,7 @@ in the elected engine, refreshed on a cadence (or by trigger), and served within
 declare — with the serve-or-compute decision visible on every answer.
 
 ```csharp
-Analytics.Question<Todo, Guid>("done-by-week", q => q
+Analytics.Question<Todo>("done-by-week", q => q
     .Where(t => t.Done)
     .By(t => t.Priority)
     .Count()

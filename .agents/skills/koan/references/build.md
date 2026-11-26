@@ -15,11 +15,12 @@ If the outcome contains several independent “and” clauses, choose the earlie
 
 ## Shape the slice
 
-1. Choose one Entity or application operation as the vocabulary.
-2. Choose only the Data, Web, identity, Jobs, AI, vector, storage, media, Communication, MCP, or Canon pieces required by that journey.
-3. Reference those capabilities and keep one `AddKoan()` composition.
-4. Put real policy—authorization, routing, tenant isolation, retries, prompts, recipes—at its owning boundary.
-5. Exercise the public journey, selected composition, and one useful corrective failure.
+1. Choose one `Entity` (or `Entity<TKey>` for non-string keys) or application operation as the vocabulary. Implement `IConfiguredEntity` (`static void Configure()`) when declaring lifecycle rules, transitions, schedules, or analytics directly on the Entity.
+2. Add only the attributes and controller tier the slice needs: `[Required]`/`[MaxLength]`/`[Range]` validation, `[Version]` for `ETag`/`If-Match` concurrency, `[Cacheable]` for cached lookups, `[StreamChanges]` for SSE, `[Embedding]` for auto-projected `GET .../search?q=` (and `{entity}_semantic_search` in MCP), and the right controller tier (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, or `EntityController<T>`, plus `Sylin.Koan.Web.Forms` if serving HTML `<form>` posts).
+3. Choose only the Data, Web, identity (zero-config `/auth/dev` Dev Persona login works automatically in `Development` when `Sylin.Koan.Web.Auth` is referenced), Jobs, AI, vector, storage, media, Communication, MCP, or Canon pieces required by that journey.
+4. Reference those capabilities and keep one `AddKoan()` composition (for instant single-file spikes on .NET 10, `dotnet run app.cs` works without a `.csproj`).
+5. Put real policy—authorization, routing, tenant isolation, retries, prompts, recipes—at its owning boundary.
+6. Exercise the public journey, selected composition, and one useful corrective failure.
 
 For an existing application, preserve routes, payloads, identity behavior, database names, data, and topology unless the request changes them. Adopt one aggregate or capability first; do not rename the application's language merely to resemble an example.
 

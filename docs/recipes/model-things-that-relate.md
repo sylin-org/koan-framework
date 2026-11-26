@@ -44,16 +44,16 @@ The decisions worth making deliberately:
 ## Assembly
 
 ```csharp
-using Koan.Data.Core.Model;            // Entity<T>
+using Koan.Data.Core.Model;            // Entity
 using Koan.Data.Core.Relationships;    // Parent
 
-public sealed class TodoItem : Entity<TodoItem>
+public sealed class TodoItem : Entity
 {
     [Parent(typeof(Todo))]
     public string TodoId { get; set; } = "";
 }
 
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
     [Parent(typeof(User))]
     public string UserId { get; set; } = "";
@@ -87,7 +87,7 @@ And cache what genuinely does not move:
 using Koan.Cache.Abstractions.Policies;   // Cacheable
 
 [Cacheable(120)]
-public sealed class Category : Entity<Category>;
+public sealed class Category : Entity;
 ```
 
 Depth: [read and stream Entities](../guides/data/entity-access-and-streaming.md) ·

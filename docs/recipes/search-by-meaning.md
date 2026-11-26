@@ -18,7 +18,7 @@ works_if: "The application has Entity types carrying text worth matching on."
 costs: "Runs entirely offline on the local path. The durable local index adds no service to operate."
 ingredients:
   - "one | AI runtime | Sylin.Koan.AI"
-  - "one-or-more | model runtime, user's choice | Sylin.Koan.AI.Connector.Ollama, Sylin.Koan.AI.Connector.Onnx, Sylin.Koan.AI.Connector.LMStudio, Sylin.Koan.AI.Connector.HuggingFace"
+  - "one-or-more | model runtime, user's choice | Sylin.Koan.AI.Connector.Ollama, Sylin.Koan.AI.Connector.Onnx, Sylin.Koan.AI.Connector.LMStudio, Sylin.Koan.AI.Connector.LlamaCpp"
   - "one | embedding ownership on the Entity | Sylin.Koan.Data.AI"
   - "one | vector runtime | Sylin.Koan.Data.Vector"
   - "one | vector index, user's choice | Sylin.Koan.Data.Vector.Connector.SqliteVec, Sylin.Koan.Data.Vector.Connector.InMemory, Sylin.Koan.Data.Vector.Connector.PgVector, Sylin.Koan.Data.Vector.Connector.RedisVector, Sylin.Koan.Data.Vector.Connector.MongoAtlasVector, Sylin.Koan.Data.Vector.Connector.Qdrant, Sylin.Koan.Data.Vector.Connector.Weaviate, Sylin.Koan.Data.Vector.Connector.Milvus"
@@ -35,8 +35,8 @@ A save produces a vector; a query compares vectors. The developer keeps writing 
 **Where the model runs.** Ollama is the usual answer — no key, nothing leaves the machine, costs RAM
 and disk, and someone has to pull the model. ONNX runs in-process, which is the right answer when
 "don't make me run another container" is the real constraint; it suits embeddings particularly well.
-LM Studio fits a human who wants to swap models by hand. HuggingFace is the only hosted connector and
-is **not assessed**.
+LM Studio fits a human who wants to swap models by hand. llama.cpp (`llama-server`) serves local
+GGUF models over an OpenAI-compatible HTTP endpoint.
 
 **Where vectors live.** Weigh these against the deployment they described, not against a feature
 matrix:
@@ -71,15 +71,17 @@ using Koan.Data.AI.Attributes;   // [Embedding] lives here
 using Koan.Data.Core.Model;
 
 [Embedding(Template = "{Title}. {Body}")]
-public sealed class Article : Entity<Article>
+public sealed class Article : Entity
 {
     public string Title { get; set; } = "";
     public string Body { get; set; } = "";
 }
 ```
 
-To exercise the flow over HTTP while prototyping, expose ordinary CRUD with one line — saves trigger
-embedding automatically, no extra wiring:
+To exercise the flow over HTTP, expose the Entity controller with one line — saves trigger
+embedding automatically, and `EntityController<Article>` automatically exposes
+`GET /api/articles/search?q=...&topK=10` (plus `article_semantic_search` in MCP when `Sylin.Koan.Mcp`
+and `[McpEntity]` are active) with `[Access]` read rules enforced on every hit:
 
 ```csharp
 [Route("api/articles")]
@@ -98,7 +100,7 @@ For a model with many fields, take everything and subtract instead — and move 
     Model = "nomic-embed-text",
     Version = 2,
     Exclude = ["EventId", "InferredStyleId"])]
-public class PhotoAsset : MediaEntity<PhotoAsset>
+public class PhotoAsset : MediaEntity
 {
     public float[]? Embedding { get; set; }   // Koan recognizes float[] as the search vector
 }
@@ -122,15 +124,15 @@ addition breaks:
 
 Each category takes `Source`, `Model`, `Via`, and `Fallback` independently.
 
-Expose a bounded search by embedding the query with that same configured model, searching the Entity's
-vector space, and loading the matching Entities. Referencing `Sylin.Koan.Data.AI` composes those three
-moves into one Entity gateway:
+If you need a custom response shape (such as a trimmed `Hit` projection) instead of the built-in
+`GET /api/articles/search?q=...` endpoint on `ArticlesController`, expose a separate route using the
+`Article.Ai` gateway:
 
 ```csharp
 using Microsoft.AspNetCore.Mvc;
 
 [ApiController]
-[Route("api/articles/search")]
+[Route("api/articles/custom-search")]
 public sealed class ArticleSearchController : ControllerBase
 {
     public sealed record Hit(string Id, string Title, double Score);
@@ -162,8 +164,8 @@ using Koan.Data.Vector;  // Vector<T>.Search lives here
 using Microsoft.AspNetCore.Mvc;
 
 [ApiController]
-[Route("api/articles/search")]
-public sealed class ArticleSearchController : ControllerBase
+[Route("api/articles/raw-search")]
+public sealed class ArticleRawSearchController : ControllerBase
 {
     public sealed record Hit(string Id, string Title, double Score);
 

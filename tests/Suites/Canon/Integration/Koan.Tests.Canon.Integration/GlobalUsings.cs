@@ -2,6 +2,7 @@ global using AwesomeAssertions;
 global using global::Koan.Canon;
 global using Koan.Data.Core;
 global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.Logging;
 global using System;
 global using System.Collections.Generic;
 global using System.Linq;

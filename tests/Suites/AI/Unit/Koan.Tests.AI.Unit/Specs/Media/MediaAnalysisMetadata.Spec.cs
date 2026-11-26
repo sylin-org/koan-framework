@@ -101,7 +101,7 @@ public sealed class MediaAnalysisMetadataSpec
     #region Test Entities
 
     [MediaAnalysis(Analysis = MediaAnalysis.Describe | MediaAnalysis.Ocr)]
-    private class AnnotatedMedia
+    private sealed class AnnotatedMedia : Koan.Data.Core.Model.Entity
     {
         public string? AiDescription { get; set; }
         public string? OcrText { get; set; }
@@ -114,7 +114,7 @@ public sealed class MediaAnalysisMetadataSpec
     }
 
     [MediaAnalysis(Analysis = MediaAnalysis.Classify, ClassificationProperty = "Type")]
-    private class ExplicitPropertyMedia
+    private sealed class ExplicitPropertyMedia : Koan.Data.Core.Model.Entity
     {
         public string? Type { get; set; }
         public string? Category { get; set; } // convention name, but explicit takes priority
@@ -122,7 +122,7 @@ public sealed class MediaAnalysisMetadataSpec
     }
 
     [MediaAnalysis(Analysis = MediaAnalysis.Describe)]
-    private class MinimalMedia
+    private sealed class MinimalMedia : Koan.Data.Core.Model.Entity
     {
         public int Size { get; set; }
         public byte[] Payload { get; set; } = [];

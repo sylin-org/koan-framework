@@ -1,10 +1,9 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# PR gate — cheap repository-coherence validation on pull requests.
+# PR gate — fast repository-coherence and Docker-free core test validation on pull requests.
 #
-# A dev PR proves that the repository compiles and its product/API/docs/tooling projections agree.
-# Behavioral evidence belongs to the affected project or capability family while the change is
-# developed. Whole-repository certification is an explicit milestone activity, not a merge or
-# publication prerequisite.
+# A dev PR proves that the repository compiles, its product/API/docs/tooling projections agree,
+# and the Docker-free core, pillar, and sample test slice passes on ubuntu-latest.
+# Whole-repository container certification runs in dedicated workflows and release verification.
 #
 # A dev-ancestor tag is release-eligible; the release workflow rebuilds and verifies the exact
 # package inventory and package-only consumer on the tagged SHA before publication.
@@ -45,10 +44,10 @@ jobs:
         run: pwsh scripts/update-agent-skills.ps1 -Check
 
 
-      - name: Repository coherence (build + lockfile + docs/tooling lint; no tests)
+      - name: Repository coherence (build + lockfile + Docker-free core tests + docs/tooling lint)
         shell: pwsh
         run: |
-          ./scripts/green-ratchet.ps1 -Configuration Release -Base "origin/${{ github.event.pull_request.base.ref }}" -SkipTests
+          ./scripts/green-ratchet.ps1 -Configuration Release -Base "origin/${{ github.event.pull_request.base.ref }}" -CoreOnly
 
       - name: Verify agent skills (structure)
         shell: pwsh

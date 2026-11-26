@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   The Koan green ratchet — the single merge gate for the foundation-consolidation work.
   (Facet 0 of docs/architecture/foundation-consolidation-plan.md.)
@@ -55,8 +55,13 @@
   Maximum number of isolated test-project processes in flight. Zero selects the processor-count-derived default,
   capped at four. Set an explicit positive value only for a constrained or intentionally wider host.
 
+.PARAMETER CoreOnly
+  Run only fast Docker-free core, pillar, and non-container sample test suites (excludes Testcontainers/external-engine
+  suites and nested-MSBuild Koan.Packaging.Tests). Ignored when -SkipTests is set.
+
 .EXAMPLE
   pwsh scripts/green-ratchet.ps1                 # full gate, diff-scoped doc-code vs main
+  pwsh scripts/green-ratchet.ps1 -CoreOnly       # build + Docker-free core tests + lints
   pwsh scripts/green-ratchet.ps1 -SkipTests      # build + lints only (fast)
   pwsh scripts/green-ratchet.ps1 -FullDocs       # run the whole-surface doc-code sweep
 #>
@@ -64,6 +69,7 @@ param(
     [string]$Configuration = "Debug",
     [string]$Base = "",
     [switch]$SkipTests,
+    [switch]$CoreOnly,
     [switch]$FullDocs,
     [switch]$PublicRelease,
     [ValidateRange(0, 16)]
@@ -106,7 +112,7 @@ try {
         & git rev-parse --verify --quiet origin/main *> $null
         $Base = if ($LASTEXITCODE -eq 0) { 'origin/main' } else { 'main' }
     }
-    Write-Host "[ratchet] config=$Configuration  docs-base=$Base  skipTests=$SkipTests  fullDocs=$FullDocs  publicRelease=$PublicRelease"
+    Write-Host "[ratchet] config=$Configuration  docs-base=$Base  skipTests=$SkipTests  coreOnly=$CoreOnly  fullDocs=$FullDocs  publicRelease=$PublicRelease"
     Write-Host "[ratchet] test-project-isolation=one-process-per-project  test-project-concurrency=$effectiveTestProjectConcurrency  test-host-hang-timeout=$testHostHangTimeout"
 
     Invoke-Leg '0. tools' { & dotnet tool restore }
@@ -139,6 +145,19 @@ try {
                     } |
                     Sort-Object FullName
             )
+
+            if ($CoreOnly) {
+                $containerEnginePattern = '(Postgres|SqlServer|MySql|Cockroach|Firebird|Mongo|Redis|Couchbase|CouchDb|RabbitMq|Chroma|Qdrant|Milvus|Weaviate|ElasticSearch|OpenSearch|PgVector|LlamaCpp|CrossProvider)'
+                $testProjects = @(
+                    $testProjects | Where-Object {
+                        $projectXml = [System.IO.File]::ReadAllText($_.FullName)
+                        -not $projectXml.Contains('Testcontainers', [StringComparison]::OrdinalIgnoreCase) -and
+                            $_.Name -notmatch $containerEnginePattern -and
+                            $_.Name -ne 'Koan.Packaging.Tests.csproj'
+                    }
+                )
+                Write-Host "[ratchet] core-only mode: running $($testProjects.Count) Docker-free test project(s)"
+            }
 
             if ($testProjects.Count -eq 0) {
                 Write-Error "No runnable test projects were discovered under '$root/tests'."

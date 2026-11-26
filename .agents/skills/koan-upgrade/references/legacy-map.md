@@ -5,6 +5,8 @@ Use these only to find migration seams. Confirm the application's source version
 | Fingerprint | Investigate | Do not assume |
 |---|---|---|
 | Dependency ID beginning `Koan.` | Current dependency identity | Namespace and dependency names changed together |
+| `: Entity<T>`, `: MediaEntity<T>`, `: StorageEntity<T>`, `: CanonEntity<T>` CRTP | `: Entity` (or `: Entity<TKey>` for non-string keys), `: MediaEntity`, `: StorageEntity`, `: CanonEntity` | Key type `TKey` is still generic on `Entity<TKey>` |
+| `Identity.Current` (`Koan.Security.Trust`) or `Analytics.For<T>` | `WorkloadIdentity.Current` / `Analytics.Of<T>` | Check ambient request/principal bindings at call sites |
 | `DataQueryOptions` | Current query contract and member semantics | Members map by name |
 | `AddKoanMcp()` or manual MCP endpoint mapping | Current MCP composition and any custom extension | Every manual call is obsolete |
 | `AddKoanWeb()` | Current Web composition and real option/policy setup | The whole call can be deleted |

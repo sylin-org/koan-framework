@@ -29,7 +29,7 @@
     <InternalsVisibleTo Include="Koan.Tests.Integration.Bootstrap.Pillars" />
     <InternalsVisibleTo Include="Koan.Samples.SnapVault.Tests" />
     <InternalsVisibleTo Include="Koan.Canon" />
-    <InternalsVisibleTo Include="Koan.Tests.Canon.Unit" />
+    <InternalsVisibleTo Include="Koan.Tests.Canon.Integration" />
     <InternalsVisibleTo Include="Koan.Data.AI.Tests" />
   </ItemGroup>
 </Project>

@@ -63,6 +63,18 @@ dotnet add package Sylin.Koan.Testing
 dotnet add package Sylin.Koan.Testing.Hosting
 ```
 
+Boot the compiled `AddKoan()` host in three lines with `KoanTestHost`:
+
+```csharp
+using Koan.Testing.Integration;
+
+await using var host = await KoanTestHost.StartAsync();
+var principal = KoanTestHost.CreatePrincipal("alice", roles: ["admin"], tenantId: "acme");
+var service = host.GetRequiredService<MyApplicationService>();
+```
+
+`KoanTestHost.StartAsync()` starts `KoanIntegrationHost` with `AddKoan()`, binds the ambient `AppHost.Current` scope for the async test flow, and disposes it cleanly when the test finishes.
+
 Add `Sylin.Koan.Testing.Containers` when a claim needs the real backing service, and
 `Sylin.Koan.Observability` when traces have a destination.
 

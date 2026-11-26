@@ -340,11 +340,24 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             docs.Add(body);
         }
         var results = await client.BulkDocsAsync(container, docs, ct).ConfigureAwait(false);
-        var failure = results.FirstOrDefault(static row => !IsRowOk(row));
-        if (failure is not null)
+        for (var index = 0; index < results.Count; index++)
+        {
+            var row = results[index];
+            if (IsRowOk(row)) continue;
+
+            if (string.Equals(row["error"]?.GetValue<string>(), "conflict", StringComparison.OrdinalIgnoreCase) &&
+                index < models.Count)
+            {
+                // A deleted tombstone or concurrent revision update can conflict in _bulk_docs;
+                // resolve via single-doc Put (which reads live rev or omits _rev for 404 tombstones).
+                await Put(container, models[index], knownRev: null, ct).ConfigureAwait(false);
+                continue;
+            }
+
             throw new InvalidOperationException(
-                $"CouchDB rejected one bulk write for '{container}/{failure["id"]?.GetValue<string>()}': " +
-                $"{failure["error"]?.GetValue<string>()} — {failure["reason"]?.GetValue<string>()}.");
+                $"CouchDB rejected one bulk write for '{container}/{row["id"]?.GetValue<string>()}': " +
+                $"{row["error"]?.GetValue<string>()} — {row["reason"]?.GetValue<string>()}.");
+        }
     }
 
     private void DemandScope(JsonObject stored, string key)

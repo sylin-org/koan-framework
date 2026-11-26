@@ -16,7 +16,7 @@ validation:
 
 # Entity stores
 
-Persist business state as an `Entity<T>` and keep using the same Entity verbs as the application
+Persist business state as an `Entity` and keep using the same Entity verbs as the application
 moves from a local file to a service-backed store.
 
 Verified against: `Sylin.Koan.App` 1.0.7 or newer, `Sylin.Koan.Data.Connector.Sqlite` 1.0.12 or
@@ -30,7 +30,7 @@ storage, and agent projections that attach to the same type, start at
 
 | Piece | Package | Note |
 |---|---|---|
-| Koan Entity semantics | arrives with the application or foundation bundle | model state as `Entity<T>` |
+| Koan Entity semantics | arrives with the application or foundation bundle | model state as `Entity` |
 | One Entity store | topology table below | pick exactly one default unless the domain owns several |
 | HTTP projection (optional) | `Sylin.Koan.Web` | one `EntityController<T>` reuses the same model |
 
@@ -64,7 +64,7 @@ storage, and agent projections that attach to the same type, start at
 ## Leaves
 
 - **Pasteable build:** [store and expose](../../recipes/store-and-expose.md) - template, package,
-  `Entity<T>`, `Save`, query, `EntityController<T>`, and the three-part proof
+  `Entity`, `Save`, query, `EntityController<T>`, and the three-part proof
 - **Tested contract:** [Data reference](../../reference/data/index.md)
 - **Provider lookup:** [Data capability map](../../reference/capability-map.md#data)
 

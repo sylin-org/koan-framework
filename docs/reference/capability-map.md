@@ -92,6 +92,7 @@ particular operation. State an evidence gap plainly and offer the nearest honest
 | Foundation bundle (no Web) | `Sylin.Koan` |
 
 [Quickstart](https://github.com/sylin-org/koan-framework/blob/main/docs/getting-started/quickstart.md)
+· [Single-file app.cs](https://github.com/sylin-org/koan-framework/blob/main/samples/quickstart/README.md)
 · [Adopt an existing app](https://github.com/sylin-org/koan-framework/blob/main/docs/getting-started/adopt-existing-app.md)
 
 ## Data
@@ -134,10 +135,10 @@ Do not hand-roll a deleted flag, a restore endpoint, or a copy script when the o
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| HTTP conventions and `EntityController<T>`, every read answering `HEAD` | `Sylin.Koan.Web` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/web/index.md) |
+| HTTP conventions and 4-tier Entity controllers (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, `EntityController<T>`), `ETag`/`If-Match` via `[Version]`, every read answering `HEAD` | `Sylin.Koan.Web` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/web/index.md) |
 | An entity write and what its hooks write commit as one, and a hook's refusal answers as a command's | `Sylin.Koan.Web` | a store that declares held transactions (SQLite) for the one commit | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#an-entity-write-commits-as-one) |
 | Serve only the entity operations a controller overrides, each writing the members and taking the input it declares, with its own hooks, each told the operation it serves | `Sylin.Koan.Web` | `Sylin.Koan.Mcp` for the overrides as tools | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#a-declared-entity-controller) |
-| Write an entity from a page's form and answer every committed write once: post, redirect, get for a page, `201` or `200` for JSON; a refused form reads its controller's page again | `Sylin.Koan.Web` | a `[Declared]` entity controller for form writes | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#a-form-writes-and-every-write-answers-once) |
+| Write an entity from an HTML `<form>` (`_method` override, `303` Post/Redirect/Get, and `Problem.Sent` validation enrichment) | `Sylin.Koan.Web.Forms` | `Sylin.Koan.Web` and a `[Declared]` entity controller for form writes | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.Forms/README.md) |
 | Run at one public URL, under a path, behind declared proxies | `Sylin.Koan.Web` | `Koan:Web:ApplicationUrl`, and `Koan:Web:TrustedProxies` behind a proxy | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#public-url-and-proxy) |
 | Answer a request of the application in process, as its reader or as nobody | `Sylin.Koan.Web` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#a-request-answered-in-process) |
 | Judge a route once before binding by your own declaration, and hand the action what the judgement found | `Sylin.Koan.Web` | an `IAuthorizationProvider` of yours | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#who-may-reach-a-route) |
@@ -157,6 +158,7 @@ Do not hand-roll a deleted flag, a restore endpoint, or a copy script when the o
 | Microsoft sign-in | `Sylin.Koan.Web.Auth.Connector.Microsoft` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Web/Auth/Microsoft/README.md) |
 | Discord sign-in | `Sylin.Koan.Web.Auth.Connector.Discord` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Web/Auth/Discord/README.md) |
 | Deterministic sign-in for tests | `Sylin.Koan.Web.Auth.Connector.Test` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Web/Auth/Test/README.md) |
+| AT Protocol sign-in | `Sylin.Koan.Web.Auth.Connector.Atproto` — **not assessed** | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Web/Auth/Atproto/README.md) |
 | Issue tokens from this application | `Sylin.Koan.Web.Auth.Server` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/identity/index.md) |
 | Durable person identity, with Koan's own id and the logins bound to it — bind by a same-site form POST to `/me/connections/{provider}/link`, never unbind the last | `Sylin.Koan.Identity` · `Sylin.Koan.Identity.Web` | a store with insert-only writes (SQLite, MongoDB, in-memory) | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Identity/README.md#a-person-and-their-logins) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/identity/index.md) |
 | Inbound token trust | `Sylin.Koan.Security.Trust` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/identity/index.md) |
@@ -246,7 +248,7 @@ not supply it on their own.
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| Application tests through a real host | `Sylin.Koan.Testing` · `Sylin.Koan.Testing.Hosting` | — | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/testing-your-app.md) |
+| Application tests through a real host (`KoanTestHost.StartAsync()` / `KoanIntegrationHost`) | `Sylin.Koan.Testing` · `Sylin.Koan.Testing.Hosting` | — | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/testing-your-app.md) |
 | Real backing services in tests | `Sylin.Koan.Testing.Containers` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Testing.Containers/README.md) |
 | OpenTelemetry export | `Sylin.Koan.Observability` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Observability/README.md) |
 

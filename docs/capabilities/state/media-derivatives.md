@@ -16,14 +16,14 @@ validation:
 
 # Media derivatives
 
-Keep one `MediaEntity<T>` original and expose named, reproducible image variants without creating a
+Keep one `MediaEntity` original and expose named, reproducible image variants without creating a
 second domain record for every size or format.
 
 ## You need
 
 | Piece | Package | Note |
 |---|---|---|
-| Media Entity and recipe runtime | `Sylin.Koan.Media.Core` | owns `MediaEntity<T>` and recipe discovery |
+| Media Entity and recipe runtime | `Sylin.Koan.Media.Core` | owns `MediaEntity` and recipe discovery |
 | Bounded HTTP projection | `Sylin.Koan.Media.Web` | serves original and named derivatives |
 | Somewhere to keep originals | one Storage connector | Media brings Storage, not a concrete byte provider |
 | Durable ingest (optional) | `Sylin.Koan.Jobs` | use when upload processing must survive restart |

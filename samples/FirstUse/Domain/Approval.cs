@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Model;
 using Koan.FirstUse.Infrastructure;
@@ -14,6 +15,7 @@ namespace Koan.FirstUse.Domain;
 [Access(read: Access.Anyone, write: Access.Anyone, remove: FirstUseConstants.Agent.LocalOrigin)]
 public sealed class Approval : Entity
 {
+    [Required, MaxLength(200)]
     public string Subject { get; set; } = "";
     public ApprovalState State { get; set; } = ApprovalState.Pending;
 }

@@ -130,6 +130,5 @@ safety.
 - [Runtime source](../../../src/Koan.Canon/)
 - [Web source](../../../src/Koan.Canon.Web/)
 - [CustomerCanon golden sample](../../../samples/applications/CustomerCanon/README.md)
-- [Canon unit suite](../../../tests/Suites/Canon/Unit/)
-- [Canon integration suite](../../../tests/Suites/Canon/Integration/)
+- [Canon test suite](../../../tests/Suites/Canon/Integration/)
 - [ARCH-0058 — historical Canon runtime architecture](../../decisions/ARCH-0058-canon-runtime-architecture.md)

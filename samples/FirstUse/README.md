@@ -5,7 +5,7 @@ call, SQLite persistence, runtime explanation, and an MCP projection over the sa
 
 Read the application in this order:
 
-1. [`Domain/Approval.cs`](Domain/Approval.cs) — the business model and its agent access policy.
+1. [`Domain/Approval.cs`](Domain/Approval.cs) — the business model (`Entity` + `[Required]` validation) and its agent access policy.
 2. [`Web/ApprovalsController.cs`](Web/ApprovalsController.cs) — the governed HTTP surface.
 3. [`Program.cs`](Program.cs) — the complete host bootstrap.
 

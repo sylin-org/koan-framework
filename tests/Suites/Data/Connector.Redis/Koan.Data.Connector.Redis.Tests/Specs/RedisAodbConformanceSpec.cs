@@ -14,8 +14,10 @@ public sealed class RedisAodbConformanceSpec(RedisFixture fixture, ITestOutputHe
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() => new Dictionary<string, string?>
     {
         ["Koan:Data:Sources:conformance_a:Adapter"] = "redis",
+        ["Koan:Data:Sources:conformance_a:ConnectionString"] = Fixture.ConnectionString,
         ["Koan:Data:Sources:conformance_a:redis:Database"] = "1",
         ["Koan:Data:Sources:conformance_b:Adapter"] = "redis",
+        ["Koan:Data:Sources:conformance_b:ConnectionString"] = Fixture.ConnectionString,
         ["Koan:Data:Sources:conformance_b:redis:Database"] = "2",
     };
 }

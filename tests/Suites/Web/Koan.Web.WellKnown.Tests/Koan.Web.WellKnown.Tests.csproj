@@ -7,7 +7,7 @@
     <!-- ARCH-0091: xUnit v3 self-executing test assembly. The fixture boots a TestServer host directly
          (no WebApplicationFactory/Program), so xUnit owns the entry point and we use the plain SDK. -->
     <OutputType>Exe</OutputType>
-    <NoWarn>$(NoWarn);NU1902;NU1903</NoWarn>
+    <NoWarn>$(NoWarn);NU1902;NU1903;IL2072</NoWarn>
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1902;NU1903</WarningsNotAsErrors>
   </PropertyGroup>
   <ItemGroup>

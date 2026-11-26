@@ -1,7 +1,8 @@
 # KoanSemSearchApp
 
-Semantic search over your own Entities: an `[Embedding]` attribute makes every save produce a
-vector, SqliteVec stores it durably, and a ranked search endpoint compares meanings — not keywords.
+Semantic search over your own Entities: `[Embedding]` makes every save produce a vector, SqliteVec
+stores it durably, and `EntityController<Article>` automatically projects `GET /api/articles/search?q=...`
+to compare meanings — no hand-rolled search controller required.
 
 ## Prerequisite
 
@@ -27,19 +28,19 @@ Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/articles -ContentT
 Search by meaning — no keyword in common:
 
 ```powershell
-Invoke-RestMethod 'http://localhost:5000/api/articles/search?q=how%20to%20replace%20a%20punctured%20tire&k=2'
-Invoke-RestMethod 'http://localhost:5000/api/articles/search?q=feeding%20my%20bread%20starter&k=2'
+Invoke-RestMethod 'http://localhost:5000/api/articles/search?q=how%20to%20replace%20a%20punctured%20tire&topK=2'
+Invoke-RestMethod 'http://localhost:5000/api/articles/search?q=feeding%20my%20bread%20starter&topK=2'
 ```
 
-Each query ranks its subject first.
+Each query ranks its subject first. If you also reference `Sylin.Koan.Mcp` and add `[McpEntity]`,
+the same declaration automatically exposes an `article_semantic_search` MCP tool for agents.
 
 ## Read the application
 
 | File | Business meaning |
 |---|---|
-| `Article.cs` | the state the application owns; `[Embedding]` decides what "similar" means |
-| `ArticlesController.cs` | ordinary Entity CRUD — saves trigger embedding automatically |
-| `ArticleSearchController.cs` | embed the query, rank the vector space, load matching Entities |
+| `Article.cs` | the state the application owns; `[Required]` validates input and `[Embedding]` decides what "similar" means |
+| `ArticlesController.cs` | ordinary Entity CRUD plus auto-projected `GET /api/articles/search?q=...` — saves trigger embedding automatically |
 | `appsettings.json` | which Ollama endpoint and which embedding model to use |
 | `Program.cs` | compose referenced Koan capabilities |
 | `KoanSemSearchApp.csproj` | the references that make all of the above available |

@@ -14,12 +14,12 @@ validation:
 
 # Entity capability hooks
 
-Start here when a request names a business thing. `Entity<T>` is not merely a database row: it is the
+Start here when a request names a business thing. `Entity` is not merely a database row: it is the
 shared application vocabulary that persistence, policy, HTTP, jobs, events, AI, storage, and agent
 surfaces reuse.
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }
@@ -43,8 +43,10 @@ var open = await Todo.Query(item => !item.Done, ct);
 |---|---|---|
 | Save, get, query, page, stream, or remove | `Save`, `Get`, `Query`, `Page`, `AllStream`, `Remove` | [choose an Entity store](entity-stores.md) |
 | Normalize string fields before persistence (trim, casing) | `[Trim]`, `[Lowercase]`, `[Uppercase]` | [field hygiene](field-hygiene.md) |
-| Use a non-string identifier | `Entity<T, TKey>` | [Data reference](../../reference/data/index.md#the-application-vocabulary) |
-| Keep several runtime shapes in one searchable set | one `Entity<TRoot>` plus generated root variants | [polymorphic Entity family](../../reference/data/index.md#keep-a-polymorphic-family-in-one-set) |
+| Validate fields and enforce optimistic concurrency | `[Required]`, `[MaxLength]`, `[Range]`, `[Version]` (`ETag` / `If-Match`) | [Entity HTTP API](../web/entity-api.md) |
+| Declare lifecycle hooks, transitions, schedules, or analytics on the Entity | implement `IConfiguredEntity` (`static void Configure()`) | [Entity lifecycle](../../reference/data/entity-lifecycle.md) |
+| Use a non-string identifier | `Entity<TKey>` | [Data reference](../../reference/data/index.md#the-application-vocabulary) |
+| Keep several runtime shapes in one searchable set | one `Entity` root plus generated root variants | [polymorphic Entity family](../../reference/data/index.md#keep-a-polymorphic-family-in-one-set) |
 | Relate a child to a parent | `[Parent(typeof(ParentType))]`, `GetParent`, `GetChildren` | [Entity relationships](relationships.md) |
 | Enforce a rule around persistence | `T.Lifecycle.BeforeUpsert(...)` and the other load/upsert/remove phases | [Entity lifecycle](../../reference/data/entity-lifecycle.md) |
 | Select an exceptional source, adapter, partition, or transaction | disposable `EntityContext` scopes | [context hooks](#context-hooks) |
@@ -57,10 +59,10 @@ var open = await Todo.Query(item => !item.Done, ct);
 | Expose it to an outside agent | `[McpEntity(...)]` | [Entity MCP surface](../agents/entity-mcp.md) |
 | Announce a business occurrence | `entity.Events.Raise<TEvent>()` | [Events and Transport](../work/events-and-transport.md) |
 | Send a snapshot of current state | `entity.Transport.Send()` | [Events and Transport](../work/events-and-transport.md) |
-| Own retryable or scheduled execution | `Entity<T>, IKoanJob<T>` with static `Execute` | [background Jobs](../work/background-jobs.md) |
-| Own bytes | derive from `StorageEntity<T>` and add `[StorageBinding]` | [Entity-owned files](../state/entity-files.md) |
-| Own an original plus reproducible derivatives | derive from `MediaEntity<T>` and declare recipes | [media derivatives](../state/media-derivatives.md) |
-| Reconcile imperfect arrivals into one trusted result | derive from `CanonEntity<T>` | [Canon reconciliation](../records/canon.md) |
+| Own retryable or scheduled execution | `Entity, IKoanJob<T>` with static `Execute` | [background Jobs](../work/background-jobs.md) |
+| Own bytes | derive from `StorageEntity` and add `[StorageBinding]` | [Entity-owned files](../state/entity-files.md) |
+| Own an original plus reproducible derivatives | derive from `MediaEntity` and declare recipes | [media derivatives](../state/media-derivatives.md) |
+| Reconcile imperfect arrivals into one trusted result | derive from `CanonEntity` | [Canon reconciliation](../records/canon.md) |
 
 ## The query filter vocabulary
 

@@ -22,7 +22,7 @@ actionable without reconstructing composition from source code.
 | Piece | Package | Note |
 |---|---|---|
 | Facts, health, and `koan.lock.json` | no additional package | arrive with the foundation |
-| Real-host application tests | `Sylin.Koan.Testing` · `Sylin.Koan.Testing.Hosting` | exercise the compiled Koan host |
+| Real-host application tests | `Sylin.Koan.Testing` · `Sylin.Koan.Testing.Hosting` | exercise the compiled Koan host in three lines via `KoanTestHost.StartAsync()` |
 | Real backing services in tests (optional) | `Sylin.Koan.Testing.Containers` | required when the claim depends on provider behavior |
 | OpenTelemetry traces and metrics (optional) | `Sylin.Koan.Observability` | add only when export has a destination and owner |
 

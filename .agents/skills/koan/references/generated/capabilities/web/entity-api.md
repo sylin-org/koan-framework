@@ -22,8 +22,9 @@ endpoints with no repository or endpoint mapping layer.
 
 | Piece | Package | Note |
 |---|---|---|
-| Entity HTTP conventions | `Sylin.Koan.Web` | inherit `EntityController<T>` and give it an attribute route |
+| Entity HTTP conventions | `Sylin.Koan.Web` | inherit `EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, or full `EntityController<T>` and give it an attribute route |
 | Business persistence | one Entity store | the controller uses ordinary Entity semantics underneath |
+| HTML form writes (optional) | `Sylin.Koan.Web.Forms` | `_method` override, `303` Post/Redirect/Get, and `Problem.Sent` validation enrichment |
 | Richer projections (optional) | `Sylin.Koan.Web.Extensions` | shaping, audit, and moderation remain explicit opt-ins |
 
 ## The constraint box
@@ -44,6 +45,9 @@ Every verb is a face of the same governed write/read pipeline — none of them b
 | `PUT /api/todos/{id}` | **Replace by id** — route id wins; a body id that disagrees fails `409 web.put.idMismatch` | added by [WEB-0073](../../decisions/WEB-0073-entity-controller-governed-put.md); the body's id is normalized at the JSON level (the entity constructor assigns an id at bind time) |
 | `PATCH /api/todos/{id}` | **Delta** — content type picks the dialect: `application/merge-patch+json` (RFC 7396, `null` clears), `application/json-patch+json` (RFC 6902 ops), or plain `application/json` (partial; `null` sets null) | one action dispatches by media type |
 | `DELETE /api/todos/{id}` | Remove | |
+| `GET /api/todos/search?q=...` | Semantic similarity search | automatically active when the Entity declares `[Embedding]` and `Sylin.Koan.Data.AI` is referenced |
+
+Properties marked `[Required]`, `[MaxLength]`, or `[Range]` are validated automatically on writes (`400` `Problem`), and a `[Version]` property projects `ETag` / `If-Match` optimistic concurrency (`412` on mismatch).
 
 Each write is one outcome: from its prior read to its last after-hook it is a hold where the store
 offers one (SQLite), so a hook's rows commit with the row or neither does, and a hook's thrown
@@ -79,7 +83,7 @@ endpoint service — never to the data layer directly.
 
 | Application concern | Expression |
 |---|---|
-| Business state | `Todo : Entity<Todo>` |
+| Business state | `Todo : Entity` |
 | HTTP route | `[Route("api/todos")]` on `TodosController : EntityController<Todo>` |
 | Persistence | the selected Data connector reference |
 | Composition | the application's one existing `AddKoan()` call |

@@ -53,7 +53,7 @@ capability genuinely needs an escape hatch, that capability documents it.
 - Add a capability, stated as an outcome ("add AI", "let people sign in"): docs/recipes/index.md
 - Add a capability, named as a piece ("add Mongo"): docs/reference/capability-map.md
 - Does Koan connect to X? (one screen, every provider): docs/reference/connector-matrix.md
-- Start or orient: README.md, docs/getting-started/quickstart.md, docs/index.md
+- Start or orient: README.md, docs/getting-started/quickstart.md, samples/quickstart/README.md (single-file .NET 10 app.cs), docs/index.md
 - Add Koan to an existing ASP.NET Core app: docs/getting-started/adopt-existing-app.md
 - Drive Koan through your coding agent: docs/getting-started/agent-prompts.md
 - Choose a coding skill: docs/guides/agent-skills.md (`koan` to build, extend, repair, or prove;
@@ -61,7 +61,7 @@ capability genuinely needs an escape hatch, that capability documents it.
   `koan-create-adapter` to extend the framework with a new connector)
 - Engineer or migrate an application with an agent: docs/guides/agent-application-engineering.md
 - Foundation/composition/configuration: docs/reference/core/index.md
-- Entity persistence/query/providers: docs/reference/data/index.md
+- Entity persistence/query/providers: docs/reference/data/index.md (`IConfiguredEntity`, `[Required]`, `[Version]` optimistic concurrency)
 - Entity document encoding, create-only writes, conditional replacement, and deferred routes: src/Koan.Data.Core/README.md
 - MongoDB index adoption and provider diagnostics: docs/reference/data/adapter-diagnostics.md
 - Typed HTTP updates and writable-member admission: docs/guides/patch-capabilities-howto.md
@@ -69,7 +69,7 @@ capability genuinely needs an escape hatch, that capability documents it.
 - Use DuckDB as the embedded analytics engine: docs/guides/data/duckdb-engine.md
 - Let agents ask declared analytics questions (MCP): docs/guides/data/entity-analytics.md#agents
 - Move the active default Entity database: docs/guides/data/default-route-cutover.md
-- HTTP/API/OpenAPI/SSE: docs/reference/web/index.md
+- HTTP/API/OpenAPI/SSE: docs/reference/web/index.md (`EntityReadController<T>` / `EntityWriteController<T>` / `EntityBulkController<T>` / `EntityController<T>`, `Sylin.Koan.Web.Forms`)
 - Authentication/authorization/tenancy: docs/reference/identity/index.md
 - Jobs/Events/Transport: docs/reference/work/index.md
 - Jobs: docs/reference/jobs/index.md
@@ -81,7 +81,7 @@ capability genuinely needs an escape hatch, that capability documents it.
 - Entity embeddings and vector search: docs/reference/ai/vector.md
 - MCP/agent tools/resources/transports: docs/reference/agents/index.md
 - Canonical Entity pipelines: docs/reference/canon/index.md
-- Testing/health/facts/diagnostics: docs/reference/operations/index.md
+- Testing/health/facts/diagnostics: docs/reference/operations/index.md (`KoanTestHost.StartAsync()`)
 - OpenTelemetry export: docs/reference/operations/observability.md
 - External infrastructure boundary: docs/reference/operations/external-topology.md
 - Architecture and adoption decisions: docs/architecture/index.md

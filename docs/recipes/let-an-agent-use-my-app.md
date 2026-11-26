@@ -58,11 +58,13 @@ dotnet add package Sylin.Koan.Mcp
 
 ```csharp
 [McpEntity(Name = "Todo", Description = "Work the team intends to finish")]
-public sealed class Todo : Entity<Todo>;
+public sealed class Todo : Entity;
 ```
 
 The same model already exposed over HTTP becomes agent-visible; the governance travels with it.
-`koan://facts`, `koan://entities`, and `koan://self` describe the application to whatever connects.
+`koan://facts`, `koan://entities`, and `koan://self` describe the application to whatever connects,
+and any `[Embedding]` Entity also gains `{entity}_semantic_search` automatically when `Sylin.Koan.Data.AI`
+is referenced.
 
 Two facts that bite when you skip them:
 

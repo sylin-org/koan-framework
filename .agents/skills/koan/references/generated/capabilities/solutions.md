@@ -46,7 +46,7 @@ before writing unfamiliar code; it owns configuration, working syntax, and provi
 | Receipt field | Composition |
 |---|---|
 | Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.Mcp` |
-| Entity vocabulary | `[Access]` + `[McpEntity]` on `Approval : Entity<Approval>`; `ApprovalsController : EntityController<Approval>` |
+| Entity vocabulary | `[Access]` + `[McpEntity]` on `Approval : Entity`; `ApprovalsController : EntityController<Approval>` |
 | Runtime dependencies | one local SQLite file; STDIO needs no network service, remote MCP needs authenticated HTTP |
 | Inherited constraints | store parity; exposure is not authorization; MCP and HTTP must share access, tenant, and lifecycle policy |
 | Proof | save/read through HTTP; inspect caller-visible MCP operations; assert SQLite won; deny one forbidden mutation |
@@ -75,7 +75,7 @@ Build path: [store and expose](../recipes/store-and-expose.md) +
 | Receipt field | Composition |
 |---|---|
 | Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.AI` · `Sylin.Koan.AI.Connector.Onnx` · `Sylin.Koan.Data.AI` · `Sylin.Koan.Data.Vector` · `Sylin.Koan.Data.Vector.Connector.SqliteVec` |
-| Entity vocabulary | `[Embedding] KnowledgeItem : Entity<KnowledgeItem>`; ordinary saves index; a bounded controller uses `Client.Embed` then `Vector<KnowledgeItem>.Search` |
+| Entity vocabulary | `[Embedding] KnowledgeItem : Entity`; ordinary saves index; `EntityController<KnowledgeItem>` automatically projects `GET /api/.../search?q=`, or a custom controller can use `KnowledgeItem.Ai.Search` / `Client.Embed` + `Vector<KnowledgeItem>.Search` |
 | Runtime dependencies | ONNX model and vocabulary files beside the executable; local SQLite data and vector files; no model or vector service |
 | Inherited constraints | indexing and querying use the same model and dimensions; model/version change requires re-indexing; old rows are not indexed retroactively |
 | Proof | save clearly different items and assert a known neighbour ranks first; prove ONNX and sqlite-vec won; missing model files fail clearly |
@@ -89,7 +89,7 @@ Build path: [turn an idea into a running app](../recipes/poc-an-idea.md) +
 | Receipt field | Composition |
 |---|---|
 | Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.Tenancy` · `Sylin.Koan.Web.Auth` · `Sylin.Koan.Web.Auth.Connector.Test` · `Sylin.Koan.Jobs` · `Sylin.Koan.Storage` · `Sylin.Koan.Storage.Connector.Local` · `Sylin.Koan.Media.Core` · `Sylin.Koan.Media.Web` · `Sylin.Koan.Web.Sse` |
-| Entity vocabulary | tenant-scoped `Event`; `[StorageBinding] PhotoAsset : MediaEntity<PhotoAsset>` with `[Parent]`; `UploadStaging : StorageEntity<UploadStaging>`; `PhotoProcessingJob : Entity<PhotoProcessingJob>, IKoanJob<PhotoProcessingJob>` |
+| Entity vocabulary | tenant-scoped `Event`; `[StorageBinding] PhotoAsset : MediaEntity` with `[Parent]`; `UploadStaging : StorageEntity`; `PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>` |
 | Runtime dependencies | SQLite plus owned local storage; an authenticated tenant selector; disk backup remains the operator's responsibility |
 | Inherited constraints | original bytes are never overwritten; staging is removed only after success; tenant scope crosses HTTP, Jobs, data, and storage; SSE reports progress but does not make work durable |
 | Proof | upload returns a Job receipt; restart mid-ingest; fetch original and derivative only inside the owning tenant; deny cross-tenant access and retain staging after failure |
@@ -107,7 +107,7 @@ real vision/embedding provider and re-index policy; the upload receipt alone doe
 | Receipt field | Composition |
 |---|---|
 | Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Json` · `Sylin.Koan.Canon` · `Sylin.Koan.Canon.Web` |
-| Entity vocabulary | `Customer : CanonEntity<Customer>` plus matching, validation, enrichment, and conflict contributors |
+| Entity vocabulary | `Customer : CanonEntity` plus matching, validation, enrichment, and conflict contributors |
 | Runtime dependencies | local JSON data on the compiled floor; a human owner for ambiguous matches |
 | Inherited constraints | identity and conflict policy belong to the application; ambiguous matches do not guess; commit checkpoints are ordered but not one atomic rollback |
 | Proof | replay the same arrival without duplication; inspect field provenance; reject an ambiguous match; surface the exact failed checkpoint |
@@ -120,7 +120,7 @@ Build path: [reconcile messy arrivals](../recipes/reconcile-messy-arrivals.md). 
 | Receipt field | Composition |
 |---|---|
 | Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` (one connector, two configured sources on the local path) |
-| Entity vocabulary | one `Article : Entity<Article>`; ordinary draft operations use the default; publish and withdraw use `EntityContext.Source("Published")` |
+| Entity vocabulary | one `Article : Entity`; ordinary draft operations use the default; publish and withdraw use `EntityContext.Source("Published")` |
 | Runtime dependencies | two distinct SQLite files, each included in backup and restore ownership |
 | Inherited constraints | publication is an idempotent copy, not a mirror, status, transaction, or default-store cutover |
 | Proof | publish an approved subset twice without duplicates; prove both physical sources; make Published unavailable and assert no fallback write reaches Default |
