@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Koan.Core.Security;
 using Koan.Identity.Impersonation;
 using Koan.Identity.Management;
 using Koan.Web.Auth.Domain;
@@ -14,13 +16,22 @@ namespace Koan.Identity.Infrastructure;
 /// </summary>
 internal sealed class IdentityExternalIdentityStore : IExternalIdentityStore
 {
+    internal const string ReconciledItemKey = "koan.identity.reconciled";
+
+    internal sealed record ReconciledExternalLogin(string? Provider, string PersonId);
+
     private readonly IIdentityReconciler _reconciler;
     private readonly IdentityLinkService _links;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
 
-    public IdentityExternalIdentityStore(IIdentityReconciler reconciler, IdentityLinkService links)
+    public IdentityExternalIdentityStore(
+        IIdentityReconciler reconciler,
+        IdentityLinkService links,
+        IHttpContextAccessor? httpContextAccessor = null)
     {
         _reconciler = reconciler;
         _links = links;
+        _httpContextAccessor = httpContextAccessor;
     }
 
     public async Task<IReadOnlyList<ExternalIdentity>> GetByUser(string userId, CancellationToken ct = default)
@@ -29,17 +40,22 @@ internal sealed class IdentityExternalIdentityStore : IExternalIdentityStore
     public async Task Link(ExternalIdentity identity, CancellationToken ct = default)
     {
         // On one OAuth/OIDC sign-in this fires before IdentityAuthFlowHandler.OnSignIn — both reconcile the same login,
-        // sequentially within the request, and the second finds the person the first made. This path carries the full
-        // userinfo JSON (incl. email), so on OAuth2 — where the cookie identity does NOT carry an email claim — Link() is
-        // the de-facto email source; the handler covers OIDC and email-stamping providers.
-        await _reconciler.ReconcileAsync(ClaimsFrom(identity), ct).ConfigureAwait(false);
+        // sequentially within the request, so we memoize the resolved person on HttpContext.Items for OnSignIn to reuse
+        // without running a duplicate ReconcileAsync round-trip. This path carries the full userinfo JSON (incl. email),
+        // so on OAuth2 — where the cookie identity does NOT carry an email claim — Link() is the de-facto email source;
+        // the handler covers OIDC and email-stamping providers.
+        var person = await _reconciler.ReconcileAsync(ClaimsFrom(identity), ct).ConfigureAwait(false);
+        if (_httpContextAccessor?.HttpContext is { } httpContext)
+        {
+            httpContext.Items[ReconciledItemKey] = new ReconciledExternalLogin(identity.Provider, person.Id);
+        }
     }
 
     public async Task<BindOutcome> Bind(ClaimsPrincipal signedIn, ExternalIdentity identity, CancellationToken ct = default)
     {
         // SEC-0007 D8: an operator acting as the person never binds a login of their own to them.
         if (ImpersonationClaims.IsImpersonating(signedIn)) return BindOutcome.NotThePerson;
-        var person = signedIn.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? signedIn.FindFirst("sub")?.Value;
+        var person = AuthSubject.Id(signedIn);
         if (string.IsNullOrEmpty(person)) return BindOutcome.NotThePerson;
         var outcome = await _links.Bind(person, identity.Provider, SubjectOf(identity), identity.ClaimsJson, ct).ConfigureAwait(false);
         // The bound login now arrives as the person, carrying what its userinfo says, as a sign-in with it would.

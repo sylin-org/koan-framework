@@ -8,10 +8,10 @@ namespace Koan.Security.Trust;
 /// SEC-0001 — the ambient current-identity surface. Reads the current request's principal (populated by
 /// the cookie scheme or the inbound bearer scheme — both converge here) through the ambient
 /// <see cref="AppHost.Current"/> provider, the same terse-static pattern as the rest of Koan.
-/// <para>Revocation (<c>Identity.Revoke</c>) lands in SEC-0001 Phase 3, once the epoch-over-coherence
+/// <para>Revocation (<c>WorkloadIdentity.Revoke</c>) lands in SEC-0001 Phase 3, once the epoch-over-coherence
 /// mechanism exists — it is deliberately not exposed here as a non-functional stub.</para>
 /// </summary>
-public static class Identity
+public static class WorkloadIdentity
 {
     /// <summary>
     /// The current principal as a <see cref="KoanIdentity"/>. Unauthenticated when there is no ambient

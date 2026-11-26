@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using Koan.Core.Security;
 using Koan.Web.Auth.Domain;
 using Koan.Web.Auth.Extensions;
 using Microsoft.AspNetCore.Authentication;
@@ -31,7 +31,7 @@ public static class LoginArrival
         if (store is null)
             throw new InvalidOperationException("Binding a login to a person needs a store that knows people; reference Koan.Identity.");
         var current = (await context.AuthenticateAsync(AuthenticationExtensions.CookieScheme)).Principal;
-        var signedIn = current?.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? current?.FindFirst("sub")?.Value;
+        var signedIn = AuthSubject.Id(current);
         if (current is null || !string.Equals(signedIn, person, StringComparison.Ordinal))
             throw new SignInRefusedException(SignInFailure.SignInFirst, properties,
                 "The person who asked to bind this login is no longer the one signed in.");

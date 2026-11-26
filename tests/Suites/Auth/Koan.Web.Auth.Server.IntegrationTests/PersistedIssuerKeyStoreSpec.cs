@@ -1,6 +1,7 @@
 using Koan.Data.Core;
 using System;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -105,5 +106,55 @@ public sealed class PersistedIssuerKeyStoreSpec : IClassFixture<PersistedKeyFixt
         await store.RotateIfDueAsync(Ct);
         store.GetKeyRing().All.Select(k => k.KeyId).Should().NotContain(kidOriginal);
         (await IssuerSigningKeyRecord.All(Ct)).Select(r => r.Id).Should().NotContain(kidOriginal!);
+    }
+
+    [Fact]
+    public async Task Rotation_reuses_loaded_key_instance_and_defers_disposal_of_purged_key_until_grace_period_elapses()
+    {
+        await ClearKeys();
+        var dp = new EphemeralDataProtectionProvider();
+
+        var time = new MutableTimeProvider(T0);
+        var opts = new AuthServerOptions { KeyRotationInterval = TimeSpan.FromDays(1), KeyOverlap = TimeSpan.FromHours(1) };
+        using var store = NewStore(dp, time, opts);
+
+        await store.InitializeAsync(Ct);
+        var originalKey = store.GetKeyRing().Active;
+
+        // Rotate: original key becomes retiring — must be the exact same ECDsaSecurityKey instance.
+        time.Advance(TimeSpan.FromDays(2));
+        await store.RotateIfDueAsync(Ct);
+        var afterRotate = store.GetKeyRing();
+        afterRotate.Retiring.Should().ContainSingle().Which.Should().BeSameAs(originalKey);
+
+        // Advance past KeyOverlap: record is purged, but ECDsa remains alive during 5-minute disposal grace.
+        time.Advance(TimeSpan.FromHours(2));
+        await store.RotateIfDueAsync(Ct);
+        store.GetKeyRing().All.Select(k => k.KeyId).Should().NotContain(originalKey.KeyId);
+        var exportBeforeGrace = () => originalKey.ECDsa.ExportParameters(includePrivateParameters: false);
+        exportBeforeGrace.Should().NotThrow("in-flight validations may still hold the purged key during the grace window");
+
+        // Advance past the 5-minute grace window: next RotateIfDueAsync drains and disposes the purged ECDsa.
+        time.Advance(TimeSpan.FromMinutes(6));
+        await store.RotateIfDueAsync(Ct);
+        var exportAfterGrace = () => originalKey.ECDsa.ExportParameters(includePrivateParameters: false);
+        exportAfterGrace.Should().Throw<ObjectDisposedException>();
+    }
+
+    [Fact]
+    public async Task Dispose_is_idempotent_and_disposes_loaded_keys()
+    {
+        await ClearKeys();
+        var dp = new EphemeralDataProtectionProvider();
+        var store = NewStore(dp, new MutableTimeProvider(T0));
+
+        await store.InitializeAsync(Ct);
+        var active = store.GetKeyRing().Active;
+
+        store.Dispose();
+        store.Dispose();
+
+        var act = () => active.ECDsa.ExportParameters(includePrivateParameters: false);
+        act.Should().Throw<ObjectDisposedException>();
     }
 }

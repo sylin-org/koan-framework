@@ -44,6 +44,27 @@
           Condition="'$(UseKoanSource)' == 'true' and '$(OutputType)' == 'Exe' and Exists('$(MSBuildThisFileDirectory)src/Koan.Core/build/Sylin.Koan.Core.targets')" />
 
   <!--
+    Auto-bridge Identity + Tenancy for source builds without recording Koan.Identity.Tenancy in
+    _KoanDeclaredProjectReference (which was already snapshotted during evaluation).
+  -->
+  <Target Name="_KoanInjectCapabilityBridges"
+          BeforeTargets="CollectPackageReferences;AssignProjectConfiguration;ResolveProjectReferences"
+          Condition="'$(UseKoanSource)' == 'true' and '$(OutputType)' == 'Exe' and Exists('$(MSBuildThisFileDirectory)src/Koan.Identity.Tenancy/Koan.Identity.Tenancy.csproj')">
+    <ItemGroup>
+      <_KoanBridgeHasIdentity Include="@(ProjectReference)"
+                              Condition="'%(Filename)' == 'Koan.Identity' or '%(Filename)' == 'Koan.Identity.Web'" />
+      <_KoanBridgeHasTenancy Include="@(ProjectReference)"
+                             Condition="'%(Filename)' == 'Koan.Tenancy' or '%(Filename)' == 'Koan.Tenancy.Web'" />
+      <_KoanBridgeHasIdentityTenancy Include="@(ProjectReference)"
+                                     Condition="'%(Filename)' == 'Koan.Identity.Tenancy'" />
+      <ProjectReference Include="$(MSBuildThisFileDirectory)src/Koan.Identity.Tenancy/Koan.Identity.Tenancy.csproj"
+                        Condition="'@(_KoanBridgeHasIdentity)' != '' and '@(_KoanBridgeHasTenancy)' != '' and '@(_KoanBridgeHasIdentityTenancy)' == ''">
+        <KoanBridge>true</KoanBridge>
+      </ProjectReference>
+    </ItemGroup>
+  </Target>
+
+  <!--
     R09-02: source projects and packed bundles describe activation intent through one shared graph.
     Core's primary target imports this file for package consumers; this repository import gives every
     ProjectReference node the same query target without asking application or module authors for wiring.

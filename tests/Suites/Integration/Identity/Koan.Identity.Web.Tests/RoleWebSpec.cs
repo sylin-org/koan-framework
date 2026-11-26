@@ -17,6 +17,7 @@ using Xunit;
 
 namespace Koan.Identity.Web.Tests;
 
+[Collection("identity-web")]
 public sealed class RoleWebSpec
 {
     [Fact]
@@ -155,7 +156,13 @@ public sealed class RoleWebSpec
             web.ConfigureServices(services =>
             {
                 services.AddKoan();
-                services.AddAuthentication(TestAuth.SchemeName).AddScheme<AuthenticationSchemeOptions, TestAuth>(TestAuth.SchemeName, _ => { });
+                services.AddAuthentication(options =>
+                {
+                    options.DefaultScheme = TestAuth.SchemeName;
+                    options.DefaultAuthenticateScheme = TestAuth.SchemeName;
+                    options.DefaultChallengeScheme = TestAuth.SchemeName;
+                    options.DefaultForbidScheme = TestAuth.SchemeName;
+                }).AddScheme<AuthenticationSchemeOptions, TestAuth>(TestAuth.SchemeName, _ => { });
                 services.AddAuthorization();
             });
             web.Configure(_ => { });

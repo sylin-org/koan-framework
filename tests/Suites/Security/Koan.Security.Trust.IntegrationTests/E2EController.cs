@@ -17,9 +17,9 @@ public sealed class E2EController : ControllerBase
     [HttpGet("/e2e/whoami")]
     public IActionResult WhoAmI() => Ok(new
     {
-        authenticated = Identity.Current.IsAuthenticated,
-        id = Identity.Current.Id,
-        roles = Identity.Current.Roles,
+        authenticated = WorkloadIdentity.Current.IsAuthenticated,
+        id = WorkloadIdentity.Current.Id,
+        roles = WorkloadIdentity.Current.Roles,
     });
 
     // Opt-in bearer scheme: requires a valid KSVID; the dev identity does not satisfy it.
@@ -30,7 +30,7 @@ public sealed class E2EController : ControllerBase
     // Bare [Authorize]: cookie/default scheme — satisfied by the zero-config dev identity in Development.
     [Authorize]
     [HttpGet("/e2e/cookie")]
-    public IActionResult CookieProtected() => Ok(new { id = Identity.Current.Id });
+    public IActionResult CookieProtected() => Ok(new { id = WorkloadIdentity.Current.Id });
 
     // Role gate (ASP.NET RBAC over the dev-identity roles).
     [Authorize(Roles = "admin")]

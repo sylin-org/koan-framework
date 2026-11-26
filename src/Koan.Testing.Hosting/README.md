@@ -10,7 +10,21 @@ Use it when a test needs DI, hosted-service lifecycle, and Koan's normal compile
 dotnet add package Sylin.Koan.Testing.Hosting
 ```
 
-## Start a host
+## Start a host in 3 lines (`KoanTestHost`)
+
+For standard `AddKoan()` integration tests that want ambient `AppHost.Current` flow isolation and a one-line test principal:
+
+```csharp
+using Koan.Testing.Integration;
+
+await using var host = await KoanTestHost.StartAsync();
+var principal = KoanTestHost.CreatePrincipal("alice", roles: ["admin"], tenantId: "acme");
+var service = host.GetRequiredService<MyApplicationService>();
+```
+
+`KoanTestHost.StartAsync` boots `KoanIntegrationHost` with `AddKoan()`, pushes `AppHost.PushScope(host.Services)` for the calling async flow, and releases it on `DisposeAsync()`.
+
+## Start a custom host (`KoanIntegrationHost`)
 
 ```csharp
 using Koan.Core;

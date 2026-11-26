@@ -1,6 +1,6 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Koan.Core.Security;
 using Koan.Data.Core;
 using Koan.Identity.Management;
 
@@ -25,7 +25,7 @@ public sealed class IdentitySelfServiceController : ControllerBase
         _links = links;
     }
 
-    private string? Subject => User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value;
+    private string? Subject => AuthSubject.Id(User);
 
     [HttpGet]
     public async Task<ActionResult<Identity>> Profile(CancellationToken ct)

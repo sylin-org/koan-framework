@@ -2,7 +2,7 @@
 
 Koan's workload-token and ambient request-identity pillar. Reference it and keep `AddKoan()` as the only bootstrap;
 Trust generates an ES256 keypair, registers the non-default `Koan.bearer` scheme, and projects authenticated request
-principals through `Identity.Current`.
+principals through `WorkloadIdentity.Current`.
 
 ## Install
 
@@ -24,7 +24,7 @@ using Koan.Security.Trust.Inbound;
 
 [Authorize(AuthenticationSchemes = KoanBearerDefaults.AuthenticationScheme)]
 [HttpGet("/internal/sync")]
-public IActionResult Sync() => Ok(Identity.Current.Id);
+public IActionResult Sync() => Ok(WorkloadIdentity.Current.Id);
 ```
 
 No issuer constructor, shared secret, bearer registration, or middleware call is required.

@@ -13,6 +13,7 @@ using Microsoft.Extensions.Options;
 using Koan.Core;
 using Koan.Core.Hosting.Registry;
 using Koan.Core.Modules;
+using Koan.Core.Security;
 using Koan.Web.Auth.Contributors;
 using Koan.Web.Auth.Domain;
 using Koan.Web.Auth.Flow;
@@ -211,8 +212,7 @@ internal static class ServiceCollectionExtensions
                     {
                         var dispatcher = ctx.HttpContext.RequestServices.GetService<AuthFlowDispatcher>();
                         if (dispatcher is null) return;
-                        var userId = ctx.HttpContext.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                            ?? ctx.HttpContext.User?.FindFirst("sub")?.Value;
+                        var userId = AuthSubject.Id(ctx.HttpContext.User);
                         var signOutCtx = new AuthSignOutContext(userId, ctx.HttpContext.RequestServices, ctx.HttpContext);
                         await dispatcher.DispatchSignOut(signOutCtx, ctx.HttpContext.RequestAborted);
                     }

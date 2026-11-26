@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Koan.Core.Security;
 using Koan.Security.Trust.Issuer;
 
 namespace Koan.Web.Auth.Server.Hosting;
@@ -21,9 +22,7 @@ internal static class SessionPrincipal
     public static TrustClaims ToTrustClaims(ClaimsPrincipal user, string clientId,
         IReadOnlyCollection<string>? scopesOverride = null, IReadOnlyCollection<string>? rolesOverride = null)
     {
-        var subject = user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
-            ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value
-            ?? user.FindFirst("sub")?.Value
+        var subject = AuthSubject.Id(user)
             ?? throw new InvalidOperationException("Session principal has no subject claim (sub / NameIdentifier).");
 
         var name = user.FindFirst(ClaimTypes.Name)?.Value ?? user.FindFirst(JwtRegisteredClaimNames.Name)?.Value;

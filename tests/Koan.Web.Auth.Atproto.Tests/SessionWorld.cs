@@ -33,9 +33,9 @@ internal sealed class SessionWorld : IAsyncDisposable
 
     public static string HandleOf(string did) => did["did:plc:".Length..] + ".test";
 
-    public static async Task<SessionWorld> Start(int accounts, string adapter = "sqlite", Action? declare = null)
+    public static async Task<SessionWorld> Start(int accounts, string adapter = "sqlite", Action? declare = null, bool withoutConditionalDelete = false)
     {
-        var store = await TestStore.Start(adapter, declare);
+        var store = await TestStore.Start(adapter, declare, withoutConditionalDelete);
         var pds = await LoopbackPds.Start();
         var dids = Enumerable.Range(1, accounts).Select(Did).ToArray();
         foreach (var did in dids) pds.Account(did, HandleOf(did));

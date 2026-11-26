@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Linq.Expressions;
 using System.Security.Claims;
 using Koan.Core.Context;
+using Koan.Core.Security;
 using Koan.Data.Abstractions.Filtering;
 using Microsoft.AspNetCore.Http;
 
@@ -26,18 +27,7 @@ public sealed class WebContext
     public HttpContext HttpContext { get; }
 
     /// <summary>The canonical authenticated subject id: <c>sub</c>, then <see cref="ClaimTypes.NameIdentifier"/>.</summary>
-    public string? SubjectId
-    {
-        get
-        {
-            var principal = HttpContext.User;
-            if (principal?.Identity?.IsAuthenticated != true) return null;
-            var subject = principal.FindFirst("sub")?.Value;
-            return !string.IsNullOrEmpty(subject)
-                ? subject
-                : principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        }
-    }
+    public string? SubjectId => AuthSubject.AuthenticatedId(HttpContext.User);
 
     /// <summary>True when a contributor rejected the request before authorization/endpoints.</summary>
     public bool IsRejected { get; private set; }

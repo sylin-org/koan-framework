@@ -1,7 +1,7 @@
+using Koan.Core.Security;
 using Microsoft.AspNetCore.Mvc;
 using Koan.Web.Auth.Domain;
 using Koan.Web.Auth.Infrastructure;
-using System.Security.Claims;
 
 namespace Koan.Web.Auth.Controllers;
 
@@ -15,7 +15,7 @@ public sealed class MeController(IExternalIdentityStore identities, ICurrentUser
         if (!User.Identity?.IsAuthenticated == true)
             return Unauthorized();
 
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        var userId = AuthSubject.Id(User);
         if (string.IsNullOrWhiteSpace(userId))
             return Unauthorized();
 

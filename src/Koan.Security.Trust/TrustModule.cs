@@ -16,7 +16,7 @@ namespace Koan.Security.Trust;
 /// The workload-token and ambient-identity pillar (ARCH-0086 <see cref="KoanModule"/>).
 /// <para>
 /// This lower-level pillar owns one ES256 issuer, its <c>Koan.bearer</c> verifier, and ambient
-/// <c>Identity</c>. Web Auth, Auth Server, and MCP consume it one-way; resource-specific audience and
+/// <c>WorkloadIdentity</c>. Web Auth, Auth Server, and MCP consume it one-way; resource-specific audience and
 /// authorization policy remain at their respective edges.
 /// </para>
 /// </summary>
@@ -38,7 +38,7 @@ public sealed class TrustModule : KoanModule
         // This is additive: Web Auth may still establish its cookie scheme as the application default.
         services.AddAuthentication().AddKoanBearer();
 
-        // Identity.Current reads HttpContext.User through this accessor (idempotent).
+        // WorkloadIdentity.Current reads HttpContext.User through this accessor (idempotent).
         services.AddHttpContextAccessor();
 
         // The parser belongs here; Web Auth's Development-only context contributor owns request activation.

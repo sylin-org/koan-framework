@@ -136,6 +136,37 @@ public sealed class OAuthRefreshSpec : IClassFixture<OAuthFlowFixture>
     }
 
     [Fact]
+    public async Task Concurrent_refresh_requests_allow_at_most_one_and_trigger_family_revocation()
+    {
+        await RegisterClientAsync("rt-concurrent");
+        using var client = _fx.NewClient();
+        var token = await RunFlowAsync(client, "rt-concurrent");
+        var refresh1 = token.GetProperty("refresh_token").GetString()!;
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => RefreshAsync(client, "rt-concurrent", refresh1)));
+
+        var winners = responses.Where(r => r.StatusCode == HttpStatusCode.OK).ToArray();
+        var losers = responses.Where(r => r.StatusCode == HttpStatusCode.BadRequest).ToArray();
+
+        winners.Length.Should().BeLessThanOrEqualTo(1, "atomic refresh rotation must never issue more than one successor for the same token");
+        losers.Should().HaveCount(8 - winners.Length);
+
+        foreach (var loser in losers)
+            (await loser.Content.ReadAsStringAsync(Ct)).Should().Contain("invalid_grant");
+
+        if (winners.Length == 1)
+        {
+            using var winnerDoc = JsonDocument.Parse(await winners[0].Content.ReadAsStringAsync(Ct));
+            var refresh2 = winnerDoc.RootElement.GetProperty("refresh_token").GetString()!;
+            // Concurrent reuse revoked the family + grant, so even the winner's successor token is revoked.
+            (await RefreshAsync(client, "rt-concurrent", refresh2)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        foreach (var r in responses) r.Dispose();
+    }
+
+    [Fact]
     public async Task Revoking_the_backing_grant_fails_the_next_refresh()
     {
         await RegisterClientAsync("rt-revoke");

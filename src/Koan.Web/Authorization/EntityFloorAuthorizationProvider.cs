@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Koan.Core.Security;
 using Koan.Web.Hooks;
 
 namespace Koan.Web.Authorization;

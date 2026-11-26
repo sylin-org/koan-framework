@@ -9,7 +9,7 @@ namespace Koan.Web.Authorization;
 /// SEC-0005 — maps an <see cref="AgentGrant.Capability"/> term (the <c>[Access]</c> vocabulary) to the principal
 /// claim(s) that satisfy the matching gate bag, and enriches a principal with the claims a set of granted
 /// capabilities confers — on a dedicated carrier identity, so the original identity/auth is preserved (mirroring
-/// <see cref="OriginStamp"/>). Only <c>is:</c>/<c>has:</c> terms are grantable; <c>owner</c>/<c>origin</c>/
+/// <c>OriginStamp</c>). Only <c>is:</c>/<c>has:</c> terms are grantable; <c>owner</c>/<c>origin</c>/
 /// <c>anyone</c>/<c>authenticated</c> map to nothing (they are not capabilities an agent can be lent).
 /// </summary>
 public static class GrantClaims

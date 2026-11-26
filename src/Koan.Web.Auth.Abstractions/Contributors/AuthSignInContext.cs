@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Koan.Core.Security;
 using Microsoft.AspNetCore.Http;
 
 namespace Koan.Web.Auth.Contributors;
@@ -36,9 +37,7 @@ public sealed class AuthSignInContext
     /// contributors made (e.g. provider sub → platform user id mapping). Empty when neither
     /// <see cref="ClaimTypes.NameIdentifier"/> nor <c>sub</c> is present.
     /// </summary>
-    public string UserId => Identity.FindFirst(ClaimTypes.NameIdentifier)?.Value
-        ?? Identity.FindFirst("sub")?.Value
-        ?? string.Empty;
+    public string UserId => AuthSubject.Id(Identity) ?? string.Empty;
 
     /// <summary>Auth provider that initiated this sign-in (e.g. <c>discord</c>, <c>google</c>, <c>test</c>).</summary>
     public required string? Provider { get; init; }

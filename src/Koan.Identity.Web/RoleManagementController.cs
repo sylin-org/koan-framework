@@ -1,9 +1,9 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Options;
+using Koan.Core.Security;
 using Koan.Identity.Impersonation;
 using Koan.Identity.Roles;
 
@@ -28,7 +28,7 @@ public sealed class RoleManagementController(RoleCollection roles, IOptions<Role
     [HttpGet("me/bag")]
     public async Task<ActionResult<RoleBag>> MyBag(CancellationToken ct)
     {
-        var person = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        var person = AuthSubject.Id(User);
         if (string.IsNullOrWhiteSpace(person)) return Forbid();
         return Ok(await roles.Bag(person, true, ct));
     }

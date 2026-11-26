@@ -66,8 +66,13 @@ internal static class AuthSchemeSeeder
 
             if (type == AuthProviderProtocols.OAuth2)
             {
-                var opts = BuildOAuthOptions(id, cfg, pathBase);
+                var opts = BuildOAuthOptions(id, cfg, sp, pathBase);
                 oauthPost.PostConfigure(id, opts);   // MUST precede TryAdd (see remarks)
+                if ((IsRelativeEndpoint(opts.TokenEndpoint) || IsRelativeEndpoint(opts.UserInformationEndpoint))
+                    && opts.Backchannel.BaseAddress is null)
+                {
+                    opts.Backchannel.BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri;
+                }
                 oauthCache.TryAdd(id, opts);
                 schemes.AddScheme(new AuthenticationScheme(id, cfg.DisplayName ?? id, typeof(OAuthHandler<OAuthOptions>)));
             }
@@ -90,7 +95,7 @@ internal static class AuthSchemeSeeder
         }
     }
 
-    private static OAuthOptions BuildOAuthOptions(string id, ProviderOptions cfg, PathString pathBase)
+    private static OAuthOptions BuildOAuthOptions(string id, ProviderOptions cfg, IServiceProvider sp, PathString pathBase)
     {
         var o = new OAuthOptions
         {
@@ -105,6 +110,9 @@ internal static class AuthSchemeSeeder
             CallbackPath = $"/auth/{id}/callback",
             UsePkce = true, // parity gap: the hand-rolled OAuth2 path shipped NO PKCE
         };
+        o.BackchannelHttpHandler = new SelfHostedBackchannelHandler(
+            o.BackchannelHttpHandler ?? new HttpClientHandler(),
+            sp);
         // WEB-0071: broaden the correlation cookie Path to the application root so it is returned on the templated
         // /auth/{id}/callback (the default narrows it to the callback path → "Correlation failed"). WEB-0078: the
         // root is the request's path base, or "/" — RequestSchemeAdaptiveCookieBuilder resolves it per request.
@@ -120,22 +128,7 @@ internal static class AuthSchemeSeeder
         {
             OnRedirectToAuthorizationEndpoint = ctx =>
             {
-                // Self-hosted dev IdP: its token/userinfo endpoints are relative and reachable only at the app's own
-                // host. Resolve them via the back-channel base from the LIVE request host (forwarded-aware), set once
-                // before the callback's token exchange. Absolute provider endpoints ignore BaseAddress, so this is a
-                // no-op for real providers. (ASPNETCORE_URLS is unreliable in a container — the request is the truth.)
-                var backchannel = ctx.Options.Backchannel;
-                var request = ctx.HttpContext.Request;
-                if (backchannel.BaseAddress is null)
-                {
-                    try { backchannel.BaseAddress = new Uri($"{request.Scheme}://{request.Host}"); }
-                    catch { /* best effort — absolute endpoints don't need it */ }
-                }
-                // WEB-0078: a still-relative endpoint lives under the request's path base, where Koan serves it. A
-                // rooted path resolved against BaseAddress would discard the base, so the endpoint carries it.
-                ctx.Options.TokenEndpoint = ReturnUrlPolicy.UnderPathBase(ctx.Options.TokenEndpoint, request.PathBase);
-                ctx.Options.UserInformationEndpoint = ReturnUrlPolicy.UnderPathBase(ctx.Options.UserInformationEndpoint, request.PathBase);
-                var url = ReturnUrlPolicy.UnderPathBase(ctx.RedirectUri, request.PathBase);
+                var url = ReturnUrlPolicy.UnderPathBase(ctx.RedirectUri, ctx.HttpContext.Request.PathBase);
                 if (ctx.Properties.Items.TryGetValue("prompt", out var prompt) && !string.IsNullOrWhiteSpace(prompt))
                     url = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(url, "prompt", prompt!);
                 ctx.Response.Redirect(url);
@@ -147,7 +140,8 @@ internal static class AuthSchemeSeeder
                 var user = new JsonObject();
                 if (!string.IsNullOrEmpty(ctx.Options.UserInformationEndpoint))
                 {
-                    using var req = new HttpRequestMessage(HttpMethod.Get, ctx.Options.UserInformationEndpoint);
+                    var userInfoUrl = ReturnUrlPolicy.UnderPathBase(ctx.Options.UserInformationEndpoint, ctx.HttpContext.Request.PathBase);
+                    using var req = new HttpRequestMessage(HttpMethod.Get, userInfoUrl);
                     req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ctx.AccessToken);
                     using var resp = await ctx.Backchannel.SendAsync(req, ctx.HttpContext.RequestAborted);
                     resp.EnsureSuccessStatusCode();
@@ -252,6 +246,11 @@ internal static class AuthSchemeSeeder
                 return Task.CompletedTask;
             }
         };
+        foreach (var contributor in sp.GetServices<IOidcOptionsContributor>())
+        {
+            if (string.Equals(contributor.ProviderId, id, StringComparison.OrdinalIgnoreCase))
+                contributor.Configure(o, cfg);
+        }
         return o;
     }
 
@@ -359,7 +358,10 @@ internal static class AuthSchemeSeeder
         return $"{uri.GetLeftPart(UriPartial.Authority)}{pathBase}{uri.PathAndQuery}";
     }
 
-    private static string? ResolveSelfHostedBackchannelBase(IServer server)
+    private static bool IsRelativeEndpoint(string? endpoint)
+        => !string.IsNullOrWhiteSpace(endpoint) && !Uri.TryCreate(endpoint, UriKind.Absolute, out _);
+
+    internal static string? ResolveSelfHostedBackchannelBase(IServer server)
     {
         var addresses = server.Features.Get<IServerAddressesFeature>()?.Addresses;
         var liveAddresses = addresses is { Count: > 0 }

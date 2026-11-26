@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Security.Claims;
 using Koan.Core;
+using Koan.Core.Security;
 using Koan.Web.Endpoints;
 
 namespace Koan.Web.Authorization;
@@ -59,9 +60,8 @@ public abstract class EntityAccess<TEntity> : IEntityAccessRealization
     /// <summary>The request service provider (set by <see cref="Bind"/>).</summary>
     protected IServiceProvider? Services { get; private set; }
 
-    /// <summary>The current user's stable id — <c>NameIdentifier</c> then <c>sub</c>. Override for a per-entity claim.</summary>
-    protected virtual string? CurrentUserId
-        => Principal.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? Principal.FindFirst("sub")?.Value;
+    /// <summary>The current user's stable id — <c>sub</c> then <c>NameIdentifier</c>. Override for a per-entity claim.</summary>
+    protected virtual string? CurrentUserId => AuthSubject.Id(Principal);
 
     /// <summary>The ownership predicate, declared ONCE. Must be a simple comparison (<c>o.Field == value</c>) so it
     /// can be lowered to the unified filter for mass-delete pushdown. <c>null</c> = no ownership concept.</summary>

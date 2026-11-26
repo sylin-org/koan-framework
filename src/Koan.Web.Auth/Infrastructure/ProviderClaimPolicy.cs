@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Koan.Core.Security;
 using Koan.Web.Auth.Domain;
 using Koan.Web.Auth.Providers;
 
@@ -22,7 +23,7 @@ internal static class ProviderClaimPolicy
 
         foreach (var forged in identity.FindAll(SignInProof.ProviderSubjectClaim).ToArray())
             identity.TryRemoveClaim(forged);
-        var subject = identity.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? identity.FindFirst("sub")?.Value;
+        var subject = AuthSubject.Id(identity);
         if (!string.IsNullOrWhiteSpace(subject))
             identity.AddClaim(new Claim(SignInProof.ProviderSubjectClaim, SignInProof.ProviderSubject(route.Info.Id, subject)));
 
