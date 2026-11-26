@@ -13,15 +13,9 @@ namespace Koan.Web.Extensions.GenericControllers;
 /// <summary>
 /// ARCH-0092 (§B): discovers <c>[RestEntity]</c>-annotated entities and registers a terse full-CRUD
 /// controller for each, honoring the precedence rule — an explicit, hand-written
-/// <see cref="EntityController{TEntity,TKey}"/> subclass for the same entity wins and the terse
+/// <see cref="EntityReadController{TEntity}"/> subclass for the same entity wins and the terse
 /// registration is skipped.
 /// </summary>
-/// <remarks>
-/// Runs from <c>KoanModule.Register</c>, which is <i>after</i>
-/// <see cref="AssemblyCache"/> is fully populated by the bootstrapper's assembly-closure pass and
-/// <i>before</i> MVC materializes the controller feature — so the registration entries are visible to
-/// <see cref="GenericControllers.FeatureProvider"/>.
-/// </remarks>
 internal static class RestEntityRegistration
 {
     public static void RegisterDiscovered(IServiceCollection services)
@@ -31,14 +25,11 @@ internal static class RestEntityRegistration
 
         foreach (var (entityType, attribute) in DiscoverRestEntities(types))
         {
-            // Precedence (§B): a hand-written EntityController<T> subclass owns this entity's REST surface.
             if (explicitlyControlled.Contains(entityType)) continue;
-
-            var keyType = ResolveKeyType(entityType);
-            if (keyType is null) continue; // not an IEntity<TKey> — nothing to expose
+            if (!typeof(IEntity).IsAssignableFrom(entityType)) continue;
 
             var route = ResolveRoute(entityType, attribute);
-            services.AddRestEntityController(entityType, keyType, route);
+            services.AddRestEntityController(entityType, route);
         }
     }
 
@@ -53,7 +44,6 @@ internal static class RestEntityRegistration
         }
     }
 
-    // Entities already realized by a concrete, hand-written EntityController<T[,K]> subclass.
     private static HashSet<Type> DiscoverExplicitControllerEntities(IEnumerable<Type> types)
     {
         var set = new HashSet<Type>();
@@ -66,13 +56,11 @@ internal static class RestEntityRegistration
         return set;
     }
 
-    // The entity is the first type arg of the closed EntityController<,> in the base chain. An open generic
-    // controller definition (e.g. RestEntityController<,> itself) yields a generic parameter — skip those.
     private static Type? ExtractControllerEntityType(Type controllerType)
     {
         for (var baseType = controllerType.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
-            if (baseType.IsGenericType && baseType.GetGenericTypeDefinition() == typeof(EntityController<,>))
+            if (baseType.IsGenericType && baseType.GetGenericTypeDefinition() == typeof(EntityReadController<>))
             {
                 var entity = baseType.GetGenericArguments()[0];
                 return entity.IsGenericParameter ? null : entity;
@@ -81,13 +69,6 @@ internal static class RestEntityRegistration
 
         return null;
     }
-
-    private static Type? ResolveKeyType(Type entityType)
-        => entityType
-            .GetInterfaces()
-            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEntity<>))?
-            .GetGenericArguments()
-            .FirstOrDefault();
 
     private static string ResolveRoute(Type entityType, RestEntityAttribute attribute)
         => !string.IsNullOrWhiteSpace(attribute.Route)

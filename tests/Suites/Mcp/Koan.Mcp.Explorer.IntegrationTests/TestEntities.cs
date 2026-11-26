@@ -1,7 +1,9 @@
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 using Koan.Mcp;
+using Koan.Web.Attributes;
 using Koan.Web.Authorization;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Koan.Mcp.Explorer.IntegrationTests;
 
@@ -51,4 +53,13 @@ public static class ExplorerTools
 {
     [McpTool(Name = "echo_note", Description = "Echo a note back.")]
     public static string EchoNote([McpDescription("The note to echo back.")] string note) => "echo:" + note;
+}
+
+/// <summary>A custom <c>[Tool]</c> route action proving Explorer try-it routes through <c>McpRpcHandler</c>.</summary>
+[Open("Explorer route-tool test endpoint.")]
+public sealed class ExplorerRouteToolsController : ControllerBase
+{
+    [HttpGet("/explorer/ping")]
+    [Tool(Name = "explorer_ping")]
+    public IActionResult Ping([FromQuery] string? message = null) => Ok(new { pong = message ?? "ok" });
 }

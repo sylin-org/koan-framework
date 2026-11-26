@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions;
 using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Mvc.ApplicationModels;
 
@@ -29,7 +30,7 @@ public sealed class WritesAttribute(params string[] members) : Attribute, IActio
         var where = $"{action.Controller.ControllerType.Name}.{action.ActionMethod.Name}";
         if (!EntityOperation.IsEntityOperation(action.ActionMethod) || !EntityOperation.IsDeclared(action.Controller.ControllerType))
             throw new InvalidOperationException($"{declaration} on {where} is read only on an operation of a [Declared] EntityController. Declare the controller, or drop it.");
-        if (write && action.ActionMethod.Name is not (nameof(EntityController<,>.Upsert) or nameof(EntityController<,>.Patch)))
+        if (write && action.ActionMethod.Name is not (nameof(EntityWriteController<IEntity>.Upsert) or nameof(EntityWriteController<IEntity>.Patch)))
             throw new InvalidOperationException($"{declaration} on {where} is read only on Upsert or Patch, the writes that take a body of the entity's members.");
         _ = EntityOperation.Of(action.ActionMethod, action.Controller.ControllerType);
     }

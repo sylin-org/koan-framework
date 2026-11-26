@@ -1,6 +1,6 @@
 {
-  "Sylin.Koan.Testing.Hosting": "1.0.19",
-  "Sylin.Koan.Core": "1.0.53",
-  "Sylin.Koan.Data.Core": "1.0.169",
-  "$transitive": "C96D013BF868B31CE174AD00FB782C3A54B1FEC0B191043864036C9AA8065C4E"
+  "Sylin.Koan.Testing.Hosting": "1.0.20",
+  "Sylin.Koan.Core": "1.0.54",
+  "Sylin.Koan.Data.Core": "1.0.171",
+  "$transitive": "459D585258F288443B8FA38369DC40AB05D33FFAAE902A9C1BD309FE7B361BE3"
 }

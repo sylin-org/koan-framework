@@ -1,7 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using Koan.Data.Abstractions;
+using Koan.Mcp.Execution;
 using Koan.Mcp.Options;
 using Koan.Mcp.Schema;
+using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.Logging;
 
@@ -39,7 +44,9 @@ public sealed class DescriptorMapper
         McpEntityAttribute attribute,
         McpEntityOverride? entityOverride,
         string displayName,
-        Type? toolsetType = null)
+        Type? toolsetType = null,
+        Type? controllerType = null,
+        IEntitySemanticSearchProvider? semanticSearchProvider = null)
     {
         if (entityType is null) throw new ArgumentNullException(nameof(entityType));
         if (keyType is null) throw new ArgumentNullException(nameof(keyType));
@@ -53,6 +60,7 @@ public sealed class DescriptorMapper
         // [ToolHidden(op)] removes a verb absolutely; [ToolDescription(op, text)] overrides the template.
         var hidden = ReadHidden(toolsetType);
         var descriptionOverrides = ReadDescriptionOverrides(toolsetType);
+        var controllerSurface = controllerType is null ? null : ControllerSurface.Inspect(controllerType);
 
         var tools = new List<McpToolDefinition>();
 
@@ -63,6 +71,23 @@ public sealed class DescriptorMapper
                 continue;
             }
 
+            MethodInfo? controllerAction = null;
+            EntityOperation? controllerOperation = null;
+            if (controllerSurface is not null)
+            {
+                if (!controllerSurface.Operations.TryGetValue(operation.Kind, out controllerAction))
+                {
+                    _logger.LogDebug(
+                        "Skipping operation {Operation} for entity {Entity} because controller {Controller} does not expose it.",
+                        operation.Kind,
+                        entityType.FullName,
+                        controllerSurface.ControllerType.Name);
+                    continue;
+                }
+
+                controllerOperation = EntityOperation.Of(controllerAction, controllerSurface.ControllerType);
+            }
+
             var isMutation = MutationKinds.Contains(operation.Kind);
             if (isMutation && !allowMutations)
             {
@@ -71,7 +96,15 @@ public sealed class DescriptorMapper
             }
 
             var toolName = BuildToolName(displayName, attribute.ToolPrefix, operation.Kind);
-            var jsonSchema = _schemaBuilder.BuildParametersSchema(entityType, keyType, descriptor, operation, attribute, entityOverride);
+            var jsonSchema = _schemaBuilder.BuildParametersSchema(
+                entityType,
+                keyType,
+                descriptor,
+                operation,
+                attribute,
+                entityOverride,
+                controllerType,
+                controllerOperation);
             var description = descriptionOverrides is not null && descriptionOverrides.TryGetValue(operation.Kind, out var overridden)
                 ? overridden
                 : BuildDescription(attribute.Description, operation.Kind, displayName);
@@ -83,8 +116,40 @@ public sealed class DescriptorMapper
                 jsonSchema,
                 operation.ReturnsCollection,
                 isMutation,
-                description
+                description,
+                IsSemanticSearch: false,
+                ControllerAction: controllerAction,
+                ControllerOperation: controllerOperation
             ));
+        }
+
+        if (semanticSearchProvider is not null && semanticSearchProvider.CanSearch(entityType))
+        {
+            var canReadSearch = tools.Any(t => t.Operation is EntityEndpointOperationKind.Collection or EntityEndpointOperationKind.Query)
+                                || controllerSurface?.SearchAction is not null;
+
+            if (canReadSearch)
+            {
+                var searchName = CustomTools.ToolName.Of(attribute.ToolPrefix, displayName, "semantic_search");
+                var focus = string.IsNullOrWhiteSpace(attribute.Description) ? displayName : attribute.Description;
+                var searchAction = controllerSurface?.SearchAction;
+                var searchOp = searchAction is not null && controllerSurface is not null
+                    ? EntityOperation.Of(searchAction, controllerSurface.ControllerType)
+                    : null;
+
+                tools.Add(new McpToolDefinition(
+                    searchName,
+                    displayName,
+                    EntityEndpointOperationKind.Query,
+                    _schemaBuilder.BuildSemanticSearchSchema(),
+                    ReturnsCollection: true,
+                    IsMutation: false,
+                    Description: $"Semantic similarity search across {focus} records.",
+                    IsSemanticSearch: true,
+                    ControllerAction: searchAction,
+                    ControllerOperation: searchOp
+                ));
+            }
         }
 
         return tools;

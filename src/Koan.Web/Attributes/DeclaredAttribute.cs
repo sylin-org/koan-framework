@@ -1,6 +1,6 @@
+using Koan.Data.Abstractions;
 using Koan.Web.Controllers;
 using Koan.Web.Filters;
-using Koan.Web.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApplicationModels;
 using Microsoft.AspNetCore.Mvc.Routing;
@@ -8,15 +8,14 @@ using Microsoft.AspNetCore.Mvc.Routing;
 namespace Koan.Web.Attributes;
 
 /// <summary>
-/// An <see cref="EntityController{TEntity,TKey}"/> that serves what it declares (WEB-0087): only the operations it overrides are routes, and
+/// An entity controller that serves what it declares (WEB-0087): only the operations it overrides are routes, and
 /// tools where <c>[Tool]</c> says so; an override's own HTTP attribute is its route, in place of the one it inherits; <c>POST ""</c> only
 /// creates, so a row already holding the id answers <c>409 id-taken</c>; a query or body word an operation does not take
 /// (<see cref="InputAttribute{TInput}"/>) is refused with its field named, while a read ignores the words it does not take (WEB-0090); and
 /// a collection or query answers in the format the caller accepts,
 /// JSON by default, so an emit hook's record reaches the application's formatter. Its collection continues from a sealed <c>after</c>, a
 /// page of <c>size</c> rows, in the order its <see cref="PaginationAttribute"/>'s <c>DefaultSort</c> declares (DATA-0170), and counts nothing.
-/// Its writes take a page's form as well as JSON, a form
-/// naming the method it cannot send in <c>_method</c>, and answer through <see cref="Answers.Written"/> (WEB-0088).
+/// When <c>Sylin.Koan.Web.Forms</c> is referenced, its writes also accept HTML forms, <c>_method</c>, and PRG redirects.
 /// </summary>
 /// <example>
 /// <code>
@@ -49,53 +48,34 @@ public sealed class DeclaredAttribute : Attribute, IControllerModelConvention
             OwnRoute(action);
             switch (action.ActionMethod.Name)
             {
-                case nameof(EntityController<,>.GetCollection):
+                case nameof(EntityReadController<IEntity>.GetCollection):
                     // DATA-0170: its order is compiled where the routes are, so an order no list can continue through stops the host.
                     _ = EntityOperation.Of(action.ActionMethod, controller.ControllerType);
                     Negotiated(action);
                     break;
-                case nameof(EntityController<,>.Query):
+                case nameof(EntityReadController<IEntity>.Query):
                     Negotiated(action);
                     break;
-                case nameof(EntityController<,>.Upsert):
+                case nameof(EntityWriteController<IEntity>.Upsert):
                     if (!action.Filters.Contains(BufferedBody.Instance)) action.Filters.Add(BufferedBody.Instance);
                     Refuses(action);
                     break;
-                case nameof(EntityController<,>.Patch):
-                    TakesForms(action);
-                    Refuses(action);
-                    break;
-                case nameof(EntityController<,>.Delete):
+                case nameof(EntityWriteController<IEntity>.Patch):
+                case nameof(EntityWriteController<IEntity>.Delete):
                     Refuses(action);
                     break;
             }
         }
     }
 
-    /// <summary>A body that cannot bind is refused as Koan refuses, and a refused write that came as a form answers with what it sent (WEB-0088).</summary>
+    /// <summary>A body that cannot bind is refused as Koan refuses, and a refused write that came as a form answers with what it sent when Forms is active (WEB-0088).</summary>
     private static void Refuses(ActionModel action)
     {
         if (!action.Filters.Contains(RefusedWrite.Instance)) action.Filters.Add(RefusedWrite.Instance);
     }
 
-    /// <summary>A change takes a page's form as well as JSON (WEB-0088): the one it inherits consumes JSON alone.</summary>
-    private static void TakesForms(ActionModel action)
-    {
-        var consumes = new ConsumesAttribute(KoanWebConstants.ContentTypes.ApplicationJsonPatch, KoanWebConstants.ContentTypes.ApplicationMergePatch,
-            KoanWebConstants.ContentTypes.ApplicationJson, KoanWebConstants.ContentTypes.FormUrlEncoded, KoanWebConstants.ContentTypes.MultipartForm);
-        for (var i = 0; i < action.Filters.Count; i++)
-            if (action.Filters[i] is ConsumesAttribute) action.Filters[i] = consumes;
-        foreach (var selector in action.Selectors)
-        {
-            for (var i = 0; i < selector.ActionConstraints.Count; i++)
-                if (selector.ActionConstraints[i] is ConsumesAttribute) selector.ActionConstraints[i] = consumes;
-            for (var i = 0; i < selector.EndpointMetadata.Count; i++)
-                if (selector.EndpointMetadata[i] is ConsumesAttribute) selector.EndpointMetadata[i] = consumes;
-        }
-    }
-
     /// <summary>An override that states its own route answers there alone, not also at the route it inherits.</summary>
-    private static void OwnRoute(ActionModel action)
+    internal static void OwnRoute(ActionModel action)
     {
         var own = action.ActionMethod.GetCustomAttributes(inherit: false).OfType<IRouteTemplateProvider>()
             .Select(provider => (provider.GetType(), provider.Template)).ToHashSet();

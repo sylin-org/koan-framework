@@ -31,7 +31,7 @@ namespace Koan.Web.Endpoints;
 /// existence signal (walled-means-silent, §9.4). The domain API remains app-authority while both paths
 /// share Data.Core's bounded backend negotiation.
 ///
-/// MCP rides the same <see cref="IEntityEndpointService{TEntity,TKey}"/>, so fixing the endpoint fixes
+/// MCP rides the same <see cref="IEntityEndpointService{TEntity}"/>, so fixing the endpoint fixes
 /// every transport — the governance is not duplicated per transport (the AN3 lesson).
 /// </summary>
 internal static class GovernedRelationshipExpander

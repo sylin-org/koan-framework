@@ -2,6 +2,7 @@ using System.Text.Json;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
+using Koan.Web.Forms.Controllers;
 using Koan.Web.Hooks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -10,12 +11,11 @@ using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
-namespace Koan.Web.Serialization;
+namespace Koan.Web.Forms.Serialization;
 
 /// <summary>
-/// Binds a page's form to the entity a declared <see cref="EntityController{TEntity,TKey}"/> write takes (WEB-0088), as the JSON formatter
-/// binds the same members sent as JSON: through <see cref="SentForm"/>, with the serializer field access prepares for the reader. It reads
-/// for nothing else, so every other action, and every undeclared controller, takes the bodies it always took.
+/// Binds a page's form to the entity a declared entity write takes (WEB-0088), as the JSON formatter
+/// binds the same members sent as JSON: through <see cref="SentForm"/>, with the serializer field access prepares for the reader.
 /// </summary>
 internal sealed class EntityFormInputFormatter : IInputFormatter
 {

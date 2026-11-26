@@ -274,8 +274,8 @@ public sealed class TypedPatchDocumentSpec
         {
             var original = await New(withTags: true).Save();
             using var scope = host.Services.CreateScope();
-            var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<PatchDocumentEntity, string>>();
-            var result = await endpoint.Patch(new EntityPatchRequest<PatchDocumentEntity, string>
+            var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<PatchDocumentEntity>>();
+            var result = await endpoint.Patch(new EntityPatchRequest<PatchDocumentEntity>
             {
                 Context = new EntityRequestContext(scope.ServiceProvider, new QueryOptions(), default, user: new ClaimsPrincipal()),
                 Id = original.Id,

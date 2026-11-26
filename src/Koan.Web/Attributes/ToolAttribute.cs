@@ -46,7 +46,7 @@ public sealed class ToolAttribute(string? particle = null) : Attribute, IControl
     private bool? _openWorld;
 
     /// <summary>Whether <paramref name="action"/> of <paramref name="controller"/> is a tool. An action inherited from
-    /// <see cref="EntityController{TEntity,TKey}"/> is not: its operations are the entity's own tools. On a
+    /// <see cref="EntityController{TEntity}"/> is not: its operations are the entity's own tools. On a
     /// <see cref="DeclaredAttribute">declared</see> controller its overrides are its own actions, so <c>[Tool]</c> on the class exposes them
     /// too, and the entity has no tools of its own there (WEB-0087).</summary>
     public static bool Exposes(MethodInfo action, Type controller)
@@ -64,7 +64,7 @@ public sealed class ToolAttribute(string? particle = null) : Attribute, IControl
     void IActionModelConvention.Apply(ActionModel action) => Filter(action);
 
     /// <summary>
-    /// An undeclared <see cref="EntityController{TEntity,TKey}"/> carrying <c>[Tool]</c> is answered on MCP by its entity's own tools, which
+    /// An undeclared <see cref="EntityController{TEntity}"/> carrying <c>[Tool]</c> is answered on MCP by its entity's own tools, which
     /// run the endpoint and never the controller (ARCH-0141). A hook the controller is, or a gate one of its overrides declares, would therefore
     /// hold on REST alone, so such a controller stops the host where its routes are composed (WEB-0087), and the two doors never differ.
     /// </summary>

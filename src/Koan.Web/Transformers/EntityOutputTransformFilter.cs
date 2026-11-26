@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Linq;
+using Koan.Web.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
@@ -24,17 +25,14 @@ internal sealed class EntityOutputTransformFilter : IAsyncResultFilter
             return;
         }
 
-        if (context.Result is not ObjectResult or)
+        if (context.Result is not ObjectResult or || or.StatusCode is >= 300)
         {
             await next();
             return;
         }
-        if (or.StatusCode is >= 300)
-        {
-            await next();
-            return;
-        }
-        var valueType = or.Value?.GetType();
+
+        var unwrapped = WrappedPayload.Unwrap(or.Value);
+        var valueType = unwrapped?.GetType();
         if (valueType is null)
         {
             await next();
@@ -62,7 +60,7 @@ internal sealed class EntityOutputTransformFilter : IAsyncResultFilter
 
         // Pipeline stage: apply each activated enricher in order. Each enricher receives the
         // (possibly already enriched) value from the previous step.
-        var current = or.Value!;
+        var current = unwrapped!;
         foreach (var enricher in selection.Pipeline)
         {
             current = isCollection
@@ -78,17 +76,19 @@ internal sealed class EntityOutputTransformFilter : IAsyncResultFilter
                 ? await terminal.Invoker.TransformMany((IEnumerable)current, context.HttpContext)
                 : await terminal.Invoker.Transform(current, context.HttpContext);
 
-            var terminalResult = new ObjectResult(terminalOutput) { StatusCode = or.StatusCode };
+            var wrappedTerminal = WrappedPayload.Transform(or.Value, _ => terminalOutput);
+            var terminalResult = new ObjectResult(wrappedTerminal) { StatusCode = or.StatusCode };
             terminalResult.ContentTypes.Clear();
             terminalResult.ContentTypes.Add(terminal.ContentType);
             context.Result = terminalResult;
         }
-        else if (!ReferenceEquals(current, or.Value))
+        else if (!ReferenceEquals(current, unwrapped))
         {
             // Pipeline-only: forward the enriched value through MVC's default JSON serializer.
             // We don't replace the result when nothing changed — keeps headers and content-type
             // negotiation identical to the no-enricher path.
-            context.Result = new ObjectResult(current) { StatusCode = or.StatusCode };
+            var wrappedEnriched = WrappedPayload.Transform(or.Value, _ => current);
+            context.Result = new ObjectResult(wrappedEnriched) { StatusCode = or.StatusCode };
         }
 
         await next();

@@ -45,6 +45,9 @@ public sealed class OpsEnabledSpec : IClassFixture<OpsEnabledFixture>
 
         McpHarnessFixtureBase.IsError(result).Should().BeTrue();
         McpHarnessFixtureBase.ContentText(result).Should().Contain("@ops:jobs");
+        result["_meta"]?["errorCode"]?.GetValue<string>().Should().Be("gated");
+        result["_meta"]?["status"]?.GetValue<int>().Should().Be(403);
+        result["_meta"]?["landed"]?.GetValue<bool>().Should().BeFalse();
     }
 
     [Fact]

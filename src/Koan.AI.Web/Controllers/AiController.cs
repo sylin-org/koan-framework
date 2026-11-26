@@ -1,25 +1,49 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Routing;
+using Koan.AI.Web.Authorization;
+using Koan.AI.Web.Options;
+using Koan.Web.Controllers;
 using Koan.Web.Sse;
 
 namespace Koan.AI.Web.Controllers;
 
 [ApiController]
 [Route(Constants.Routes.Base)]
+[TypeFilter(typeof(AiWebAuthorizationFilter))]
 public sealed class AiController : ControllerBase
 {
     private readonly IAiPipeline _ai;
     private readonly IAiAdapterRegistry _registry;
-    public AiController(IAiPipeline ai, IAiAdapterRegistry registry)
-    { _ai = ai; _registry = registry; }
+    private readonly AiWebOptions _options;
+    private readonly IHostEnvironment? _environment;
+    private readonly ILogger<AiController>? _logger;
 
+    public AiController(
+        IAiPipeline ai,
+        IAiAdapterRegistry registry,
+        IOptions<AiWebOptions>? options = null,
+        IHostEnvironment? environment = null,
+        ILogger<AiController>? logger = null)
+    {
+        _ai = ai;
+        _registry = registry;
+        _options = options?.Value ?? new AiWebOptions();
+        _environment = environment;
+        _logger = logger;
+    }
+
+    [AllowAnonymous]
     [HttpGet(Constants.Routes.Health)]
     public IActionResult Health()
     {
@@ -55,10 +79,14 @@ public sealed class AiController : ControllerBase
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
+                _logger?.LogWarning(exception, "AI adapter '{AdapterId}' failed to list models.", a.Id);
+                var error = KoanEnv.Gate.DevelopmentOnly(_environment)
+                    ? exception.Message
+                    : "Adapter model listing failed.";
                 failures.Add(new
                 {
                     adapterId = a.Id,
-                    error = exception.Message
+                    error
                 });
             }
         }
@@ -84,6 +112,12 @@ public sealed class AiController : ControllerBase
         if (file is null || file.Length == 0)
             return BadRequest(new { message = "Image file is required." });
 
+        var maxBytes = _options.MaxOcrFileBytes;
+        if (maxBytes > 0 && file.Length > maxBytes)
+            return new Problem(
+                StatusCodes.Status413PayloadTooLarge,
+                $"Image file exceeds maximum allowed size of {maxBytes} bytes.").ToResult();
+
         using var ms = new System.IO.MemoryStream();
         await file.CopyToAsync(ms, ct);
         var imageBytes = ms.ToArray();
@@ -96,14 +130,17 @@ public sealed class AiController : ControllerBase
         return Ok(new { text });
     }
 
+    [AiModelManagement]
     [HttpPost(Constants.Routes.AdapterModelInstall)]
     public Task<IActionResult> InstallModel(string adapterId, [FromBody] AiModelOperationRequest request, CancellationToken ct)
         => ExecuteModelOperation(adapterId, request, static (manager, payload, token) => manager.EnsureInstalled(payload, token), ct);
 
+    [AiModelManagement]
     [HttpPost(Constants.Routes.AdapterModelRefresh)]
     public Task<IActionResult> RefreshModel(string adapterId, [FromBody] AiModelOperationRequest request, CancellationToken ct)
         => ExecuteModelOperation(adapterId, request, static (manager, payload, token) => manager.Refresh(payload, token), ct);
 
+    [AiModelManagement]
     [HttpPost(Constants.Routes.AdapterModelFlush)]
     public Task<IActionResult> FlushModel(string adapterId, [FromBody] AiModelOperationRequest request, CancellationToken ct)
         => ExecuteModelOperation(adapterId, request, static (manager, payload, token) => manager.Flush(payload, token), ct);

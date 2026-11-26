@@ -224,7 +224,7 @@ public sealed class FieldAccessSpec
         var source = await Seed();
         using var scope = host.Services.CreateScope();
         var context = new EntityRequestContext(scope.ServiceProvider, new QueryOptions(), default);
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<FieldAccessWork, string>>();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<FieldAccessWork>>();
         var result = await endpoint.DeleteByQuery(new EntityDeleteByQueryRequest
         {
             Context = context, Query = "{\"PrivateNote\":\"private-value\"}"
@@ -303,8 +303,8 @@ public sealed class FieldAccessSpec
             ? new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "admin")], "test"))
             : new ClaimsPrincipal();
         var context = new EntityRequestContext(scope.ServiceProvider, new QueryOptions(), default, user: principal);
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<FieldAccessIgnoredEntity, string>>();
-        var result = await endpoint.Upsert(new EntityUpsertRequest<FieldAccessIgnoredEntity, string>
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<FieldAccessIgnoredEntity>>();
+        var result = await endpoint.Upsert(new EntityUpsertRequest<FieldAccessIgnoredEntity>
         {
             Context = context, Model = new FieldAccessIgnoredEntity { Id = source.Id, Name = "updated", Secret = "replacement" }
         });

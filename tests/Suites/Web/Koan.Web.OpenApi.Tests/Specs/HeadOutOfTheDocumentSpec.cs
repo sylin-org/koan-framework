@@ -10,7 +10,7 @@ public sealed class HeadOutOfTheDocumentSpec(OpenApiWebApplicationFactory factor
     [Fact]
     public async Task A_read_is_listed_once_as_its_get()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClientForEnvironment("Development");
 
         var paths = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json", TestContext.Current.CancellationToken))!["paths"]!.AsObject();
         var operations = paths.SelectMany(path => path.Value!.AsObject().Select(operation => operation.Key)).ToArray();

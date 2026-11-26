@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using Koan.Data.Core;
 using Koan.Mcp.Options;
 using Koan.Mcp;
+using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.Logging;
 using static Koan.Mcp.Schema.SchemaExtensions;
@@ -40,6 +41,17 @@ public sealed class SchemaBuilder
         EntityEndpointOperationDescriptor operation,
         McpEntityAttribute attribute,
         McpEntityOverride? entityOverride)
+        => BuildParametersSchema(entityType, keyType, descriptor, operation, attribute, entityOverride, null, null);
+
+    public JsonObject BuildParametersSchema(
+        Type entityType,
+        Type keyType,
+        EntityEndpointDescriptor descriptor,
+        EntityEndpointOperationDescriptor operation,
+        McpEntityAttribute attribute,
+        McpEntityOverride? entityOverride,
+        Type? controllerType,
+        EntityOperation? controllerOperation)
     {
         if (entityType is null) throw new ArgumentNullException(nameof(entityType));
         if (keyType is null) throw new ArgumentNullException(nameof(keyType));
@@ -66,14 +78,43 @@ public sealed class SchemaBuilder
             }
         }
 
-        var bagKey = $"mcp:schema:{operation.Kind}";
-        return GetOrBuild(entityType, keyType, bagKey, () => BuildSchemaInternal(entityType, keyType, descriptor, operation));
+        var controllerKey = controllerOperation?.Writes is not null && controllerType is not null
+            ? $":{controllerType.AssemblyQualifiedName}"
+            : "";
+        var bagKey = $"mcp:schema:{operation.Kind}{controllerKey}";
+        return GetOrBuild(entityType, keyType, bagKey, () => BuildSchemaInternal(entityType, keyType, descriptor, operation, controllerOperation));
+    }
+
+    public JsonObject BuildSemanticSearchSchema()
+    {
+        var schema = CreateObjectSchema();
+        var props = (JsonObject)schema["properties"]!;
+        props["query"] = CreateStringProperty("Natural-language semantic search query.");
+        props["topK"] = new JsonObject
+        {
+            ["type"] = "integer",
+            ["minimum"] = 1,
+            ["maximum"] = 100,
+            ["description"] = "Maximum number of similar records to return (default 10, max 100)."
+        };
+        props["minScore"] = new JsonObject
+        {
+            ["type"] = "number",
+            ["description"] = "Optional minimum similarity score threshold."
+        };
+        schema["required"] = new JsonArray { "query" };
+        return schema;
     }
 
     private JsonObject GetOrBuild(Type entityType, Type keyType, string bagKey, Func<JsonObject> factory)
         => SchemaCache.GetOrAdd((entityType, keyType, bagKey), _ => factory());
 
-    private JsonObject BuildSchemaInternal(Type entityType, Type keyType, EntityEndpointDescriptor descriptor, EntityEndpointOperationDescriptor operation)
+    private JsonObject BuildSchemaInternal(
+        Type entityType,
+        Type keyType,
+        EntityEndpointDescriptor descriptor,
+        EntityEndpointOperationDescriptor operation,
+        EntityOperation? controllerOperation)
     {
         return operation.Kind switch
         {
@@ -81,13 +122,13 @@ public sealed class SchemaBuilder
             EntityEndpointOperationKind.Query => BuildQuerySchema(descriptor, operation),
             EntityEndpointOperationKind.GetNew => BuildGetNewSchema(),
             EntityEndpointOperationKind.GetById => BuildGetByIdSchema(keyType, operation),
-            EntityEndpointOperationKind.Upsert => BuildUpsertSchema(entityType, descriptor),
-            EntityEndpointOperationKind.UpsertMany => BuildUpsertManySchema(entityType, descriptor),
+            EntityEndpointOperationKind.Upsert => BuildUpsertSchema(entityType, descriptor, controllerOperation),
+            EntityEndpointOperationKind.UpsertMany => BuildUpsertManySchema(entityType, descriptor, controllerOperation),
             EntityEndpointOperationKind.Delete => BuildDeleteSchema(keyType, operation),
             EntityEndpointOperationKind.DeleteMany => BuildDeleteManySchema(keyType, operation),
             EntityEndpointOperationKind.DeleteByQuery => BuildDeleteByQuerySchema(operation),
             EntityEndpointOperationKind.DeleteAll => BuildDeleteAllSchema(operation),
-            EntityEndpointOperationKind.Patch => BuildPatchSchema(entityType, keyType),
+            EntityEndpointOperationKind.Patch => BuildPatchSchema(entityType, keyType, controllerOperation),
             _ => CreateObjectSchema()
         };
     }
@@ -188,12 +229,17 @@ public sealed class SchemaBuilder
         return schema;
     }
 
-    private JsonObject BuildUpsertSchema(Type entityType, EntityEndpointDescriptor descriptor)
+    private JsonObject BuildUpsertSchema(Type entityType, EntityEndpointDescriptor descriptor, EntityOperation? controllerOperation)
     {
         _ = descriptor;
         var schema = CreateObjectSchema();
         var props = (JsonObject)schema["properties"]!;
-        props["model"] = BuildEntitySchema(entityType, "Entity payload to insert or update.", EntityEndpointOperationKind.Upsert);
+        props["model"] = BuildEntitySchema(
+            entityType,
+            "Entity payload to insert or update.",
+            EntityEndpointOperationKind.Upsert,
+            controllerOperation?.Writes,
+            controllerOperation?.WritesRequired);
         props["set"] = CreateStringProperty("Dataset key when routing to a specific tenant or dataset.");
         props["accept"] = CreateStringProperty("Optional Accept header override (view negotiation).");
         props["dry_run"] = DryRunProperty();
@@ -201,7 +247,7 @@ public sealed class SchemaBuilder
         return schema;
     }
 
-    private JsonObject BuildUpsertManySchema(Type entityType, EntityEndpointDescriptor descriptor)
+    private JsonObject BuildUpsertManySchema(Type entityType, EntityEndpointDescriptor descriptor, EntityOperation? controllerOperation)
     {
         _ = descriptor;
         var schema = CreateObjectSchema();
@@ -210,7 +256,11 @@ public sealed class SchemaBuilder
         {
             ["type"] = "array",
             ["description"] = "Collection of entity payloads to insert or update.",
-            ["items"] = BuildEntitySchema(entityType, operation: EntityEndpointOperationKind.UpsertMany)
+            ["items"] = BuildEntitySchema(
+                entityType,
+                operation: EntityEndpointOperationKind.UpsertMany,
+                writes: controllerOperation?.Writes,
+                writesRequired: controllerOperation?.WritesRequired)
         };
         props["set"] = CreateStringProperty("Dataset key when routing to a specific tenant or dataset.");
         props["dry_run"] = DryRunProperty();
@@ -282,15 +332,18 @@ public sealed class SchemaBuilder
         return schema;
     }
 
-    private JsonObject BuildPatchSchema(Type entityType, Type keyType)
+    private JsonObject BuildPatchSchema(Type entityType, Type keyType, EntityOperation? controllerOperation)
     {
         var schema = CreateObjectSchema();
         var props = (JsonObject)schema["properties"]!;
         props["id"] = CreateSimpleTypeSchema(keyType, "Entity identifier targeted for patching.");
+        var patchDescription = controllerOperation?.Writes is { } writes
+            ? $"JSON Patch operations applied to the entity (allowed fields: {string.Join(", ", writes.Select(EntityOperation.WireName))})."
+            : "JSON Patch operations applied to the entity.";
         props["patch"] = new JsonObject
         {
             ["type"] = "array",
-            ["description"] = "JSON Patch operations applied to the entity.",
+            ["description"] = patchDescription,
             ["items"] = new JsonObject
             {
                 ["type"] = "object",
@@ -319,15 +372,24 @@ public sealed class SchemaBuilder
         return schema;
     }
 
-    private JsonObject BuildEntitySchema(Type entityType, string? description = null, EntityEndpointOperationKind? operation = null)
+    private JsonObject BuildEntitySchema(
+        Type entityType,
+        string? description = null,
+        EntityEndpointOperationKind? operation = null,
+        IReadOnlyList<PropertyInfo>? writes = null,
+        IReadOnlySet<string>? writesRequired = null)
     {
         var schema = CreateObjectSchema().WithDescription(description);
         var props = new JsonObject();
         var required = new JsonArray();
+        var allowedWrites = writes is null
+            ? null
+            : new HashSet<string>(writes.Select(w => w.Name), StringComparer.Ordinal);
 
         foreach (var property in entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (property.GetGetMethod() is null) continue;
+            if (allowedWrites is not null && !allowedWrites.Contains(property.Name)) continue;
             // [McpIgnore] (input-excluded) drops the property from the upsert/patch input schema and the
             // Code Mode entity interface (which is derived from this schema).
             if (McpFieldPolicy.IsExcludedFromInput(property)) continue;
@@ -336,7 +398,7 @@ public sealed class SchemaBuilder
             // Honor a [JsonPropertyName] rename so the advertised name matches the actual wire name.
             var wireName = McpFieldPolicy.ResolveWireName(property);
             props[wireName] = propSchema;
-            if (IsRequired(property))
+            if (IsRequired(property) || (writesRequired is not null && writesRequired.Contains(property.Name)))
             {
                 required.Add(wireName);
             }

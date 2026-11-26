@@ -5,7 +5,7 @@ namespace Koan.Web.Extensions;
 /// <summary>
 /// ARCH-0092 (§B): terse REST exposure — the symmetric peer of <c>[McpEntity]</c>. Annotating an
 /// <c>Entity&lt;T&gt;</c> with <c>[RestEntity]</c> auto-registers a full-CRUD
-/// <see cref="Koan.Web.Controllers.EntityController{TEntity,TKey}"/> for it over the existing
+/// <see cref="Koan.Web.Controllers.EntityController{TEntity}"/> for it over the existing
 /// generic-controller machinery (<see cref="GenericControllers.GenericControllers"/>) — no hand-written
 /// controller class required.
 /// </summary>

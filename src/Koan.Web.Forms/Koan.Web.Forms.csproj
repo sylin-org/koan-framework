@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Koan.Web.Forms</AssemblyName>
+    <RootNamespace>Koan.Web.Forms</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Opt-in HTML form binding, _method override middleware, Post/Redirect/Get (303 See Other) helpers, and form-preserving refusal enrichment for Koan.Web.</Description>
+    <PackageTags>$(CommonPackageTags);web;forms;prg;html;aspnetcore</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Koan.Core\Koan.Core.csproj" />
+    <ProjectReference Include="..\Koan.Web\Koan.Web.csproj" />
+  </ItemGroup>
+</Project>

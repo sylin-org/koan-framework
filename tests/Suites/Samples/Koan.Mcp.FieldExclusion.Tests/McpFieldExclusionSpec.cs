@@ -74,7 +74,7 @@ public class McpFieldExclusionSpec : IClassFixture<FieldExclusionFixture>
             ["patch"] = new JsonArray(new JsonObject
                 { ["op"] = "replace", ["path"] = "/writeOnlyToken", ["value"] = "PATCH-WRITEONLY" })
         });
-        patch["isError"]!.GetValue<bool>().Should().BeFalse("output exclusion still permits an admitted patch");
+        (patch["isError"]?.GetValue<bool>() ?? false).Should().BeFalse("output exclusion still permits an admitted patch");
         patch.ToJsonString().Should().NotContain("PATCH-WRITEONLY");
         (await http.GetStringAsync("/api/catalogitems/" + id)).Should().Contain("PATCH-WRITEONLY")
             .And.Contain("STORED-INTERNAL").And.Contain("STORED-SERVER");

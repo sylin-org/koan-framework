@@ -62,6 +62,7 @@ public sealed class DataAiModule : KoanModule
         }
 
         services.TryAddSingleton<MeasuredEmbeddingWidths>();
+        services.TryAddSingleton<Koan.Data.Abstractions.IEntitySemanticSearchProvider, EntitySemanticSearchProvider>();
 
         // Register EmbeddingWorker as a hosted service (background worker)
         services.AddHostedService<Workers.EmbeddingWorker>();

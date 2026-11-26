@@ -29,7 +29,7 @@ public sealed class ResponseTranslator
         var diagnostics = new JsonObject
         {
             ["entity"] = registration.DisplayName,
-            ["operation"] = tool.Operation.ToString(),
+            ["operation"] = tool.IsSemanticSearch ? "SemanticSearch" : tool.Operation.ToString(),
             ["shortCircuited"] = result.IsShortCircuited
         };
 

@@ -86,25 +86,24 @@ public sealed class EntityGetNewRequest
     public string? Accept { get; init; }
 }
 
-public sealed class EntityGetByIdRequest<TKey>
+public sealed class EntityGetByIdRequest
 {
     public required EntityRequestContext Context { get; init; }
-    public required TKey Id { get; init; }
+    public required object Id { get; init; }
     public string? Set { get; init; }
     public string? With { get; init; }
     public string? Accept { get; init; }
 }
 
-public sealed class EntityUpsertRequest<TEntity, TKey>
+public sealed class EntityUpsertRequest<TEntity>
     where TEntity : class
-    where TKey : notnull
 {
     public required EntityRequestContext Context { get; init; }
     public required TEntity Model { get; init; }
 
     // WEB-0073: route-id authority. Set by verbs whose contract pins the id to the route (PUT);
     // the endpoint service applies it to the model before the create-vs-update split.
-    public TKey? RouteId { get; init; }
+    public object? RouteId { get; init; }
     public string? Set { get; init; }
     public string? Accept { get; init; }
     // AN11: rehearse the mutation — run the hook/validation pipeline + project the delta, commit nothing.
@@ -117,6 +116,9 @@ public sealed class EntityUpsertRequest<TEntity, TKey>
     /// <summary>The members the body named, where the operation declares what it writes (WEB-0087): record access admits each of them, where
     /// it otherwise admits a replacement of the whole entity.</summary>
     public IReadOnlyCollection<string>? Writes { get; init; }
+
+    /// <summary>Expected optimistic concurrency token parsed from HTTP <c>If-Match</c>, when supplied.</summary>
+    public object? ExpectedVersion { get; init; }
 }
 
 public sealed class EntityUpsertManyRequest<TEntity> where TEntity : class
@@ -127,19 +129,22 @@ public sealed class EntityUpsertManyRequest<TEntity> where TEntity : class
     public bool DryRun { get; init; }
 }
 
-public sealed class EntityDeleteRequest<TKey>
+public sealed class EntityDeleteRequest
 {
     public required EntityRequestContext Context { get; init; }
-    public required TKey Id { get; init; }
+    public required object Id { get; init; }
     public string? Set { get; init; }
     public string? Accept { get; init; }
     public bool DryRun { get; init; }
+
+    /// <summary>Expected optimistic concurrency token parsed from HTTP <c>If-Match</c>, when supplied.</summary>
+    public object? ExpectedVersion { get; init; }
 }
 
-public sealed class EntityDeleteManyRequest<TKey>
+public sealed class EntityDeleteManyRequest
 {
     public required EntityRequestContext Context { get; init; }
-    public required IReadOnlyCollection<TKey> Ids { get; init; }
+    public required IReadOnlyCollection<object> Ids { get; init; }
     public string? Set { get; init; }
     public bool DryRun { get; init; }
 }
@@ -166,10 +171,10 @@ public enum EntityPatchKind
     PartialJson
 }
 
-public sealed class EntityPatchRequest<TEntity, TKey> where TEntity : class
+public sealed class EntityPatchRequest<TEntity> where TEntity : class
 {
     public required EntityRequestContext Context { get; init; }
-    public required TKey Id { get; init; }
+    public required object Id { get; init; }
     // Generalized patch support
     public object? Patch { get; init; }
     public EntityPatchKind Kind { get; init; }
@@ -182,5 +187,7 @@ public sealed class EntityPatchRequest<TEntity, TKey> where TEntity : class
     /// <summary>The members a JSON body named, where the operation declares what it writes (WEB-0087): record access admits each of them,
     /// where it otherwise admits a replacement of the whole entity.</summary>
     public IReadOnlyCollection<string>? Writes { get; init; }
-}
 
+    /// <summary>Expected optimistic concurrency token parsed from HTTP <c>If-Match</c>, when supplied.</summary>
+    public object? ExpectedVersion { get; init; }
+}

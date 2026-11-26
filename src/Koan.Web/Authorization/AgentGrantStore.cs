@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Koan.Core.Scope;
 using Koan.Data.Core;
 
 namespace Koan.Web.Authorization;
@@ -25,8 +26,16 @@ public sealed class AgentGrantStore : IAgentGrantStore
         var now = DateTimeOffset.UtcNow;
         if (!_bySubject.TryGetValue(subjectId, out var grants))
         {
-            grants = await AgentGrant.Query(g => g.Subject == subjectId && (g.ExpiresAt == null || g.ExpiresAt > now), ct)
-                .ConfigureAwait(false);
+            try
+            {
+                grants = await AgentGrant.Query(g => g.Subject == subjectId && (g.ExpiresAt == null || g.ExpiresAt > now), ct)
+                    .ConfigureAwait(false);
+            }
+            catch (ScopeRequiredException)
+            {
+                // AgentGrant is tenant-scoped; outside a tenant scope (e.g. [HostScoped] entity reads), no tenant grants apply.
+                return Array.Empty<string>();
+            }
             _bySubject[subjectId] = grants;
         }
 

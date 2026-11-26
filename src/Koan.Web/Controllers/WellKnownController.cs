@@ -73,6 +73,7 @@ public sealed class WellKnownController(
         };
 
         Response.Headers.CacheControl = KoanWebConstants.Policies.NoStore;
+        Response.Headers.CacheControl = KoanWebConstants.Policies.NoStore;
         return Ok(payload);
     }
 
@@ -90,6 +91,8 @@ public sealed class WellKnownController(
     [HttpGet("aggregates")]
     public IActionResult Aggregates()
     {
+        if (!CanExposeObservability()) return NotFound();
+
         // Use cached assemblies instead of bespoke AppDomain scanning
         var aggregates = AssemblyCache.Instance.GetAllAssemblies()
             .SelectMany(a => KoanWebHelpers.SafeGetTypes(a))
@@ -149,6 +152,7 @@ public sealed class WellKnownController(
                 new { rel = "facts", href = $"/{KoanWebConstants.Routes.WellKnownBase}/{KoanWebConstants.Routes.WellKnownFacts}" }
             }
         };
+        Response.Headers.CacheControl = KoanWebConstants.Policies.NoStore;
         return Ok(payload);
     }
 }

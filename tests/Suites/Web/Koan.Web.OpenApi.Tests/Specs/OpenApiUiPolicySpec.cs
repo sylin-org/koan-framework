@@ -16,6 +16,26 @@ public sealed class OpenApiUiPolicySpec : IClassFixture<OpenApiWebApplicationFac
     }
 
     [Fact]
+    public async Task Document_is_available_by_default_in_development()
+    {
+        using var client = _factory.CreateClientForEnvironment("Development");
+
+        var response = await client.GetAsync(OpenApiDocument, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Document_is_not_published_by_default_in_production()
+    {
+        using var client = _factory.CreateClientForEnvironment("Production");
+
+        var response = await client.GetAsync(OpenApiDocument, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task Ui_is_available_by_default_in_development()
     {
         using var client = _factory.CreateClientForEnvironment("Development");
@@ -50,7 +70,9 @@ public sealed class OpenApiUiPolicySpec : IClassFixture<OpenApiWebApplicationFac
     [Fact]
     public async Task Ui_enabled_outside_development_fails_closed_without_authentication()
     {
-        using var client = _factory.CreateClient(("Koan:OpenApi:EnableUi", "true"));
+        using var client = _factory.CreateClient(
+            ("Koan:OpenApi:Enabled", "true"),
+            ("Koan:OpenApi:EnableUi", "true"));
 
         var response = await client.GetAsync(OpenApiUi, TestContext.Current.CancellationToken);
 
@@ -63,6 +85,7 @@ public sealed class OpenApiUiPolicySpec : IClassFixture<OpenApiWebApplicationFac
     public async Task Application_can_deliberately_publish_an_open_ui_outside_development()
     {
         using var client = _factory.CreateClient(
+            ("Koan:OpenApi:Enabled", "true"),
             ("Koan:OpenApi:EnableUi", "true"),
             ("Koan:OpenApi:RequireAuthenticationOutsideDevelopment", "false"));
 

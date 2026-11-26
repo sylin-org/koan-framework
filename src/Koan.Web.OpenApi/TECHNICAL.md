@@ -13,8 +13,7 @@ adds the optional Swagger UI middleware, lets the application/Koan web pipeline 
 through ASP.NET endpoint routing. Its `ShouldInclude` leaves out every `HEAD` description, since every read answers `HEAD` as its
 `GET` (WEB-0091), so the document lists each read once.
 
-The document defaults enabled because the package reference declares projection intent. The UI defaults enabled only
-when `IHostEnvironment.IsDevelopment()` is true. Explicit document disablement dominates UI enablement.
+The document and the UI both default enabled only when `IHostEnvironment.IsDevelopment()` is true. Explicit document disablement dominates UI enablement.
 
 Outside Development, an enabled UI installs a path-scoped authentication gate by default. It accepts an already
 authenticated principal or invokes the default ASP.NET authentication scheme. No principal or no usable default scheme

@@ -1,11 +1,18 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Web.Authorization;
+using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
+using Koan.Web.Hooks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -13,6 +20,9 @@ namespace Koan.Mcp.Execution;
 
 public sealed class EndpointToolExecutor
 {
+    private static readonly MethodInfo FilterSemanticHitsMethod = typeof(EndpointToolExecutor)
+        .GetMethod(nameof(FilterSemanticHits), BindingFlags.Static | BindingFlags.NonPublic)!;
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly McpEntityRegistry _registry;
     private readonly RequestTranslator _requestTranslator;
@@ -45,18 +55,42 @@ public sealed class EndpointToolExecutor
 
         // WEB-0087: a controller's tools serve the partitions its routes serve, and refuse any other as its routes do.
         if (Koan.Web.Attributes.PartitionsAttribute.Refusal(registration.Realization, RequestTranslator.Partition(arguments)) is { } unserved)
-            return _responseTranslator.Refused(tool, Koan.Web.Controllers.Answers.Refused(user, unserved));
+            return _responseTranslator.Refused(tool, Answers.Refused(user, unserved));
 
         using var scope = _scopeFactory.CreateScope();
         var provider = scope.ServiceProvider;
-        var serviceType = typeof(IEntityEndpointService<,>).MakeGenericType(registration.EntityType, registration.KeyType);
+
+        // Enforce controller/action [Access] / [RequireScope] gates (RouteAccess.Judged) before binding or invoking.
+        if (tool.ControllerAction is { } controllerAction && ControllerSurface.IsControllerGateJudged(controllerAction, registration.Realization))
+        {
+            var authorize = provider.GetService<IAuthorize>();
+            var caller = EntityRequestContextBuilder.NonHttpPrincipal(user);
+            var decision = await EntityAuthorization.Decision(
+                authorize,
+                caller,
+                McpEntityGate.ActionFor(tool.Operation),
+                controllerAction,
+                ct: cancellationToken).ConfigureAwait(false);
+            if (decision is not AuthorizeDecision.Allow)
+            {
+                var context = provider.GetRequiredService<EntityRequestContextBuilder>()
+                    .Build(new QueryOptions(), cancellationToken, httpContext: null, user: user);
+                return await _responseTranslator.Translate(registration, tool, new EntityEndpointResult(context, null, decision)).ConfigureAwait(false);
+            }
+        }
+
+        if (tool.IsSemanticSearch)
+        {
+            return await ExecuteSemanticSearch(provider, registration, tool, arguments, cancellationToken, user).ConfigureAwait(false);
+        }
+
+        var serviceType = typeof(IEntityEndpointService<>).MakeGenericType(registration.EntityType);
         var service = provider.GetService(serviceType);
         if (service is null)
         {
             _logger.LogError(
-                "IEntityEndpointService<{Entity},{Key}> is not registered in the current scope.",
-                registration.EntityType.Name,
-                registration.KeyType.Name);
+                "IEntityEndpointService<{Entity}> is not registered in the current scope.",
+                registration.EntityType.Name);
             return McpToolExecutionResult.Failure(
                 McpErrorCodes.ServiceUnavailable,
                 $"Entity endpoint service for '{registration.DisplayName}' is not available.");
@@ -89,6 +123,10 @@ public sealed class EndpointToolExecutor
             var endpointResult = await InvokeService(service, translation);
             return await _responseTranslator.Translate(registration, tool, endpointResult);
         }
+        catch (McpRefusalException ex)
+        {
+            return _responseTranslator.Refused(tool, Answers.Refused(user, ex.Reason));
+        }
         catch (Exception ex) when (ex is UnauthorizedAccessException or NotSupportedException
             or FilterParseException or InvalidFilterFieldException)
         {
@@ -117,6 +155,141 @@ public sealed class EndpointToolExecutor
                 ["reason"] = "execution_error"
             };
             return McpToolExecutionResult.Failure(McpErrorCodes.ExecutionError, ex.Message, diagnostics);
+        }
+    }
+
+    private async Task<McpToolExecutionResult> ExecuteSemanticSearch(
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        JsonObject? arguments,
+        CancellationToken cancellationToken,
+        ClaimsPrincipal? user)
+    {
+        var semanticSearch = provider.GetService<IEntitySemanticSearchProvider>();
+        if (semanticSearch is null || !semanticSearch.CanSearch(registration.EntityType))
+        {
+            return McpToolExecutionResult.Failure(
+                McpErrorCodes.ServiceUnavailable,
+                $"Semantic search is not available for '{registration.DisplayName}'.");
+        }
+
+        var builder = provider.GetRequiredService<EntityRequestContextBuilder>();
+        var context = builder.Build(new QueryOptions(), cancellationToken, httpContext: null, user: user);
+
+        var authorize = provider.GetService<IAuthorize>();
+        var denied = await EntityAuthorization.Decide(authorize, context.User, EntityAuthorizeActions.Read, registration.EntityType, cancellationToken)
+            .ConfigureAwait(false);
+        if (denied is not null)
+        {
+            return await _responseTranslator.Translate(registration, tool, new EntityEndpointResult(context, null, denied)).ConfigureAwait(false);
+        }
+
+        var args = arguments ?? new JsonObject();
+        var query = McpJson.AsString(McpJson.TryGet(args, "query"));
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Missing required 'query' parameter.");
+        }
+
+        var topK = 10;
+        if (McpJson.TryGet(args, "topK") is { } topKNode && topKNode.GetValueKind() != JsonValueKind.Null)
+        {
+            if (!McpJson.TryGetInt32(topKNode, out topK))
+                return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Parameter 'topK' must be an integer.");
+        }
+        topK = Math.Clamp(topK, 1, 100);
+
+        double? minScore = null;
+        if (McpJson.TryGet(args, "minScore") is { } minScoreNode && minScoreNode.GetValueKind() != JsonValueKind.Null)
+        {
+            if (minScoreNode is not JsonValue jv || !TryReadDouble(jv, out var parsedScore) || !double.IsFinite(parsedScore))
+                return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Parameter 'minScore' must be a finite number.");
+            minScore = parsedScore;
+        }
+
+        try
+        {
+            var hits = await semanticSearch.Search(registration.EntityType, query, topK, minScore, cancellationToken).ConfigureAwait(false);
+            var filterTask = (Task<object>)FilterSemanticHitsMethod
+                .MakeGenericMethod(registration.EntityType)
+                .Invoke(null, [provider, context, hits])!;
+            var visibleHits = await filterTask.ConfigureAwait(false);
+
+            var payload = await McpJson.FromApplicationObject(visibleHits, context.Services, context.User, cancellationToken).ConfigureAwait(false);
+            var headers = context.Headers.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            var warnings = context.Warnings.ToArray();
+            var diagnostics = new JsonObject
+            {
+                ["entity"] = registration.DisplayName,
+                ["operation"] = "SemanticSearch",
+                ["shortCircuited"] = false
+            };
+
+            return McpToolExecutionResult.SuccessResult(payload, null, headers, warnings, diagnostics);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or NotSupportedException)
+        {
+            return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Semantic search tool {Tool} failed.", tool.Name);
+            return McpToolExecutionResult.Failure(McpErrorCodes.ExecutionError, ex.Message);
+        }
+    }
+
+    private static async Task<object> FilterSemanticHits<TEntity>(
+        IServiceProvider provider,
+        EntityRequestContext context,
+        IReadOnlyList<EntitySemanticHit> hits)
+        where TEntity : class, IEntity
+    {
+        var pipeline = provider.GetService<IEntityHookPipeline<TEntity>>();
+        if (pipeline is not null)
+        {
+            var hookContext = pipeline.CreateContext(context);
+            if (!await pipeline.BuildOptions(hookContext, context.Options).ConfigureAwait(false))
+            {
+                return new List<SemanticSearchHitDto<TEntity>>();
+            }
+        }
+
+        Func<TEntity, bool>? rowFilter = context.Options.Filter is null
+            ? null
+            : InMemoryFilterEvaluator.Compile<TEntity>(context.Options.Filter);
+
+        var visible = new List<SemanticSearchHitDto<TEntity>>(hits.Count);
+        foreach (var hit in hits)
+        {
+            if (hit.Entity is not TEntity entity) continue;
+            if (rowFilter is not null && !rowFilter(entity)) continue;
+            visible.Add(new SemanticSearchHitDto<TEntity>(entity, hit.Score));
+        }
+
+        return visible;
+    }
+
+    private sealed record SemanticSearchHitDto<TEntity>(TEntity Item, double Score);
+
+    private static bool TryReadDouble(JsonValue jv, out double value)
+    {
+        switch (jv.GetValueKind())
+        {
+            case JsonValueKind.Number:
+                return jv.TryGetValue(out value);
+            case JsonValueKind.String:
+                if (jv.TryGetValue<string>(out var s) && double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value))
+                    return true;
+                value = 0;
+                return false;
+            default:
+                value = 0;
+                return false;
         }
     }
 

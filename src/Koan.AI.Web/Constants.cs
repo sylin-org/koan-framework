@@ -2,6 +2,11 @@ namespace Koan.AI.Web;
 
 internal static class Constants
 {
+    internal static class Configuration
+    {
+        public const string Section = "Koan:AI:Web";
+    }
+
     internal static class Routes
     {
         public const string Base = "ai";

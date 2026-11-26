@@ -94,7 +94,7 @@ public sealed class McpRpcHandler
         foreach (var tool in exposed.Tools)
         {
             var callable = _registry.TryGetTool(tool.Name, out var registration, out var definition)
-                ? await visibility.Allows(registration.EntityType, definition.Operation, cancellationToken).ConfigureAwait(false)
+                ? await visibility.Allows(registration, definition, cancellationToken).ConfigureAwait(false)
                 : _customTools is null || !_customTools.TryGet(tool.Name, out var custom)
                   || await visibility.Allows(custom, cancellationToken).ConfigureAwait(false);
             if (callable) listed.Add(tool);
@@ -488,7 +488,7 @@ public sealed class McpRpcHandler
             var metadata = new JsonObject
             {
                 ["entity"] = registration.DisplayName,
-                ["operation"] = tool.Operation.ToString(),
+                ["operation"] = tool.IsSemanticSearch ? "SemanticSearch" : tool.Operation.ToString(),
                 ["returnsCollection"] = tool.ReturnsCollection,
                 ["isMutation"] = tool.IsMutation
             };

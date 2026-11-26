@@ -20,7 +20,7 @@ public sealed record Problem(int Status, string? Detail = null, string? Word = n
         StatusCodes.Status400BadRequest or StatusCodes.Status413PayloadTooLarge or StatusCodes.Status415UnsupportedMediaType or StatusCodes.Status422UnprocessableEntity => "invalid",
         StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden => "gated",
         StatusCodes.Status404NotFound => "absent",
-        StatusCodes.Status409Conflict => "conflict",
+        StatusCodes.Status409Conflict or StatusCodes.Status412PreconditionFailed => "conflict",
         _ => "failed",
     };
 

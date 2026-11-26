@@ -56,6 +56,7 @@ public class ExplorerFixture : IAsyncLifetime
 
                     s.AddKoan();
                     s.AddKoanWeb();
+                    s.AddKoanControllersFrom<ExplorerFixture>();
 
                     // The default authenticate scheme: an X-Test-Auth header becomes the request principal.
                     s.AddAuthentication(TestAuthHandler.SchemeName)
@@ -100,13 +101,13 @@ public class ExplorerFixture : IAsyncLifetime
     }
 }
 
-/// <summary>SEC-0014: the same host under <c>Koan:Mcp:Exposure = Code</c>.</summary>
-public sealed class CodeExposureExplorerFixture : ExplorerFixture
+/// <summary>SEC-0014: the same host under <c>Koan:Mcp:Exposure = None</c>.</summary>
+public sealed class NoneExposureExplorerFixture : ExplorerFixture
 {
     protected override Dictionary<string, string?> Configuration()
     {
         var configuration = base.Configuration();
-        configuration["Koan:Mcp:Exposure"] = "Code";
+        configuration["Koan:Mcp:Exposure"] = "None";
         return configuration;
     }
 }

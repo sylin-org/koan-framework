@@ -1,7 +1,7 @@
 {
   "Sylin.Koan.Classification.Contracts": "1.0.18",
-  "Sylin.Koan.Core": "1.0.53",
-  "Sylin.Koan.Data.Abstractions": "1.0.75",
-  "Sylin.Koan.Data.Core": "1.0.169",
-  "$transitive": "C9EAF92E8E1C628CBC54268F5E53A65B258CDAED03D188772F369B677D37A164"
+  "Sylin.Koan.Core": "1.0.54",
+  "Sylin.Koan.Data.Abstractions": "1.0.77",
+  "Sylin.Koan.Data.Core": "1.0.171",
+  "$transitive": "A068DE68E908D1ED71C5B31215FCD016D0FD3DD16402E7CB36BDEAE93B1F9B59"
 }

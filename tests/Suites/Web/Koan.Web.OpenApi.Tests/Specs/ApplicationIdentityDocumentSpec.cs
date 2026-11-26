@@ -16,10 +16,12 @@ public sealed class ApplicationIdentityDocumentSpec : IClassFixture<OpenApiWebAp
     [Fact]
     public async Task Parallel_hosts_render_their_own_application_identity()
     {
-        using var clientA = _factory.CreateClient(
+        using var clientA = _factory.CreateClientForEnvironment(
+            "Development",
             ("Koan:Application:Name", "Application Alpha"),
             ("Koan:Application:Code", "application-alpha"));
-        using var clientB = _factory.CreateClient(
+        using var clientB = _factory.CreateClientForEnvironment(
+            "Development",
             ("Koan:Application:Name", "Application Beta"),
             ("Koan:Application:Code", "application-beta"));
 

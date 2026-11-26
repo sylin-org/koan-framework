@@ -1,17 +1,18 @@
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
+using Koan.Data.Core.Commands;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Polymorphism;
 using Koan.Web.Contracts;
-using Koan.Web.Infrastructure;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-
+using Koan.Web.Controllers;
 using Koan.Web.Extensions.Moderation;
+using Koan.Web.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Web.Extensions.Controllers;
 
@@ -21,6 +22,69 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
     where TKey : notnull
     where TFlow : IModerationFlow<TEntity>, IModerationValidator<TEntity>
 {
+    private enum ModerationTransition
+    {
+        Submit,
+        Withdraw,
+        Approve,
+        Reject,
+        Return
+    }
+
+    private sealed record TransitionRule(
+        string FromState,
+        string ToState,
+        Func<EntityModerationController<TEntity, TKey, TFlow>, string> FromSet,
+        Func<EntityModerationController<TEntity, TKey, TFlow>, string> ToSet,
+        Func<TFlow, TransitionContext<TEntity>, CancellationToken, ValueTask<FlowResult>> Validate,
+        Func<TFlow, TransitionContext<TEntity>, CancellationToken, ValueTask<FlowResult>> Before,
+        Func<TFlow, TransitionContext<TEntity>, CancellationToken, ValueTask> After);
+
+    private static readonly IReadOnlyDictionary<ModerationTransition, TransitionRule> Transitions =
+        new Dictionary<ModerationTransition, TransitionRule>
+        {
+            [ModerationTransition.Submit] = new(
+                "Draft",
+                "Submitted",
+                static c => c.DraftSet,
+                static c => c.SubmittedSet,
+                static (flow, ctx, ct) => flow.ValidateSubmit(ctx, ct),
+                static (flow, ctx, ct) => flow.BeforeSubmit(ctx, ct),
+                static (flow, ctx, ct) => flow.AfterSubmitted(ctx, ct)),
+            [ModerationTransition.Withdraw] = new(
+                "Submitted",
+                "Withdrawn",
+                static c => c.SubmittedSet,
+                static c => c.DraftSet,
+                static (flow, ctx, ct) => flow.ValidateWithdraw(ctx, ct),
+                static (flow, ctx, ct) => flow.BeforeWithdraw(ctx, ct),
+                static (flow, ctx, ct) => flow.AfterWithdrawn(ctx, ct)),
+            [ModerationTransition.Approve] = new(
+                "Submitted",
+                "Approved",
+                static c => c.SubmittedSet,
+                static c => c.ApprovedSet,
+                static (flow, ctx, ct) => flow.ValidateApprove(ctx, ct),
+                static (flow, ctx, ct) => flow.BeforeApprove(ctx, ct),
+                static (flow, ctx, ct) => flow.AfterApproved(ctx, ct)),
+            [ModerationTransition.Reject] = new(
+                "Submitted",
+                "Rejected",
+                static c => c.SubmittedSet,
+                static c => c.DeniedSet,
+                static (flow, ctx, ct) => flow.ValidateReject(ctx, ct),
+                static (flow, ctx, ct) => flow.BeforeReject(ctx, ct),
+                static (flow, ctx, ct) => flow.AfterRejected(ctx, ct)),
+            [ModerationTransition.Return] = new(
+                "Submitted",
+                "Returned",
+                static c => c.SubmittedSet,
+                static c => c.DraftSet,
+                static (flow, ctx, ct) => flow.ValidateReturn(ctx, ct),
+                static (flow, ctx, ct) => flow.BeforeReturn(ctx, ct),
+                static (flow, ctx, ct) => flow.AfterReturned(ctx, ct)),
+        };
+
     protected virtual string DraftSet => KoanWebConstants.Sets.Moderation.Draft;
     protected virtual string SubmittedSet => KoanWebConstants.Sets.Moderation.Submitted;
     protected virtual string ApprovedSet => KoanWebConstants.Sets.Moderation.Approved;
@@ -29,13 +93,6 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
     protected virtual IDataRepository<TEntity, TKey> Repo
         => HttpContext.RequestServices.GetRequiredService<IDataService>().GetRepository<TEntity, TKey>();
 
-    /// <summary>
-    /// Create a moderation draft for the specified entity ID.
-    /// Route: {id}/moderation/draft
-    /// </summary>
-    /// <param name="id">Entity identifier.</param>
-    /// <param name="body">Optional snapshot used to initialize the draft.</param>
-    /// <param name="ct">Cancellation token.</param>
     [Authorize]
     [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.DraftCreate)]
     [Consumes("application/json")]
@@ -51,7 +108,7 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
         TEntity? baseModel = await Data<TEntity, TKey>.Get(id!, ct);
         if (body?.Snapshot != null)
         {
-            var json = System.Text.Json.JsonSerializer.Serialize(body.Snapshot);
+            var json = JsonSerializer.Serialize(body.Snapshot);
             baseModel = (TEntity)EntityJsonSerialization.DeserializeDocument(
                 json,
                 baseModel?.GetType() ?? typeof(TEntity));
@@ -63,13 +120,6 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
         return NoContent();
     }
 
-    /// <summary>
-    /// Update an existing moderation draft.
-    /// Route: {id}/moderation/draft
-    /// </summary>
-    /// <param name="id">Entity identifier.</param>
-    /// <param name="body">Changes to apply to the draft snapshot.</param>
-    /// <param name="ct">Cancellation token.</param>
     [Authorize]
     [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.DraftUpdate)]
     [Consumes("application/json")]
@@ -84,10 +134,10 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
     {
         using var _ = Data<TEntity, TKey>.WithPartition(DraftSet);
         var draft = await Data<TEntity, TKey>.Get(id!, ct);
-        if (draft is null) return NotFound();
+        if (draft is null) return this.Refused(Reason.Absent(Answers.Nothing));
         if (body?.Snapshot != null)
         {
-            var json = System.Text.Json.JsonSerializer.Serialize(body.Snapshot);
+            var json = JsonSerializer.Serialize(body.Snapshot);
             var updated = (TEntity)EntityJsonSerialization.DeserializeDocument(json, draft.GetType());
             if (updated is not null)
             {
@@ -99,12 +149,6 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
         return NoContent();
     }
 
-    /// <summary>
-    /// Get the current moderation draft for an entity.
-    /// Route: {id}/moderation/draft
-    /// </summary>
-    /// <param name="id">Entity identifier.</param>
-    /// <param name="ct">Cancellation token.</param>
     [Authorize]
     [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.DraftGet)]
     [Produces("application/json")]
@@ -117,17 +161,10 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
     {
         using var _ = Data<TEntity, TKey>.WithPartition(DraftSet);
         var draft = await Data<TEntity, TKey>.Get(id!, ct);
-        if (draft is null) return NotFound();
+        if (draft is null) return (ActionResult)this.Refused(Reason.Absent(Answers.Nothing));
         return Ok(draft);
     }
 
-    /// <summary>
-    /// Submit the draft for moderation (moves draft to submitted set).
-    /// Route: {id}/moderation/submit
-    /// </summary>
-    /// <param name="id">Entity identifier.</param>
-    /// <param name="body">Optional submit options.</param>
-    /// <param name="ct">Cancellation token.</param>
     [Authorize]
     [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.Submit)]
     [Consumes("application/json")]
@@ -136,30 +173,9 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [HttpPost("{id}/moderation/submit")]
-    public virtual async Task<IActionResult> Submit([FromRoute] TKey id, [FromBody] DraftSubmit? body, CancellationToken ct)
-    {
-        var flow = ActivatorUtilities.CreateInstance<TFlow>(HttpContext.RequestServices);
-        var current = await Data<TEntity, TKey>.Get(id!, ct);
-        using var _s = Data<TEntity, TKey>.WithPartition(SubmittedSet);
-        var submitted = await Data<TEntity, TKey>.Get(id!, ct);
-        var ctx = new TransitionContext<TEntity> { Id = id!, Current = current, SubmittedSnapshot = submitted, User = User, Services = HttpContext.RequestServices, Options = body };
-        var v = await flow.ValidateSubmit(ctx, ct);
-        if (!v.Ok) return Problem(detail: v.Message, statusCode: v.Status, title: v.Code);
-        var b = await flow.BeforeSubmit(ctx, ct);
-        if (!b.Ok) return Problem(detail: b.Message, statusCode: b.Status, title: b.Code);
-        _ = await Data<TEntity, TKey>.Move(e => Equals(e.Id, id))
-            .From(partition: DraftSet).To(partition: SubmittedSet).Batch(500).Run(ct);
-        await flow.AfterSubmitted(ctx, ct);
-        return NoContent();
-    }
+    public virtual Task<IActionResult> Submit([FromRoute] TKey id, [FromBody] DraftSubmit? body, CancellationToken ct)
+        => ExecuteTransition(id, ModerationTransition.Submit, body, ct);
 
-    /// <summary>
-    /// Withdraw a submitted draft back to draft set.
-    /// Route: {id}/moderation/withdraw
-    /// </summary>
-    /// <param name="id">Entity identifier.</param>
-    /// <param name="body">Optional withdraw options.</param>
-    /// <param name="ct">Cancellation token.</param>
     [Authorize]
     [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.Withdraw)]
     [Consumes("application/json")]
@@ -168,30 +184,9 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [HttpPost("{id}/moderation/withdraw")]
-    public virtual async Task<IActionResult> Withdraw([FromRoute] TKey id, [FromBody] DraftWithdraw? body, CancellationToken ct)
-    {
-        var flow = ActivatorUtilities.CreateInstance<TFlow>(HttpContext.RequestServices);
-        var current = await Data<TEntity, TKey>.Get(id!, ct);
-        using var _s = Data<TEntity, TKey>.WithPartition(SubmittedSet);
-        var submitted = await Data<TEntity, TKey>.Get(id!, ct);
-        var ctx = new TransitionContext<TEntity> { Id = id!, Current = current, SubmittedSnapshot = submitted, User = User, Services = HttpContext.RequestServices, Options = body };
-        var v = await flow.ValidateWithdraw(ctx, ct);
-        if (!v.Ok) return Problem(detail: v.Message, statusCode: v.Status, title: v.Code);
-        var b = await flow.BeforeWithdraw(ctx, ct);
-        if (!b.Ok) return Problem(detail: b.Message, statusCode: b.Status, title: b.Code);
-        _ = await Data<TEntity, TKey>.Move(e => Equals(e.Id, id))
-            .From(partition: SubmittedSet).To(partition: DraftSet).Batch(500).Run(ct);
-        await flow.AfterWithdrawn(ctx, ct);
-        return NoContent();
-    }
+    public virtual Task<IActionResult> Withdraw([FromRoute] TKey id, [FromBody] DraftWithdraw? body, CancellationToken ct)
+        => ExecuteTransition(id, ModerationTransition.Withdraw, body, ct);
 
-    /// <summary>
-    /// Get the moderation review queue (submitted items).
-    /// Route: moderation/queue
-    /// </summary>
-    /// <param name="page">1-based page number.</param>
-    /// <param name="size">Page size.</param>
-    /// <param name="ct">Cancellation token.</param>
     [Authorize]
     [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.Queue)]
     [Produces("application/json")]
@@ -216,13 +211,6 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
         return Ok(items);
     }
 
-    /// <summary>
-    /// Approve a submitted item.
-    /// Route: {id}/moderation/approve
-    /// </summary>
-    /// <param name="id">Entity identifier.</param>
-    /// <param name="options">Optional transform and target set.</param>
-    /// <param name="ct">Cancellation token.</param>
     [Authorize]
     [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.Approve)]
     [Consumes("application/json")]
@@ -232,38 +220,111 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [HttpPost("{id}/moderation/approve")]
-    public virtual async Task<IActionResult> Approve([FromRoute] TKey id, [FromBody] ApproveOptions? options, CancellationToken ct)
+    public virtual Task<IActionResult> Approve([FromRoute] TKey id, [FromBody] ApproveOptions? options, CancellationToken ct)
+        => ExecuteTransition(id, ModerationTransition.Approve, options, ct, async (ctx, token) =>
+        {
+            if (options?.Transform is not null && ctx.SubmittedSnapshot is not null)
+            {
+                ctx.SubmittedSnapshot = ApplyTransform(ctx.SubmittedSnapshot, options.Transform);
+                try { typeof(TEntity).GetProperty("Id")?.SetValue(ctx.SubmittedSnapshot, id); } catch { }
+            }
+            var toSet = !string.IsNullOrWhiteSpace(options?.TargetSet) ? options!.TargetSet! : null;
+            if (!string.IsNullOrWhiteSpace(toSet))
+            {
+                using var _t = Data<TEntity, TKey>.WithPartition(toSet!);
+                await Data<TEntity, TKey>.Upsert(ctx.SubmittedSnapshot!, token);
+            }
+            else
+            {
+                await Data<TEntity, TKey>.Upsert(ctx.SubmittedSnapshot!, token);
+            }
+        });
+
+    [Authorize]
+    [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.Reject)]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [HttpPost("{id}/moderation/reject")]
+    public virtual async Task<IActionResult> Reject([FromRoute] TKey id, [FromBody] RejectOptions body, CancellationToken ct)
     {
+        if (body is null || string.IsNullOrWhiteSpace(body.Reason))
+            return this.Refused(Reason.Invalid("reason", "Reason is required."));
+        return await ExecuteTransition(id, ModerationTransition.Reject, body, ct);
+    }
+
+    [Authorize]
+    [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.Return)]
+    [Consumes("application/json")]
+    [Produces("application/json")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [HttpPost("{id}/moderation/return")]
+    public virtual async Task<IActionResult> Return([FromRoute] TKey id, [FromBody] RejectOptions body, CancellationToken ct)
+    {
+        if (body is null || string.IsNullOrWhiteSpace(body.Reason))
+            return this.Refused(Reason.Invalid("reason", "Reason is required."));
+        return await ExecuteTransition(id, ModerationTransition.Return, body, ct);
+    }
+
+    private async Task<IActionResult> ExecuteTransition(
+        TKey id,
+        ModerationTransition transition,
+        object? options,
+        CancellationToken ct,
+        Func<TransitionContext<TEntity>, CancellationToken, Task>? beforeMove = null)
+    {
+        var rule = Transitions[transition];
         var flow = ActivatorUtilities.CreateInstance<TFlow>(HttpContext.RequestServices);
         var current = await Data<TEntity, TKey>.Get(id!, ct);
-        using var _from = Data<TEntity, TKey>.WithPartition(SubmittedSet);
-        var draft = await Data<TEntity, TKey>.Get(id!, ct);
-        var ctx = new TransitionContext<TEntity> { Id = id!, Current = current, SubmittedSnapshot = draft, User = User, Services = HttpContext.RequestServices, Options = options };
-        var v = await flow.ValidateApprove(ctx, ct);
-        if (!v.Ok) return Problem(detail: v.Message, statusCode: v.Status, title: v.Code);
-        var b = await flow.BeforeApprove(ctx, ct);
-        if (!b.Ok) return Problem(detail: b.Message, statusCode: b.Status, title: b.Code);
-        // Optional transform via ApproveOptions.Transform stays supported by default behavior
-        if (options?.Transform is not null && ctx.SubmittedSnapshot is not null)
+        using var _s = Data<TEntity, TKey>.WithPartition(SubmittedSet);
+        var submitted = await Data<TEntity, TKey>.Get(id!, ct);
+        var ctx = new TransitionContext<TEntity>
         {
-            ctx.SubmittedSnapshot = ApplyTransform(ctx.SubmittedSnapshot, options.Transform);
-            try { typeof(TEntity).GetProperty("Id")?.SetValue(ctx.SubmittedSnapshot, id); } catch { }
-        }
-        var toSet = !string.IsNullOrWhiteSpace(options?.TargetSet) ? options!.TargetSet! : null;
-        if (!string.IsNullOrWhiteSpace(toSet))
+            Id = id!,
+            Current = current,
+            SubmittedSnapshot = submitted,
+            User = User,
+            Services = HttpContext.RequestServices,
+            Options = options
+        };
+
+        var validation = await rule.Validate(flow, ctx, ct);
+        if (!validation.Ok) return FlowRefusal(validation);
+
+        var before = await rule.Before(flow, ctx, ct);
+        if (!before.Ok) return FlowRefusal(before);
+
+        if (beforeMove is not null)
         {
-            using var _t = Data<TEntity, TKey>.WithPartition(toSet!);
-            await Data<TEntity, TKey>.Upsert(ctx.SubmittedSnapshot!, ct);
+            await beforeMove(ctx, ct);
         }
-        else
-        {
-            await Data<TEntity, TKey>.Upsert(ctx.SubmittedSnapshot!, ct);
-        }
+
         _ = await Data<TEntity, TKey>.Move(e => Equals(e.Id, id))
-            .From(partition: SubmittedSet).To(partition: ApprovedSet).Batch(500).Run(ct);
-        await flow.AfterApproved(ctx, ct);
+            .From(partition: rule.FromSet(this)).To(partition: rule.ToSet(this)).Batch(500).Run(ct);
+
+        await rule.After(flow, ctx, ct);
         return NoContent();
     }
+
+    private IActionResult FlowRefusal(FlowResult failure) => failure.Status switch
+    {
+        StatusCodes.Status404NotFound => this.Refused(Reason.Absent(Answers.Nothing)),
+        StatusCodes.Status409Conflict => this.Refused(string.IsNullOrWhiteSpace(failure.Code)
+            ? Reason.Conflict(failure.Message ?? "Conflict.")
+            : Reason.Conflict(failure.Code, failure.Message ?? "Conflict.")),
+        StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden =>
+            new Koan.Web.Controllers.Problem(failure.Status.Value, failure.Message, failure.Code).ToResult(),
+        _ => new Koan.Web.Controllers.Problem(
+            failure.Status ?? StatusCodes.Status400BadRequest,
+            failure.Message,
+            failure.Code).ToResult()
+    };
 
     protected virtual TEntity ApplyTransform(TEntity source, object transform)
     {
@@ -277,7 +338,7 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
         }
         catch
         {
-            return source; // Non-fatal: ignore malformed transform
+            return source;
         }
     }
 
@@ -303,74 +364,6 @@ public abstract class EntityModerationController<TEntity, TKey, TFlow> : Control
                 target[key] = val;
             }
         }
-    }
-
-    /// <summary>
-    /// Reject a submitted item.
-    /// Route: {id}/moderation/reject
-    /// </summary>
-    /// <param name="id">Entity identifier.</param>
-    /// <param name="body">Rejection reason.</param>
-    /// <param name="ct">Cancellation token.</param>
-    [Authorize]
-    [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.Reject)]
-    [Consumes("application/json")]
-    [Produces("application/json")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [HttpPost("{id}/moderation/reject")]
-    public virtual async Task<IActionResult> Reject([FromRoute] TKey id, [FromBody] RejectOptions body, CancellationToken ct)
-    {
-        if (body is null || string.IsNullOrWhiteSpace(body.Reason)) return BadRequest(new { error = "reason is required" });
-        var flow = ActivatorUtilities.CreateInstance<TFlow>(HttpContext.RequestServices);
-        var current = await Data<TEntity, TKey>.Get(id!, ct);
-        using var _s = Data<TEntity, TKey>.WithPartition(SubmittedSet);
-        var submitted = await Data<TEntity, TKey>.Get(id!, ct);
-        var ctx = new TransitionContext<TEntity> { Id = id!, Current = current, SubmittedSnapshot = submitted, User = User, Services = HttpContext.RequestServices, Options = body };
-        var v = await flow.ValidateReject(ctx, ct);
-        if (!v.Ok) return Problem(detail: v.Message, statusCode: v.Status, title: v.Code);
-        var b = await flow.BeforeReject(ctx, ct);
-        if (!b.Ok) return Problem(detail: b.Message, statusCode: b.Status, title: b.Code);
-        _ = await Data<TEntity, TKey>.Move(e => Equals(e.Id, id))
-            .From(partition: SubmittedSet).To(partition: DeniedSet).Batch(500).Run(ct);
-        await flow.AfterRejected(ctx, ct);
-        return NoContent();
-    }
-
-    /// <summary>
-    /// Return a submitted item back to draft with a reason.
-    /// Route: {id}/moderation/return
-    /// </summary>
-    /// <param name="id">Entity identifier.</param>
-    /// <param name="body">Return reason.</param>
-    /// <param name="ct">Cancellation token.</param>
-    [Authorize]
-    [Koan.Web.Extensions.Authorization.RequireCapability(Koan.Web.Extensions.Capabilities.CapabilityActions.Moderation.Return)]
-    [Consumes("application/json")]
-    [Produces("application/json")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [HttpPost("{id}/moderation/return")]
-    public virtual async Task<IActionResult> Return([FromRoute] TKey id, [FromBody] RejectOptions body, CancellationToken ct)
-    {
-        if (body is null || string.IsNullOrWhiteSpace(body.Reason)) return BadRequest(new { error = "reason is required" });
-        var flow = ActivatorUtilities.CreateInstance<TFlow>(HttpContext.RequestServices);
-        var current = await Data<TEntity, TKey>.Get(id!, ct);
-        using var _s = Data<TEntity, TKey>.WithPartition(SubmittedSet);
-        var submitted = await Data<TEntity, TKey>.Get(id!, ct);
-        var ctx = new TransitionContext<TEntity> { Id = id!, Current = current, SubmittedSnapshot = submitted, User = User, Services = HttpContext.RequestServices, Options = body };
-        var v = await flow.ValidateReturn(ctx, ct);
-        if (!v.Ok) return Problem(detail: v.Message, statusCode: v.Status, title: v.Code);
-        var b = await flow.BeforeReturn(ctx, ct);
-        if (!b.Ok) return Problem(detail: b.Message, statusCode: b.Status, title: b.Code);
-        _ = await Data<TEntity, TKey>.Move(e => Equals(e.Id, id))
-            .From(partition: SubmittedSet).To(partition: DraftSet).Batch(500).Run(ct);
-        await flow.AfterReturned(ctx, ct);
-        return NoContent();
     }
 }
 

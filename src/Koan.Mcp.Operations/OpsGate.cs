@@ -4,16 +4,10 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Data.Core;
+using Koan.Data.Core.Commands;
 using Koan.Web.Authorization;
 
 namespace Koan.Mcp.Operations;
-
-/// <summary>Raised by an operational verb when the caller is not authorized — surfaced to the agent as a tool error
-/// naming the exact <c>@ops:{key}</c> grant it needs (the card's "fail-loud" contract).</summary>
-internal sealed class McpOpsDeniedException : Exception
-{
-    public McpOpsDeniedException(string message) : base(message) { }
-}
 
 /// <summary>
 /// P3.2 — the shared runtime gate for operational MCP verbs: the <c>@ops:{key}</c> grant requirement, the
@@ -27,7 +21,7 @@ internal static class OpsGate
     public static string Resource(string opsKey) => "@ops:" + opsKey;
 
     /// <summary>Require an active <c>@ops:{opsKey}</c> grant for the caller; return the subject, or throw a
-    /// descriptive denial. The grant must match the EXACT operational resource — a blanket <c>"*"</c> entity grant
+    /// descriptive <see cref="Refusal"/>. The grant must match the EXACT operational resource — a blanket <c>"*"</c> entity grant
     /// does NOT confer ops (operational authority is explicit). An anonymous caller (STDIO/local) has no subject and
     /// therefore cannot hold an ops grant.</summary>
     public static async Task<string> RequireGrant(ClaimsPrincipal? principal, string opsKey, CancellationToken ct = default)
@@ -36,18 +30,18 @@ internal static class OpsGate
         var subject = Subject(principal);
         if (string.IsNullOrEmpty(subject))
         {
-            throw new McpOpsDeniedException(
+            throw new Refusal(Reason.Gated(
                 $"Forbidden: the '{resource}' operational verbs require an AgentGrant, but the caller is anonymous " +
-                $"(no subject — e.g. a STDIO/local call). A governed remote agent must hold an active '{resource}' grant.");
+                $"(no subject — e.g. a STDIO/local call). A governed remote agent must hold an active '{resource}' grant."));
         }
 
         var now = DateTimeOffset.UtcNow;
         var grants = await AgentGrant.Query(g => g.Subject == subject && g.Resource == resource).ConfigureAwait(false);
         if (!grants.Any(g => g.IsActive(now)))
         {
-            throw new McpOpsDeniedException(
+            throw new Refusal(Reason.Gated(
                 $"Forbidden: subject '{subject}' lacks an active '{resource}' AgentGrant. " +
-                $"Issue one with:  new AgentGrant {{ Subject = \"{subject}\", Resource = \"{resource}\" }}.Save();");
+                $"Issue one with:  new AgentGrant {{ Subject = \"{subject}\", Resource = \"{resource}\" }}.Save();"));
         }
 
         return subject;

@@ -30,13 +30,13 @@ public sealed class McpSurfaceProjector
     private readonly McpEntityRegistry _registry;
     private readonly McpCustomToolRegistry _customTools;
     private readonly IAccessGateCache _gateCache;
-    private readonly IOptions<McpServerOptions> _serverOptions;
+    private readonly IOptionsMonitor<McpServerOptions> _serverOptions;
     private readonly IServiceScopeFactory? _scopes;
 
     /// <summary>SEC-0011: verbs are listed by the authorization ladder of a fresh scope from <paramref name="scopes"/>,
     /// the decision the endpoint enforces.</summary>
     public McpSurfaceProjector(McpEntityRegistry registry, McpCustomToolRegistry customTools, IAccessGateCache gateCache,
-        IOptions<McpServerOptions> serverOptions, IServiceScopeFactory scopes)
+        IOptionsMonitor<McpServerOptions> serverOptions, IServiceScopeFactory scopes)
     {
         _registry = registry;
         _customTools = customTools;
@@ -46,7 +46,7 @@ public sealed class McpSurfaceProjector
     }
 
     [System.Obsolete("Lists verbs by the compiled gate alone, which skips agent grants, the default decision and added authorization providers. Pass an IServiceScopeFactory (SEC-0011).")]
-    public McpSurfaceProjector(McpEntityRegistry registry, McpCustomToolRegistry customTools, IAccessGateCache gateCache, IOptions<McpServerOptions> serverOptions)
+    public McpSurfaceProjector(McpEntityRegistry registry, McpCustomToolRegistry customTools, IAccessGateCache gateCache, IOptionsMonitor<McpServerOptions> serverOptions)
         : this(registry, customTools, gateCache, serverOptions, scopes: null!)
     {
     }
@@ -55,11 +55,12 @@ public sealed class McpSurfaceProjector
     public JsonObject Project(ClaimsPrincipal? user)
     {
         var app = KoanEnv.CurrentSnapshot.Application;
+        var options = _serverOptions.CurrentValue;
 
         var entities = new JsonArray();
         // SEC-0014: under an exposure mode that does not expose tools the caller's client sees none, so neither does
         // the console.
-        var toolsExposed = McpExposure.ExposesTools(McpExposure.Resolve(_serverOptions.Value));
+        var toolsExposed = McpExposure.ExposesTools(McpExposure.Resolve(options));
         using var visibility = Koan.Mcp.Execution.McpVerbVisibility.For(_scopes, _gateCache, user);
         var visible = toolsExposed
             ? EntityProjection.Visible(_registry, _gateCache, visibility, user).GetAwaiter().GetResult()
@@ -95,12 +96,11 @@ public sealed class McpSurfaceProjector
         }
 
         var customTools = new JsonArray();
-        foreach (var tool in toolsExposed ? CustomToolProjection.Visible(_customTools, _serverOptions.Value, visibility).GetAwaiter().GetResult() : [])
+        foreach (var tool in toolsExposed ? CustomToolProjection.Visible(_customTools, options, visibility).GetAwaiter().GetResult() : [])
         {
             customTools.Add(ToolJson(McpRpcHandler.ToolDescriptor.FromCustom(tool)));
         }
 
-        var options = _serverOptions.Value;
         string? instructions;
         using (var scope = _scopes?.CreateScope())
             instructions = Koan.Mcp.Hosting.McpInstructions.Of(scope?.ServiceProvider, options, default).GetAwaiter().GetResult();

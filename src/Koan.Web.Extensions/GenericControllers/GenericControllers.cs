@@ -42,16 +42,15 @@ public static class GenericControllers
     }
 
     /// <summary>
-    /// ARCH-0092 (§B): register the terse <see cref="RestEntityController{TEntity,TKey}"/> closure for an
-    /// entity discovered via <c>[RestEntity]</c>. Non-generic because the entity/key are runtime types
-    /// resolved by reflection during discovery.
+    /// ARCH-0092 (§B): register the terse <see cref="RestEntityController{TEntity}"/> closure for an
+    /// entity discovered via <c>[RestEntity]</c>. Non-generic because the entity is a runtime type
+    /// resolved during discovery.
     /// </summary>
-    internal static IServiceCollection AddRestEntityController(this IServiceCollection services, Type entityType, Type keyType, string routePrefix)
+    internal static IServiceCollection AddRestEntityController(this IServiceCollection services, Type entityType, string routePrefix)
     {
         if (entityType is null) throw new ArgumentNullException(nameof(entityType));
-        if (keyType is null) throw new ArgumentNullException(nameof(keyType));
-        var genericDef = typeof(RestEntityController<,>);
-        GenericControllerRegistry.GetOrAdd(services).Register(genericDef, entityType, keyType, routePrefix);
+        var genericDef = typeof(RestEntityController<>);
+        GenericControllerRegistry.GetOrAdd(services).Register(genericDef, entityType, null, routePrefix);
         return services;
     }
 

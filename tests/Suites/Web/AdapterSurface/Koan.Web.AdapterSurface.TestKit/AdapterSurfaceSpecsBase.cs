@@ -198,7 +198,7 @@ public abstract class AdapterSurfaceSpecsBase<TFactory> : IClassFixture<TFactory
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetProperty("field").GetString().Should().Be("NonexistentField");
+        body.GetProperty("errors").TryGetProperty("NonexistentField", out _).Should().BeTrue();
     }
 
     // === Pagination + sort-after-paginate regression ===

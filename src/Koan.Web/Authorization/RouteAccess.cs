@@ -14,7 +14,7 @@ namespace Koan.Web.Authorization;
 internal static class RouteAccess
 {
     /// <summary>Whether <paramref name="action"/>, reached through <paramref name="controller"/>, declares a gate, so it is judged before
-    /// anything is bound. An operation an <see cref="EntityController{TEntity,TKey}"/> answers is judged by its entity's own gate, and also by a
+    /// anything is bound. An operation an <see cref="EntityController{TEntity}"/> answers is judged by its entity's own gate, and also by a
     /// gate its override declares, or, on a declared controller, its class (WEB-0087), whether or not it is a tool.</summary>
     public static bool Judged(MethodInfo action, Type controller)
         => IsEntityOperation(action)

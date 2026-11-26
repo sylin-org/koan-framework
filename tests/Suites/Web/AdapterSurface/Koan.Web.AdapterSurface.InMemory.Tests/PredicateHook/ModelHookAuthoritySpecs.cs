@@ -34,7 +34,7 @@ public sealed class ModelHookAuthoritySpecs(InMemoryAdapterFactory factory) : IC
         {
             "read" or "new" => "read", "save" or "batch" or "patch-save" => "save", _ => operation
         };
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<VisibilityWidget, string>>();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<VisibilityWidget>>();
         var changed = new VisibilityWidget { Id = id, Name = "after", Status = VisibilityStatus.Published };
         EntityEndpointResult result = operation switch
         {
@@ -63,7 +63,7 @@ public sealed class ModelHookAuthoritySpecs(InMemoryAdapterFactory factory) : IC
         await VisibilityWidget.Upsert(new VisibilityWidget { Id = id, Name = "before", Status = VisibilityStatus.Published });
         var context = new EntityRequestContext(scope.ServiceProvider, new QueryOptions(), default);
         context.Items[StoppingModelHook.StopKey] = "after-" + operation;
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<VisibilityWidget, string>>();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<VisibilityWidget>>();
         EntityEndpointResult result = operation switch
         {
             "save" => await endpoint.Upsert(new() { Context = context,
