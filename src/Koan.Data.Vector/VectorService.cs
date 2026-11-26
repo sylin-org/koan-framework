@@ -62,7 +62,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime, IDisposabl
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
 
-        var route = RoutedSource.Resolve<TEntity>();
+        var route = RoutedSource.Resolve<TEntity>(_services);
         var space = _spaces.Resolve(typeof(TEntity), route, _services);
         var factory = SelectFactory<TEntity>(space.Source);
         var source = _sources.GetPlan(space.Source, factory.Provider);

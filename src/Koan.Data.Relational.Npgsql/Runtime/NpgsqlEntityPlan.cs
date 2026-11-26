@@ -1,6 +1,6 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 
 namespace Koan.Data.Relational.Npgsql.Runtime;
 
@@ -12,10 +12,10 @@ namespace Koan.Data.Relational.Npgsql.Runtime;
 internal sealed class NpgsqlEntityPlan<TEntity, TKey>(
     MappingPlan mapping,
     NpgsqlRepositoryOptions options,
-    DataSegmentationPlan segmentation)
+    DataScopePlan scope)
     : RelationalEntityPlan<TEntity, TKey, NpgsqlDialect>(
         mapping,
-        segmentation,
+        scope,
         new NpgsqlDialect(),
         mapping.Container.Namespace.LastOrDefault() ?? options.SearchPath)
     where TEntity : class, IEntity<TKey>

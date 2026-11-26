@@ -12,6 +12,7 @@ public sealed class EventTestState
     public ConcurrentQueue<Guid> SequenceOccurrenceIds { get; } = new();
     public ConcurrentQueue<long> SequenceOrdinals { get; } = new();
     public ConcurrentQueue<string?> TenantObservations { get; } = new();
+    public ConcurrentQueue<string?> PartitionObservations { get; } = new();
     public ConcurrentQueue<string> RequiredDetailsObservations { get; } = new();
     public ConcurrentQueue<string> OptionalDetailsObservations { get; } = new();
 

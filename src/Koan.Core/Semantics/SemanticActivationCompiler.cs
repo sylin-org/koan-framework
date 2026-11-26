@@ -88,8 +88,65 @@ internal static class SemanticActivationCompiler
             }
         }
 
+        var descriptorById = available.ToDictionary(static descriptor => descriptor.Id);
+        var activeProvides = new HashSet<SemanticId>();
+        foreach (var id in evidence.Keys)
+        {
+            if (descriptorById.TryGetValue(id, out var descriptor))
+            {
+                foreach (var capability in descriptor.Provides) activeProvides.Add(capability);
+            }
+        }
+
+        bool promoted;
+        do
+        {
+            promoted = false;
+            foreach (var descriptor in available)
+            {
+                if (evidence.ContainsKey(descriptor.Id)) continue;
+                if (descriptor.ActivatesWhen.IsDefaultOrEmpty) continue;
+                if (descriptor.ActivatesWhen.All(capability => activeProvides.Contains(capability)))
+                {
+                    evidence.Add(
+                        descriptor.Id,
+                        new SemanticEvidence(
+                            "capability-bridge",
+                            string.Join("+", descriptor.ActivatesWhen),
+                            ImmutableArray.Create(descriptor.Id)));
+                    foreach (var capability in descriptor.Provides) activeProvides.Add(capability);
+                    promoted = true;
+                }
+            }
+        } while (promoted);
+
         var active = new HashSet<SemanticId>(evidence.Keys);
         var orderedActive = available.Where(descriptor => active.Contains(descriptor.Id)).ToArray();
+
+        foreach (var descriptor in orderedActive)
+        {
+            if (descriptor.Requires.IsDefaultOrEmpty) continue;
+            foreach (var required in descriptor.Requires)
+            {
+                if (activeProvides.Contains(required)) continue;
+
+                var providerCandidate = available.FirstOrDefault(
+                    candidate => !active.Contains(candidate.Id) && candidate.Provides.Contains(required));
+                var correction = providerCandidate is not null
+                    ? $"Module '{descriptor.Id}' requires capability '{required}'. Reference or enable '{providerCandidate.Id}' which provides '{required}'."
+                    : $"Module '{descriptor.Id}' requires capability '{required}', which no active module provides. Reference a module providing '{required}' or remove '{descriptor.Id}'.";
+                problems.Add(new SemanticProblem(
+                    descriptor.Id,
+                    "missing-required-capability",
+                    correction));
+            }
+        }
+
+        if (problems.Count > 0)
+        {
+            return Invalid(available, problems, isDegraded: !manifest.IsPresent);
+        }
+
         var inactive = available.Where(descriptor => !active.Contains(descriptor.Id)).ToArray();
         var decisions = available.Select(descriptor => active.Contains(descriptor.Id)
             ? new SemanticDecision(

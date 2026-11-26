@@ -1,4 +1,4 @@
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Core;
 using Koan.Web.Authorization;
 
@@ -14,7 +14,7 @@ internal sealed class AgentGrantAccessContributor : IEffectiveAccessContributor
         {
             grants = await AgentGrant.Query(g => g.Subject == identityId, ct).ConfigureAwait(false);
         }
-        catch (SegmentationRequiredException)
+        catch (ScopeRequiredException)
         {
             // AgentGrant is tenant-scoped (SEC-0005). In a no-tenant context (the GLOBAL operator/effective-access
             // view under a Closed posture) the fail-closed axis guard fires — there are simply no tenant grants to

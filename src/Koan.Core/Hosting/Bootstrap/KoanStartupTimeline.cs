@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Koan.Core.Hosting.App;
 
 namespace Koan.Core.Hosting.Bootstrap;
 
@@ -12,12 +13,12 @@ internal enum KoanStartupStage
     AppReady
 }
 
-internal static class KoanStartupTimeline
+internal sealed class KoanStartupTimelineState
 {
-    private static readonly object _sync = new();
-    private static readonly Dictionary<KoanStartupStage, DateTimeOffset> _marks = new();
+    private readonly object _sync = new();
+    private readonly Dictionary<KoanStartupStage, DateTimeOffset> _marks = new();
 
-    public static void Mark(KoanStartupStage stage)
+    public void Mark(KoanStartupStage stage)
     {
         lock (_sync)
         {
@@ -28,7 +29,7 @@ internal static class KoanStartupTimeline
         }
     }
 
-    public static StartupTimelineSummary GetSummary()
+    public StartupTimelineSummary GetSummary()
     {
         Dictionary<KoanStartupStage, DateTimeOffset> snapshot;
         lock (_sync)
@@ -63,6 +64,34 @@ internal static class KoanStartupTimeline
         var duration = end.Value - start.Value;
         return duration < TimeSpan.Zero ? TimeSpan.Zero : duration;
     }
+}
+
+internal static class KoanStartupTimeline
+{
+    private static readonly KoanStartupTimelineState _fallback = new();
+
+    private static KoanStartupTimelineState Current
+    {
+        get
+        {
+            try
+            {
+                if (AppHost.Current?.GetService(typeof(KoanStartupTimelineState)) is KoanStartupTimelineState state)
+                {
+                    return state;
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            return _fallback;
+        }
+    }
+
+    public static void Mark(KoanStartupStage stage) => Current.Mark(stage);
+
+    public static StartupTimelineSummary GetSummary() => Current.GetSummary();
 }
 
 internal readonly record struct StartupTimelineSummary(

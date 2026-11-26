@@ -13,6 +13,7 @@ namespace Koan.Jobs;
 /// Boot module for the Jobs pillar (ARCH-0086). Auto-discovered via <see cref="KoanModule"/>; registers the
 /// orchestrator + ledger + coordinator + worker, and self-reports the elected tier in the boot report.
 /// </summary>
+[ProvidesCapability("koan.jobs")]
 public sealed class KoanJobsModule : KoanModule
 {
     public override void Register(IServiceCollection services) => services.AddKoanJobs();

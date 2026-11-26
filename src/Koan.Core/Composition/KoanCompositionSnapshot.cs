@@ -9,8 +9,8 @@ using Microsoft.Extensions.Hosting;
 using Koan.Core.Hosting.Registry;
 using Koan.Core.Diagnostics;
 using Koan.Core.Infrastructure;
+using Koan.Core.Scope;
 using Koan.Core.Semantics;
-using Koan.Core.Semantics.Segmentation;
 
 namespace Koan.Core.Composition;
 
@@ -35,12 +35,30 @@ internal static class KoanCompositionSnapshot
         // runtime facts, not in this build/runtime comparison contract.
         var applicationAssembly = ResolveApplicationAssembly(services);
         var lockModules = GetLoadedKoanModules(applicationAssembly);
+        if (services.GetService(typeof(SemanticHostConstitution)) is SemanticHostConstitution constitution)
+        {
+            var applicationAssemblyName = applicationAssembly?.GetName().Name;
+            var activeModules = constitution.ActiveDescriptors
+                .Select(static descriptor => descriptor.ImplementationType.Assembly.GetName())
+                .Where(n => !string.IsNullOrEmpty(n.Name)
+                    && !string.Equals(n.Name, applicationAssemblyName, StringComparison.Ordinal)
+                    && !n.Name!.EndsWith(".Generators", StringComparison.Ordinal)
+                    && !n.Name.StartsWith("Koan.Testing", StringComparison.Ordinal))
+                .Select(n => new KoanLockModule(n.Name!, MajorMinor(n.Version?.ToString())));
+
+            lockModules = lockModules
+                .Concat(activeModules)
+                .GroupBy(m => m.Id, StringComparer.Ordinal)
+                .Select(g => g.First())
+                .OrderBy(m => m.Id, StringComparer.Ordinal)
+                .ToArray();
+        }
         var koan = lockModules.FirstOrDefault(m => string.Equals(m.Id, "Koan.Core", StringComparison.Ordinal))?.Version ?? "unknown";
         var app = new KoanLockApp(ResolveApplicationName(applicationAssembly, appName), koan, ResolveTfm());
 
         var builder = new KoanCompositionBuilder();
         if (config is not null) AddConfigKeys(builder, config);
-        SegmentationCompositionFacts.Project(builder, services);
+        ScopeCompositionFacts.Project(builder, services);
         (services.GetService(typeof(SemanticModuleRuntime)) as SemanticModuleRuntime)
             ?.ReportComposition(builder, services);
 

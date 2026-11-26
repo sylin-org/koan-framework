@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Communication;
 
 /// <summary>Reference = Intent boot module for Entity Communication.</summary>
+[ProvidesCapability("koan.communication")]
 public sealed class KoanCommunicationModule : KoanModule
 {
     public override void Register(IServiceCollection services)

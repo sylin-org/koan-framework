@@ -154,8 +154,9 @@ public static class EntityContext
     /// <param name="adapter">Adapter override; null inherits the ambient adapter.</param>
     /// <param name="partition">Storage partition suffix; null inherits the ambient partition.</param>
     /// <param name="transaction">Transaction name for coordination; null inherits the ambient transaction when <paramref name="preserveTransaction"/> is true.</param>
-    /// <param name="cacheBehavior">Per-request cache behavior override; null inherits the ambient behavior.</param>
+    /// <param name="cacheBehavior">Per-request cache behavior override; null inherits the ambient behavior unless <paramref name="clearCacheBehavior"/> is true.</param>
     /// <param name="preserveTransaction">When true, retain the ambient transaction if one exists and no new transaction is specified.</param>
+    /// <param name="clearCacheBehavior">When true and <paramref name="cacheBehavior"/> is null, clears the inherited cache behavior to null.</param>
     /// <returns>Disposable that restores previous context on disposal</returns>
     /// <exception cref="InvalidOperationException">Thrown when source and adapter are both set on the effective context (directly or via inheritance), or when starting a transaction inside an existing one</exception>
     /// <exception cref="ArgumentException">Thrown when partition name is invalid</exception>
@@ -165,8 +166,9 @@ public static class EntityContext
         string? partition = null,
         string? transaction = null,
         CacheBehavior? cacheBehavior = null,
-        bool preserveTransaction = true)
-        => Push(source, adapter, partition, transaction, cacheBehavior, preserveTransaction, TransactionGuarantee.Coordinated);
+        bool preserveTransaction = true,
+        bool clearCacheBehavior = false)
+        => Push(source, adapter, partition, transaction, cacheBehavior, preserveTransaction, TransactionGuarantee.Coordinated, begun: null, clearCacheBehavior);
 
     private static IDisposable Push(
         string? source,
@@ -176,7 +178,8 @@ public static class EntityContext
         CacheBehavior? cacheBehavior,
         bool preserveTransaction,
         TransactionGuarantee guarantee,
-        ITransactionCoordinator? begun = null)
+        ITransactionCoordinator? begun = null,
+        bool clearCacheBehavior = false)
     {
         var prev = Current;
 
@@ -190,7 +193,7 @@ public static class EntityContext
         var effectiveTransaction = preserveTransaction
             ? transaction ?? prev?.Transaction
             : transaction;
-        var effectiveCacheBehavior = cacheBehavior ?? prev?.CacheBehavior;
+        var effectiveCacheBehavior = cacheBehavior ?? (clearCacheBehavior ? null : prev?.CacheBehavior);
 
         var newContext = new ContextState(effectiveSource, effectiveAdapter, effectivePartition, effectiveTransaction, effectiveCacheBehavior);
         // Fail fast on partition names that would NOT survive identifier sanitization unchanged — their lossy

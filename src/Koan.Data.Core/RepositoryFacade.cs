@@ -16,7 +16,7 @@ using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Querying;
 using Koan.Data.Core.Routing;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Core.Sorting;
 using Koan.Data.Core.Transactions;
 
@@ -89,7 +89,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     /// </summary>
     private EntityLifecyclePlan<TEntity, TKey>? Lifecycle
         => _lifecycle is null || Transfers.TransferFidelityScope.IsExact ? null : _lifecycle;
-    private readonly DataSegmentationPlan.DataSegmentationScope _segmentation;
+    private readonly DataSubjectScope _scope;
     private readonly DataSourcePlan _sourcePlan;
     private readonly DataOperationHorizon? _operationHorizon;
     private readonly DataRouteBinding? _routeBinding;
@@ -100,7 +100,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         IStorageGuard[]? guards = null,
         IReadFilterContributor[]? readContributors = null,
         EntityLifecyclePlan<TEntity, TKey>? lifecycle = null,
-        DataSegmentationPlan.DataSegmentationScope? segmentation = null,
+        DataSubjectScope? scope = null,
         StorageFieldTransformPlan? fieldTransforms = null,
         DataSourcePlan? sourcePlan = null,
         DataOperationHorizon? operationHorizon = null,
@@ -115,7 +115,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         _fieldTransform = _fieldTransforms.For(typeof(TEntity));
         _isEntityFamily = EntityTypeCatalog.HasVariants(typeof(TEntity));
         _managed = ManagedFieldRegistry.ForType(typeof(TEntity));
-        _segmentation = segmentation ?? DataSegmentationPlan.DataSegmentationScope.Empty;
+        _scope = scope ?? DataSubjectScope.Empty;
         _sourcePlan = sourcePlan ?? DataSourcePlan.Default;
         _operationHorizon = operationHorizon;
         _routeBinding = routeBinding;
@@ -125,18 +125,14 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             DataCaps.Describe(_inner, _inner.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter)?.MaximumSetMembers
             ?? int.MaxValue));
         // The adapter is inspected once iff this entity could ever be scoped: it has a managed descriptor (write-stamp
-        // + equality read) OR a NON-default read-filter contributor (a predicate axis). The built-in equality
-        // contributor alone is not a trigger — with no managed descriptor it yields no filter, so a non-tenant app is
-        // a true no-op (byte-identical: no DataCaps.Describe, no FilterSupport). The result is consulted only when a
-        // scope is actually active at runtime (DATA-0106 §4 fail-closed deferral).
-        var couldScope = _managed.Count > 0 || !_segmentation.IsEmpty || HasNonDefaultReadContributor();
+        // + equality read), any DataScopePlan dimension (Logical/Container/Physical), OR a NON-default read-filter
+        // contributor (a predicate axis). The built-in equality contributor alone is not a trigger — with no managed
+        // descriptor it yields no filter, so a non-tenant app is a true no-op.
+        var couldScope = _managed.Count > 0 || !_scope.IsEmpty || HasNonDefaultReadContributor();
         if (couldScope) (_scopeAdapterOk, _scopeAdapterError, _filterCaps, _scopedDeletes) = InspectScopeAdapter();
         else { _scopeAdapterOk = true; _filterCaps = FilterSupport.None; }
         // Hot-path ([koan-design-principles] §2/§4): the equality (tenancy) read-filter shape is static per (type,adapter)
-        // — Eq over a fixed managed field — so its pushability is a CONSTANT, proven ONCE here. When the only active read
-        // scope is the built-in equality contributor (no predicate axis) and that shape is pushable, the per-read Split is
-        // skipped (RequireScopeForRead degrades to the single bool check — byte-identical to the pre-DATA-0106 read cost).
-        // A predicate axis (dynamic shape) keeps the per-read Split as the source of truth.
+        // — Eq over a fixed managed field — so its pushability is a CONSTANT, proven ONCE here.
         _skipReadPushabilityCheck = couldScope && _scopeAdapterOk
             && !HasNonDefaultReadContributor() && EqualityShapeIsPushable();
         // The delete operation-override (soft-delete) is a per-(type) constant — registered boot-time, AppliesTo is a
@@ -165,7 +161,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             var probe = Filter.Eq(d.StorageName, "_");   // the value is irrelevant to pushability
             if (FilterSplitter.Split(probe, _filterCaps, typeof(TEntity)).Residual is not null) return false;
         }
-        foreach (var field in _segmentation.Fields)
+        foreach (var field in _scope.Fields)
         {
             var probe = Filter.On(
                 FieldPath.Managed(field.StorageName, field.ClrType),
@@ -245,10 +241,10 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     /// <summary>Persist an Upsert under the current managed write scope (the shared tenant/managed-field path).</summary>
     private async Task<TEntity> PersistUpsert(
         TEntity payload,
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
     {
-        var values = CurrentManagedValues(segmentation);
+        var values = CurrentManagedValues(scope);
         try
         {
             if (values is null) return await _inner.Upsert(payload, ct);
@@ -264,14 +260,9 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     private bool UniqueConflict(Exception error, out UniqueValueConflictException conflict)
         => UniqueValueConflicts.TryTranslate(error, typeof(TEntity), _inner.GetType().Name, _sourcePlan, out conflict);
 
-    private bool HasManaged => _managed.Count > 0 || !_segmentation.IsEmpty;
+    private bool HasLogicalManaged => _managed.Count > 0 || _scope.HasLogicalFields;
 
-    // Inspect (do NOT throw at construction) whether the adapter can isolate a scoped entity. It must announce every
-    // required isolation capability — over BOTH the managed descriptors (write-stamp + equality read) AND the
-    // read-filter contributors (a predicate axis declares its own) — AND be an IQueryRepository (key-ops lower to
-    // scoped queries). The adapter's FilterSupport is captured for the per-read pushability check (§4b). We defer the
-    // throw to the first operation that actually has a scope in effect, so a non-tenant app — or a referenced-but-off
-    // axis on a non-isolating adapter — is a true no-op (zero regression). Fail-closed when used.
+    // Inspect (do NOT throw at construction) whether the adapter can isolate a scoped entity.
     private (bool ok, string? error, FilterSupport caps, IConditionalDeleteRepository<TEntity, TKey>? scopedDeletes)
         InspectScopeAdapter()
     {
@@ -298,13 +289,25 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
                     $"but the adapter '{_inner.GetType().Name}' does not announce it. Route it to an isolating adapter, or exempt the entity.",
                     caps, null);
         }
-        if (!_segmentation.IsEmpty && !describe.Has(DataCaps.Isolation.RowScoped))
+        if (_scope.HasLogicalFields && !describe.Has(DataCaps.Isolation.RowScoped))
             return (false,
                 $"Entity '{typeof(TEntity).Name}' requires shared-row isolation, but the adapter " +
                 $"'{_inner.GetType().Name}' does not announce '{DataCaps.Isolation.RowScoped.Id}'. " +
                 "Route it to an adapter that supports shared-row isolation, or mark a genuine control-plane entity [HostScoped].",
                 caps, null);
-        if (_inner is not IQueryRepository<TEntity, TKey>)
+        if (!_scope.ContainerDimensions.IsEmpty && !describe.Has(DataCaps.Isolation.ContainerScoped))
+            return (false,
+                $"Entity '{typeof(TEntity).Name}' requires container-scoped isolation, but the adapter " +
+                $"'{_inner.GetType().Name}' does not announce '{DataCaps.Isolation.ContainerScoped.Id}'. " +
+                "Route it to an adapter that supports container-scoped isolation.",
+                caps, null);
+        if (!_scope.PhysicalDimensions.IsEmpty && !describe.Has(DataCaps.Isolation.DatabaseScoped))
+            return (false,
+                $"Entity '{typeof(TEntity).Name}' requires database-scoped isolation, but the adapter " +
+                $"'{_inner.GetType().Name}' does not announce '{DataCaps.Isolation.DatabaseScoped.Id}'. " +
+                "Route it to an adapter that supports database-scoped isolation.",
+                caps, null);
+        if ((HasLogicalManaged || HasNonDefaultReadContributor()) && _inner is not IQueryRepository<TEntity, TKey>)
             return (false,
                 $"Entity '{typeof(TEntity).Name}' is in an active managed scope, but the adapter '{_inner.GetType().Name}' does not " +
                 "implement IQueryRepository. Managed isolation lowers key operations to scoped queries, so it requires pushdown query support.",
@@ -339,9 +342,9 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     // --- managed-field helpers (no-op fast paths when nothing is registered / nothing is in scope) ---
 
     /// <summary>The managed values to stamp on the current write, or <c>null</c> when none is in scope (off / host).</summary>
-    private IReadOnlyDictionary<string, object?>? CurrentManagedValues(DataSegmentationBinding segmentation)
+    private IReadOnlyDictionary<string, object?>? CurrentManagedValues(DataScopeBinding scope)
     {
-        if (!HasManaged) return null;
+        if (!HasLogicalManaged) return null;
         Dictionary<string, object?>? values = null;
         foreach (var d in _managed)
         {
@@ -349,10 +352,10 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             if (v is null) continue;                 // off / host scope ⇒ this field is not stamped
             (values ??= new(StringComparer.Ordinal))[d.StorageName] = v;
         }
-        if (segmentation.Values is { } segmented)
+        if (scope.Values is { } logical)
         {
             values ??= new Dictionary<string, object?>(StringComparer.Ordinal);
-            foreach (var value in segmented) values[value.Key] = value.Value;
+            foreach (var value in logical) values[value.Key] = value.Value;
         }
         if (values is not null) RequireScopeStatic();   // an active scope on a non-isolating adapter fails closed
         return values;
@@ -387,13 +390,13 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     private async Task OverrideUpsert(
         TEntity row,
         OperationOverrideDescriptor ov,
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
     {
         Reverse(row);                       // ensure plaintext before re-encrypting on write (no-op without a transform)
         WritePlanFor(row).ApplyAll(row);    // identity + [Timestamp(OnSave)] — the override IS a write
         var overrides = new Dictionary<string, object?>(StringComparer.Ordinal) { [ov.Field] = ov.OnDeleteValue };
-        var values = CurrentManagedValues(segmentation);
+        var values = CurrentManagedValues(scope);
         var payload = WritePayload(row);
         if (values is null)
             using (ManagedFieldWriteScope.EnterOverrides(overrides)) await _inner.Upsert(payload, ct);
@@ -409,7 +412,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     private async Task<int> OverrideUpsertMany(
         IReadOnlyList<TEntity> rows,
         OperationOverrideDescriptor ov,
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
     {
         if (rows.Count == 0) return 0;
@@ -422,7 +425,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             payloads.Add(WritePayload(row));
         }
         var overrides = new Dictionary<string, object?>(StringComparer.Ordinal) { [ov.Field] = ov.OnDeleteValue };
-        var values = CurrentManagedValues(segmentation);
+        var values = CurrentManagedValues(scope);
         int reported;
         using (values is null
                    ? ManagedFieldWriteScope.EnterOverrides(overrides)
@@ -444,9 +447,9 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     /// own. The tri-state is byte-identical to the former bespoke <c>ManagedReadFilter</c>: zero survivors ⇒ null (the
     /// unfiltered fast path); one ⇒ that filter; many ⇒ <c>Filter.All(survivors)</c> — no 1-element AllOf, no null operand.
     /// </summary>
-    private Filter? ReadScopeFilter(DataSegmentationBinding segmentation)
+    private Filter? ReadScopeFilter(DataScopeBinding scope)
     {
-        var folded = FoldReadScope(segmentation);
+        var folded = FoldReadScope(scope);
         if (folded is null) return null;
         RequireScopeForRead(folded);                     // active scope on a non-isolating / non-pushing adapter fails closed
         return folded;
@@ -454,23 +457,23 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
 
     /// <summary>The AND-fold of every contributor's predicate in the current ambient, or <c>null</c> when nothing
     /// scopes now — WITHOUT the fail-closed throw (shared by <see cref="ReadScopeFilter"/> and the §9 diagnostics).</summary>
-    private Filter? FoldReadScope(DataSegmentationBinding segmentation)
+    private Filter? FoldReadScope(DataScopeBinding scope)
     {
         var contributed = ReadScopeFold.Fold(_readContributors, typeof(TEntity));
-        var segmented = segmentation.ReadFilter;
-        if (contributed is null) return segmented;
-        if (segmented is null) return contributed;
-        return Filter.All(contributed, segmented);
+        var scoped = scope.ReadFilter;
+        if (contributed is null) return scoped;
+        if (scoped is null) return contributed;
+        return Filter.All(contributed, scoped);
     }
 
     // --- IAxisScopeDiagnostics (ARCH-0101 §8/§9): the non-throwing read-scope inspection DataAxis.Explain + the boot
     // pre-flight read. The facade is the ONE authority — it already computed _scopeAdapterOk / _filterCaps at construction. ---
     string IAxisScopeDiagnostics.AdapterName => _inner.GetType().Name;
-    bool IAxisScopeDiagnostics.CouldScope => _managed.Count > 0 || !_segmentation.IsEmpty || HasNonDefaultReadContributor();
+    bool IAxisScopeDiagnostics.CouldScope => _managed.Count > 0 || !_scope.IsEmpty || HasNonDefaultReadContributor();
     bool IAxisScopeDiagnostics.ScopeAdapterOk => _scopeAdapterOk;
     string? IAxisScopeDiagnostics.ScopeAdapterError => _scopeAdapterOk ? null : _scopeAdapterError;
     Filter? IAxisScopeDiagnostics.CurrentReadScope()
-        => FoldReadScope(_segmentation.Bind("entity scope diagnostics"));
+        => FoldReadScope(_scope.Bind("entity scope diagnostics"));
     bool IAxisScopeDiagnostics.IsFullyPushable(Filter folded)
         => _skipReadPushabilityCheck || FilterSplitter.Split(folded, _filterCaps, typeof(TEntity)).Residual is null;
     bool IAxisScopeDiagnostics.ScopedDeletesAtStore => _scopedDeletes is not null;
@@ -480,9 +483,9 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     /// The raw-query and conditional-replace paths cannot carry the isolation predicate, so they fail closed when this is
     /// true. This trips for a PURE predicate axis (no managed field) too, which <c>CurrentManagedValues()</c> alone misses.
     /// </summary>
-    private bool IsReadScoped(DataSegmentationBinding segmentation)
+    private bool IsReadScoped(DataScopeBinding scope)
     {
-        if (segmentation.ReadFilter is not null) return true;
+        if (scope.ReadFilter is not null) return true;
         for (var i = 0; i < _readContributors.Length; i++)
             if (_readContributors[i].ReadFilter(typeof(TEntity)) is not null) return true;
         return false;
@@ -535,10 +538,12 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     void IDataOperationGate.Preflight(DataOperationEffect effect, string operation)
     {
         _sourcePlan.Demand(effect, operation);
-        var segmentation = _segmentation.Bind(operation);
+        var scope = _scope.Bind(operation);
         for (var i = 0; i < _guards.Length; i++) _guards[i].Guard(typeof(TEntity));
-        if (effect == DataOperationEffect.Read) _ = ReadScopeFilter(segmentation);
-        else _ = CurrentManagedValues(segmentation);
+        if (!scope.ContainerParticles.IsEmpty || scope.PhysicalSource is not null)
+            RequireScopeStatic();
+        if (effect == DataOperationEffect.Read) _ = ReadScopeFilter(scope);
+        else _ = CurrentManagedValues(scope);
     }
 
     string IDataRouteBoundRepository.RouteNamespace =>
@@ -574,7 +579,14 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             if (_operationHorizon is not null && _routeBinding is not null)
                 lease = await _operationHorizon.Enter(_routeBinding, effect, operation, ct);
             // A shared-row dimension is a column of one table, so a table is made with no tenant in scope.
-            var segmentation = operation == EnsureReadyOperation ? DataSegmentationBinding.Empty : _segmentation.Bind(operation);
+            // Container and Physical dimensions select distinct tables or sources and still require an active scope.
+            var scope = operation == EnsureReadyOperation &&
+                        _scope.ContainerDimensions.IsEmpty &&
+                        _scope.PhysicalDimensions.IsEmpty
+                ? DataScopeBinding.Empty
+                : _scope.Bind(operation);
+            if (!scope.ContainerParticles.IsEmpty || scope.PhysicalSource is not null)
+                RequireScopeStatic();
             // Generic fail-closed pre-op checks at the chokepoint, BEFORE touching the store (DATA-0105 §0).
             // Cross-cutting modules register guards (Koan.Tenancy registers the tenant gate, ARCH-0095 P1); the
             // data core never names them. No registered guard ⇒ empty loop ⇒ no-op.
@@ -583,7 +595,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             // constrained sources rely on adapter-earned non-creating reachability and shape validation.
             if (ensureReadiness && _sourcePlan.UsesLegacyProvisioningReadiness)
                 await _inner.EnsureReady(ct);
-            return new GuardedOperation(segmentation, lease);
+            return new GuardedOperation(scope, lease);
         }
         catch
         {
@@ -619,10 +631,10 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     }
 
     private sealed class GuardedOperation(
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         DataOperationLease? lease) : IAsyncDisposable
     {
-        public DataSegmentationBinding Segmentation { get; } = segmentation;
+        public DataScopeBinding Scope { get; } = scope;
 
         internal GuardedOperation Activate()
         {
@@ -666,9 +678,9 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     // Raw facade reads used by lifecycle Prior/remove preparation. They retain every Data-owned
     // guard, isolation, and field-transform decision already established by the caller, but do not
     // recursively emit a Load lifecycle while another lifecycle operation is in progress.
-    private async Task<TEntity?> ReadOne(TKey id, DataSegmentationBinding segmentation, CancellationToken ct)
+    private async Task<TEntity?> ReadOne(TKey id, DataScopeBinding scope, CancellationToken ct)
     {
-        var managed = ReadScopeFilter(segmentation);
+        var managed = ReadScopeFilter(scope);
         if (managed is null) return Reverse(await _inner.Get(id, ct));
         var result = await RequireQuery().Query(ScopedById(id, managed), ct);
         return Reverse(result.Items.Count > 0 ? result.Items[0] : null);
@@ -676,10 +688,10 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
 
     private async Task<IReadOnlyList<TEntity?>> ReadMany(
         IReadOnlyList<TKey> ids,
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
     {
-        var managed = ReadScopeFilter(segmentation);
+        var managed = ReadScopeFilter(scope);
         IReadOnlyList<TEntity?> raw;
         if (managed is null)
         {
@@ -741,8 +753,8 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     public async Task<TEntity?> Get(TKey id, CancellationToken ct = default)
     {
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity get", ct);
-        var segmentation = operationScope.Segmentation;
-        var entity = await ReadOne(id, segmentation, ct);
+        var scope = operationScope.Scope;
+        var entity = await ReadOne(id, scope, ct);
         if (entity is not null && Lifecycle is { HasLoad: true })
             await Lifecycle.ApplyLoad(entity, ct);
         return entity;
@@ -751,9 +763,9 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     public async Task<IReadOnlyList<TEntity?>> GetMany(IEnumerable<TKey> ids, CancellationToken ct = default)
     {
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity get many", ct);
-        var segmentation = operationScope.Segmentation;
+        var scope = operationScope.Scope;
         var idList = ids as IReadOnlyList<TKey> ?? ids.ToList();
-        var entities = await ReadMany(idList, segmentation, ct);
+        var entities = await ReadMany(idList, scope, ct);
         if (Lifecycle is { HasLoad: true })
             foreach (var entity in entities)
                 if (entity is not null) await Lifecycle.ApplyLoad(entity, ct);
@@ -795,7 +807,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity query", ct);
         if (Filter.HasCounterpart(query.Filter))
         {
-            return await ExecuteCounterpartRead(query, operationScope.Segmentation, async bound =>
+            return await ExecuteCounterpartRead(query, operationScope.Scope, async bound =>
             {
                 var result = await RequireQuery().Query(bound.Query, ct);
                 QueryReceiptValidator.Validate(bound.Query, result);
@@ -803,8 +815,8 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
                 return Reverse(result);
             }, ct);
         }
-        var segmentation = operationScope.Segmentation;
-        var managed = ReadScopeFilter(segmentation);
+        var scope = operationScope.Scope;
+        var managed = ReadScopeFilter(scope);
         return Reverse(await RequireQuery().Query(managed is null ? query : ApplyManaged(query, managed), ct));
     }
 
@@ -835,11 +847,11 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity count", ct);
         if (Filter.HasCounterpart(query.Filter))
         {
-            return await ExecuteCounterpartRead(query, operationScope.Segmentation,
+            return await ExecuteCounterpartRead(query, operationScope.Scope,
                 bound => RequireQuery().Count(bound.Query, ct), ct);
         }
-        var segmentation = operationScope.Segmentation;
-        var managed = ReadScopeFilter(segmentation);
+        var scope = operationScope.Scope;
+        var managed = ReadScopeFilter(scope);
         return await RequireQuery().Count(managed is null ? query : ApplyManaged(query, managed), ct);
     }
 
@@ -866,7 +878,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         {
             var native = _inner as IBoundedQueryRepository<TEntity, TKey>
                 ?? throw new NotSupportedException("The selected connector cannot bound counterpart query candidates.");
-            var counterpartResult = await ExecuteCounterpartRead(query, operationScope.Segmentation, async bound =>
+            var counterpartResult = await ExecuteCounterpartRead(query, operationScope.Scope, async bound =>
             {
                 var result = await native.QueryBoundedCandidates(bound.Query, maxCandidates, ct);
                 if (result.Items.Count > maxCandidates)
@@ -880,8 +892,8 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             }
             return counterpartResult;
         }
-        var segmentation = operationScope.Segmentation;
-        var managed = ReadScopeFilter(segmentation);
+        var scope = operationScope.Scope;
+        var managed = ReadScopeFilter(scope);
         var bounded = _inner as IBoundedQueryRepository<TEntity, TKey>
             ?? throw new NotSupportedException(
                 $"The adapter backing {typeof(TEntity).Name} does not support provider-enforced bounded candidate reads.");
@@ -917,8 +929,8 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     {
         Filter.RequireRowOnly(shaping.Filter, "A raw query");
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity raw query", ct);
-        var segmentation = operationScope.Segmentation;
-        GuardRawAgainstActiveScope(segmentation);
+        var scope = operationScope.Scope;
+        GuardRawAgainstActiveScope(scope);
         if (_inner is not IRawQueryRepository<TEntity, TKey> raw)
             throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support raw queries.");
         var result = Reverse(await raw.QueryRaw(query, parameters, shaping, ct));
@@ -929,8 +941,8 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     public async Task<CountResult> CountRaw(string query, object? parameters, CancellationToken ct = default)
     {
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity raw count", ct);
-        var segmentation = operationScope.Segmentation;
-        GuardRawAgainstActiveScope(segmentation);
+        var scope = operationScope.Scope;
+        GuardRawAgainstActiveScope(scope);
         return _inner is IRawQueryRepository<TEntity, TKey> raw
             ? await raw.CountRaw(query, parameters, ct)
             : throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support raw queries.");
@@ -940,9 +952,9 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     // (moderation) read-filter. So a raw read fails closed when EITHER an active managed write-scope OR any active
     // read-filter contributor constrains the type (DATA-0106 §4 — the trigger rides the contributor union, not just
     // _managed.Count; a pure predicate axis has no managed field and would otherwise slip through). RLS is the backstop.
-    private void GuardRawAgainstActiveScope(DataSegmentationBinding segmentation)
+    private void GuardRawAgainstActiveScope(DataScopeBinding scope)
     {
-        if (IsReadScoped(segmentation) || (HasManaged && CurrentManagedValues(segmentation) is not null))
+        if (IsReadScoped(scope) || (HasLogicalManaged && CurrentManagedValues(scope) is not null))
             throw new NotSupportedException(
                 $"Raw queries on scoped entity '{typeof(TEntity).Name}' are not isolated by the read-filter " +
                 "predicate (the SQL is opaque). They are gated behind a store-level isolation backstop (e.g. RLS); with " +
@@ -953,27 +965,27 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
 
     private ValueTask<TEntity?> ReadPrior(
         TEntity entity,
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
         => EqualityComparer<TKey>.Default.Equals(entity.Id, default!)
             ? new ValueTask<TEntity?>((TEntity?)null)
-            : new ValueTask<TEntity?>(ReadOne(entity.Id, segmentation, ct));
+            : new ValueTask<TEntity?>(ReadOne(entity.Id, scope, ct));
 
     private async Task<TEntity> PersistPreparedUpsert(
         TEntity model,
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
     {
         WritePlanFor(model).ApplyAll(model);
         var payload = WritePayload(model);
-        if (ReferenceEquals(payload, model)) return await PersistUpsert(model, segmentation, ct);
-        await PersistUpsert(payload, segmentation, ct);
+        if (ReferenceEquals(payload, model)) return await PersistUpsert(model, scope, ct);
+        await PersistUpsert(payload, scope, ct);
         return model;
     }
 
     private async Task<int> PersistPreparedMany(
         IList<TEntity> models,
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
     {
         if (models.Count == 0) return 0;
@@ -986,7 +998,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         var payloads = AnyFieldTransforms(models)
             ? (IList<TEntity>)models.Select(WritePayload).ToList()
             : models;
-        var values = CurrentManagedValues(segmentation);
+        var values = CurrentManagedValues(scope);
         int reported;
         try
         {
@@ -1013,12 +1025,12 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     public async Task<TEntity> Upsert(TEntity model, CancellationToken ct = default)
     {
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity upsert", ct);
-        var segmentation = operationScope.Segmentation;
+        var scope = operationScope.Scope;
         if (Lifecycle is not { HasUpsert: true })
-            return await PersistPreparedUpsert(model, segmentation, ct);
+            return await PersistPreparedUpsert(model, scope, ct);
 
-        var context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, segmentation, token), ct);
-        var persisted = await PersistPreparedUpsert(context.Current, segmentation, ct);
+        var context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, scope, token), ct);
+        var persisted = await PersistPreparedUpsert(context.Current, scope, ct);
         await Lifecycle.CompleteUpsert(context, persisted);
         return context.Current;
     }
@@ -1048,7 +1060,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         var payload = WritePayload(current);
         if (!EqualityComparer<TKey>.Default.Equals(payload.Id, submittedKey))
             throw new InvalidOperationException("A field transform cannot change an insertion's identity. Preserve the submitted identity in the storage payload.");
-        var values = CurrentManagedValues(operationScope.Segmentation);
+        var values = CurrentManagedValues(operationScope.Scope);
         MutationResult<TEntity, TKey> result;
         try
         {
@@ -1099,7 +1111,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         CancellationToken ct)
     {
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity upsert with outcome", ct);
-        var segmentation = operationScope.Segmentation;
+        var scope = operationScope.Scope;
         var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
         if (!capabilities.Has(DataCaps.Write.MutationOutcomes) ||
             _inner is not IMutationOutcomeRepository<TEntity, TKey> outcomes)
@@ -1109,11 +1121,11 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
 
         EntityLifecycleContext<TEntity>? context = null;
         if (Lifecycle is { HasUpsert: true })
-            context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, segmentation, token), ct);
+            context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, scope, token), ct);
         var current = context?.Current ?? model;
         WritePlanFor(current).ApplyAll(current);
         var payload = WritePayload(current);
-        var values = CurrentManagedValues(segmentation);
+        var values = CurrentManagedValues(scope);
         MutationResult<TEntity, TKey> result;
         try
         {
@@ -1146,8 +1158,8 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         CancellationToken ct)
     {
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete with outcome", ct);
-        var segmentation = operationScope.Segmentation;
-        var entity = await ReadOne(id, segmentation, ct);
+        var scope = operationScope.Scope;
+        var entity = await ReadOne(id, scope, ct);
         if (entity is null)
             return new MutationResult<TEntity, TKey>(
                 id, MutationOutcome.Missing, null, DataCommitOutcome.NotCommitted);
@@ -1156,7 +1168,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         if (Lifecycle is { HasRemove: true })
             context = await Lifecycle.BeginRemove(entity, ct);
         var current = context?.Current ?? entity;
-        var deleted = await DeleteWithoutLifecycle(current.Id, segmentation, ct);
+        var deleted = await DeleteWithoutLifecycle(current.Id, scope, ct);
         if (!deleted)
             return new MutationResult<TEntity, TKey>(
                 id, MutationOutcome.Conflict, current, DataCommitOutcome.NotCommitted);
@@ -1168,7 +1180,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     public async Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default)
     {
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity batch upsert", ct);
-        var segmentation = operationScope.Segmentation;
+        var scope = operationScope.Scope;
         var list = models as IList<TEntity> ?? models.ToList();
         if (Lifecycle is { HasUpsert: true })
         {
@@ -1178,39 +1190,39 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             foreach (var model in list)
             {
                 ct.ThrowIfCancellationRequested();
-                contexts.Add(await Lifecycle.BeginUpsert(model, token => ReadPrior(model, segmentation, token), ct));
+                contexts.Add(await Lifecycle.BeginUpsert(model, token => ReadPrior(model, scope, token), ct));
             }
 
             var persisted = contexts.Select(context => context.Current).ToList();
-            await PersistPreparedMany(persisted, segmentation, ct);
+            await PersistPreparedMany(persisted, scope, ct);
             for (var i = 0; i < contexts.Count; i++)
                 await Lifecycle.CompleteUpsert(contexts[i], persisted[i]);
             return persisted.Count;
         }
-        return await PersistPreparedMany(list, segmentation, ct);
+        return await PersistPreparedMany(list, scope, ct);
     }
 
     public async Task<bool> Delete(TKey id, CancellationToken ct = default)
     {
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete", ct);
-        var segmentation = operationScope.Segmentation;
+        var scope = operationScope.Scope;
         if (Lifecycle is not { HasRemove: true })
-            return await DeleteWithoutLifecycle(id, segmentation, ct);
+            return await DeleteWithoutLifecycle(id, scope, ct);
 
-        var entity = await ReadOne(id, segmentation, ct);
+        var entity = await ReadOne(id, scope, ct);
         if (entity is null) return false;
         var context = await Lifecycle.BeginRemove(entity, ct);
-        var removed = await DeleteWithoutLifecycle(context.Current.Id, segmentation, ct);
+        var removed = await DeleteWithoutLifecycle(context.Current.Id, scope, ct);
         if (removed) await Lifecycle.CompleteRemove(context);
         return removed;
     }
 
     private async Task<bool> DeleteWithoutLifecycle(
         TKey id,
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
     {
-        var managed = ReadScopeFilter(segmentation);
+        var managed = ReadScopeFilter(scope);
         var ov = DeleteOverrideFor(id);   // null when this exact entity is being hard-deleted (target-scoped bypass)
         if (ov is not null)
         {
@@ -1219,7 +1231,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             var scoped = ScopedById(id, Filter.And(managed, _notYetDeleted)!);
             var res = await RequireQuery().Query(scoped, ct);
             if (res.Items.Count == 0) return false;
-            await OverrideUpsert(res.Items[0], ov, segmentation, ct);
+            await OverrideUpsert(res.Items[0], ov, scope, ct);
             return true;
         }
         if (managed is null) return await _inner.Delete(id, ct);
@@ -1234,19 +1246,19 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     public async Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default)
     {
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity batch delete", ct);
-        var segmentation = operationScope.Segmentation;
+        var scope = operationScope.Scope;
         var idList = ids as IReadOnlyList<TKey> ?? ids.ToList();
         if (Lifecycle is { HasRemove: true })
-            return await DeleteManyWithLifecycle(idList, segmentation, ct);
-        return await DeleteManyWithoutLifecycle(idList, segmentation, ct);
+            return await DeleteManyWithLifecycle(idList, scope, ct);
+        return await DeleteManyWithoutLifecycle(idList, scope, ct);
     }
 
     private async Task<int> DeleteManyWithLifecycle(
         IReadOnlyList<TKey> ids,
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
     {
-        var existing = await ReadMany(ids, segmentation, ct);
+        var existing = await ReadMany(ids, scope, ct);
         var contexts = new List<EntityLifecycleContext<TEntity>>(existing.Count);
         foreach (var entity in existing)
         {
@@ -1256,7 +1268,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
 
         var completed = new List<EntityLifecycleContext<TEntity>>(contexts.Count);
         var deleted = await DeleteManyWithoutLifecycle(
-            contexts.Select(context => context.Current.Id).ToArray(), segmentation, ct);
+            contexts.Select(context => context.Current.Id).ToArray(), scope, ct);
         if (deleted != contexts.Count)
             throw new BulkMutationReceiptRejectedException(
                 typeof(TEntity).FullName ?? typeof(TEntity).Name,
@@ -1271,15 +1283,15 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
 
     private async Task<int> DeleteManyWithoutLifecycle(
         IReadOnlyList<TKey> idList,
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
     {
-        var managed = ReadScopeFilter(segmentation);
+        var managed = ReadScopeFilter(scope);
         var ov = _deleteOverride;   // mass delete: no batch hard-delete exists, so the override always applies
         if (ov is not null)
         {
             var soft = await ScopedRows(idList, Filter.And(managed, _notYetDeleted)!, ct);
-            return await OverrideUpsertMany(soft, ov, segmentation, ct);
+            return await OverrideUpsertMany(soft, ov, scope, ct);
         }
         return await PhysicalDeleteMany(idList, managed, ct);
     }
@@ -1305,7 +1317,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     }
 
     private async Task<long> DeleteVisibleInBoundedPages(
-        DataSegmentationBinding segmentation,
+        DataScopeBinding scope,
         CancellationToken ct)
     {
         if (typeof(TKey) != typeof(string))
@@ -1325,7 +1337,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var managed = Filter.And(ReadScopeFilter(segmentation), _notYetDeleted);
+            var managed = Filter.And(ReadScopeFilter(scope), _notYetDeleted);
             var query = QueryDefinition.All
                 .WithSort<TEntity>(sort => sort.OrderBy(entity => entity.Id))
                 .WithPagination(1, pageSize)
@@ -1343,8 +1355,8 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
 
             var ids = page.Items.Select(entity => entity.Id).ToArray();
             var deleted = Lifecycle is { HasRemove: true }
-                ? await DeleteManyWithLifecycle(ids, segmentation, ct)
-                : await DeleteManyWithoutLifecycle(ids, segmentation, ct);
+                ? await DeleteManyWithLifecycle(ids, scope, ct)
+                : await DeleteManyWithoutLifecycle(ids, scope, ct);
             if (deleted <= 0)
                 throw new BulkMutationReceiptRejectedException(
                     typeof(TEntity).FullName ?? typeof(TEntity).Name,
@@ -1358,11 +1370,11 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     public async Task<int> DeleteAll(CancellationToken ct = default)
     {
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete all", ct);
-        var segmentation = operationScope.Segmentation;
-        var managed = ReadScopeFilter(segmentation);
+        var scope = operationScope.Scope;
+        var managed = ReadScopeFilter(scope);
         if (Lifecycle is { HasRemove: true } || _deleteOverride is not null || managed is not null ||
             _sourcePlan.StorageLifecycle == StorageLifecycle.External)
-            return checked((int)await DeleteVisibleInBoundedPages(segmentation, ct));
+            return checked((int)await DeleteVisibleInBoundedPages(scope, ct));
         return await _inner.DeleteAll(ct);
     }
 
@@ -1376,13 +1388,13 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             ? DataOperationEffect.SchemaOrAdmin
             : DataOperationEffect.Write;
         await using var operationScope = await Guard(effect, "entity remove all", ct);
-        var segmentation = operationScope.Segmentation;
+        var scope = operationScope.Scope;
         if (_sourcePlan.StorageLifecycle == StorageLifecycle.External && strategy == RemoveStrategy.Optimized)
             strategy = RemoveStrategy.Safe;
-        var managed = ReadScopeFilter(segmentation);
+        var managed = ReadScopeFilter(scope);
         if (strategy != RemoveStrategy.Fast &&
             (Lifecycle is { HasRemove: true } || _deleteOverride is not null || managed is not null))
-            return await DeleteVisibleInBoundedPages(segmentation, ct);
+            return await DeleteVisibleInBoundedPages(scope, ct);
         if (managed is null) return await _inner.RemoveAll(strategy, ct);
         // Fast removal cannot preserve a managed scope; Guard already rejected External and this branch refuses
         // to disguise a client scan as optimized work.
@@ -1419,11 +1431,11 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             throw new NotSupportedException("Conditional replacement cannot run in a deferred coordination scope.");
 
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity conditional replace", ct, ensureReadiness: false);
-        DemandUnscopedConditional(operationScope.Segmentation);
+        DemandUnscopedConditional(operationScope.Scope);
         if (_sourcePlan.UsesLegacyProvisioningReadiness) await _inner.EnsureReady(ct);
         EntityLifecycleContext<TEntity>? context = null;
         if (Lifecycle is { HasUpsert: true })
-            context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, operationScope.Segmentation, token), ct);
+            context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, operationScope.Scope, token), ct);
 
         var current = context?.Current ?? model;
         WritePlanFor(current).ApplyAll(current);
@@ -1436,7 +1448,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         if (!Equals(routing, EntityContext.Current) ||
             (_resolveRoute is not null && _resolveRoute()?.RepositoryIdentity != _routeBinding?.RepositoryIdentity))
             throw new InvalidOperationException("Conditional replacement routing changed during preparation. Start a new operation in the intended scope.");
-        DemandUnscopedConditional(_segmentation.Bind("entity conditional replace"));
+        DemandUnscopedConditional(_scope.Bind("entity conditional replace"));
         ct.ThrowIfCancellationRequested();
         bool replaced;
         try { replaced = await cas.ConditionalReplaceAsync(payload, frozen, ct); }
@@ -1472,9 +1484,9 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity conditional delete", ct, ensureReadiness: false);
         // DATA-0156: the active read scope joins the caller's guard in the same statement, so a conditional delete under
         // a scope stays atomic instead of being refused. A scope with a counterpart predicate cannot travel and refuses.
-        DemandRowScope(ReadScopeFilter(operationScope.Segmentation));
+        DemandRowScope(ReadScopeFilter(operationScope.Scope));
         if (_sourcePlan.UsesLegacyProvisioningReadiness) await _inner.EnsureReady(ct);
-        var entity = await ReadOne(id, operationScope.Segmentation, ct);
+        var entity = await ReadOne(id, operationScope.Scope, ct);
         if (entity is null) return false;
         EntityLifecycleContext<TEntity>? context = null;
         if (Lifecycle is { HasRemove: true }) context = await Lifecycle.BeginRemove(entity, ct);
@@ -1483,7 +1495,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         if (!Equals(routing, EntityContext.Current) ||
             (_resolveRoute is not null && _resolveRoute()?.RepositoryIdentity != _routeBinding?.RepositoryIdentity))
             throw new InvalidOperationException("Conditional deletion routing changed during preparation. Start a new operation in the intended scope.");
-        var scope = DemandRowScope(ReadScopeFilter(_segmentation.Bind("entity conditional delete")));
+        var scope = DemandRowScope(ReadScopeFilter(_scope.Bind("entity conditional delete")));
         ct.ThrowIfCancellationRequested();
         var deleted = await conditional.ConditionalDeleteAsync(id, scope is null ? frozen : Filter.All(frozen, scope), ct);
         if (deleted && context is not null) await Lifecycle!.CompleteRemove(context);
@@ -1497,9 +1509,9 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
                 "counterpart predicate. Use Remove, which checks the scope before it deletes.")
             : scope;
 
-    private void DemandUnscopedConditional(DataSegmentationBinding segmentation)
+    private void DemandUnscopedConditional(DataScopeBinding scope)
     {
-        if (IsReadScoped(segmentation) || (HasManaged && CurrentManagedValues(segmentation) is not null))
+        if (IsReadScoped(scope) || (HasLogicalManaged && CurrentManagedValues(scope) is not null))
             throw new NotSupportedException($"Conditional replacement for '{typeof(TEntity).Name}' cannot preserve the active managed or read scope. Use a qualified unscoped source; ordinary Save cannot preserve the guard.");
     }
 
@@ -1540,11 +1552,11 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
                 $"Instruction '{instruction.Name}' is unavailable for '{typeof(TEntity).Name}' because it could bypass required lifecycle enforcement. " +
                 "Use the entity's guarded domain operation instead.");
         _sourcePlan.Demand(effect, "entity instruction");
-        if (!_segmentation.IsEmpty && instruction.Name != DataInstructions.EnsureCreated)
+        if (!_scope.IsEmpty && instruction.Name != DataInstructions.EnsureCreated)
         {
-            _ = _segmentation.Bind("entity instruction");
+            _ = _scope.Bind("entity instruction");
             throw new NotSupportedException(
-                $"Instruction '{instruction.Name}' cannot preserve the compiled segmentation guarantee for " +
+                $"Instruction '{instruction.Name}' cannot preserve the compiled scope guarantee for " +
                 $"entity '{typeof(TEntity).Name}'. Use the Entity query/write surface, or model a genuine " +
                 "control-plane entity as host-scoped.");
         }
@@ -1554,7 +1566,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             // Clear means DeleteAll. It refuses under an active scope first, as every opaque instruction does, rather
             // than silently narrowing; lowered, it inherits DeleteAll's write effect, remove Lifecycle and bounded pages
             // instead of the adapter's table wipe (NK-046, NK-101).
-            GuardRawAgainstActiveScope(_segmentation.Bind("entity instruction"));
+            GuardRawAgainstActiveScope(_scope.Bind("entity instruction"));
             // A soft-delete entity outside its hiding scope (WithDeleted) would be re-soft-deleted page after page
             // without end (NK-100), and a wipe would bypass the override; Clear is refused for it instead.
             if (_deleteOverride is not null)
@@ -1570,7 +1582,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             effect, carriesRows ? "entity instruction" : SchemaInstructionOperation, ct);
         // Opaque instructions carry no framework predicate, so they fail closed under any active managed or read scope
         // (soft delete, data axes, request row filters), exactly as QueryRaw does (NK-046).
-        if (carriesRows) GuardRawAgainstActiveScope(operationScope.Segmentation);
+        if (carriesRows) GuardRawAgainstActiveScope(operationScope.Scope);
         if (_inner is IInstructionExecutor<TEntity> exec)
             return await exec.ExecuteAsync<TResult>(instruction, ct);
         throw new NotSupportedException($"Repository for {typeof(TEntity).Name} does not support instruction '{instruction.Name}'.");
@@ -1662,7 +1674,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         public async Task<BatchResult> Save(BatchOptions? options = null, CancellationToken ct = default)
         {
             await using var operationScope = await _outer.Guard(DataOperationEffect.Write, "entity batch", ct);
-            var segmentation = operationScope.Segmentation;
+            var scope = operationScope.Scope;
             if (_savingOrSaved)
                 throw new InvalidOperationException("A batch can be saved once. Create a new Entity batch for later work.");
             _savingOrSaved = true;
@@ -1704,7 +1716,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
                     var (id, mutate) = _mutations[mutationIndex];
                     ct.ThrowIfCancellationRequested();
                     // Managed-scoped load (IDOR): a mutate-by-id never loads (and so never re-stamps) another scope's row.
-                    var current = await _outer.ReadOne(id, segmentation, ct);
+                    var current = await _outer.ReadOne(id, scope, ct);
                     if (current is null)
                         throw new BatchMutationTargetNotFoundException(
                             typeof(TEntity).FullName ?? typeof(TEntity).Name,
@@ -1721,12 +1733,12 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
                 foreach (var entity in _adds)
                     addContexts.Add(await _outer.Lifecycle.BeginUpsert(
                         entity,
-                        token => _outer.ReadPrior(entity, segmentation, token),
+                        token => _outer.ReadPrior(entity, scope, token),
                         ct));
                 foreach (var entity in _updates)
                     updateContexts.Add(await _outer.Lifecycle.BeginUpsert(
                         entity,
-                        token => _outer.ReadPrior(entity, segmentation, token),
+                        token => _outer.ReadPrior(entity, scope, token),
                         ct));
             }
 
@@ -1740,7 +1752,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             var deleteSlots = new int[_deletes.Count];
             // DATA-0156: where the native batch can guard a delete, each dispatched delete carries the read scope, so the
             // store removes a row only if it is still in scope and the receipt reports what it removed.
-            var deleteScope = lowerSoftDeletes || _deletes.Count == 0 ? null : _outer.ReadScopeFilter(segmentation);
+            var deleteScope = lowerSoftDeletes || _deletes.Count == 0 ? null : _outer.ReadScopeFilter(scope);
             var guardedNative = deleteScope is not null && _outer.StoreScoped(deleteScope) is not null
                 ? native as IConditionalBatchDelete<TEntity, TKey>
                 : null;
@@ -1748,7 +1760,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
             {
                 for (var i = 0; i < _deletes.Count; i++)
                 {
-                    var entity = await _outer.ReadOne(_deletes[i], segmentation, ct);
+                    var entity = await _outer.ReadOne(_deletes[i], scope, ct);
                     if (entity is null)
                     {
                         deleteSlots[i] = NotDispatched;
@@ -1798,7 +1810,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
                     if (guardedNative is not null) guardedNative.DeleteIf(id, deleteScope!);
                     else native.Delete(id);
 
-            var values = _outer.CurrentManagedValues(segmentation);
+            var values = _outer.CurrentManagedValues(scope);
             BatchResult result;
             try
             {
@@ -1860,13 +1872,13 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
                 if (removeContexts.Count != 0)
                 {
                     foreach (var context in removeContexts)
-                        if (await _outer.DeleteWithoutLifecycle(context.Current.Id, segmentation, ct))
+                        if (await _outer.DeleteWithoutLifecycle(context.Current.Id, scope, ct))
                             completedRemoves.Add(context);
                 }
                 else
                 {
                     // One scoped read and one bulk override write for the whole set (NK-289).
-                    var deleted = deletes.Count == 0 ? 0 : await _outer.DeleteManyWithoutLifecycle(deletes, segmentation, ct);
+                    var deleted = deletes.Count == 0 ? 0 : await _outer.DeleteManyWithoutLifecycle(deletes, scope, ct);
                     result = result with
                     {
                         Deleted = deleted,
@@ -2004,7 +2016,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         out string? corrective)
     {
         _sourcePlan.Demand(DataOperationEffect.Read, "entity analytics compose");
-        var scope = ReadScopeFilter(_segmentation.Bind("entity analytics compose"));
+        var scope = ReadScopeFilter(_scope.Bind("entity analytics compose"));
         return TryComposeScoped(question, parameterValues, scope, out sql, out corrective);
     }
 
@@ -2016,7 +2028,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     {
         ArgumentNullException.ThrowIfNull(question);
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity analytics", ct);
-        var scope = ReadScopeFilter(operationScope.Segmentation);
+        var scope = ReadScopeFilter(operationScope.Scope);
         if (!TryComposeScoped(question, parameterValues, scope, out var sql, out var corrective))
             throw new NotSupportedException(corrective ?? "The store cannot answer this question honestly.");
         if (_inner is not IInstructionExecutor<TEntity> executor)
@@ -2037,7 +2049,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         CancellationToken ct)
     {
         var operationScope = await Guard(DataOperationEffect.Read, operation, ct);
-        if (FoldReadScope(operationScope.Segmentation) is null) return operationScope;
+        if (FoldReadScope(operationScope.Scope) is null) return operationScope;
         await operationScope.DisposeAsync();
         return null;
     }

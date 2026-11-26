@@ -8,7 +8,7 @@ using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Querying;
 using Koan.Data.Core.Routing;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Core.Sorting;
 
 namespace Koan.Data.Core.Composition;
@@ -18,12 +18,12 @@ internal sealed class DataApplicationManifest
 {
     public DataApplicationManifest(
         IServiceProvider services,
-        DataSegmentationPlan segmentation,
+        DataScopePlan scopePlan,
         IFieldTransformInspector transforms,
         IEnumerable<IReadFilterContributor> readContributors)
         : this(
             services,
-            segmentation,
+            scopePlan,
             transforms,
             readContributors,
             KoanRegistry.GetDiscoveredImplementors(typeof(IEntity)))
@@ -32,13 +32,13 @@ internal sealed class DataApplicationManifest
 
     internal DataApplicationManifest(
         IServiceProvider services,
-        DataSegmentationPlan segmentation,
+        DataScopePlan scopePlan,
         IFieldTransformInspector transforms,
         IEnumerable<IReadFilterContributor> readContributors,
         IEnumerable<Type> entityTypes)
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(segmentation);
+        ArgumentNullException.ThrowIfNull(scopePlan);
         ArgumentNullException.ThrowIfNull(transforms);
         ArgumentNullException.ThrowIfNull(readContributors);
         ArgumentNullException.ThrowIfNull(entityTypes);
@@ -56,7 +56,7 @@ internal sealed class DataApplicationManifest
             .GroupBy(static descriptor => descriptor.RootType)
             .Select(group => Compile(
                 services,
-                segmentation,
+                scopePlan,
                 transforms,
                 contributors,
                 group.Key,
@@ -69,7 +69,7 @@ internal sealed class DataApplicationManifest
 
     private static DataEntityRootPlan Compile(
         IServiceProvider services,
-        DataSegmentationPlan segmentation,
+        DataScopePlan scopePlan,
         IFieldTransformInspector transforms,
         IReadOnlyList<IReadFilterContributor> contributors,
         Type root,
@@ -77,7 +77,7 @@ internal sealed class DataApplicationManifest
     {
         var descriptor = EntityRootDescriptor.For(root);
         var blockers = new List<DataManifestBlocker>();
-        var scope = ScopeOf(root);
+        var scope = ScopeOf(root, scopePlan);
         var family = familyTypes.Append(root).Distinct().ToArray();
 
         if (descriptor.KeyType != typeof(string))
@@ -85,7 +85,7 @@ internal sealed class DataApplicationManifest
                 "koan.data.cutover.key-unsupported",
                 $"Entity root '{root.FullName}' uses key '{descriptor.KeyType.FullName}'.",
                 "Use a provider-stable string Entity identity for this cutover envelope."));
-        if (DatabaseRouteRegistry.AppliesTo(root))
+        if (DatabaseRouteRegistry.AppliesTo(root) || !scopePlan.For(root).PhysicalDimensions.IsEmpty)
             blockers.Add(new(
                 "koan.data.cutover.database-axis",
                 $"Entity root '{root.FullName}' is routed by a Database axis.",
@@ -96,12 +96,12 @@ internal sealed class DataApplicationManifest
                 "koan.data.cutover.managed-fields",
                 $"Entity family '{root.FullName}' has framework-managed stored fields on {Types(managedTypes)}.",
                 "Graduate a managed-field migration envelope before promoting this application."));
-        var segmentedTypes = family.Where(type => !segmentation.For(type).IsEmpty).ToArray();
-        if (segmentedTypes.Length != 0)
+        var scopedTypes = family.Where(type => !scopePlan.For(type).IsEmpty).ToArray();
+        if (scopedTypes.Length != 0)
             blockers.Add(new(
                 "koan.data.cutover.segmentation",
-                $"Entity family '{root.FullName}' participates in shared-row segmentation on {Types(segmentedTypes)}.",
-                "Graduate finite segmentation inventory before promoting this application."));
+                $"Entity family '{root.FullName}' participates in scoped isolation on {Types(scopedTypes)}.",
+                "Graduate finite scope inventory before promoting this application."));
         var overrideTypes = family.Where(type => OperationOverrideRegistry.ForDelete(type) is not null).ToArray();
         if (overrideTypes.Length != 0)
             blockers.Add(new(
@@ -141,8 +141,9 @@ internal sealed class DataApplicationManifest
     }
 
     /// <summary>Whether a root lives on the default route: not under a Database axis, and naming no adapter or source of its own.</summary>
-    internal static DataEntityRouteScope ScopeOf(Type root)
+    internal static DataEntityRouteScope ScopeOf(Type root, DataScopePlan? scopePlan = null)
         => DatabaseRouteRegistry.AppliesTo(root) ||
+           scopePlan?.For(root).PhysicalDimensions.IsEmpty == false ||
            root.GetCustomAttribute<SourceAdapterAttribute>(inherit: true) is not null ||
            root.GetCustomAttribute<DataAdapterAttribute>(inherit: true) is not null ||
            root.GetCustomAttribute<Koan.Data.Abstractions.Annotations.DataSourceAttribute>(inherit: false) is not null

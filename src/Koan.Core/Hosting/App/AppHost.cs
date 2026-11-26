@@ -110,8 +110,13 @@ public static class AppHost
     private sealed class Pop : IDisposable
     {
         private readonly IServiceProvider? _previous;
+        private int _disposed;
         public Pop(IServiceProvider? previous) => _previous = previous;
-        public void Dispose() => _scoped.Value = _previous;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            _scoped.Value = _previous;
+        }
     }
 
     private sealed class HostLease(IServiceProvider owner) : IDisposable

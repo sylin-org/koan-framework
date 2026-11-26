@@ -73,9 +73,16 @@ public static partial class KoanEnv
 
     public static void TryInitialize(IServiceProvider sp)
     {
-        if (_initialized || sp is null) return;
+        if (sp is null) return;
         try
         {
+            if (TryGetHolder(sp) is { } holder)
+            {
+                holder.Initialize();
+                return;
+            }
+
+            if (_initialized) return;
             var cfg = sp.GetService(typeof(IConfiguration)) as IConfiguration;
             var env = sp.GetService(typeof(IHostEnvironment)) as IHostEnvironment;
             Initialize(cfg, env);
@@ -136,7 +143,7 @@ public static partial class KoanEnv
                Directory.Exists("/var/run/secrets/kubernetes.io/serviceaccount");
     }
 
-    private static SnapshotData ComputeSnapshot(IConfiguration? cfg, IHostEnvironment? env)
+    internal static SnapshotData ComputeSnapshot(IConfiguration? cfg, IHostEnvironment? env)
     {
         var envName = env?.EnvironmentName
             ?? Configuration.ReadFirst(
@@ -181,21 +188,41 @@ public static partial class KoanEnv
         return new SnapshotData(envName, isDev, isProd, isStg, inContainer, isCi, magic, DateTimeOffset.UtcNow, orchestrationMode, sessionId, identity);
     }
 
-    private static SnapshotData Current => _initialized && _snap is not null ? _snap : ComputeSnapshot(null, null);
+    private static SnapshotData HostlessCurrent => _initialized && _snap is not null ? _snap : ComputeSnapshot(null, null);
 
-    public static KoanEnvironmentSnapshot CurrentSnapshot => new(
-        Current.EnvironmentName,
-        Current.IsDevelopment,
-        Current.IsProduction,
-        Current.IsStaging,
-        Current.InContainer,
-        Current.IsCi,
-        Current.AllowMagicInProduction,
-        Current.ProcessStart,
-        Current.OrchestrationMode,
-        Current.SessionId,
+    private static SnapshotData Current => TryGetHolder(AppHost.Current)?.Snapshot ?? HostlessCurrent;
+
+    private static KoanEnvironmentHolder? TryGetHolder(IServiceProvider? sp)
+    {
+        if (sp is null) return null;
+        try
+        {
+            return sp.GetService(typeof(KoanEnvironmentHolder)) as KoanEnvironmentHolder;
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
+    internal static KoanEnvironmentSnapshot GetSnapshot(IServiceProvider? sp)
+        => ToSnapshot(TryGetHolder(sp)?.Snapshot ?? Current);
+
+    private static KoanEnvironmentSnapshot ToSnapshot(SnapshotData data) => new(
+        data.EnvironmentName,
+        data.IsDevelopment,
+        data.IsProduction,
+        data.IsStaging,
+        data.InContainer,
+        data.IsCi,
+        data.AllowMagicInProduction,
+        data.ProcessStart,
+        data.OrchestrationMode,
+        data.SessionId,
         AssemblyCache.Instance.GetKoanAssemblies().Length,
-        Current.Identity);
+        data.Identity);
+
+    public static KoanEnvironmentSnapshot CurrentSnapshot => ToSnapshot(Current);
 
     public static string EnvironmentName => CurrentSnapshot.EnvironmentName;
     public static bool IsDevelopment => CurrentSnapshot.IsDevelopment;
@@ -208,9 +235,9 @@ public static partial class KoanEnv
     public static OrchestrationMode OrchestrationMode => CurrentSnapshot.OrchestrationMode;
     public static string SessionId => CurrentSnapshot.SessionId;
     public static Assembly[] KoanAssemblies => AssemblyCache.Instance.GetKoanAssemblies();
-    public static ProvenanceSnapshot Provenance => ProvenanceRegistry.Instance.CurrentSnapshot;
+    public static ProvenanceSnapshot Provenance => ProvenanceRegistry.Current.CurrentSnapshot;
 
-    private sealed record SnapshotData(
+    internal sealed record SnapshotData(
         string EnvironmentName,
         bool IsDevelopment,
         bool IsProduction,
@@ -222,6 +249,37 @@ public static partial class KoanEnv
         OrchestrationMode OrchestrationMode,
         string SessionId,
         ApplicationIdentitySnapshot Identity);
+}
+
+internal sealed class KoanEnvironmentHolder
+{
+    private readonly object _gate = new();
+    private readonly IServiceProvider _sp;
+    private KoanEnv.SnapshotData? _snapshot;
+
+    public KoanEnvironmentHolder(IServiceProvider sp)
+    {
+        _sp = sp;
+    }
+
+    public KoanEnv.SnapshotData Snapshot => Volatile.Read(ref _snapshot) ?? Initialize();
+
+    public KoanEnv.SnapshotData Initialize()
+    {
+        var existing = Volatile.Read(ref _snapshot);
+        if (existing is not null) return existing;
+
+        lock (_gate)
+        {
+            if (_snapshot is not null) return _snapshot;
+            IConfiguration? cfg = null;
+            IHostEnvironment? env = null;
+            try { cfg = _sp.GetService(typeof(IConfiguration)) as IConfiguration; } catch { }
+            try { env = _sp.GetService(typeof(IHostEnvironment)) as IHostEnvironment; } catch { }
+            _snapshot = KoanEnv.ComputeSnapshot(cfg, env);
+            return _snapshot;
+        }
+    }
 }
 
 public readonly record struct KoanEnvironmentSnapshot(

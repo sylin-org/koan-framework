@@ -35,7 +35,7 @@ public static class VectorAdapterNaming
             ?? throw new InvalidOperationException($"No vector adapter factory for provider '{cfg.Provider}'.");
         // ARCH-0103: the SAME routed source the record plane + VectorService resolve (explicit EntityContext.Source >
         // Database-mode axis route > null). Folded into the name so the vector plane physically isolates per source.
-        var source = RoutedSource.Resolve<TEntity>().Source;
+        var source = RoutedSource.Resolve<TEntity>(sp).Source;
         return StorageNameGenerator.Resolve(
             factory.Provider, typeof(TEntity), Koan.Data.Core.EntityContext.Current?.Partition, source,
             () => factory.GetNamingCapability(sp),

@@ -1,7 +1,7 @@
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Security.Trust.Issuer;
@@ -119,7 +119,7 @@ public sealed class ClosedTenancySpec
     {
         var ct = TestContext.Current.CancellationToken;
         using var host = await Boot("Production", Database());
-        await FluentActions.Awaiting(() => AgentGrant.All(ct)).Should().ThrowAsync<SegmentationRequiredException>();
+        await FluentActions.Awaiting(() => AgentGrant.All(ct)).Should().ThrowAsync<ScopeRequiredException>();
         await host.StopAsync(ct);
     }
 }

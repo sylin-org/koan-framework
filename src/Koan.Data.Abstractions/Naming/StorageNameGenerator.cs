@@ -46,7 +46,7 @@ public static class StorageNameGenerator
     {
         // Gather the ambient container-name particles (e.g. a separate-container tenant) BEFORE the cache lookup — they
         // determine the name AND must be in the cache key. Empty fast path when no axis is registered (IsEmpty).
-        var extras = StorageNameParticleRegistry.Gather(entityType);
+        var extras = StorageNameParticleRegistry.Gather(entityType, services);
         var src = NormalizeSource(source);
         var key = new StorageNameCache.NameKey(
             provider,

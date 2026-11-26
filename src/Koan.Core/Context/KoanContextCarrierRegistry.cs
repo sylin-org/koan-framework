@@ -10,7 +10,7 @@ public sealed class KoanContextCarrierRegistry
 {
     private readonly IReadOnlyList<RegisteredCarrier> _carriers;
     private readonly IReadOnlyDictionary<string, RegisteredCarrier> _byKey;
-    private readonly IReadOnlyDictionary<string, RegisteredCarrier> _bySegmentationDimension;
+    private readonly IReadOnlyDictionary<string, RegisteredCarrier> _byScopeDimension;
 
     /// <summary>
     /// A value-free description of one composed carrier. This is safe to project into startup diagnostics: it
@@ -23,7 +23,7 @@ public sealed class KoanContextCarrierRegistry
         ArgumentNullException.ThrowIfNull(carriers);
 
         var byKey = new Dictionary<string, RegisteredCarrier>(StringComparer.Ordinal);
-        var bySegmentationDimension = new Dictionary<string, RegisteredCarrier>(StringComparer.OrdinalIgnoreCase);
+        var byScopeDimension = new Dictionary<string, RegisteredCarrier>(StringComparer.OrdinalIgnoreCase);
         foreach (var carrier in carriers)
         {
             if (carrier is null)
@@ -33,22 +33,22 @@ public sealed class KoanContextCarrierRegistry
             // property values; a runtime object cannot change its identity or weaken its trust requirement.
             var axisKey = carrier.AxisKey;
             var minimumIngressTrust = carrier.MinimumIngressTrust;
-            var segmentationDimensions = SnapshotSegmentationDimensions(carrier.SegmentationDimensions);
+            var scopeDimensions = SnapshotScopeDimensions(carrier.ScopeDimensions);
             if (!KoanContextCarrierException.IsValidAxisKey(axisKey))
                 throw KoanContextCarrierException.InvalidAxis();
             if (!IsDefined(minimumIngressTrust))
                 throw new ArgumentOutOfRangeException(nameof(carriers), "A context carrier declares an unknown ingress-trust value.");
 
-            var registration = new RegisteredCarrier(axisKey, minimumIngressTrust, segmentationDimensions, carrier);
+            var registration = new RegisteredCarrier(axisKey, minimumIngressTrust, scopeDimensions, carrier);
             if (!byKey.TryAdd(axisKey, registration))
                 throw KoanContextCarrierException.DuplicateAxis(axisKey);
-            foreach (var dimension in segmentationDimensions)
+            foreach (var dimension in scopeDimensions)
             {
-                if (!bySegmentationDimension.TryAdd(dimension, registration))
+                if (!byScopeDimension.TryAdd(dimension, registration))
                 {
                     throw new InvalidOperationException(
-                        $"Segmentation dimension '{dimension}' is represented by more than one context carrier. " +
-                        "One carrier must own each hard async-context mapping.");
+                        $"Scope dimension '{dimension}' is represented by more than one context carrier. " +
+                        "One carrier must own each scope async-context mapping.");
                 }
             }
         }
@@ -56,7 +56,7 @@ public sealed class KoanContextCarrierRegistry
         _carriers = Array.AsReadOnly(
             byKey.Values.OrderBy(static carrier => carrier.AxisKey, StringComparer.Ordinal).ToArray());
         _byKey = new ReadOnlyDictionary<string, RegisteredCarrier>(byKey);
-        _bySegmentationDimension = new ReadOnlyDictionary<string, RegisteredCarrier>(bySegmentationDimension);
+        _byScopeDimension = new ReadOnlyDictionary<string, RegisteredCarrier>(byScopeDimension);
         Descriptors = Array.AsReadOnly(
             _carriers.Select(static carrier =>
                     new CarrierDescriptor(carrier.AxisKey, carrier.MinimumIngressTrust))
@@ -68,21 +68,21 @@ public sealed class KoanContextCarrierRegistry
     /// </summary>
     public IReadOnlyList<CarrierDescriptor> Descriptors { get; }
 
-    internal bool TryGetSegmentationCarrier(string dimensionId, out CarrierDescriptor descriptor)
+    internal bool TryGetScopeCarrier(string dimensionId, out IKoanContextCarrier carrier)
     {
-        if (_bySegmentationDimension.TryGetValue(dimensionId, out var carrier))
+        if (_byScopeDimension.TryGetValue(dimensionId, out var registered))
         {
-            descriptor = new CarrierDescriptor(carrier.AxisKey, carrier.MinimumIngressTrust);
+            carrier = registered.Instance;
             return true;
         }
 
-        descriptor = null!;
+        carrier = null!;
         return false;
     }
 
     internal string? CaptureRequired(string dimensionId, string value)
     {
-        if (!_bySegmentationDimension.TryGetValue(dimensionId, out var carrier)) return null;
+        if (!_byScopeDimension.TryGetValue(dimensionId, out var carrier)) return null;
         try
         {
             return carrier.Instance.CaptureRequired(dimensionId, value);
@@ -237,10 +237,10 @@ public sealed class KoanContextCarrierRegistry
         return strongest;
     }
 
-    private static string[] SnapshotSegmentationDimensions(IReadOnlyCollection<string>? dimensions)
+    private static string[] SnapshotScopeDimensions(IReadOnlyList<string>? dimensions)
     {
         if (dimensions is null)
-            throw new InvalidOperationException("A context carrier returned a null segmentation-dimension declaration.");
+            throw new InvalidOperationException("A context carrier returned a null scope-dimension declaration.");
 
         try
         {
@@ -253,7 +253,7 @@ public sealed class KoanContextCarrierRegistry
         catch (Exception error) when (error is ArgumentException or NullReferenceException)
         {
             throw new InvalidOperationException(
-                "A context carrier declared an invalid segmentation-dimension identity.");
+                "A context carrier declared an invalid scope-dimension identity.");
         }
     }
 
@@ -305,7 +305,7 @@ public sealed class KoanContextCarrierRegistry
     private sealed record RegisteredCarrier(
         string AxisKey,
         ContextIngressTrust MinimumIngressTrust,
-        IReadOnlyList<string> SegmentationDimensions,
+        IReadOnlyList<string> ScopeDimensions,
         IKoanContextCarrier Instance);
 
     private sealed record CarrierScope(string AxisKey, IDisposable Scope);

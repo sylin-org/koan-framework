@@ -3,16 +3,16 @@ using Koan.Core.Naming;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.Data.Relational.Orchestration;
 
-/// <param name="segmentation">The host's row-scoped segmentation (the tenant). A unique index on an entity it scopes
+/// <param name="scope">The host's row-scoped scope plan (the tenant). A unique index on an entity it scopes
 /// leads with the scope's managed fields (DATA-0150). Without it no index is scoped.</param>
 /// <param name="logger">Where the redundant global index an earlier version built is reported.</param>
 internal sealed class RelationalSchemaOrchestrator(
-    DataSegmentationPlan? segmentation = null,
+    DataScopePlan? scope = null,
     ILogger<RelationalSchemaOrchestrator>? logger = null) : IRelationalSchemaOrchestrator
 {
     // A scoped name is longer than the one it replaces, and MySQL, PostgreSQL and Firebird 4 cap index names near 63
@@ -384,7 +384,7 @@ internal sealed class RelationalSchemaOrchestrator(
     /// </summary>
     private (RelationalIndexPart[] Parts, string Suffix) ScopeOf(MappingPlan mapping)
     {
-        var fields = segmentation?.For(mapping.EntityType).Fields ?? ImmutableArray<DataSegmentationField>.Empty;
+        var fields = scope?.For(mapping.EntityType).Fields ?? ImmutableArray<DataScopeField>.Empty;
         var root = mapping.Bindings.FirstOrDefault(static binding =>
             binding.Shape == MappingValueShape.Object && binding.LogicalPath.IsRoot);
         if (fields.IsDefaultOrEmpty || root is null) return ([], "");

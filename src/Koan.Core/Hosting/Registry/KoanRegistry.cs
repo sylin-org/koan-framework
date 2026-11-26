@@ -32,13 +32,19 @@ public static partial class KoanRegistry
         string id,
         Type implementationType,
         Func<KoanModule> factory,
-        SemanticContributionBinding[]? contributionBindings = null)
+        SemanticContributionBinding[]? contributionBindings = null,
+        string[]? provides = null,
+        string[]? requires = null,
+        string[]? activatesWhen = null)
     {
         var descriptor = new SemanticComponentDescriptor(
             id,
             implementationType,
             factory,
-            contributionBindings);
+            contributionBindings,
+            provides,
+            requires,
+            activatesWhen);
 
         if (_semanticModules.TryGetValue(implementationType, out var existing))
         {

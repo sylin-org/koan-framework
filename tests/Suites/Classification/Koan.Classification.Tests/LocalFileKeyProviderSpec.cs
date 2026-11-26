@@ -39,7 +39,7 @@ public sealed class LocalFileKeyProviderSpec : IDisposable
             .Should().Be(issuedId, "an existing scope keeps its active key rather than silently re-keying");
     }
 
-    [Fact(DisplayName = "each segmentation scope gets its own key")]
+    [Fact(DisplayName = "each scope gets its own key")]
     public void Scopes_do_not_share_key_material()
     {
         using var provider = new LocalFileClassificationKeyProvider(Keyring);

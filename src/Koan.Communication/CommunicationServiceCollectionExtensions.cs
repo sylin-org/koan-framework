@@ -3,7 +3,8 @@ using Koan.Communication.Adapters;
 using Koan.Communication.Runtime;
 using Koan.Communication.Signals;
 using Koan.Communication.Semantics;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Modules;
+using Koan.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -24,8 +25,7 @@ public static class CommunicationServiceCollectionExtensions
         if (firstRegistration)
         {
             services.AddSingleton<CommunicationRegistrationMarker>();
-            services.AddOptions<CommunicationOptions>()
-                .BindConfiguration(Constants.Configuration.Section)
+            services.AddKoanOptions<CommunicationOptions>(Constants.Configuration.Section, validateOnStart: false)
                 .Validate(
                     static value => value.InProcessBacklogBytes > 0,
                     $"{nameof(CommunicationOptions.InProcessBacklogBytes)} must be greater than zero.")
@@ -44,11 +44,17 @@ public static class CommunicationServiceCollectionExtensions
             }
 
             services.TryAddSingleton<CommunicationIngress>();
+            ScopeParticipation.Declare(
+                services,
+                new ScopeParticipation(
+                    "communication",
+                    typeof(CommunicationContextPlan),
+                    "Do not remove Koan.Communication's CommunicationContextPlan registration when scope isolation is active."));
             services.TryAddEnumerable(ServiceDescriptor.Singleton<
-                ISegmentationRealization,
+                IScopeRealization,
                 CommunicationContextPlan>());
             services.TryAddSingleton(sp => sp
-                .GetServices<ISegmentationRealization>()
+                .GetServices<IScopeRealization>()
                 .OfType<CommunicationContextPlan>()
                 .Single());
             services.TryAddEnumerable(

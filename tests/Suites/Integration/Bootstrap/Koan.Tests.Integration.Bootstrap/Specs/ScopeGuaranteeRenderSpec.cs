@@ -9,21 +9,21 @@ using Xunit;
 
 namespace Koan.Tests.Integration.Bootstrap.Specs;
 
-public sealed class SegmentationGuaranteeRenderSpec
+public sealed class ScopeGuaranteeRenderSpec
 {
     [Fact]
-    public void Startup_renders_value_free_segmentation_guarantees()
+    public void Startup_renders_value_free_scope_guarantees()
     {
         var fact = KoanFact.Create(
             "spec.guarantee.storage",
             KoanFactKind.Guarantee,
             KoanFactState.Observed,
-            "segmentation:storage",
-            "Hard segmentation is enforced-or-rejected through 'path-prefix' for: list, typed.key.",
-            Constants.Diagnostics.Reasons.SegmentationRealizationInstalled,
+            "scope:storage",
+            "Scope isolation is enforced-or-rejected through 'path-prefix' for: list, typed.key.",
+            Constants.Diagnostics.Reasons.ScopeRealizationInstalled,
             null,
             "Koan.Core",
-            "segmentation:storage");
+            "scope:storage");
         var envelope = new KoanFactEnvelope(Constants.Diagnostics.FactSchemaVersion, 1, "test", DateTimeOffset.UnixEpoch, true, [fact]);
 
         var block = KoanConsoleBlocks.BuildStartupOverviewBlock(
@@ -36,7 +36,7 @@ public sealed class SegmentationGuaranteeRenderSpec
             runtimeFacts: envelope);
 
         block.Should().Contain("Guarantees");
-        block.Should().Contain("segmentation:storage");
+        block.Should().Contain("scope:storage");
         block.Should().Contain("enforced-or-rejected");
         block.Should().Contain("list, typed.key");
     }
@@ -45,15 +45,15 @@ public sealed class SegmentationGuaranteeRenderSpec
     public void Startup_does_not_infer_guarantee_meaning_from_a_fact_code()
     {
         var fact = KoanFact.Create(
-            Constants.Diagnostics.Codes.SegmentationRealizationActive,
+            Constants.Diagnostics.Codes.ScopeRealizationActive,
             KoanFactKind.Discovery,
             KoanFactState.Observed,
-            "segmentation:storage",
+            "scope:storage",
             "This is discovery, not a guarantee.",
-            Constants.Diagnostics.Reasons.SegmentationRealizationInstalled,
+            Constants.Diagnostics.Reasons.ScopeRealizationInstalled,
             null,
             "Koan.Core",
-            "segmentation:storage");
+            "scope:storage");
         var envelope = new KoanFactEnvelope(2, 1, "test", DateTimeOffset.UnixEpoch, true, [fact]);
 
         var block = KoanConsoleBlocks.BuildStartupOverviewBlock(

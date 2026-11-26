@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Storage;
@@ -65,8 +65,8 @@ public sealed class SegmentationCoverageSpec : IDisposable
         supplied.Keys.Should().HaveCount(2, "each tenant writes its own physical key");
         using (Tenant.Use("globex")) (await Text(await storage.Read("p", "c", "report.pdf"))).Should().Be("GLOBEX");
         using (Tenant.Use("acme")) (await Text(await storage.Read("p", "c", "report.pdf"))).Should().Be("ACME");
-        provider.GetServices<ISegmentationRealization>()
-            .Select(static realization => realization.SegmentationRealization.PillarId)
+        provider.GetServices<IScopeRealization>()
+            .Select(static realization => realization.ScopeRealization.PillarId)
             .Should().Contain("storage");
     }
 
@@ -79,7 +79,7 @@ public sealed class SegmentationCoverageSpec : IDisposable
         var compose = () => services.AddKoan();
 
         compose.Should().Throw<InvalidOperationException>()
-            .WithMessage("*segmentation*'data'*IDataService*");
+            .WithMessage("*'data'*IDataService*");
     }
 
     private ServiceCollection Services()

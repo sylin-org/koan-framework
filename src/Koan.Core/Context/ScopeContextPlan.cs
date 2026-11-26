@@ -1,24 +1,24 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 
 namespace Koan.Core.Context;
 
 /// <summary>
-/// Joins hard segmentation meaning to opaque context carriage once per CLR subject. Async pillars use this one plan
+/// Joins scope isolation meaning to opaque context carriage once per CLR subject. Async pillars use this one plan
 /// to bind and capture at the terminal, then validate, restore, and re-bind before application work.
 /// </summary>
-public sealed class SegmentationContextPlan
+public sealed class ScopeContextPlan
 {
-    private readonly SegmentationPlan _segmentation;
+    private readonly ScopePlan _scope;
     private readonly KoanContextCarrierRegistry _carriers;
     private readonly ConcurrentDictionary<Type, SubjectObligation> _subjects = new();
 
-    public SegmentationContextPlan(
-        SegmentationPlan segmentation,
+    public ScopeContextPlan(
+        ScopePlan scope,
         KoanContextCarrierRegistry carriers)
     {
-        _segmentation = segmentation;
+        _scope = scope;
         _carriers = carriers;
         MinimumIngressTrust = Strongest(carriers.Descriptors.Select(static carrier => carrier.MinimumIngressTrust));
     }
@@ -26,7 +26,7 @@ public sealed class SegmentationContextPlan
     /// <summary>The weakest ingress provenance that can restore every composed carrier.</summary>
     public ContextIngressTrust MinimumIngressTrust { get; }
 
-    /// <summary>Binds the subject's hard dimensions and captures one immutable opaque context bag.</summary>
+    /// <summary>Binds the subject's scope dimensions and captures one immutable opaque context bag.</summary>
     public IReadOnlyDictionary<string, string>? Capture(Type subject, string operation)
     {
         ArgumentNullException.ThrowIfNull(subject);
@@ -41,7 +41,8 @@ public sealed class SegmentationContextPlan
             SortedDictionary<string, string>? completed = null;
             foreach (var binding in bindings)
             {
-                var axis = obligation.AxisFor(binding.DimensionId);
+                var axis = obligation.AxisFor(binding.DimensionId)
+                    ?? (_carriers.TryGetScopeCarrier(binding.DimensionId, out var optCarrier) ? optCarrier.AxisKey : null);
                 if (axis is not null && (captured?.ContainsKey(axis) ?? false)) continue;
 
                 var materialized = _carriers.CaptureRequired(binding.DimensionId, binding.Value);
@@ -65,7 +66,7 @@ public sealed class SegmentationContextPlan
     }
 
     /// <summary>
-    /// Requires every applicable carried axis, restores it at the supplied provenance, and re-binds segmentation
+    /// Requires every applicable carried axis, restores it at the supplied provenance, and re-binds scope
     /// under that restored scope before returning control to the caller.
     /// </summary>
     public IDisposable Restore(
@@ -100,13 +101,14 @@ public sealed class SegmentationContextPlan
 
     private SubjectObligation Compile(Type subject)
     {
-        var scope = _segmentation.For(subject);
+        var scope = _scope.For(subject);
         if (scope.IsEmpty) return new SubjectObligation(scope, []);
 
-        var axes = scope.DimensionIds
-            .Select(dimension => _carriers.TryGetSegmentationCarrier(dimension, out var carrier)
-                ? new RequiredAxis(dimension, carrier.AxisKey)
-                : new RequiredAxis(dimension, null))
+        var axes = scope.Dimensions
+            .Where(static dimension => !dimension.IsOptional)
+            .Select(dimension => _carriers.TryGetScopeCarrier(dimension.Id, out var carrier)
+                ? new RequiredAxis(dimension.Id, carrier.AxisKey)
+                : new RequiredAxis(dimension.Id, null))
             .ToArray();
         return new SubjectObligation(scope, axes);
     }
@@ -124,17 +126,17 @@ public sealed class SegmentationContextPlan
     }
 
     private sealed class SubjectObligation(
-        SegmentationScope scope,
+        SubjectScope scope,
         IReadOnlyList<RequiredAxis> axes)
     {
-        public SegmentationScope Scope { get; } = scope;
+        public SubjectScope Scope { get; } = scope;
 
         public void EnsureCarriers(string operation)
         {
             foreach (var axis in axes)
             {
                 if (axis.AxisKey is null)
-                    throw SegmentationContextException.MissingCarrier(axis.DimensionId, operation);
+                    throw ScopeContextException.MissingCarrier(axis.DimensionId, operation);
             }
         }
 
@@ -143,7 +145,7 @@ public sealed class SegmentationContextPlan
             foreach (var axis in axes)
             {
                 if (axis.AxisKey is not null && !(captured?.ContainsKey(axis.AxisKey) ?? false))
-                    throw SegmentationContextException.MissingCapturedAxis(axis.DimensionId, operation);
+                    throw ScopeContextException.MissingCapturedAxis(axis.DimensionId, operation);
             }
         }
 

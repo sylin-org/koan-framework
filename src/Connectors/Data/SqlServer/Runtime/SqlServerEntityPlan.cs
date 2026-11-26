@@ -1,6 +1,6 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Relational;
 
 namespace Koan.Data.Connector.SqlServer.Runtime;
@@ -12,10 +12,10 @@ namespace Koan.Data.Connector.SqlServer.Runtime;
 internal sealed class SqlServerEntityPlan<TEntity, TKey>(
     MappingPlan mapping,
     SqlServerRepositoryOptions options,
-    DataSegmentationPlan segmentation)
+    DataScopePlan scope)
     : RelationalEntityPlan<TEntity, TKey, SqlServerDialect>(
         mapping,
-        segmentation,
+        scope,
         new SqlServerDialect(),
         mapping.Container.Namespace.LastOrDefault() ?? options.Schema)
     where TEntity : class, IEntity<TKey>

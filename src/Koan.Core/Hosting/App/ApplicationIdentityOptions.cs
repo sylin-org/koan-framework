@@ -187,7 +187,7 @@ internal sealed class ApplicationIdentityPostConfigure : IPostConfigureOptions<A
     private readonly IConfiguration? _cfg;
     private readonly IHostEnvironment? _env;
 
-    public ApplicationIdentityPostConfigure(IConfiguration? cfg, IHostEnvironment? env)
+    public ApplicationIdentityPostConfigure(IConfiguration? cfg = null, IHostEnvironment? env = null)
     {
         _cfg = cfg;
         _env = env;

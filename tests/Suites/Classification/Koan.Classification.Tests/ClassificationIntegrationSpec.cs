@@ -294,7 +294,7 @@ public sealed class ClassificationIntegrationSpec
         fact.ReasonCode.Should().Be("compiled-field-transform");
         fact.Summary.Should().Contain("AES-256-GCM")
             .And.Contain(typeof(LocalFileClassificationKeyProvider).FullName!)
-            .And.Contain("compiled segmentation")
+            .And.Contain("scope derives from compiled")
             .And.Contain("No search, masking, backfill, redaction, or erasure")
             .And.NotContain("tenant-a");
     }

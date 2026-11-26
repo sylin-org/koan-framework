@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Koan.Core.Composition;
 using Koan.Core.Hosting.App;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +8,8 @@ namespace Koan.Data.Abstractions.Pipeline;
 /// <summary>Host-owned operation overrides behind Koan's terse composition facade.</summary>
 public static class OperationOverrideRegistry
 {
+    private static readonly OperationOverrideCatalog FallbackCatalog = new();
+
     public static bool IsEmpty => Current()?.IsEmpty ?? true;
 
     public static void Register(OperationOverrideDescriptor descriptor)
@@ -21,25 +24,55 @@ public static class OperationOverrideRegistry
         return Current()?.ForDelete(entityType);
     }
 
-    public static void Reset() => Current()?.Reset();
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void EnsureAttached(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Attach(services);
+    }
+
+    public static void Reset() => ResetForTesting();
+
+    public static void ResetForTesting()
+    {
+        if (AppHost.Current?.GetService(typeof(OperationOverrideCatalog)) is OperationOverrideCatalog hostCatalog)
+        {
+            hostCatalog.Reset();
+            return;
+        }
+        if (KoanCompositionScope.TryGetServices(out var services))
+        {
+            FindAttached(services)?.Reset();
+            return;
+        }
+        FallbackCatalog.Reset();
+    }
 
     private static OperationOverrideCatalog Composition()
+        => KoanCompositionScope.TryGetServices(out var services)
+            ? Attach(services)
+            : FallbackCatalog;
+
+    private static OperationOverrideCatalog Attach(IServiceCollection services)
     {
-        var services = KoanCompositionScope.RequireServices("Data operation-override registration");
-        var catalog = services.Where(static descriptor => descriptor.ServiceType == typeof(OperationOverrideCatalog))
-            .Select(static descriptor => descriptor.ImplementationInstance).OfType<OperationOverrideCatalog>().LastOrDefault();
+        var catalog = FindAttached(services);
         if (catalog is not null) return catalog;
         catalog = new OperationOverrideCatalog();
         services.AddSingleton(catalog);
         return catalog;
     }
 
+    private static OperationOverrideCatalog? FindAttached(IServiceCollection services)
+        => services.Where(static descriptor => descriptor.ServiceType == typeof(OperationOverrideCatalog))
+            .Select(static descriptor => descriptor.ImplementationInstance).OfType<OperationOverrideCatalog>().LastOrDefault();
+
     private static OperationOverrideCatalog? Current()
     {
+        if (AppHost.Current?.GetService(typeof(OperationOverrideCatalog)) is OperationOverrideCatalog hostCatalog)
+            return hostCatalog;
         if (KoanCompositionScope.TryGetServices(out var services))
-            return services.Where(static descriptor => descriptor.ServiceType == typeof(OperationOverrideCatalog))
-                .Select(static descriptor => descriptor.ImplementationInstance).OfType<OperationOverrideCatalog>().LastOrDefault();
-        return AppHost.Current?.GetService(typeof(OperationOverrideCatalog)) as OperationOverrideCatalog;
+            return FindAttached(services);
+        return FallbackCatalog;
     }
 
     internal sealed class OperationOverrideCatalog

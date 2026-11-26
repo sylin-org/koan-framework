@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using Koan.Core;
 using Koan.Core.Hosting.Registry;
 using Koan.Core.Observability.Health;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Lexical;
 using Microsoft.Extensions.Options;
@@ -113,7 +113,7 @@ internal sealed class LexicalIndexHealthContributor(
         {
             fresh = new Observation(now, await LexicalRoutes.Status(type, services, ct).ConfigureAwait(false), null);
         }
-        catch (SegmentationRequiredException)
+        catch (ScopeRequiredException)
         {
             fresh = new Observation(now, null, null, Segmented: true);
         }

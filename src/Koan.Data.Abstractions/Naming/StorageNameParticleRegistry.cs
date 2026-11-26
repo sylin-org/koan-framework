@@ -1,6 +1,8 @@
+using System.ComponentModel;
 using Koan.Core.Composition;
 using Koan.Core.Hosting.App;
 using Koan.Core.Naming;
+using Koan.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Abstractions.Naming;
@@ -8,7 +10,11 @@ namespace Koan.Data.Abstractions.Naming;
 /// <summary>Host-owned storage-name particles behind Koan's terse composition facade.</summary>
 public static class StorageNameParticleRegistry
 {
-    public static bool IsEmpty => Current()?.IsEmpty ?? true;
+    private const int DefaultScopeParticleOrder = 100;
+    private const string DefaultScopeParticleSeparator = "-";
+    private static readonly StorageNameParticleCatalog FallbackCatalog = new();
+
+    public static bool IsEmpty => (Current()?.IsEmpty ?? true) && !HasContainerScopeDimensions();
 
     public static void Register(IStorageNameParticleContributor contributor)
     {
@@ -16,31 +22,103 @@ public static class StorageNameParticleRegistry
         Composition().Register(contributor);
     }
 
-    public static Particle[] Gather(Type entityType)
+    public static Particle[] Gather(Type entityType) => Gather(entityType, services: null);
+
+    public static Particle[] Gather(Type entityType, IServiceProvider? services)
     {
         ArgumentNullException.ThrowIfNull(entityType);
-        return Current()?.Gather(entityType) ?? [];
+        var contributed = Current()?.Gather(entityType) ?? [];
+        var scopePlan = (services?.GetService(typeof(ScopePlan)) as ScopePlan)
+            ?? (AppHost.Current?.GetService(typeof(ScopePlan)) as ScopePlan);
+        if (scopePlan is null || scopePlan.IsEmpty) return contributed;
+
+        List<Particle>? combined = null;
+        foreach (var dimension in scopePlan.For(entityType).Dimensions)
+        {
+            if (dimension.Grade != IsolationGrade.Container) continue;
+            var current = dimension.Read();
+            if (current.Kind != ScopeValueKind.Concrete || string.IsNullOrEmpty(current.Value)) continue;
+
+            combined ??= [.. contributed];
+            if (combined.Any(existing => string.Equals(existing.Axis, dimension.Id, StringComparison.Ordinal)))
+                continue;
+
+            combined.Add(new Particle(
+                dimension.Order != 0 ? dimension.Order : DefaultScopeParticleOrder,
+                dimension.Id,
+                current.Value,
+                ParticlePosition.Leading,
+                DefaultScopeParticleSeparator));
+        }
+
+        if (combined is null) return contributed;
+        if (combined.Count > 1)
+            combined.Sort(static (left, right) =>
+            {
+                var order = left.Order.CompareTo(right.Order);
+                return order != 0 ? order : string.CompareOrdinal(left.Axis, right.Axis);
+            });
+        return combined.ToArray();
     }
 
-    public static void Reset() => Current()?.Reset();
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void EnsureAttached(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Attach(services);
+    }
+
+    public static void Reset() => ResetForTesting();
+
+    public static void ResetForTesting()
+    {
+        if (AppHost.Current?.GetService(typeof(StorageNameParticleCatalog)) is StorageNameParticleCatalog hostCatalog)
+        {
+            hostCatalog.Reset();
+            return;
+        }
+        if (KoanCompositionScope.TryGetServices(out var services))
+        {
+            FindAttached(services)?.Reset();
+            return;
+        }
+        FallbackCatalog.Reset();
+    }
+
+    private static bool HasContainerScopeDimensions()
+    {
+        var scopePlan = AppHost.Current?.GetService(typeof(ScopePlan)) as ScopePlan;
+        if (scopePlan is null || scopePlan.IsEmpty) return false;
+        foreach (var dimension in scopePlan.Dimensions)
+            if (dimension.Grade == IsolationGrade.Container) return true;
+        return false;
+    }
 
     private static StorageNameParticleCatalog Composition()
+        => KoanCompositionScope.TryGetServices(out var services)
+            ? Attach(services)
+            : FallbackCatalog;
+
+    private static StorageNameParticleCatalog Attach(IServiceCollection services)
     {
-        var services = KoanCompositionScope.RequireServices("Storage-name particle registration");
-        var catalog = services.Where(static descriptor => descriptor.ServiceType == typeof(StorageNameParticleCatalog))
-            .Select(static descriptor => descriptor.ImplementationInstance).OfType<StorageNameParticleCatalog>().LastOrDefault();
+        var catalog = FindAttached(services);
         if (catalog is not null) return catalog;
         catalog = new StorageNameParticleCatalog();
         services.AddSingleton(catalog);
         return catalog;
     }
 
+    private static StorageNameParticleCatalog? FindAttached(IServiceCollection services)
+        => services.Where(static descriptor => descriptor.ServiceType == typeof(StorageNameParticleCatalog))
+            .Select(static descriptor => descriptor.ImplementationInstance).OfType<StorageNameParticleCatalog>().LastOrDefault();
+
     private static StorageNameParticleCatalog? Current()
     {
+        if (AppHost.Current?.GetService(typeof(StorageNameParticleCatalog)) is StorageNameParticleCatalog hostCatalog)
+            return hostCatalog;
         if (KoanCompositionScope.TryGetServices(out var services))
-            return services.Where(static descriptor => descriptor.ServiceType == typeof(StorageNameParticleCatalog))
-                .Select(static descriptor => descriptor.ImplementationInstance).OfType<StorageNameParticleCatalog>().LastOrDefault();
-        return AppHost.Current?.GetService(typeof(StorageNameParticleCatalog)) as StorageNameParticleCatalog;
+            return FindAttached(services);
+        return FallbackCatalog;
     }
 
     internal sealed class StorageNameParticleCatalog

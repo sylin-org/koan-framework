@@ -2,11 +2,11 @@ using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Diagnostics;
 using Koan.Core.Infrastructure;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
-using Koan.Data.Core.Semantics;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Scope;
 using Koan.Tenancy.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -27,7 +27,7 @@ public sealed class SegmentationContributionSpec
 
         services.AddKoan();
         using var provider = services.BuildServiceProvider();
-        var plan = provider.GetRequiredService<SegmentationPlan>();
+        var plan = provider.GetRequiredService<ScopePlan>();
 
         plan.Dimensions.Should().ContainSingle();
         plan.Dimensions[0].Id.Should().Be("tenant");
@@ -38,9 +38,9 @@ public sealed class SegmentationContributionSpec
         // Tenancy owns only the logical dimension. Data compiles its physical shared-row field from the host plan;
         // the former Tenancy-owned static managed-field registration must stay absent.
         ManagedFieldRegistry.All.Should().NotContain(field => field.StorageName == "__koan_tenant");
-        provider.GetRequiredService<DataSegmentationPlan>()
+        provider.GetRequiredService<DataScopePlan>()
             .For(typeof(TenantRecord)).Fields.Should().ContainSingle()
-            .Which.Should().Be(new DataSegmentationField("tenant", "__koan_tenant", typeof(string)));
+            .Which.Should().Be(new DataScopeField("tenant", "__koan_tenant", typeof(string)));
     }
 
     [Fact]
@@ -49,24 +49,24 @@ public sealed class SegmentationContributionSpec
         var services = new ServiceCollection();
         services.AddKoan();
         using var provider = services.BuildServiceProvider();
-        var scope = provider.GetRequiredService<SegmentationPlan>().For(typeof(TenantRecord));
+        var scope = provider.GetRequiredService<ScopePlan>().For(typeof(TenantRecord));
 
         using (Tenant.Use("tenant-a"))
         {
             scope.Bind("entity read").Should().ContainSingle()
-                .Which.Should().Be(new SegmentationBinding("tenant", "tenant-a"));
+                .Which.Should().Be(new ScopeBinding("tenant", "tenant-a"));
         }
 
         using (Tenant.None())
         {
             var hostRead = () => scope.Bind("entity read");
-            hostRead.Should().Throw<SegmentationRequiredException>();
-            provider.GetRequiredService<SegmentationPlan>()
+            hostRead.Should().Throw<ScopeRequiredException>();
+            provider.GetRequiredService<ScopePlan>()
                 .For(typeof(ControlRecord)).Bind("control-plane read").Should().BeEmpty();
         }
 
         var bind = () => scope.Bind("entity read");
-        bind.Should().Throw<SegmentationRequiredException>()
+        bind.Should().Throw<ScopeRequiredException>()
             .WithMessage("*trusted tenant context*[HostScoped]*explicit host scope*");
     }
 
@@ -77,14 +77,14 @@ public sealed class SegmentationContributionSpec
         runtime.ResetEntityCaches();
 
         var facts = runtime.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts
-            .Where(fact => fact.Code == Constants.Diagnostics.Codes.SegmentationRealizationActive)
+            .Where(fact => fact.Code == Constants.Diagnostics.Codes.ScopeRealizationActive)
             .ToArray();
 
         facts.Select(fact => fact.Subject).Should().Equal(
-            "segmentation:cache",
-            "segmentation:communication",
-            "segmentation:data",
-            "segmentation:storage");
+            "scope:cache",
+            "scope:communication",
+            "scope:data",
+            "scope:storage");
         facts.Should().OnlyContain(fact =>
             fact.Summary.Contains("enforced-or-rejected", StringComparison.Ordinal)
             && !fact.Summary.Contains("tenant-a", StringComparison.Ordinal));

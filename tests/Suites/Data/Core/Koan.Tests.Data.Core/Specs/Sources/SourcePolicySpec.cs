@@ -2,7 +2,7 @@ using System.Data.Common;
 using System.Collections.Frozen;
 using Koan.Core;
 using Koan.Core.Capabilities;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Instructions;
@@ -419,7 +419,7 @@ public sealed class SourcePolicySpec
         var factory = new SpyConnectionFactory();
         var services = new ServiceCollection()
             .AddSingleton(registry)
-            .AddSingleton(SegmentationPlan.Empty)
+            .AddSingleton(ScopePlan.Empty)
             .AddSingleton<IDataProviderConnectionFactory>(factory)
             .BuildServiceProvider();
         var session = new DirectSession(
@@ -445,7 +445,7 @@ public sealed class SourcePolicySpec
         var factory = new SpyConnectionFactory();
         var services = new ServiceCollection()
             .AddSingleton(registry)
-            .AddSingleton(SegmentationPlan.Empty)
+            .AddSingleton(ScopePlan.Empty)
             .AddSingleton<IDataProviderConnectionFactory>(factory)
             .BuildServiceProvider();
         var session = new DirectSession(
@@ -471,7 +471,7 @@ public sealed class SourcePolicySpec
         var factory = new SpyConnectionFactory();
         var services = new ServiceCollection()
             .AddSingleton(registry)
-            .AddSingleton(SegmentationPlan.Empty)
+            .AddSingleton(ScopePlan.Empty)
             .AddSingleton<IDataProviderConnectionFactory>(factory)
             .BuildServiceProvider();
 
@@ -499,7 +499,7 @@ public sealed class SourcePolicySpec
         var factory = new SpyConnectionFactory();
         var services = new ServiceCollection()
             .AddSingleton(registry)
-            .AddSingleton(SegmentationPlan.Empty)
+            .AddSingleton(ScopePlan.Empty)
             .AddSingleton<IDataProviderConnectionFactory>(factory)
             .BuildServiceProvider();
         var session = new DirectSession(services, new ConfigurationBuilder().Build(), "Legacy", null)

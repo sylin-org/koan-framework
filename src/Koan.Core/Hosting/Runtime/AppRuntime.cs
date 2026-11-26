@@ -54,7 +54,7 @@ internal sealed class AppRuntime : IAppRuntime
                 collectedFacts.AddRange(bootstrap.Facts);
             }
 
-            IProvenanceRegistry registry = ProvenanceRegistry.Instance;
+            IProvenanceRegistry registry = _sp.GetService<IProvenanceRegistry>() ?? ProvenanceRegistry.Current;
             var cfg = _sp.GetService<IConfiguration>();
 
             // Collect module information from the retained host constitution.
@@ -83,7 +83,7 @@ internal sealed class AppRuntime : IAppRuntime
                     .ToList();
             }
 
-            var snapshot = KoanEnv.CurrentSnapshot;
+            var snapshot = KoanEnv.GetSnapshot(_sp);
             var runtimeVersion = ResolveRuntimeVersion(modulePairs);
 
             HealthSnapshot? healthSnapshot = null;
@@ -144,7 +144,7 @@ internal sealed class AppRuntime : IAppRuntime
                 _logger.LogInformation("{Block}", startupBlock);
             }
 
-            var show = !KoanEnv.IsProduction;
+            var show = !snapshot.IsProduction;
             var obs = _sp.GetService<Microsoft.Extensions.Options.IOptions<Koan.Core.Observability.ObservabilityOptions>>();
             if (!show)
                 show = obs?.Value?.Enabled == true && obs.Value?.Traces?.Enabled == true;
@@ -233,7 +233,7 @@ internal sealed class AppRuntime : IAppRuntime
 
             var result = Composition.KoanCompositionSnapshot.BuildResult(_sp, appName, cfg);
             var resolved = result.Lockfile;
-            if (!KoanEnv.IsProduction)
+            if (!snapshot.IsProduction)
                 Composition.KoanCompositionSnapshot.TryWriteResolvedTwin(resolved, contentRoot);
 
             var lockedPath = string.IsNullOrEmpty(contentRoot) ? null : Path.Combine(contentRoot!, "koan.lock.json");

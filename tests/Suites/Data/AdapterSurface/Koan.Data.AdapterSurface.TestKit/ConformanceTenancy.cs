@@ -1,8 +1,8 @@
 using System;
 using System.Threading;
 using Koan.Core;
+using Koan.Core.Scope;
 using Koan.Core.Semantics.Contributions;
-using Koan.Core.Semantics.Segmentation;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 
@@ -10,23 +10,23 @@ namespace Koan.Data.AdapterSurface.TestKit;
 
 /// <summary>
 /// A row-scoped <c>tenant</c> dimension contributed exactly as <c>Koan.Tenancy</c> contributes its own (one hard
-/// segmentation dimension, realized by Data as the managed field <c>__koan_tenant</c>), for
+/// scope dimension, realized by Data as the managed field <c>__koan_tenant</c>), for
 /// <see cref="ConformanceMember"/> and <see cref="ConformanceNamedMember"/> only, and only in a host composed while <see cref="ConformanceTenancy.Segmented"/> is
 /// set. The connector suites do not reference <c>Koan.Tenancy</c>, so this is how they run the
 /// DATA-0150 specs under row-scoped tenancy without scoping every other entity they use.
 /// </summary>
-public sealed class ConformanceTenancyModule : KoanModule, IContributeTo<SegmentationContributionTarget>
+public sealed class ConformanceTenancyModule : KoanModule, IContributeTo<ScopeContributionTarget>
 {
     // Contributed only to a host composed while a spec asks for it: a hard dimension makes every Direct session and
     // registered operation require a tenant, which the other specs in a connector suite do not supply.
-    public void Contribute(SegmentationContributionTarget target)
+    public void Contribute(ScopeContributionTarget target)
     {
         if (!ConformanceTenancy.Segmented) return;
         target.Require(
         ConformanceTenancy.DimensionId,
         static () => ConformanceTenancy.Current is { Length: > 0 } tenant
-            ? SegmentationValue.For(tenant)
-            : SegmentationValue.Missing,
+            ? ScopeValue.For(tenant)
+            : ScopeValue.Missing,
         static type => type == typeof(ConformanceMember) || type == typeof(ConformanceNamedMember),
         "Run the ConformanceMember or ConformanceNamedMember operation inside ConformanceTenancy.Use(...).");
     }

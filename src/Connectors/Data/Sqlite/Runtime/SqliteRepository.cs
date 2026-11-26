@@ -14,7 +14,7 @@ using Koan.Data.Connector.Sqlite.Infrastructure;
 using Koan.Data.Core;
 using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Readiness;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Linq;
@@ -49,7 +49,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     private readonly DataSourceReadinessCoordinator _readiness;
     private readonly IRelationalSchemaOrchestrator _schema;
     private readonly RelationalSchemaPolicy _schemaPolicy;
-    private readonly DataSegmentationPlan _segmentation;
+    private readonly DataScopePlan _scope;
     private readonly MappingPlan? _declaredMapping;
     private readonly RelationalPlanCache<SqliteEntityPlan<TEntity, TKey>> _plans = new(Infrastructure.Constants.MaximumPlans);
 
@@ -70,7 +70,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
             StorageLifecycle = route.Policy.StorageLifecycle,
             Access = route.Policy.Access
         };
-        _segmentation = services.GetRequiredService<DataSegmentationPlan>();
+        _scope = services.GetRequiredService<DataScopePlan>();
         _declaredMapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(route.Source);
         OptimizationInfo = services.GetStorageOptimization<TEntity, TKey>();
     }
@@ -550,15 +550,15 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         {
             if (_declaredMapping is not null)
             {
-                var segmentation = _segmentation.For(typeof(TEntity));
-                if (!segmentation.IsEmpty || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0)
+                var scope = _scope.For(typeof(TEntity));
+                if (scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0)
                     throw new NotSupportedException(
                         $"Explicit SQLite mapping for '{typeof(TEntity).Name}' requires explicit bindings for framework-managed fields.");
             }
             var mapping = _declaredMapping ?? RelationalManagedMapping.Compile<TEntity>(
                 _route.Source,
                 StorageAddress.From(table));
-            return new SqliteEntityPlan<TEntity, TKey>(mapping, _segmentation);
+            return new SqliteEntityPlan<TEntity, TKey>(mapping, _scope);
         });
     }
 

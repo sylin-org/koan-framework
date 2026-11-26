@@ -9,7 +9,7 @@ using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Core;
 using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Polymorphism;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -48,12 +48,12 @@ internal sealed class CouchbaseDocumentPlan<TEntity, TKey>
     {
         _mapping = mapping;
         _identityName = services.GetStorageOptimization<TEntity, TKey>().IdPropertyName;
-        var segmentation = services.GetRequiredService<DataSegmentationPlan>().For(typeof(TEntity));
+        var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         if (mapping?.Identity.IsGenerated == true)
             throw new MappingCompilationException(source, typeof(TEntity),
                 "Couchbase document keys are application-assigned. Remove Generated() or assign the entity key before Save().");
         if (mapping is not null &&
-            (!segmentation.IsEmpty || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0))
+            (scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0))
             throw new MappingCompilationException(source, typeof(TEntity),
                 "An explicit Couchbase map cannot preserve framework-managed record fields. Use managed storage or a separate source/container axis.");
     }

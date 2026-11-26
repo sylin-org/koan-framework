@@ -4,6 +4,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Core.Routing;
 using Koan.Data.Core.Polymorphism;
+using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -25,11 +26,13 @@ internal static class TablesAtBoot
     public static async Task Make(IServiceProvider services, ILogger? logger, CancellationToken ct)
     {
         if (!DefaultRouteHolds(services)) return;
+        var scopePlan = services.GetService<DataScopePlan>();
         var refused = new List<string>();
         // In one order, so that two entities declaring one index name settle the same way on every run.
         foreach (var (root, key) in Roots().Distinct().OrderBy(static entity => entity.Root.FullName, StringComparer.Ordinal))
         {
-            if (DataApplicationManifest.ScopeOf(root) != DataEntityRouteScope.Default) continue;
+            if (DataApplicationManifest.ScopeOf(root, scopePlan) != DataEntityRouteScope.Default) continue;
+            if (scopePlan?.For(root).ContainerDimensions.IsEmpty == false) continue;
             var ready = (Task<Exception?>)One.MakeGenericMethod(root, key).Invoke(null, [services, ct])!;
             if (await ready.ConfigureAwait(false) is not { } failure) continue;
             refused.Add($"{root.Name}: {failure.GetBaseException().Message}");

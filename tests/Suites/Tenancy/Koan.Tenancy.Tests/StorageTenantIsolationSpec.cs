@@ -5,8 +5,8 @@ using System.Text;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core.Capabilities;
+using Koan.Core.Scope;
 using Koan.Media;
-using Koan.Core.Semantics.Segmentation;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Abstractions.Capabilities;
 using Koan.Storage.Extensions;
@@ -184,7 +184,7 @@ public sealed class StorageTenantIsolationSpec
         var svc = runtime.Services.GetRequiredService<IStorageService>();
 
         var unscoped = async () => await svc.Put("test", "raw-host", "x.bin", Bytes("x"), "application/octet-stream");
-        await unscoped.Should().ThrowAsync<SegmentationRequiredException>();
+        await unscoped.Should().ThrowAsync<ScopeRequiredException>();
 
         using (StorageScope.HostScoped())
         {
@@ -246,7 +246,7 @@ public sealed class StorageTenantIsolationSpec
         provider.WriteKeys.Should().Equal("acme/write.bin");
 
         var unscoped = async () => await svc.PresignRead("signed", "signed", "missing.bin", TimeSpan.FromMinutes(1));
-        await unscoped.Should().ThrowAsync<SegmentationRequiredException>();
+        await unscoped.Should().ThrowAsync<ScopeRequiredException>();
         provider.ReadKeys.Should().HaveCount(1);
     }
 

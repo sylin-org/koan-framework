@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Options;
@@ -13,17 +13,17 @@ internal sealed class RegisteredOperationExecutor
     private readonly DataOperationCatalog _catalog;
     private readonly RecordSetMaterializer _materializer;
     private readonly OperationParameterBinder _parameters;
-    private readonly SegmentationPlan _segmentation;
+    private readonly ScopePlan _scope;
 
     public RegisteredOperationExecutor(
         DataOperationCatalog catalog,
         RecordSetMaterializer materializer,
-        SegmentationPlan segmentation,
+        ScopePlan scope,
         IOptions<SourceIntegrationOptions> options)
     {
         _catalog = catalog;
         _materializer = materializer;
-        _segmentation = segmentation;
+        _scope = scope;
         _parameters = new OperationParameterBinder(options);
     }
 
@@ -119,10 +119,10 @@ internal sealed class RegisteredOperationExecutor
                 $"Expected Read + {result} + Buffered with the registered scalar type.");
 
         source.Plan.Demand(declared.Effect, $"registered operation '{declared.Name}'");
-        if (!_segmentation.IsEmpty)
+        if (!_scope.IsEmpty)
             throw Reject(
                 declared,
-                "Active segmentation requires an explicit host/control-plane scope, which this application surface does not expose.");
+                "Active scope isolation requires an explicit host/control-plane scope, which this application surface does not expose.");
 
         DataReadLanePlan? lane = null;
         if (declared.LaneName is not null &&

@@ -28,7 +28,7 @@ internal static class AdapterResolver
 
         var providers = services.GetRequiredService<DataProviderCatalog>();
         var context = EntityContext.Current;
-        var routed = RoutedSource.Resolve(typeof(TEntity), context);
+        var routed = RoutedSource.Resolve(typeof(TEntity), context, services);
 
         if (routed.Kind == RouteKind.Explicit)
         {

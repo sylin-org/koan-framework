@@ -1,12 +1,12 @@
 using AwesomeAssertions;
 using Koan.Core.Context;
+using Koan.Core.Scope;
 using Koan.Core.Semantics;
-using Koan.Core.Semantics.Segmentation;
 using Xunit;
 
 namespace Koan.Core.Tests.Context;
 
-public sealed class SegmentationContextPlanSpec
+public sealed class ScopeContextPlanSpec
 {
     private sealed record AxisContext(string Value);
     private sealed class OrdinarySubject;
@@ -33,8 +33,8 @@ public sealed class SegmentationContextPlanSpec
 
         var capture = () => plan.Capture(typeof(OrdinarySubject), "spec capture");
 
-        var failure = capture.Should().Throw<SegmentationContextException>().Which;
-        failure.Failure.Should().Be(SegmentationContextException.FailureKind.MissingCarrier);
+        var failure = capture.Should().Throw<ScopeContextException>().Which;
+        failure.Failure.Should().Be(ScopeContextException.FailureKind.MissingCarrier);
         failure.DimensionId.Should().Be("tenant");
         failure.Message.Should().NotContain("private-value");
     }
@@ -47,8 +47,8 @@ public sealed class SegmentationContextPlanSpec
 
         var capture = () => plan.Capture(typeof(OrdinarySubject), "spec capture");
 
-        var failure = capture.Should().Throw<SegmentationContextException>().Which;
-        failure.Failure.Should().Be(SegmentationContextException.FailureKind.MissingCapturedAxis);
+        var failure = capture.Should().Throw<ScopeContextException>().Which;
+        failure.Failure.Should().Be(ScopeContextException.FailureKind.MissingCapturedAxis);
         failure.Message.Should().NotContain("private-value");
     }
 
@@ -77,8 +77,8 @@ public sealed class SegmentationContextPlanSpec
             ContextIngressTrust.HostTrusted,
             "spec restore");
 
-        restore.Should().Throw<SegmentationContextException>()
-            .Which.Failure.Should().Be(SegmentationContextException.FailureKind.MissingCapturedAxis);
+        restore.Should().Throw<ScopeContextException>()
+            .Which.Failure.Should().Be(ScopeContextException.FailureKind.MissingCapturedAxis);
         carrier.RestoreCalls.Should().Be(0);
         carrier.SuppressCalls.Should().Be(0);
     }
@@ -123,7 +123,30 @@ public sealed class SegmentationContextPlanSpec
     }
 
     [Fact]
-    public void Two_carriers_cannot_claim_the_same_hard_dimension()
+    public void Optional_dimensions_do_not_require_a_context_carrier()
+    {
+        var builder = new ScopePlanBuilder();
+        builder.ForOwner(new SemanticId("spec.optional")).Optional(
+            "region",
+            () => ScopeValue.Missing,
+            appliesTo: null,
+            IsolationGrade.Container,
+            order: 100);
+        var plan = new ScopeContextPlan(builder.Build(), new KoanContextCarrierRegistry([]));
+
+        plan.Capture(typeof(OrdinarySubject), "optional capture").Should().BeNull();
+        using (plan.Restore(
+                   typeof(OrdinarySubject),
+                   captured: null,
+                   ContextIngressTrust.Unverified,
+                   "optional restore"))
+        {
+            KoanContext.Get<AxisContext>().Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public void Two_carriers_cannot_claim_the_same_scope_dimension()
     {
         var registry = () => new KoanContextCarrierRegistry([
             new AxisCarrier("spec:first"),
@@ -134,24 +157,24 @@ public sealed class SegmentationContextPlanSpec
             .WithMessage("*represented by more than one context carrier*");
     }
 
-    private static SegmentationContextPlan Plan(params IKoanContextCarrier[] carriers)
+    private static ScopeContextPlan Plan(params IKoanContextCarrier[] carriers)
         => Plan(carriers, fallbackValue: null);
 
-    private static SegmentationContextPlan Plan(
+    private static ScopeContextPlan Plan(
         IKoanContextCarrier[] carriers,
         string? fallbackValue)
     {
-        var builder = new SegmentationPlanBuilder();
+        var builder = new ScopePlanBuilder();
         builder.ForOwner(new SemanticId("spec.owner")).Require(
             "tenant",
             () => KoanContext.Get<AxisContext>() is { } current
-                ? SegmentationValue.For(current.Value)
+                ? ScopeValue.For(current.Value)
                 : fallbackValue is { Length: > 0 }
-                    ? SegmentationValue.For(fallbackValue)
-                    : SegmentationValue.Missing,
+                    ? ScopeValue.For(fallbackValue)
+                    : ScopeValue.Missing,
             static type => type != typeof(HostSubject),
             "Establish the required context.");
-        return new SegmentationContextPlan(
+        return new ScopeContextPlan(
             builder.Build(),
             new KoanContextCarrierRegistry(carriers));
     }
@@ -163,7 +186,7 @@ public sealed class SegmentationContextPlanSpec
     {
         public string AxisKey => axisKey;
         public ContextIngressTrust MinimumIngressTrust => ContextIngressTrust.Authenticated;
-        public IReadOnlyCollection<string> SegmentationDimensions => ["tenant"];
+        public IReadOnlyList<string> ScopeDimensions => ["tenant"];
         public int RestoreCalls { get; private set; }
         public int SuppressCalls { get; private set; }
 

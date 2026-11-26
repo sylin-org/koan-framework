@@ -1,14 +1,14 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 
 namespace Koan.Classification.Infrastructure;
 
-/// <summary>Encodes one operation's compiled hard-segmentation bindings as a stable opaque key-provider scope.</summary>
+/// <summary>Encodes one operation's compiled scope bindings as a stable opaque key-provider scope.</summary>
 internal static class ClassificationKeyScope
 {
-    public static string From(IReadOnlyList<SegmentationBinding> bindings)
+    public static string From(IReadOnlyList<ScopeBinding> bindings)
     {
         if (bindings.Count == 0) return Constants.Keys.HostScope;
 

@@ -33,8 +33,8 @@ public sealed class TransportCompositionAndLifetimeSpec
             && fact.Summary.Contains("provider-shared", StringComparison.Ordinal)
             && fact.Summary.Contains("does not provide payload confidentiality", StringComparison.Ordinal));
         facts.Facts.Should().Contain(fact =>
-            fact.Code == "koan.segmentation.realization.active"
-            && fact.Subject == "segmentation:communication"
+            fact.Code == "koan.scope.realization.active"
+            && fact.Subject == "scope:communication"
             && fact.Kind == KoanFactKind.Guarantee
             && fact.Summary.Contains("typed-context-carriage", StringComparison.Ordinal));
         facts.Facts.Should().Contain(fact =>

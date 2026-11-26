@@ -15,7 +15,7 @@ using Koan.Data.Core;
 using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Options;
 using Koan.Data.Core.Readiness;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Mapping;
 using Koan.Data.Relational.Npgsql.Runtime;
@@ -43,7 +43,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     private readonly NpgsqlRepositoryOptions _options;
     private readonly IServiceProvider _services;
     private readonly MappingPlan? _declaredMapping;
-    private readonly DataSegmentationPlan _segmentation;
+    private readonly DataScopePlan _scope;
     private readonly INamingProvider? _namingProvider;
     private readonly RelationalPlanCache<NpgsqlEntityPlan<TEntity, TKey>> _plans;
     // The most parameters an OR of per-key identity predicates binds in one statement, inside PostgreSQL's 65,535.
@@ -80,7 +80,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             StorageLifecycle = options.SourcePlan.StorageLifecycle,
             Access = options.SourcePlan.Access
         };
-        _segmentation = services.GetRequiredService<DataSegmentationPlan>();
+        _scope = services.GetRequiredService<DataScopePlan>();
         _plans = new RelationalPlanCache<NpgsqlEntityPlan<TEntity, TKey>>(services.GetRequiredService<IOptions<MappingOptions>>().Value.PlanEntries);
         OptimizationInfo = services.GetStorageOptimization<TEntity, TKey>();
         _declaredMapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(options.Source);
@@ -104,7 +104,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             var mapping = _declaredMapping ?? RelationalManagedMapping.Compile<TEntity>(
                 _options.Source,
                 StorageAddress.From(_options.SearchPath, table));
-            return new NpgsqlEntityPlan<TEntity, TKey>(mapping, _options, _segmentation);
+            return new NpgsqlEntityPlan<TEntity, TKey>(mapping, _options, _scope);
         });
     }
 

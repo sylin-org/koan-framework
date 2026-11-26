@@ -3,7 +3,7 @@ using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Pipeline;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 
 namespace Koan.Data.Core;
 
@@ -12,7 +12,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey>
     where TKey : notnull
 {
     private async Task<TResult> ExecuteCounterpartRead<TResult>(
-        QueryDefinition query, DataSegmentationBinding segmentation,
+        QueryDefinition query, DataScopeBinding scope,
         Func<BoundCounterpartRead, Task<TResult>> execute, CancellationToken ct)
     {
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
@@ -23,7 +23,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey>
         if (_routeBinding is null || _resolveRoute is null)
             throw new NotSupportedException("Counterpart reads require a host-bound Data route.");
 
-        var outer = CaptureCounterpartScope(segmentation);
+        var outer = CaptureCounterpartScope(scope);
         if (outer.Filter is not null) RequireScopeForRead(outer.Filter);
         var outerPartition = EntityContext.Current?.Partition ?? string.Empty;
         var stamps = new List<CounterpartScopeStamp>
@@ -50,7 +50,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey>
                     throw new NotSupportedException("A counterpart partition cannot change the resolved Data source, adapter, or route generation.");
                 var lease = await Guard(DataOperationEffect.Read, "entity counterpart read", ct, ensureReadiness: false);
                 leases.Add(lease);
-                var target = CaptureCounterpartScope(lease.Segmentation);
+                var target = CaptureCounterpartScope(lease.Scope);
                 if (outer.Bindings.Count != target.Bindings.Count || outer.Bindings.Any(pair =>
                         !target.Bindings.TryGetValue(pair.Key, out var value) || !Filter.EquivalentValue(pair.Value, value)))
                     throw new NotSupportedException("A counterpart partition cannot change isolation bindings. Keep the same tenant and managed scope for both operands.");
@@ -78,12 +78,12 @@ internal sealed partial class RepositoryFacade<TEntity, TKey>
         }
     }
 
-    private CounterpartScope CaptureCounterpartScope(DataSegmentationBinding segmentation)
+    private CounterpartScope CaptureCounterpartScope(DataScopeBinding scope)
     {
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
-        if (segmentation.Values is not null)
-            foreach (var pair in segmentation.Values) values.Add("segmentation:" + pair.Key, pair.Value);
-        Filter? result = segmentation.ReadFilter;
+        if (scope.Values is not null)
+            foreach (var pair in scope.Values) values.Add("scope:" + pair.Key, pair.Value);
+        Filter? result = scope.ReadFilter;
         foreach (var contributor in _readContributors)
         {
             if (contributor is not ManagedEqualityReadContributor)
@@ -119,7 +119,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey>
         {
             using var context = EntityContext.With(partition: stamp.Partition);
             if (_resolveRoute!()?.RepositoryIdentity != _routeBinding!.RepositoryIdentity) return false;
-            var scope = CaptureCounterpartScope(_segmentation.Bind("entity counterpart evidence"));
+            var scope = CaptureCounterpartScope(_scope.Bind("entity counterpart evidence"));
             if (!Equals(native.BindCounterpartTarget(), stamp.Target) ||
                 !Filter.Equivalent(scope.Filter, stamp.Scope.Filter) ||
                 scope.Bindings.Count != stamp.Scope.Bindings.Count || scope.Bindings.Any(pair =>

@@ -13,7 +13,10 @@ internal sealed class SemanticComponentDescriptor
         string id,
         Type implementationType,
         Func<KoanModule> factory,
-        IEnumerable<SemanticContributionBinding>? contributionBindings = null)
+        IEnumerable<SemanticContributionBinding>? contributionBindings = null,
+        IEnumerable<string>? provides = null,
+        IEnumerable<string>? requires = null,
+        IEnumerable<string>? activatesWhen = null)
     {
         ArgumentNullException.ThrowIfNull(implementationType);
         ArgumentNullException.ThrowIfNull(factory);
@@ -28,6 +31,9 @@ internal sealed class SemanticComponentDescriptor
         ImplementationType = implementationType;
         Factory = factory;
         ContributionBindings = Normalize(contributionBindings);
+        Provides = NormalizeCapabilities(provides);
+        Requires = NormalizeCapabilities(requires);
+        ActivatesWhen = NormalizeCapabilities(activatesWhen);
     }
 
     public SemanticId Id { get; }
@@ -38,6 +44,12 @@ internal sealed class SemanticComponentDescriptor
 
     public ImmutableArray<SemanticContributionBinding> ContributionBindings { get; }
 
+    public ImmutableArray<SemanticId> Provides { get; }
+
+    public ImmutableArray<SemanticId> Requires { get; }
+
+    public ImmutableArray<SemanticId> ActivatesWhen { get; }
+
     public string? Version => ImplementationType.Assembly.GetName().Version?.ToString();
 
     public bool TryGetContribution(Type targetType, out SemanticContributionBinding binding)
@@ -45,6 +57,18 @@ internal sealed class SemanticComponentDescriptor
         ArgumentNullException.ThrowIfNull(targetType);
         binding = ContributionBindings.FirstOrDefault(candidate => candidate.TargetType == targetType)!;
         return binding is not null;
+    }
+
+    private static ImmutableArray<SemanticId> NormalizeCapabilities(IEnumerable<string>? capabilities)
+    {
+        if (capabilities is null) return [];
+
+        return capabilities
+            .Where(static capability => !string.IsNullOrWhiteSpace(capability))
+            .Select(static capability => new SemanticId(capability))
+            .Distinct()
+            .Order()
+            .ToImmutableArray();
     }
 
     private static ImmutableArray<SemanticContributionBinding> Normalize(

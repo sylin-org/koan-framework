@@ -22,6 +22,7 @@ namespace Koan.Identity.Initialization;
 /// <see cref="IdentityAuthFlowHandler"/> (cookie sign-in) when functional Web Auth is also referenced—no manual
 /// wiring. Web Auth's defaults use standard <c>TryAdd</c> semantics, so durable store replacement is order-independent.
 /// </summary>
+[ProvidesCapability("koan.identity")]
 public sealed class SecIdentityModule : KoanModule
 {
     public override void Register(IServiceCollection services)
@@ -42,12 +43,12 @@ public sealed class SecIdentityModule : KoanModule
         services.TryAddSingleton<RoleCollection>();
         services.TryAddScoped<Access.EffectiveAccessResolver>();
         services.TryAddScoped<Access.AccessExplainer>();
-        foreach (var type in KoanRegistry.GetDiscoveredImplementors(typeof(Access.IEffectiveAccessContributor)))
+        foreach (var type in KoanRegistry.GetDiscoveredImplementors(typeof(Access.IEffectiveAccessContributor), services))
             services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(Access.IEffectiveAccessContributor), type));
 
         // SEC-0009 — semantic owners compose one privacy erasure plan. Scoped registration permits an
         // application-owned contributor to use its ordinary scoped dependencies without special wiring.
-        foreach (var type in KoanRegistry.GetDiscoveredImplementors(typeof(IIdentityErasureContributor)))
+        foreach (var type in KoanRegistry.GetDiscoveredImplementors(typeof(IIdentityErasureContributor), services))
             services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IIdentityErasureContributor), type));
 
         // Layer 3 — day-2 power: safe impersonation, JIT/time-boxed grants, tamper-evident audit.

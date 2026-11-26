@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Koan.Classification.Initialization;
 
 /// <summary>Composes local-first field-at-rest protection when Koan Classification is referenced.</summary>
+[ProvidesCapability("koan.classification")]
 public sealed class ClassificationModule : KoanModule
 {
     public override void Register(IServiceCollection services)

@@ -1,6 +1,6 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Relational;
 using System.Data.Common;
 using DuckDB.NET.Data;
@@ -17,8 +17,8 @@ internal sealed class DuckDbEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEn
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    internal DuckDbEntityPlan(MappingPlan mapping, DataSegmentationPlan segmentation)
-        : base(mapping, segmentation, new DuckDbDialect(), qualifier: null)
+    internal DuckDbEntityPlan(MappingPlan mapping, DataScopePlan scope)
+        : base(mapping, scope, new DuckDbDialect(), qualifier: null)
     {
         if (mapping.Container.Namespace.Count > 1 ||
             mapping.Container.Namespace.Count == 1 &&

@@ -125,13 +125,30 @@ internal sealed class SemanticModuleRuntime
 
     internal Type[] OrderLifecycleTypes()
     {
+        var capabilityEdges = new List<(Type From, Type To)>();
+        foreach (var provider in _modules)
+        {
+            if (provider.Descriptor.Provides.IsDefaultOrEmpty) continue;
+            foreach (var consumer in _modules)
+            {
+                if (provider.Descriptor.ImplementationType == consumer.Descriptor.ImplementationType) continue;
+                if (consumer.Descriptor.Requires.IsDefaultOrEmpty) continue;
+                if (provider.Descriptor.Provides.Any(capability => consumer.Descriptor.Requires.Contains(capability)))
+                {
+                    capabilityEdges.Add((
+                        provider.Descriptor.ImplementationType,
+                        consumer.Descriptor.ImplementationType));
+                }
+            }
+        }
+
         return ModuleOrdering.Sort(
             ImplementationTypes,
             type => _modules.FirstOrDefault(entry => entry.Descriptor.ImplementationType == type).Descriptor?.Id.Value
                 ?? type.AssemblyQualifiedName
                 ?? type.FullName
                 ?? type.Name,
-            Array.Empty<(Type From, Type To)>());
+            capabilityEdges);
     }
 
     internal bool TryRegister(Type implementationType, IServiceCollection services)

@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Tenancy;
@@ -57,7 +57,7 @@ public sealed class TenancyDevAutoSeedSpec
         using (Tenant.None())
         {
             var act = async () => await new Note { Title = "host" }.Save();
-            await act.Should().ThrowAsync<SegmentationRequiredException>();
+            await act.Should().ThrowAsync<ScopeRequiredException>();
         }
 
         (await Note.All()).Select(n => n.Id).Should().ContainSingle().Which.Should().Be(devRow.Id);

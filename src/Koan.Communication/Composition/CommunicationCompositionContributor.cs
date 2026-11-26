@@ -268,7 +268,7 @@ internal static class CommunicationCompositionFacts
         builder.AddCapability(subject,
         [
             Constants.Diagnostics.Capabilities.LogicalContextEnforced,
-            Constants.Diagnostics.Capabilities.TypedRouteSegmentation,
+            Constants.Diagnostics.Capabilities.TypedRouteScope,
             Constants.Diagnostics.Capabilities.SharedPhysicalTopology,
             Constants.Diagnostics.Capabilities.ConfidentialityNotProvided,
             $"context.ingress.{route.IngressTrust}"
@@ -277,7 +277,7 @@ internal static class CommunicationCompositionFacts
             Constants.Diagnostics.Codes.ContextGuarantees,
             subject,
             $"{lane}/{route.Channel} restores composed context at {route.IngressTrust} ingress and re-binds hard " +
-            "segmentation before application handlers; routing uses typed contract/groups, physical topology is " +
+            "scope before application handlers; routing uses typed contract/groups, physical topology is " +
             "provider-shared, and Communication does not provide payload confidentiality.",
             Constants.Diagnostics.Reasons.ProviderTrustDeclaration,
             source);
