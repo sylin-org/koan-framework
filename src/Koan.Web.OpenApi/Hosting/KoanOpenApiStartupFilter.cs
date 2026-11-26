@@ -121,7 +121,7 @@ internal sealed class KoanOpenApiStartupFilter(
 
     private static ResolvedOpenApiOptions Resolve(KoanOpenApiOptions options, IHostEnvironment environment)
     {
-        var documentEnabled = options.Enabled ?? true;
+        var documentEnabled = options.Enabled ?? KoanEnv.Gate.DevelopmentOnly(environment);
         var uiEnabled = documentEnabled && (options.EnableUi ?? KoanEnv.Gate.DevelopmentOnly(environment));
 
         if (documentEnabled && string.IsNullOrWhiteSpace(options.RoutePattern))

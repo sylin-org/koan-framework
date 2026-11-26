@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Koan.Canon;
 using Koan.Canon.Web.Catalog;
+using Koan.Data.Core.Commands;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
@@ -18,7 +19,7 @@ namespace Koan.Canon.Web.Controllers;
 /// Canon-aware entity controller that routes writes through the canon runtime.
 /// </summary>
 /// <typeparam name="TModel">Canonical entity type.</typeparam>
-public class CanonEntitiesController<TModel> : EntityController<TModel>
+public class CanonEntitiesController<TModel> : EntityReadController<TModel>
     where TModel : CanonEntity, new()
 {
     private readonly ICanonRuntime _runtime;
@@ -37,11 +38,11 @@ public class CanonEntitiesController<TModel> : EntityController<TModel>
     }
 
     [HttpPost("")]
-    public override async Task<IActionResult> Upsert([FromBody][ValidateNever] TModel model, CancellationToken ct)
+    public virtual async Task<IActionResult> Upsert([FromBody][ValidateNever] TModel model, CancellationToken ct)
     {
         if (model is null)
         {
-            return BadRequest(new { error = "Request body is required." });
+            return this.Refused(Reason.Invalid("Request body is required."));
         }
 
         var options = BuildOptionsFromRequest();
@@ -56,11 +57,11 @@ public class CanonEntitiesController<TModel> : EntityController<TModel>
     }
 
     [HttpPost("bulk")]
-    public override async Task<IActionResult> UpsertMany([FromBody][ValidateNever] IEnumerable<TModel> models, CancellationToken ct)
+    public virtual async Task<IActionResult> UpsertMany([FromBody][ValidateNever] IEnumerable<TModel> models, CancellationToken ct)
     {
         if (models is null)
         {
-            return BadRequest(new { error = "Request body is required." });
+            return this.Refused(Reason.Invalid("Request body is required."));
         }
 
         var list = models.ToList();

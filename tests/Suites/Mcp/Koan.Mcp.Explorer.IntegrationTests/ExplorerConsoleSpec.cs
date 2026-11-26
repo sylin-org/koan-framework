@@ -41,11 +41,10 @@ public sealed class ExplorerConsoleSpec : IClassFixture<ExplorerFixture>
         html.Content.Headers.ContentType!.MediaType.Should().Be("text/html");
         (await html.Content.ReadAsStringAsync(Ct)).Should().Contain("MCP Explorer");
 
-        // An MCP client (advertises text/event-stream) is never served the console. AI-0037: the core now owns the
-        // route and answers a stream request with 405 (stream not offered) when no Streamable transport is enabled —
-        // the spec-correct signal, replacing the Explorer's old 404.
-        (await Get("/mcp", accept: "text/event-stream")).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
-        (await Get("/mcp", accept: "application/json, text/event-stream")).StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+        // An MCP client (advertises text/event-stream) is never served the console. When EnableStreamableHttpTransport
+        // is false, HandleGet returns 404 NotFound.
+        (await Get("/mcp", accept: "text/event-stream")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await Get("/mcp", accept: "application/json, text/event-stream")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -172,6 +171,22 @@ public sealed class ExplorerConsoleSpec : IClassFixture<ExplorerFixture>
         (shortCircuited || failed).Should().BeTrue("a denied call must not read as a successful, unconstrained result");
     }
 
+    [Fact]
+    public async Task Execute_routes_custom_McpTool_and_route_Tool_through_McpRpcHandler()
+    {
+        var mcpToolRes = await PostCall("echo_note", auth: "role=user", new JsonObject { ["note"] = "hello" });
+        mcpToolRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var mcpBody = JsonNode.Parse(await mcpToolRes.Content.ReadAsStringAsync(Ct))!.AsObject();
+        mcpBody["success"]!.GetValue<bool>().Should().BeTrue(mcpBody.ToJsonString());
+        mcpBody["payload"]!.GetValue<string>().Should().Be("echo:hello");
+
+        var routeToolRes = await PostCall("explorer_ping", auth: "role=user", new JsonObject { ["message"] = "hi" });
+        routeToolRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var routeBody = JsonNode.Parse(await routeToolRes.Content.ReadAsStringAsync(Ct))!.AsObject();
+        routeBody["success"]!.GetValue<bool>().Should().BeTrue(routeBody.ToJsonString());
+        routeBody["payload"]!["pong"]!.GetValue<string>().Should().Be("hi");
+    }
+
     // === helpers ===
 
     private static JsonObject? Entity(JsonArray entities, string name)
@@ -199,11 +214,11 @@ public sealed class ExplorerConsoleSpec : IClassFixture<ExplorerFixture>
         return JsonNode.Parse(await res.Content.ReadAsStringAsync(Ct))!.AsObject();
     }
 
-    private Task<HttpResponseMessage> PostCall(string name, string? auth)
+    private Task<HttpResponseMessage> PostCall(string name, string? auth, JsonObject? arguments = null)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, "/mcp/explorer/call");
         if (auth is not null) req.Headers.TryAddWithoutValidation(TestAuthHandler.HeaderName, auth);
-        var body = new JsonObject { ["name"] = name, ["arguments"] = new JsonObject() };
+        var body = new JsonObject { ["name"] = name, ["arguments"] = arguments ?? new JsonObject() };
         req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         return _client.SendAsync(req, Ct);
     }

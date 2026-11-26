@@ -130,7 +130,7 @@ public sealed class ToolsThatCannotStartSpec
     private static async Task Start(Action<IServiceCollection> compose, params Type[] controllers)
     {
         var path = Path.Combine(Path.GetTempPath(), $"koan-verbs-start-{Guid.CreateVersion7():n}.db");
-        using var host = Host.CreateDefaultBuilder()
+        var host = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
@@ -159,8 +159,12 @@ public sealed class ToolsThatCannotStartSpec
         }
         finally
         {
+            host.Dispose();
             foreach (var file in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(file)) File.Delete(file);
+            {
+                try { if (File.Exists(file)) File.Delete(file); }
+                catch (IOException) { }
+            }
         }
     }
 

@@ -4,13 +4,14 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Koan.Data.Abstractions;
 using Koan.Data.Core.Commands;
 using Koan.Web.Attributes;
 
 namespace Koan.Web.Controllers;
 
 /// <summary>
-/// What one action of an <see cref="EntityController{TEntity,TKey}"/> serves and takes (WEB-0087), compiled once per action and read by
+/// What one action of an <see cref="EntityReadController{TEntity}"/> serves and takes (WEB-0087), compiled once per action and read by
 /// every door: whether its controller is <see cref="DeclaredAttribute">declared</see>, the members it writes (<see cref="WritesAttribute"/>),
 /// the input it takes beside them (<see cref="InputAttribute{TInput}"/>), the order a declared collection continues through (DATA-0170), and the partitions its controller serves
 /// (<see cref="PartitionsAttribute"/>). REST admits a request by it and the route tool's schema is drawn from it, so the two cannot differ.
@@ -44,7 +45,7 @@ public sealed class EntityOperation
             if (InputMembers.FirstOrDefault(member => entity.GetProperty(member.Name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase) is not null) is { } shared)
                 throw new InvalidOperationException($"The input {input.Type.Name} of {controller.Name}.{action.Name} names '{shared.Name}', which is a member of {entity.Name}. An input holds what is not the entity's; name it otherwise, or write the member.");
         }
-        if (Declared && action.Name == nameof(EntityController<,>.GetCollection) && !IsInherited(action))
+        if (Declared && action.Name == nameof(EntityReadController<IEntity>.GetCollection) && !IsInherited(action))
         {
             // DATA-0170: a declared collection continues from a sealed key in the order its [Pagination] names, and pages by nothing else.
             if (InputMembers.FirstOrDefault(member => PagingWords.Any(word => Named(member, word))) is { } paging)
@@ -58,6 +59,16 @@ public sealed class EntityOperation
             {
                 throw new InvalidOperationException($"The order of {controller.Name}.{action.Name}, [Pagination(DefaultSort = \"{Pagination?.DefaultSort}\")], is not one a list can continue through: {inner.Message}", inner);
             }
+        }
+
+        if (action.Name == nameof(EntityReadController<IEntity>.GetCollection))
+        {
+            SupportsView = ControllerSupportsView(controller);
+            SupportsWith = ControllerSupportsWith(controller, Declared);
+        }
+        else if (action.Name == nameof(EntityReadController<IEntity>.GetById))
+        {
+            SupportsWith = ControllerSupportsWith(controller, Declared);
         }
     }
 
@@ -91,18 +102,24 @@ public sealed class EntityOperation
     /// <summary>The partitions the controller serves to a caller who names one, or null where it serves none.</summary>
     public PartitionsAttribute? Partitions { get; }
 
+    /// <summary>Whether this operation supports the <c>view</c> query parameter.</summary>
+    public bool SupportsView { get; }
+
+    /// <summary>Whether this operation supports the <c>with</c> relationship expansion query parameter.</summary>
+    public bool SupportsWith { get; }
+
     /// <summary>The compiled operation of <paramref name="action"/> as <paramref name="controller"/> answers it.</summary>
     public static EntityOperation Of(MethodInfo? action, Type controller)
         => Compiled.GetOrAdd((action, controller), static key => new EntityOperation(key.Action, key.Controller));
 
-    /// <summary>Whether <paramref name="controller"/> is a declared <see cref="EntityController{TEntity,TKey}"/>.</summary>
+    /// <summary>Whether <paramref name="controller"/> is a declared entity controller.</summary>
     public static bool IsDeclared(Type controller) => controller.IsDefined(typeof(DeclaredAttribute), inherit: true);
 
-    /// <summary>Whether <paramref name="action"/> is one of the operations <see cref="EntityController{TEntity,TKey}"/> defines, overridden or not.</summary>
-    public static bool IsEntityOperation(MethodInfo action) => IsEntityController(action.GetBaseDefinition().DeclaringType);
+    /// <summary>Whether <paramref name="action"/> is one of the operations defined on the entity controller tiers, overridden or not.</summary>
+    public static bool IsEntityOperation(MethodInfo action) => IsEntityTier(action.GetBaseDefinition().DeclaringType);
 
     /// <summary>Whether <paramref name="action"/> is an operation its controller inherits without overriding it.</summary>
-    public static bool IsInherited(MethodInfo action) => IsEntityController(action.DeclaringType);
+    public static bool IsInherited(MethodInfo action) => IsEntityTier(action.DeclaringType);
 
     /// <summary>The name a member travels under on the wire.</summary>
     public static string WireName(PropertyInfo member)
@@ -114,7 +131,9 @@ public sealed class EntityOperation
         => InputMembers.Any(member => Named(member, name))
            || Keyset is not null && (string.Equals(name, Infrastructure.KoanWebConstants.Query.After, StringComparison.OrdinalIgnoreCase)
                                      || string.Equals(name, Infrastructure.KoanWebConstants.Query.Size, StringComparison.OrdinalIgnoreCase))
-           || Partitions is not null && string.Equals(name, Infrastructure.KoanWebConstants.Query.Set, StringComparison.OrdinalIgnoreCase);
+           || Partitions is not null && string.Equals(name, Infrastructure.KoanWebConstants.Query.Set, StringComparison.OrdinalIgnoreCase)
+           || SupportsView && string.Equals(name, "view", StringComparison.OrdinalIgnoreCase)
+           || SupportsWith && string.Equals(name, "with", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The member of the entity this operation writes under <paramref name="name"/>, or null.</summary>
     internal PropertyInfo? Written(string name) => Writes?.FirstOrDefault(member => Named(member, name));
@@ -123,12 +142,14 @@ public sealed class EntityOperation
     private readonly PropertyInfo[] _members = [];
 
     /// <summary>The member a body names under <paramref name="name"/>: its input's, then the entity's; null where it names neither.</summary>
-    internal PropertyInfo? Member(string name)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public PropertyInfo? Member(string name)
         => InputMembers.FirstOrDefault(member => Named(member, name)) ?? _members.FirstOrDefault(member => Named(member, name));
 
     /// <summary>What a body sent to this operation is refused for where it cannot bind (WEB-0087, WEB-0088): one that is not a JSON object, or
     /// the first value that cannot be the member of the entity or of the input it names, refused naming its field; null where it binds.</summary>
-    internal Reason? Unfit(JsonNode? body, JsonSerializerOptions options)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public Reason? Unfit(JsonNode? body, JsonSerializerOptions options)
     {
         if (body is not JsonObject members) return NotOneObject;
         foreach (var member in members)
@@ -155,7 +176,8 @@ public sealed class EntityOperation
     }
 
     /// <summary>What a value sent as <paramref name="name"/> that cannot be its member is refused with.</summary>
-    internal static Reason CannotTake(string name) => Reason.Invalid(name, $"'{name}' cannot take this value.");
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Reason CannotTake(string name) => Reason.Invalid(name, $"'{name}' cannot take this value.");
 
     /// <summary>What a write's body that is not one JSON object is refused with.</summary>
     internal static Reason NotOneObject => Reason.Invalid("A write is one JSON object of the members it writes.");
@@ -166,14 +188,51 @@ public sealed class EntityOperation
     /// <summary>What a request naming <paramref name="name"/>, which this operation does not take, is refused with.</summary>
     internal static Reason NotTaken(string name) => Reason.Invalid(name, $"This address takes no '{name}'.");
 
-    private static bool IsEntityController(Type? type)
-        => type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(EntityController<,>);
+    internal static bool IsEntityTier(Type? type)
+    {
+        if (type is not { IsGenericType: true }) return false;
+        var def = type.GetGenericTypeDefinition();
+        return def == typeof(EntityReadController<>)
+               || def == typeof(EntityWriteController<>)
+               || def == typeof(EntityBulkController<>)
+               || def == typeof(EntityController<>);
+    }
 
-    /// <summary>The entity <paramref name="controller"/> serves, or null where it is no <see cref="EntityController{TEntity,TKey}"/>.</summary>
-    internal static Type? EntityOf(Type controller)
+    private static bool IsEntityReadController(Type? type)
+        => type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(EntityReadController<>);
+
+    /// <summary>The entity <paramref name="controller"/> serves, or null where it is not a subclass of <see cref="EntityReadController{TEntity}"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Type? EntityOf(Type controller)
     {
         for (var type = controller; type is not null; type = type.BaseType)
-            if (IsEntityController(type)) return type.GetGenericArguments()[0];
+            if (IsEntityReadController(type)) return type.GetGenericArguments()[0];
         return null;
+    }
+
+    private static bool ControllerSupportsView(Type controller)
+    {
+        for (var t = controller; t is not null; t = t.BaseType)
+        {
+            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(EntitySummaryController<,>))
+                return true;
+        }
+
+        var defaultView = controller.GetProperty("DefaultCollectionView", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (defaultView?.GetMethod is { } getter && !IsEntityTier(getter.DeclaringType))
+            return true;
+
+        var supportsViews = controller.GetProperty("SupportsViews", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (supportsViews?.GetMethod is { } viewsGetter && !IsEntityTier(viewsGetter.DeclaringType))
+            return true;
+
+        return false;
+    }
+
+    private static bool ControllerSupportsWith(Type controller, bool declared)
+    {
+        if (!declared) return true;
+        var prop = controller.GetProperty("AllowRelationshipExpansion", BindingFlags.Instance | BindingFlags.NonPublic);
+        return prop?.GetMethod is { } getter && !IsEntityTier(getter.DeclaringType);
     }
 }

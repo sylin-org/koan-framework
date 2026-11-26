@@ -13,24 +13,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 
-namespace Koan.Web.Hosting;
+namespace Koan.Web.Forms.Hosting;
 
 /// <summary>
 /// WEB-0088 — the method a page's form asks for. A browser's form can only <c>POST</c>, so a form that changes or deletes a row names
 /// <c>PATCH</c> or <c>DELETE</c> in its <see cref="KoanWebConstants.Form.Method"/> field, and the request is routed as that method where a
-/// declared <see cref="EntityController{TEntity,TKey}"/>'s own change or delete takes that method at the address it was sent to; anywhere
-/// else, an undeclared controller's address among them, it stays the <c>POST</c> it arrived as. A urlencoded form is read here, before
-/// routing, only where it was sent to such a change or delete, and then within the strictest body and form limits of every endpoint it may
-/// reach there, so a form past them answers <c>413</c> as its route would; every other request, a multipart upload among them, reaches its
-/// endpoint and that endpoint's own limits unread. Any other method a field names changes nothing. It runs after the cross-site check
-/// (SEC-0039), which judged the request as the <c>POST</c> it arrived as.
+/// declared entity controller's own change or delete takes that method at the address it was sent to.
 /// </summary>
 internal sealed class FormMethod
 {
-    /// <summary>The endpoints a form may reach, compiled once for the endpoints the host maps.</summary>
     private Compiled? _compiled;
 
-    /// <summary>Whether this host serves a form write: some controller it maps is a declared <see cref="EntityController{TEntity,TKey}"/>.</summary>
     public static bool Served(IServiceProvider services)
     {
         if (services.GetService<ApplicationPartManager>() is not { } parts) return false;
@@ -61,15 +54,12 @@ internal sealed class FormMethod
             }
             catch (InvalidDataException)
             {
-                // A form that cannot be read asks for nothing; its endpoint meets the same form and answers it.
             }
         }
 
         await next(context).ConfigureAwait(false);
     }
 
-    /// <summary>Every endpoint a urlencoded <c>POST</c> to this address may reach, where a declared change or delete is among them; otherwise
-    /// null, and the request is left as it came.</summary>
     private List<Reach>? Reached(HttpContext context)
     {
         var path = context.Request.Path;
@@ -84,7 +74,6 @@ internal sealed class FormMethod
         return changes ? reached : null;
     }
 
-    /// <summary>The body and form limits the form is read within: of each endpoint it may reach, the strictest, so none is read past its own.</summary>
     private static void Bound(HttpContext context, List<Reach> reached)
     {
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } body)
@@ -93,7 +82,6 @@ internal sealed class FormMethod
             long? least = null;
             for (var i = 0; i < reached.Count; i++)
             {
-                // An endpoint naming no limit takes the server's; one that disables its limit takes any size.
                 var own = reached[i].Endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>() is { } limit ? limit.MaxRequestBodySize : server;
                 least = i == 0 ? own : least is null ? own : own is null ? least : Math.Min(least.Value, own.Value);
             }
@@ -116,7 +104,6 @@ internal sealed class FormMethod
 
     private static int Least(int limit, int? own) => own is { } stated ? Math.Min(limit, stated) : limit;
 
-    /// <summary>The endpoints a urlencoded <c>POST</c> may reach, compiled once for the endpoints the host maps, and again only where they change.</summary>
     private Reach[] Plan(HttpContext context)
     {
         var endpoints = context.RequestServices.GetRequiredService<EndpointDataSource>().Endpoints;
@@ -129,7 +116,6 @@ internal sealed class FormMethod
             var changes = endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action
                           && EntityOperation.IsDeclared(action.ControllerTypeInfo) && EntityOperation.IsEntityOperation(action.MethodInfo)
                           && methods?.Any(method => HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method)) == true;
-            // What a form that names no change reaches: an endpoint taking a POST, or any method.
             if (!changes && methods is not null && !methods.Any(HttpMethods.IsPost)) continue;
             reaches.Add(new Reach(new TemplateMatcher(new RouteTemplate(route.RoutePattern), new RouteValueDictionary(route.RoutePattern.Defaults)),
                 endpoint, changes, methods ?? []));
@@ -139,7 +125,6 @@ internal sealed class FormMethod
         return built;
     }
 
-    /// <summary>An endpoint a form may reach: whether it is a declared change or delete, and the methods it takes.</summary>
     private sealed record Reach(TemplateMatcher Matcher, Endpoint Endpoint, bool Changes, IReadOnlyList<string> Methods);
 
     private sealed record Compiled(IReadOnlyList<Endpoint> From, Reach[] Reaches);

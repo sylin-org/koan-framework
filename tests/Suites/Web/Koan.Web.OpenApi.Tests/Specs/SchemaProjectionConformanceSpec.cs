@@ -33,7 +33,7 @@ public sealed class SchemaProjectionConformanceSpec : IClassFixture<OpenApiWebAp
 
     private async Task<JsonObject> ProbeSchema()
     {
-        using var client = _factory.CreateClient();
+        using var client = _factory.CreateClientForEnvironment("Development");
         var resp = await client.GetAsync("/openapi/v1.json");
         resp.StatusCode.Should().Be(HttpStatusCode.OK, "the OpenAPI document is served");
         var doc = JsonNode.Parse(await resp.Content.ReadAsStringAsync())!.AsObject();
@@ -81,7 +81,7 @@ public sealed class SchemaProjectionConformanceSpec : IClassFixture<OpenApiWebAp
     public async Task OpenApi_emits_string_enums_matching_the_wire()
     {
         // API-first: enums are semantic STRING members on the wire, so the doc must say so — never opaque integers.
-        using var client = _factory.CreateClient();
+        using var client = _factory.CreateClientForEnvironment("Development");
         var doc = await (await client.GetAsync("/openapi/v1.json")).Content.ReadAsStringAsync();
 
         doc.Should().Contain("\"Draft\"").And.Contain("\"Published\"",

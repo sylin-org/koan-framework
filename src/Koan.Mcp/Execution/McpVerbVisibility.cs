@@ -57,6 +57,18 @@ internal sealed class McpVerbVisibility : IDisposable
         return allowed;
     }
 
+    /// <summary>Answers whether this caller may invoke an entity tool, checking both the entity gate and any
+    /// controller/action <c>[Access]</c> or <c>[RequireScope]</c> gate (<c>RouteAccess.Judged</c>).</summary>
+    public async Task<bool> Allows(McpEntityRegistration registration, McpToolDefinition tool, CancellationToken ct = default)
+    {
+        if (!await Allows(registration.EntityType, tool.Operation, ct).ConfigureAwait(false)) return false;
+        if (tool.ControllerAction is { } action && ControllerSurface.IsControllerGateJudged(action, registration.Realization))
+        {
+            return await Allows(action, McpEntityGate.ActionFor(tool.Operation), ct).ConfigureAwait(false);
+        }
+        return true;
+    }
+
     /// <summary>The same question of a custom verb, with no resource at hand (ARCH-0141).</summary>
     public async Task<bool> Allows(MethodInfo verb, string action, CancellationToken ct = default)
     {

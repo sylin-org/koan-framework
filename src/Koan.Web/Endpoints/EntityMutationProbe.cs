@@ -3,7 +3,7 @@ namespace Koan.Web.Endpoints;
 /// <summary>
 /// AN11 (docs/assessment/09 §14) — the well-known <see cref="EntityRequestContext.Items"/> keys that carry
 /// dry-run + state-delta data across the protocol-neutral endpoint seam. Defined here (not Koan.Mcp) because
-/// <see cref="EntityEndpointService{TEntity,TKey}"/> WRITES them while running the mutation paths; a caller
+/// <see cref="EntityEndpointService{TEntity}"/> WRITES them while running the mutation paths; a caller
 /// projection (the MCP <c>ResponseTranslator</c>) READS them. dry-run is a first-class endpoint concept, not
 /// an MCP-only one — a REST surface can adopt the same flag later.
 /// </summary>

@@ -60,4 +60,10 @@ public interface IAdapterCapabilities
     /// statements against it.
     /// </summary>
     bool SupportsRawQuery => false;
+
+    /// <summary>
+    /// Keyset continuation (<c>Data&lt;T, K&gt;.Page(Keyset&lt;T&gt;, ...)</c>) used by declared collection endpoints.
+    /// Defaults true; adapters without <c>ProviderBoundedPaging</c> (e.g. InMemory) override to false.
+    /// </summary>
+    bool SupportsKeysetPaging => true;
 }

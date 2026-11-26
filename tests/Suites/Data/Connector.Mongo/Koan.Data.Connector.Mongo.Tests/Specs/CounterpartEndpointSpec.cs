@@ -86,7 +86,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         using var scope = host.Services.CreateScope();
         var context = Context(scope.ServiceProvider);
         context.Items[AccessProjection.RequestKey] = true;
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage, string>>();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage>>();
         var result = await endpoint.Query(new() { Context = context, Set = state.Content });
         result.ShortCircuitResult.Should().BeOfType<BadRequestObjectResult>();
         result.Payload.Should().BeNull();
@@ -113,7 +113,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         using var app = AppHost.PushScope(host.Services);
         await Seed(state, "visible", true, "Visible");
         using var scope = host.Services.CreateScope();
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage, string>>();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage>>();
         var result = await endpoint.GetById(new() { Context = Context(scope.ServiceProvider), Id = "visible", Set = state.Content });
         result.ShortCircuitResult.Should().BeOfType<BadRequestObjectResult>();
         result.Payload.Should().BeNull();
@@ -183,7 +183,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         using var scope = host.Services.CreateScope();
         var context = new EntityRequestContext(scope.ServiceProvider, new QueryOptions { Page = 1, PageSize = 1 }, default);
         context.Items[AccessProjection.RequestKey] = true;
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage, string>>();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage>>();
         var result = query
             ? await endpoint.Query(new EntityQueryRequest { Context = context, Set = state.Content })
             : await endpoint.GetCollection(new EntityCollectionRequest { Context = context, Set = state.Content, IncludeTotalCount = true,
@@ -258,7 +258,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         using var scope = host.Services.CreateScope();
         var context = Context(scope.ServiceProvider);
         context.Items[AccessProjection.RequestKey] = true;
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage, string>>();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage>>();
         var response = await endpoint.Query(new() { Context = context, Set = state.Content });
         if (change == "project-throws")
             response.ShortCircuitResult.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(500);
@@ -380,7 +380,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         using var scope = host.Services.CreateScope();
         var context = Context(scope.ServiceProvider);
         context.Options.IncludeRelationships = true;
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage, string>>();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage>>();
         if (keyed)
         {
             var result = await endpoint.GetById(new() { Context = context, Set = state.Content, Id = "parent" });
@@ -438,7 +438,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         state.Mutation = true;
         state.MutationHooks = 0;
         using var scope = host.Services.CreateScope();
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage, string>>();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage>>();
         var context = Context(scope.ServiceProvider, admin: true);
         var changed = new CounterpartPage { Id = "visible", Title = "Changed" };
         Func<Task> action = operation switch
@@ -474,7 +474,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         await Seed(state, "hidden", false, "Hidden");
         state.MutationHooks = 0;
         using var scope = host.Services.CreateScope();
-        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage, string>>();
+        var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage>>();
         var context = Context(scope.ServiceProvider, admin: true);
         switch (operation)
         {

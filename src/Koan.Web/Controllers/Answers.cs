@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text;
@@ -40,98 +41,23 @@ public static class Answers
         => outcome is Outcome<TResult>.Done committed ? await done(committed.Result) : NotDone(controller.HttpContext, outcome);
 
     /// <summary>
-    /// The one answer to a write that committed (WEB-0088), at <paramref name="location"/>, the address of what it wrote as a path under
-    /// the application's base, as <c>AddressOf</c> names a row's: the base is put before it here. It is never cached. A browser's form is
-    /// sent on (<c>303</c>) to the safe path its <c>return</c> field names under the base, or else to <paramref name="location"/>, so the
-    /// page it came from posts, redirects and gets; a sender that reads JSON (<see cref="WantsJson"/>) reads <paramref name="body"/>,
-    /// <c>201</c> where the write <paramref name="created"/> it and <c>200</c> otherwise, with <paramref name="location"/> as its
-    /// <c>Location</c>. What a header cannot carry of either path, a letter of another script among it, is sent percent-encoded.
+    /// Formats a path under the application's base so an HTTP header can carry it safely (percent-encoding characters outside printable ASCII).
     /// </summary>
-    public static IActionResult Written(this ControllerBase controller, string location, object? body, bool created)
-    {
-        ArgumentNullException.ThrowIfNull(location);
-        var http = controller.HttpContext;
-        http.Response.Headers.CacheControl = "no-store";
-        var at = Carried(location.StartsWith('/') && !location.StartsWith("//", StringComparison.Ordinal)
-            ? http.Request.PathBase.ToUriComponent() + location
-            : location);
-        if (!WantsJson(http.Request)) return new SentOn(at);
-
-        http.Response.Headers.Location = at;
-        return new ObjectResult(body)
-        {
-            StatusCode = created ? StatusCodes.Status201Created : StatusCodes.Status200OK,
-            ContentTypes = { KoanWebConstants.ContentTypes.ApplicationJson }
-        };
-    }
-
-    /// <summary>
-    /// A refused form's page (WEB-0089): where <paramref name="answer"/>, a write's answer or a verb's, is a <see cref="Problem"/>, the request
-    /// came as a page's form and its sender reads pages, the page <paramref name="page"/> composes from that problem, which carries what the
-    /// form sent as <see cref="Problem.Sent"/>, answered with the refusal's status and never cached, for the application's formatter to draw.
-    /// Anywhere else, an absent answer among them, which says nothing that tells a hidden thing from a missing one, or where it composes
-    /// none, the answer stands.
-    /// </summary>
-    public static async Task<IActionResult> Kept(this ControllerBase controller, IActionResult answer, Func<Problem, Task<object?>> page)
-    {
-        var request = controller.Request;
-        if (answer is not ObjectResult { Value: Problem refused } || refused.Status == StatusCodes.Status404NotFound
-            || !request.HasFormContentType || WantsJson(request)) return answer;
-        var form = await request.ReadFormAsync(controller.HttpContext.RequestAborted);
-        if (await page(refused with { Sent = SentForm.Fields(form) }) is not { } drawn) return answer;
-        controller.Response.Headers.CacheControl = "no-store";
-        return new ObjectResult(drawn) { StatusCode = refused.Status };
-    }
-
-    /// <summary>
-    /// Whether the sender reads JSON rather than pages: it sent JSON, or its <c>Accept</c> names JSON and not HTML, or it sent no form and
-    /// its <c>Accept</c> names no HTML. A browser's form, and a request that asks for HTML, read pages.
-    /// </summary>
-    public static bool WantsJson(HttpRequest request)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static string EncodeLocation(HttpRequest request, string location)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.HasJsonContentType()) return true;
-        var accept = request.GetTypedHeaders().Accept;
-        var json = accept.Any(type => type.MediaType.Equals(KoanWebConstants.ContentTypes.ApplicationJson, StringComparison.OrdinalIgnoreCase)
-                                      || type.Suffix.Equals("json", StringComparison.OrdinalIgnoreCase));
-        var html = accept.Any(type => type.MediaType.Equals(Html, StringComparison.OrdinalIgnoreCase));
-        if (json && !html) return true;
-        return !html && !request.HasFormContentType;
-    }
-
-    private const string Html = "text/html";
-
-    /// <summary>A form sent on: to the path its <c>return</c> field names under the application's base, where it is one — a single slash
-    /// and a path, never another host's (<c>//</c>), a backslash, a control character or a <c>.</c> or <c>..</c> segment, which would
-    /// climb out of the base — and otherwise to the address written. The form is read as the answer is written, so an action that bound
-    /// none of it answers alike.</summary>
-    private sealed class SentOn(string location) : IActionResult
-    {
-        public async Task ExecuteResultAsync(ActionContext context)
-        {
-            var request = context.HttpContext.Request;
-            var onward = location;
-            if (request.HasFormContentType
-                && (await request.ReadFormAsync(context.HttpContext.RequestAborted))[KoanWebConstants.Form.Return].ToString() is { Length: > 0 } path
-                && Safe(path))
-                onward = Carried(request.PathBase.ToUriComponent() + path);
-            context.HttpContext.Response.Headers.Location = onward;
-            context.HttpContext.Response.StatusCode = StatusCodes.Status303SeeOther;
-        }
-
-        private static bool Safe(string path)
-        {
-            if (path[0] != '/' || path.StartsWith("//", StringComparison.Ordinal) || path.Contains('\\') || path.Any(char.IsControl)) return false;
-            var end = path.IndexOfAny(['?', '#']);
-            foreach (var segment in (end < 0 ? path : path[..end]).Split('/'))
-                if (segment.Replace("%2e", ".", StringComparison.OrdinalIgnoreCase) is "." or "..") return false;
-            return true;
-        }
+        ArgumentNullException.ThrowIfNull(location);
+        var path = location.StartsWith('/') && !location.StartsWith("//", StringComparison.Ordinal)
+            ? request.PathBase.ToUriComponent() + location
+            : location;
+        return Carried(path);
     }
 
     /// <summary>A path as a header carries it: each character outside printable ASCII as the percent-escapes of its UTF-8 bytes, and every
     /// escape already in it as it was.</summary>
-    private static string Carried(string path)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static string Carried(string path)
     {
         if (path.All(c => c is > ' ' and < '\x7f')) return path;
         var carried = new StringBuilder(path.Length * 3);
@@ -209,7 +135,8 @@ public static class Answers
         return new Problem(StatusCodes.Status503ServiceUnavailable, "It never ran, so nothing was done and it is safe to send again.").ToResult();
     }
 
-    internal static IActionResult TooLarge()
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static IActionResult TooLarge()
         => new Problem(StatusCodes.Status413PayloadTooLarge, "This is more than this address takes, so nothing was done.").ToResult();
 
     /// <summary>What a gate's decision that is not an allow answers: a refusal with its reason as any refusal is, otherwise one of three fixed
@@ -224,7 +151,8 @@ public static class Answers
 
     /// <summary>What a request whose binding failed answers: a body past its route's limit is too large, since ASP.NET's form provider
     /// reports one as a model error and its length says which it was; otherwise each field binding could not take.</summary>
-    internal static IActionResult Unbound(HttpContext http, ModelStateDictionary state)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static IActionResult Unbound(HttpContext http, ModelStateDictionary state)
     {
         if (http.Request.ContentLength > http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize)
             return TooLarge();

@@ -22,7 +22,7 @@ This report separates objective package repairs from human review. `structurally
 
 | Packages | Repair required | Review required | Structurally ready | Owned READMEs | Technical companions | Findings |
 |---:|---:|---:|---:|---:|---:|---:|
-| 97 | 0 | 3 | 94 | 97 | 97 | 7 |
+| 98 | 0 | 4 | 94 | 98 | 98 | 8 |
 
 ## Packages
 
@@ -122,6 +122,7 @@ This report separates objective package repairs from human review. `structurally
 | `Sylin.Koan.Web.Auth.Connector.Test`<br>[`src/Connectors/Web/Auth/Test/Koan.Web.Auth.Connector.Test.csproj`](../../src/Connectors/Web/Auth/Test/Koan.Web.Auth.Connector.Test.csproj) | provider / library<br>net10.0 | `structurally-ready` | [README](../../src/Connectors/Web/Auth/Test/README.md)<br>[TECHNICAL](../../src/Connectors/Web/Auth/Test/TECHNICAL.md) | none |
 | `Sylin.Koan.Web.Auth.Server`<br>[`src/Koan.Web.Auth.Server/Koan.Web.Auth.Server.csproj`](../../src/Koan.Web.Auth.Server/Koan.Web.Auth.Server.csproj) | projection / library<br>net10.0 | `structurally-ready` | [README](../../src/Koan.Web.Auth.Server/README.md)<br>[TECHNICAL](../../src/Koan.Web.Auth.Server/TECHNICAL.md) | none |
 | `Sylin.Koan.Web.Extensions`<br>[`src/Koan.Web.Extensions/Koan.Web.Extensions.csproj`](../../src/Koan.Web.Extensions/Koan.Web.Extensions.csproj) | capability / library<br>net10.0 | `structurally-ready` | [README](../../src/Koan.Web.Extensions/README.md)<br>[TECHNICAL](../../src/Koan.Web.Extensions/TECHNICAL.md) | none |
+| `Sylin.Koan.Web.Forms`<br>[`src/Koan.Web.Forms/Koan.Web.Forms.csproj`](../../src/Koan.Web.Forms/Koan.Web.Forms.csproj) | projection / library<br>net10.0 | `review-required` | [README](../../src/Koan.Web.Forms/README.md)<br>[TECHNICAL](../../src/Koan.Web.Forms/TECHNICAL.md) | `docs.readme.boundaries.missing` (warning): The README has no recognizable guarantees, requirements, failure, or limitation section. |
 | `Sylin.Koan.Web.OpenApi`<br>[`src/Koan.Web.OpenApi/Koan.Web.OpenApi.csproj`](../../src/Koan.Web.OpenApi/Koan.Web.OpenApi.csproj) | projection / library<br>net10.0 | `structurally-ready` | [README](../../src/Koan.Web.OpenApi/README.md)<br>[TECHNICAL](../../src/Koan.Web.OpenApi/TECHNICAL.md) | none |
 | `Sylin.Koan.Web.OpenGraph`<br>[`src/Koan.Web.OpenGraph/Koan.Web.OpenGraph.csproj`](../../src/Koan.Web.OpenGraph/Koan.Web.OpenGraph.csproj) | projection / library<br>net10.0 | `structurally-ready` | [README](../../src/Koan.Web.OpenGraph/README.md)<br>[TECHNICAL](../../src/Koan.Web.OpenGraph/TECHNICAL.md) | none |
 | `Sylin.Koan.Web.Sse`<br>[`src/Koan.Web.Sse/Koan.Web.Sse.csproj`](../../src/Koan.Web.Sse/Koan.Web.Sse.csproj) | projection / library<br>net10.0 | `structurally-ready` | [README](../../src/Koan.Web.Sse/README.md)<br>[TECHNICAL](../../src/Koan.Web.Sse/TECHNICAL.md) | none |

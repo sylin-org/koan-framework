@@ -1,8 +1,9 @@
-using System.Linq;
-using System.Collections.Generic;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using Koan.Data.Abstractions;
+using Koan.Data.Core.Model;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Web.Endpoints;
@@ -15,6 +16,16 @@ internal sealed class DefaultEntityEndpointDescriptorProvider : IEntityEndpointD
     public DefaultEntityEndpointDescriptorProvider(IOptions<EntityEndpointOptions> options)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+    }
+
+    public EntityEndpointDescriptor Describe<TEntity>()
+        where TEntity : class, IEntity
+        => Describe(typeof(TEntity), EntityShape<TEntity>.Current.KeyType);
+
+    public EntityEndpointDescriptor Describe(Type entityType)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        return Describe(entityType, EntityShape.For(entityType).KeyType);
     }
 
     public EntityEndpointDescriptor Describe<TEntity, TKey>()

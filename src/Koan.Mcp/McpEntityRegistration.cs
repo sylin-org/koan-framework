@@ -36,8 +36,8 @@ public sealed class McpEntityRegistration
 
     public string DisplayName { get; }
 
-    /// <summary>The class that realizes the entity's tools (an <c>EntityToolset&lt;T&gt;</c>, or an <c>EntityController&lt;T&gt;</c> carrying
-    /// <c>[Tool]</c>), or null for the terse <c>[McpEntity]</c>. A controller's partitions bind its tools as they bind its routes (WEB-0087).</summary>
+    /// <summary>The class that realizes the entity's tools (an <c>EntityToolset&lt;T&gt;</c>, or an <c>EntityReadController&lt;T&gt;</c>
+    /// subclass), or null for the terse <c>[McpEntity]</c>. A controller's partitions bind its tools as they bind its routes (WEB-0087).</summary>
     public Type? Realization { get; }
 
 }

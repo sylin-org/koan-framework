@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using Koan.Web.Attributes;
+using Koan.Web.Controllers;
+using Koan.Web.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.OpenApi;
@@ -12,7 +14,8 @@ using System.Text.Json.Nodes;
 namespace Koan.Web.OpenApi.Transformers;
 
 /// <summary>
-/// Adds Koan pagination metadata to OpenAPI operations when <see cref="PaginationAttribute"/> is present.
+/// Adds Koan pagination metadata to OpenAPI operations when <see cref="PaginationAttribute"/> is present
+/// or when a declared entity collection uses keyset continuation.
 /// </summary>
 internal sealed class PaginationOperationTransformer : IOpenApiOperationTransformer
 {
@@ -33,8 +36,13 @@ internal sealed class PaginationOperationTransformer : IOpenApiOperationTransfor
             return Task.CompletedTask;
         }
 
-        var attr = ResolveAttribute(method);
-        if (attr is null)
+        var declaringType = ResolveControllerType(context, method);
+        var entityOp = declaringType is not null && EntityOperation.EntityOf(declaringType) is not null
+            ? EntityOperation.Of(method, declaringType)
+            : null;
+
+        var attr = ResolveAttribute(method, declaringType);
+        if (attr is null && entityOp?.Keyset is null)
         {
             return Task.CompletedTask;
         }
@@ -43,7 +51,13 @@ internal sealed class PaginationOperationTransformer : IOpenApiOperationTransfor
         EnsureResponseShell(operation);
         AddSafeResponses(operation);
 
-        switch (attr.Mode)
+        if (entityOp?.Keyset is not null)
+        {
+            AddKeysetParameters(operation, attr);
+            return Task.CompletedTask;
+        }
+
+        switch (attr!.Mode)
         {
             case PaginationMode.On:
             case PaginationMode.Required:
@@ -78,14 +92,39 @@ internal sealed class PaginationOperationTransformer : IOpenApiOperationTransfor
             .FirstOrDefault();
     }
 
-    private static PaginationAttribute? ResolveAttribute(MethodInfo method)
+    private static Type? ResolveControllerType(OpenApiOperationTransformerContext context, MethodInfo method)
+        => (context.Description?.ActionDescriptor as ControllerActionDescriptor)?.ControllerTypeInfo.AsType()
+           ?? method.DeclaringType;
+
+    private static PaginationAttribute? ResolveAttribute(MethodInfo method, Type? declaringType)
     {
-        if (method.GetCustomAttribute<PaginationAttribute>() is { } direct)
+        if (method.GetCustomAttribute<PaginationAttribute>(inherit: true) is { } direct)
         {
             return direct;
         }
 
-        return method.DeclaringType?.GetCustomAttribute<PaginationAttribute>();
+        return declaringType?.GetCustomAttribute<PaginationAttribute>(inherit: true);
+    }
+
+    private static void AddKeysetParameters(OpenApiOperation operation, PaginationAttribute? attr)
+    {
+        var defaultSize = attr?.DefaultSize ?? KoanWebConstants.Defaults.DefaultPageSize;
+        var maxSize = attr?.MaxSize ?? KoanWebConstants.Defaults.MaxPageSize;
+
+        AddOrUpdateParameter(operation.Parameters!, KoanWebConstants.Query.After, new OpenApiSchema
+        {
+            Type = JsonSchemaType.String
+        },
+        "Opaque keyset continuation cursor returned in the previous page's 'next' field.");
+
+        AddOrUpdateParameter(operation.Parameters!, KoanWebConstants.Query.Size, new OpenApiSchema
+        {
+            Type = JsonSchemaType.Integer,
+            Minimum = "1",
+            Maximum = maxSize.ToString(CultureInfo.InvariantCulture),
+            Default = JsonValue.Create(defaultSize)
+        },
+        $"Page size (max {maxSize}). Default {defaultSize}.");
     }
 
     private static void AddPagingParameters(OpenApiOperation operation, PaginationAttribute attr)

@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "source": "evaluated-msbuild-package-graph",
   "summary": {
-    "packages": 97,
+    "packages": 98,
     "repairRequired": 0,
-    "reviewRequired": 3,
+    "reviewRequired": 4,
     "structurallyReady": 94,
-    "ownedReadmes": 97,
-    "technicalCompanions": 97,
-    "findings": 7
+    "ownedReadmes": 98,
+    "technicalCompanions": 98,
+    "findings": 8
   },
   "findingDefinitions": [
     {
@@ -1924,6 +1924,27 @@
       "findings": []
     },
     {
+      "packageId": "Sylin.Koan.Web.Forms",
+      "projectPath": "src/Koan.Web.Forms/Koan.Web.Forms.csproj",
+      "shape": "library",
+      "role": "projection",
+      "status": "review-required",
+      "description": "Opt-in HTML form binding, _method override middleware, Post/Redirect/Get (303 See Other) helpers, and form-preserving refusal enrichment for Koan.Web.",
+      "targetFrameworks": [
+        "net10.0"
+      ],
+      "dependencies": [
+        "Sylin.Koan.Core",
+        "Sylin.Koan.Web"
+      ],
+      "readme": "src/Koan.Web.Forms/README.md",
+      "technicalDocumentation": "src/Koan.Web.Forms/TECHNICAL.md",
+      "packageIcon": "icon.png",
+      "findings": [
+        "docs.readme.boundaries.missing"
+      ]
+    },
+    {
       "packageId": "Sylin.Koan.Web.OpenApi",
       "projectPath": "src/Koan.Web.OpenApi/Koan.Web.OpenApi.csproj",
       "shape": "library",
@@ -1974,6 +1995,8 @@
       ],
       "dependencies": [
         "Sylin.Koan.Core",
+        "Sylin.Koan.Data.Abstractions",
+        "Sylin.Koan.Data.Core",
         "Sylin.Koan.Web"
       ],
       "readme": "src/Koan.Web.Sse/README.md",

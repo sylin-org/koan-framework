@@ -34,10 +34,6 @@ internal sealed class AdminWebHost : IAsyncDisposable
         IReadOnlyDictionary<string, string?>? settings = null,
         Action<Microsoft.AspNetCore.Authorization.AuthorizationOptions>? configureAuthorization = null)
     {
-        ProvenanceRegistry.Instance
-            .GetOrCreateModule("core", "Koan.Admin.SecretFixture")
-            .AddSetting("FixtureSecret", "never-project-this", isSecret: true, source: BootSettingSource.Custom);
-
         var configuration = new Dictionary<string, string?>
         {
             ["Koan:Environment"] = environment,
@@ -82,6 +78,9 @@ internal sealed class AdminWebHost : IAsyncDisposable
             });
 
         var host = builder.Build();
+        host.Services.GetRequiredService<IProvenanceRegistry>()
+            .GetOrCreateModule("core", "Koan.Admin.SecretFixture")
+            .AddSetting("FixtureSecret", "never-project-this", isSecret: true, source: BootSettingSource.Custom);
         try
         {
             await host.StartAsync(TestContext.Current.CancellationToken);

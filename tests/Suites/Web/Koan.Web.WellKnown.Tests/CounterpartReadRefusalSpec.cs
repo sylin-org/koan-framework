@@ -88,7 +88,7 @@ public sealed class MutableProjectionMemo : Entity<byte[]>
 }
 
 [Route("mutable-projection")]
-public sealed class MutableProjectionController : EntityController<MutableProjectionMemo, byte[]>;
+public sealed class MutableProjectionController : EntityController<MutableProjectionMemo>;
 
 internal sealed class MutableProjectionHook : IEmitHook<MutableProjectionMemo>
 {

@@ -60,7 +60,7 @@ public sealed class QueryParseSpecs : IClassFixture<SortWebApplicationFactory>, 
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetProperty("error").GetString().Should().Contain("page");
+        body.GetProperty("detail").GetString().Should().Contain("page");
     }
 
     // === Non-coercible page/size are ignored, not 500 and not 400 (GET-parity leniency) ===

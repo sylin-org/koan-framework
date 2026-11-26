@@ -1,3 +1,5 @@
+using Koan.Web.Infrastructure;
+
 namespace Koan.Web.Authorization;
 
 /// <summary>
@@ -20,10 +22,18 @@ public static class AccessProjection
     /// sidecar. Mirrors the existing <c>?all=true</c> boolean toggle, and is decoupled from <c>?with=</c>
     /// relationship expansion (which is gated separately by <c>AllowRelationshipExpansion</c>).</summary>
     public const string QueryToggle = "access";
+
     internal static object Wrap(object payload, Dictionary<string, object> manifest)
         => Activator.CreateInstance(typeof(Envelope<>).MakeGenericType(payload.GetType()), payload, manifest)!;
 
     private sealed record Envelope<T>(
         [property: System.Text.Json.Serialization.JsonPropertyName("items")] T Items,
-        [property: System.Text.Json.Serialization.JsonPropertyName("access")] Dictionary<string, object> Access);
+        [property: System.Text.Json.Serialization.JsonPropertyName("access")] Dictionary<string, object> Access) : IWrappedPayload
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        object? IWrappedPayload.Inner => Items;
+
+        object IWrappedPayload.Rewrap(object? transformed)
+            => transformed is null ? new Envelope<object?>(null, Access) : Wrap(transformed, Access);
+    }
 }

@@ -5,8 +5,13 @@ using System.Linq;
 using System.Reflection;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Data.Abstractions;
+using Koan.Mcp.Execution;
 using Koan.Mcp.Options;
+using Koan.Web.Attributes;
+using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -21,6 +26,8 @@ public sealed class McpEntityRegistry
     private readonly DescriptorMapper _descriptorMapper;
     private readonly IOptionsMonitor<McpServerOptions> _optionsMonitor;
     private readonly ILogger<McpEntityRegistry> _logger;
+    private readonly IEntitySemanticSearchProvider? _semanticSearchProvider;
+    private readonly IActionDescriptorCollectionProvider? _actions;
 
     private readonly object _sync = new();
     private RegistrySnapshot _snapshot = RegistrySnapshot.Empty;
@@ -30,12 +37,16 @@ public sealed class McpEntityRegistry
         IEntityEndpointDescriptorProvider descriptorProvider,
         DescriptorMapper descriptorMapper,
         IOptionsMonitor<McpServerOptions> optionsMonitor,
-        ILogger<McpEntityRegistry> logger)
+        ILogger<McpEntityRegistry> logger,
+        IEntitySemanticSearchProvider? semanticSearchProvider = null,
+        IActionDescriptorCollectionProvider? actions = null)
     {
         _descriptorProvider = descriptorProvider ?? throw new ArgumentNullException(nameof(descriptorProvider));
         _descriptorMapper = descriptorMapper ?? throw new ArgumentNullException(nameof(descriptorMapper));
         _optionsMonitor = optionsMonitor ?? throw new ArgumentNullException(nameof(optionsMonitor));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _semanticSearchProvider = semanticSearchProvider;
+        _actions = actions;
 
         _optionsMonitor.OnChange(_ => Invalidate());
     }
@@ -115,7 +126,7 @@ public sealed class McpEntityRegistry
         var registrationIndex = new Dictionary<string, McpEntityRegistration>(StringComparer.OrdinalIgnoreCase);
         var toolIndex = new Dictionary<string, McpRegisteredTool>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (type, attribute, toolsetType) in DiscoverEntitySources())
+        foreach (var (type, attribute, realizationType, controllerType) in DiscoverEntitySources())
         {
             var keyType = ResolveKeyType(type);
             if (keyType is null)
@@ -135,7 +146,16 @@ public sealed class McpEntityRegistry
             }
 
             var descriptor = _descriptorProvider.Describe(type, keyType);
-            var tools = _descriptorMapper.Map(type, keyType, descriptor, effectiveAttribute, entityOverride, displayName, toolsetType);
+            var tools = _descriptorMapper.Map(
+                type,
+                keyType,
+                descriptor,
+                effectiveAttribute,
+                entityOverride,
+                displayName,
+                realizationType,
+                controllerType,
+                _semanticSearchProvider);
             if (tools.Count == 0)
             {
                 _logger.LogDebug("Entity {Entity} produced zero tools. Skipping registration.", type.FullName);
@@ -149,7 +169,7 @@ public sealed class McpEntityRegistry
                 descriptor,
                 tools,
                 displayName,
-                toolsetType);
+                realizationType);
 
             registrations.Add(registration);
             AddIndex(registrationIndex, type.FullName, registration);
@@ -198,17 +218,36 @@ public sealed class McpEntityRegistry
     }
 
     // ARCH-0092 (§B/§G): registrations come from explicit realization classes (EntityToolset<T>, and an
-    // EntityController<T> carrying [Tool], ARCH-0141) and the terse [McpEntity] attribute. The explicit class
-    // wins when an entity is covered by both (§B precedence); an entity with only a class uses bare-[McpEntity]
-    // default semantics (a synthesized attribute).
-    private static IEnumerable<(Type EntityType, McpEntityAttribute Attribute, Type? ToolsetType)> DiscoverEntitySources()
+    // EntityReadController<T> carrying [Tool], ARCH-0141) and the terse [McpEntity] attribute. When a concrete
+    // EntityReadController<T> exists for an entity, its tier/declared surface restricts which operations MCP exposes.
+    private IEnumerable<(Type EntityType, McpEntityAttribute Attribute, Type? RealizationType, Type? ControllerType)> DiscoverEntitySources()
     {
         var seen = new HashSet<Type>();
+        var controllersByEntity = DiscoverControllers();
+
+        // WEB-0087: a [Declared] controller carrying [Tool] already projects its overrides via RouteTools.
+        // Mark the entity as seen so [McpEntity] does not emit unrestricted CRUD tools behind it.
+        foreach (var (entityType, controllers) in controllersByEntity)
+        {
+            if (controllers.Any(c => EntityOperation.IsDeclared(c) && c.IsDefined(typeof(ToolAttribute), inherit: false)))
+            {
+                seen.Add(entityType);
+            }
+        }
 
         foreach (var (entityType, toolsetType) in DiscoverToolsets())
         {
             if (!seen.Add(entityType)) continue;
-            yield return (entityType, entityType.GetCustomAttribute<McpEntityAttribute>() ?? new McpEntityAttribute(), toolsetType);
+            var controllerType = controllersByEntity.TryGetValue(entityType, out var list) ? list.FirstOrDefault() : null;
+            yield return (entityType, entityType.GetCustomAttribute<McpEntityAttribute>() ?? new McpEntityAttribute(), toolsetType, controllerType);
+        }
+
+        foreach (var (entityType, controllers) in controllersByEntity)
+        {
+            var toolController = controllers.FirstOrDefault(c => c.IsDefined(typeof(ToolAttribute), inherit: false) && !EntityOperation.IsDeclared(c));
+            if (toolController is null) continue;
+            if (!seen.Add(entityType)) continue;
+            yield return (entityType, entityType.GetCustomAttribute<McpEntityAttribute>() ?? new McpEntityAttribute(), toolController, toolController);
         }
 
         foreach (var type in DiscoverMcpEntityAnnotatedTypes())
@@ -216,8 +255,69 @@ public sealed class McpEntityRegistry
             if (!seen.Add(type)) continue;
             var attribute = type.GetCustomAttribute<McpEntityAttribute>();
             if (attribute is null) continue;
-            yield return (type, attribute, null);
+            var controllerType = controllersByEntity.TryGetValue(type, out var list) ? list.FirstOrDefault() : null;
+            yield return (type, attribute, controllerType, controllerType);
         }
+    }
+
+    private Dictionary<Type, List<Type>> DiscoverControllers()
+    {
+        var result = new Dictionary<Type, List<Type>>();
+
+        void AddController(Type controllerType)
+        {
+            if (controllerType is null || !controllerType.IsClass || controllerType.IsAbstract) return;
+            if (controllerType.IsGenericTypeDefinition || controllerType.ContainsGenericParameters) return;
+            var entityType = EntityOperation.EntityOf(controllerType);
+            if (entityType is null) return;
+
+            if (!result.TryGetValue(entityType, out var list))
+            {
+                list = [];
+                result[entityType] = list;
+            }
+
+            if (!list.Contains(controllerType))
+            {
+                list.Add(controllerType);
+            }
+        }
+
+        if (_actions is not null)
+        {
+            foreach (var action in _actions.ActionDescriptors.Items.OfType<ControllerActionDescriptor>())
+            {
+                AddController(action.ControllerTypeInfo.AsType());
+            }
+        }
+
+        foreach (var assembly in AssemblyCache.Instance.GetAllAssemblies())
+        {
+            Type[] types;
+            try
+            {
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                types = ex.Types.Where(t => t is not null).Cast<Type>().ToArray();
+            }
+
+            foreach (var type in types)
+            {
+                if (type is null || !type.IsClass || type.IsAbstract) continue;
+                // When MVC action descriptors are present, skip nested controllers not registered in MVC
+                // (e.g., isolated test-fixture nested controllers) and [Tool] controllers not in MVC.
+                if (_actions is not null && (type.IsNested || type.IsDefined(typeof(ToolAttribute), inherit: false)))
+                {
+                    continue;
+                }
+
+                AddController(type);
+            }
+        }
+
+        return result;
     }
 
     private static IEnumerable<Type> DiscoverMcpEntityAnnotatedTypes()
@@ -246,8 +346,6 @@ public sealed class McpEntityRegistry
     }
 
     // Concrete EntityToolset<TEntity[,TKey]> subclasses → (the entity they realize, the toolset type).
-    // The entity is the first generic arg of the closed EntityToolset<,> in the base chain; the toolset type
-    // carries the [ToolDescription]/[ToolHidden] tuning.
     private static IEnumerable<(Type EntityType, Type ToolsetType)> DiscoverToolsets()
     {
         foreach (var assembly in AssemblyCache.Instance.GetAllAssemblies())
@@ -275,11 +373,7 @@ public sealed class McpEntityRegistry
     {
         for (var baseType = toolsetType.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
-            if (baseType.IsGenericType
-                && (baseType.GetGenericTypeDefinition() == typeof(EntityToolset<,>)
-                    || (baseType.GetGenericTypeDefinition() == typeof(Koan.Web.Controllers.EntityController<,>) && toolsetType.IsDefined(typeof(Koan.Web.Attributes.ToolAttribute), inherit: false)
-                        // WEB-0087: a declared controller's overrides are route tools, and the entity has no tools of its own there.
-                        && !Koan.Web.Controllers.EntityOperation.IsDeclared(toolsetType))))
+            if (baseType.IsGenericType && baseType.GetGenericTypeDefinition() == typeof(EntityToolset<,>))
             {
                 return baseType.GetGenericArguments()[0];
             }

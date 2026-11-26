@@ -100,14 +100,21 @@ public sealed class KoanWebPipeline(IServiceProvider services, IHttpContextAcces
         http.Features.Set(inHand is null && OriginStamp.TierOf(http.User) is { } tier ? new OriginFeature(tier) : null);
 
         var serve = _pipeline ?? Unserved;
+        var parentActivity = System.Diagnostics.Activity.Current;
         Task served;
         using (ExecutionContext.SuppressFlow())
             served = Task.Run(async () =>
             {
+                var previousActivity = System.Diagnostics.Activity.Current;
+                System.Diagnostics.Activity.Current = parentActivity;
                 using var hostScope = Koan.Core.Hosting.App.AppHost.PushScope(http.RequestServices ?? services);
                 accessor.HttpContext = http;
                 try { await serve(http); }
-                finally { accessor.HttpContext = null; }
+                finally
+                {
+                    accessor.HttpContext = null;
+                    System.Diagnostics.Activity.Current = previousActivity;
+                }
             }, CancellationToken.None);
         await served.ConfigureAwait(false);
         return new InProcessAnswer(http.Response.StatusCode, http.Response.Headers, answer.ToArray());

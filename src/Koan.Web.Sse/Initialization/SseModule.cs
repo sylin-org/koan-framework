@@ -2,6 +2,8 @@ using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
+using Koan.Data.Core.Pipeline;
+using Koan.Web.Hosting;
 using Koan.Web.Sse.Infrastructure;
 using Koan.Web.Sse.Options;
 using Microsoft.Extensions.Configuration;
@@ -11,6 +13,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Koan.Web.Sse.Initialization;
 
+[ProvidesCapability("koan.web.sse")]
 public sealed class SseModule : KoanModule
 {
     public override void Register(IServiceCollection services)
@@ -18,6 +21,9 @@ public sealed class SseModule : KoanModule
         ArgumentNullException.ThrowIfNull(services);
         services.AddKoanOptions<KoanSseOptions>(Constants.Configuration.Section);
         services.TryAddSingleton(typeof(SseHub<>));
+        services.TryAddSingleton<SseEntityChangeHub>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityChangeSink, SseEntityChangeSink>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IKoanEndpointContributor, StreamChangesEndpointContributor>());
     }
 
     public override void Report(

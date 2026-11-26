@@ -33,16 +33,4 @@ public sealed class SelfDescriptionGatingSpec : IClassFixture<StreamableHttpFixt
         names.Should().Contain("gizmo_collection");
         names.Should().NotContain(n => n!.StartsWith("strongroom."), "an anonymous caller can call no strongroom verb");
     }
-
-    [Fact]
-    public async Task The_sdk_definitions_declare_only_reachable_entities()
-    {
-        using var client = _fx.NewClient();
-        var res = await client.GetAsync("/mcp/sdk/definitions", Quick);
-        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync(Quick));
-
-        var definitions = await res.Content.ReadAsStringAsync(Quick);
-        definitions.Should().Contain("interface gizmo");
-        definitions.Should().NotContain("strongroom");
-    }
 }

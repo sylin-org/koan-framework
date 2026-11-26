@@ -54,8 +54,8 @@ public static class SocialCards
     {
         var services = http.RequestServices;
         var context = services.GetRequiredService<EntityRequestContextBuilder>().Build(new QueryOptions(), ct, http);
-        var read = await services.GetRequiredService<IEntityEndpointService<T, string>>()
-            .GetById(new EntityGetByIdRequest<string> { Context = context, Id = id })
+        var read = await services.GetRequiredService<IEntityEndpointService<T>>()
+            .GetById(new EntityGetByIdRequest { Context = context, Id = id })
             .ConfigureAwait(false);
         return read.IsShortCircuited ? null : read.Model;
     }

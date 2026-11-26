@@ -1,7 +1,7 @@
 {
-  "Sylin.Koan.Core": "1.0.53",
-  "Sylin.Koan.Data.Core": "1.0.169",
-  "Sylin.Koan.Web.Auth.Abstractions": "1.0.32",
-  "Sylin.Koan.Web.Auth": "1.0.86",
-  "$transitive": "F52BD404C78198A82D4B63AFC006B472A09E84554A4CF66BD48AB82628828B06"
+  "Sylin.Koan.Core": "1.0.54",
+  "Sylin.Koan.Data.Core": "1.0.171",
+  "Sylin.Koan.Web.Auth.Abstractions": "1.0.33",
+  "Sylin.Koan.Web.Auth": "1.0.87",
+  "$transitive": "6049C9DF5F141F357ACA8FE94F1CA0B1D52F5D47B70E460733990BDA28DDCAD3"
 }

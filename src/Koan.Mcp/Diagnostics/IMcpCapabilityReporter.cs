@@ -4,9 +4,10 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using Koan.Mcp.Options;
-using Koan.Mcp;
+using Koan.Mcp.CustomTools;
 using Koan.Mcp.Execution;
+using Koan.Mcp.Options;
+using Koan.Mcp.Resources;
 using Koan.Web.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -29,17 +30,23 @@ public interface IMcpCapabilityReporter
 public sealed class McpCapabilityReporter : IMcpCapabilityReporter
 {
     private readonly McpEntityRegistry _registry;
+    private readonly McpCustomToolRegistry? _customTools;
     private readonly IOptionsMonitor<McpServerOptions> _options;
     private readonly IServiceScopeFactory? _scopes;
     private readonly IAccessGateCache? _gates;
 
     /// <summary>SEC-0018: tools are listed per caller by the decision the calls enforce (SEC-0011).</summary>
-    public McpCapabilityReporter(McpEntityRegistry registry, IOptionsMonitor<McpServerOptions> options,
-        IServiceScopeFactory scopes, IAccessGateCache gates)
+    public McpCapabilityReporter(
+        McpEntityRegistry registry,
+        IOptionsMonitor<McpServerOptions> options,
+        IServiceScopeFactory scopes,
+        IAccessGateCache gates,
+        McpCustomToolRegistry? customTools = null)
         : this(registry, options)
     {
         _scopes = scopes ?? throw new ArgumentNullException(nameof(scopes));
         _gates = gates ?? throw new ArgumentNullException(nameof(gates));
+        _customTools = customTools;
     }
 
     public McpCapabilityReporter(McpEntityRegistry registry, IOptionsMonitor<McpServerOptions> options)
@@ -52,7 +59,8 @@ public sealed class McpCapabilityReporter : IMcpCapabilityReporter
     {
         ArgumentNullException.ThrowIfNull(caller);
         var document = await GetCapabilities(cancellationToken).ConfigureAwait(false);
-        if (_gates is null || !McpExposure.ExposesTools(McpExposure.Resolve(_options.CurrentValue)))
+        var options = _options.CurrentValue;
+        if (_gates is null || !McpExposure.ExposesTools(McpExposure.Resolve(options)))
             return document with { Tools = [] };
 
         using var visibility = McpVerbVisibility.For(_scopes, _gates, caller);
@@ -60,8 +68,15 @@ public sealed class McpCapabilityReporter : IMcpCapabilityReporter
         foreach (var tool in document.Tools)
         {
             if (_registry.TryGetTool(tool.Name, out var registration, out var definition)
-                && await visibility.Allows(registration.EntityType, definition.Operation, cancellationToken).ConfigureAwait(false))
+                && await visibility.Allows(registration, definition, cancellationToken).ConfigureAwait(false))
+            {
                 visible.Add(tool);
+            }
+            else if (_customTools is not null && _customTools.TryGet(tool.Name, out var custom)
+                     && await CustomToolProjection.IsVisible(custom, options, visibility, cancellationToken).ConfigureAwait(false))
+            {
+                visible.Add(tool);
+            }
         }
         return document with { Tools = visible };
     }
@@ -83,7 +98,7 @@ public sealed class McpCapabilityReporter : IMcpCapabilityReporter
             });
         }
 
-        var tools = _registry.Registrations
+        var entityTools = _registry.Registrations
             .SelectMany(registration => registration.Tools.Select(tool => new McpCapabilityTool
             {
                 Name = tool.Name,
@@ -91,8 +106,21 @@ public sealed class McpCapabilityReporter : IMcpCapabilityReporter
                 // SEC-0004 Phase 3.3b: entity tools no longer carry a per-entity auth flag; this reports the
                 // server-wide transport authentication requirement. Per-entity access is the [Access] gate.
                 RequireAuthentication = options.RequireAuthentication
-            }))
-            .ToArray();
+            }));
+
+        var customTools = _customTools is null
+            ? Enumerable.Empty<McpCapabilityTool>()
+            : _customTools.Tools
+                .Where(tool => tool.OperationalToolsetKey is not { Length: > 0 } key || options.IsOperationalToolsetEnabled(key))
+                .OrderBy(tool => tool.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(tool => new McpCapabilityTool
+                {
+                    Name = tool.Name,
+                    Description = tool.Description,
+                    RequireAuthentication = options.RequireAuthentication
+                });
+
+        var tools = entityTools.Concat(customTools).ToArray();
 
         var document = new McpCapabilityDocument
         {

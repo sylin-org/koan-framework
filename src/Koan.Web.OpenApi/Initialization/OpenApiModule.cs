@@ -132,7 +132,7 @@ public sealed class OpenApiModule : KoanModule
         bool RequireAuthenticationOutsideDevelopment,
         bool AllowsDevelopmentSurfaces)
     {
-        public bool DocumentEnabled => Enabled ?? true;
+        public bool DocumentEnabled => Enabled ?? AllowsDevelopmentSurfaces;
         public bool UiEnabled => DocumentEnabled && (EnableUi ?? AllowsDevelopmentSurfaces);
         public bool RequiresAuthentication => UiEnabled && !AllowsDevelopmentSurfaces && RequireAuthenticationOutsideDevelopment;
         public string DocumentRoute => RoutePattern.Replace("{documentName}", KoanOpenApiOptions.DefaultDocumentName, StringComparison.OrdinalIgnoreCase);

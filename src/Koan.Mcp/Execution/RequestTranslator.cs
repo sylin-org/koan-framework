@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,14 +11,21 @@ using System.Threading.Tasks;
 using Koan.Core.Json;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
+using Koan.Data.Core.Commands;
 using Koan.Web.Attributes;
 using Koan.Web.Authorization;
+using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
 using Koan.Web.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Mcp.Execution;
+
+internal sealed class McpRefusalException(Reason reason) : Exception(reason.Text)
+{
+    public Reason Reason { get; } = reason;
+}
 
 public sealed class RequestTranslator
 {
@@ -47,38 +55,38 @@ public sealed class RequestTranslator
         return tool.Operation switch
         {
             EntityEndpointOperationKind.Collection => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.GetCollection),
+                nameof(IEntityEndpointService<object>.GetCollection),
                 BuildCollectionRequest(context, args)),
             EntityEndpointOperationKind.Query => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.Query),
+                nameof(IEntityEndpointService<object>.Query),
                 BuildQueryRequest(context, args)),
             EntityEndpointOperationKind.GetNew => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.GetNew),
+                nameof(IEntityEndpointService<object>.GetNew),
                 new EntityGetNewRequest
                 {
                     Context = context,
                     Accept = ReadString(args, "accept")
                 }),
             EntityEndpointOperationKind.GetById => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.GetById),
+                nameof(IEntityEndpointService<object>.GetById),
                 BuildGetByIdRequest(registration, context, args)),
             EntityEndpointOperationKind.Upsert => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.Upsert),
-                BuildUpsertRequest(registration, context, args, fields)),
+                nameof(IEntityEndpointService<object>.Upsert),
+                BuildUpsertRequest(registration, tool, context, args, fields)),
             EntityEndpointOperationKind.UpsertMany => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.UpsertMany),
-                BuildUpsertManyRequest(registration, context, args, fields)),
+                nameof(IEntityEndpointService<object>.UpsertMany),
+                BuildUpsertManyRequest(registration, tool, context, args, fields)),
             EntityEndpointOperationKind.Delete => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.Delete),
+                nameof(IEntityEndpointService<object>.Delete),
                 BuildDeleteRequest(registration, context, args)),
             EntityEndpointOperationKind.DeleteMany => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.DeleteMany),
+                nameof(IEntityEndpointService<object>.DeleteMany),
                 BuildDeleteManyRequest(registration, context, args)),
             EntityEndpointOperationKind.DeleteByQuery => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.DeleteByQuery),
+                nameof(IEntityEndpointService<object>.DeleteByQuery),
                 BuildDeleteByQueryRequest(context, args)),
             EntityEndpointOperationKind.DeleteAll => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.DeleteAll),
+                nameof(IEntityEndpointService<object>.DeleteAll),
                 new EntityDeleteAllRequest
                 {
                     Context = context,
@@ -86,8 +94,8 @@ public sealed class RequestTranslator
                     DryRun = ReadBool(args, McpDryRun.ArgumentName) ?? false
                 }),
             EntityEndpointOperationKind.Patch => new RequestTranslation(
-                nameof(IEntityEndpointService<object, object>.Patch),
-                BuildPatchRequest(registration, context, args, fields)),
+                nameof(IEntityEndpointService<object>.Patch),
+                BuildPatchRequest(registration, tool, context, args, fields)),
             _ => throw new JsonException($"Operation '{tool.Operation}' is not supported.")
         };
     }
@@ -133,69 +141,109 @@ public sealed class RequestTranslator
         };
     }
 
-    private object BuildGetByIdRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args)
+    private static EntityGetByIdRequest BuildGetByIdRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args)
     {
-        var requestType = typeof(EntityGetByIdRequest<>).MakeGenericType(registration.KeyType);
-        var request = Activator.CreateInstance(requestType)!;
-        SetProperty(request, nameof(EntityGetByIdRequest<object>.Context), context);
         var idNode = TryGet(args, "id") ?? throw new JsonException("Missing required 'id' parameter.");
-        SetProperty(request, nameof(EntityGetByIdRequest<object>.Id), ConvertValue(idNode, registration.KeyType));
-        SetProperty(request, nameof(EntityGetByIdRequest<object>.Set), Partition(args));
-        SetProperty(request, nameof(EntityGetByIdRequest<object>.With), ReadString(args, "with"));
-        SetProperty(request, nameof(EntityGetByIdRequest<object>.Accept), ReadString(args, "accept"));
-        return request;
+        return new EntityGetByIdRequest
+        {
+            Context = context,
+            Id = ConvertValue(idNode, registration.KeyType),
+            Set = Partition(args),
+            With = ReadString(args, "with"),
+            Accept = ReadString(args, "accept")
+        };
     }
 
-    private object BuildUpsertRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args, FieldAccess fields)
+    private static object BuildUpsertRequest(
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        EntityRequestContext context,
+        JsonObject args,
+        FieldAccess fields)
     {
-        var requestType = typeof(EntityUpsertRequest<,>).MakeGenericType(registration.EntityType, registration.KeyType);
+        var requestType = typeof(EntityUpsertRequest<>).MakeGenericType(registration.EntityType);
         var request = Activator.CreateInstance(requestType)!;
-        SetProperty(request, nameof(EntityUpsertRequest<object, object>.Context), context);
+        SetProperty(request, nameof(EntityUpsertRequest<object>.Context), context);
         var modelNode = TryGet(args, "model") ?? throw new JsonException("Missing required 'model' payload.");
-        fields.DemandReplacement();
-        SetProperty(request, nameof(EntityUpsertRequest<object, object>.Model), ConvertEntity(modelNode, registration.EntityType, fields));
-        SetProperty(request, nameof(EntityUpsertRequest<object, object>.Set), Partition(args));
-        SetProperty(request, nameof(EntityUpsertRequest<object, object>.Accept), ReadString(args, "accept"));
-        SetProperty(request, nameof(EntityUpsertRequest<object, object>.DryRun), ReadBool(args, McpDryRun.ArgumentName) ?? false);
+
+        IReadOnlyCollection<string>? writes = null;
+        if (tool.ControllerOperation?.Writes is not null)
+        {
+            if (modelNode is not JsonObject modelObj)
+                throw new McpRefusalException(Reason.Invalid("A write is one JSON object of the members it writes."));
+            writes = ValidateWrittenMembers(tool.ControllerOperation, modelObj.Select(kv => kv.Key), checkRequired: true, modelObj);
+            foreach (var member in writes) fields.DemandWritePath(member);
+        }
+        else
+        {
+            fields.DemandReplacement();
+        }
+
+        SetProperty(request, nameof(EntityUpsertRequest<object>.Model), ConvertEntity(modelNode, registration.EntityType, fields));
+        SetProperty(request, nameof(EntityUpsertRequest<object>.Set), Partition(args));
+        SetProperty(request, nameof(EntityUpsertRequest<object>.Accept), ReadString(args, "accept"));
+        SetProperty(request, nameof(EntityUpsertRequest<object>.DryRun), ReadBool(args, McpDryRun.ArgumentName) ?? false);
+        SetProperty(request, nameof(EntityUpsertRequest<object>.Insert), tool.ControllerOperation?.Declared == true);
+        SetProperty(request, nameof(EntityUpsertRequest<object>.Writes), writes);
         return request;
     }
 
-    private object BuildUpsertManyRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args, FieldAccess fields)
+    private static object BuildUpsertManyRequest(
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        EntityRequestContext context,
+        JsonObject args,
+        FieldAccess fields)
     {
         var requestType = typeof(EntityUpsertManyRequest<>).MakeGenericType(registration.EntityType);
         var request = Activator.CreateInstance(requestType)!;
         SetProperty(request, nameof(EntityUpsertManyRequest<object>.Context), context);
         var modelsNode = TryGet(args, "models") ?? throw new JsonException("Missing required 'models' payload.");
-        fields.DemandReplacement();
+
+        if (tool.ControllerOperation?.Writes is not null && modelsNode is JsonArray arr)
+        {
+            foreach (var item in arr)
+            {
+                if (item is not JsonObject itemObj)
+                    throw new McpRefusalException(Reason.Invalid("A write is one JSON object of the members it writes."));
+                var itemWrites = ValidateWrittenMembers(tool.ControllerOperation, itemObj.Select(kv => kv.Key), checkRequired: true, itemObj);
+                foreach (var member in itemWrites) fields.DemandWritePath(member);
+            }
+        }
+        else
+        {
+            fields.DemandReplacement();
+        }
+
         SetProperty(request, nameof(EntityUpsertManyRequest<object>.Models), ConvertEntityCollection(modelsNode, registration.EntityType, fields));
         SetProperty(request, nameof(EntityUpsertManyRequest<object>.Set), Partition(args));
         SetProperty(request, nameof(EntityUpsertManyRequest<object>.DryRun), ReadBool(args, McpDryRun.ArgumentName) ?? false);
         return request;
     }
 
-    private object BuildDeleteRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args)
+    private static EntityDeleteRequest BuildDeleteRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args)
     {
-        var requestType = typeof(EntityDeleteRequest<>).MakeGenericType(registration.KeyType);
-        var request = Activator.CreateInstance(requestType)!;
-        SetProperty(request, nameof(EntityDeleteRequest<object>.Context), context);
         var idNode = TryGet(args, "id") ?? throw new JsonException("Missing required 'id' parameter.");
-        SetProperty(request, nameof(EntityDeleteRequest<object>.Id), ConvertValue(idNode, registration.KeyType));
-        SetProperty(request, nameof(EntityDeleteRequest<object>.Set), Partition(args));
-        SetProperty(request, nameof(EntityDeleteRequest<object>.Accept), ReadString(args, "accept"));
-        SetProperty(request, nameof(EntityDeleteRequest<object>.DryRun), ReadBool(args, McpDryRun.ArgumentName) ?? false);
-        return request;
+        return new EntityDeleteRequest
+        {
+            Context = context,
+            Id = ConvertValue(idNode, registration.KeyType),
+            Set = Partition(args),
+            Accept = ReadString(args, "accept"),
+            DryRun = ReadBool(args, McpDryRun.ArgumentName) ?? false
+        };
     }
 
-    private object BuildDeleteManyRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args)
+    private static EntityDeleteManyRequest BuildDeleteManyRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args)
     {
-        var requestType = typeof(EntityDeleteManyRequest<>).MakeGenericType(registration.KeyType);
-        var request = Activator.CreateInstance(requestType)!;
-        SetProperty(request, nameof(EntityDeleteManyRequest<object>.Context), context);
         var idsNode = TryGet(args, "ids") ?? throw new JsonException("Missing required 'ids' collection.");
-        SetProperty(request, nameof(EntityDeleteManyRequest<object>.Ids), ConvertKeyCollection(idsNode, registration.KeyType));
-        SetProperty(request, nameof(EntityDeleteManyRequest<object>.Set), Partition(args));
-        SetProperty(request, nameof(EntityDeleteManyRequest<object>.DryRun), ReadBool(args, McpDryRun.ArgumentName) ?? false);
-        return request;
+        return new EntityDeleteManyRequest
+        {
+            Context = context,
+            Ids = ConvertKeyCollection(idsNode, registration.KeyType),
+            Set = Partition(args),
+            DryRun = ReadBool(args, McpDryRun.ArgumentName) ?? false
+        };
     }
 
     private static EntityDeleteByQueryRequest BuildDeleteByQueryRequest(EntityRequestContext context, JsonObject args)
@@ -215,27 +263,87 @@ public sealed class RequestTranslator
         };
     }
 
-    private object BuildPatchRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args, FieldAccess fields)
+    private static object BuildPatchRequest(
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        EntityRequestContext context,
+        JsonObject args,
+        FieldAccess fields)
     {
-        var requestType = typeof(EntityPatchRequest<,>).MakeGenericType(registration.EntityType, registration.KeyType);
+        var requestType = typeof(EntityPatchRequest<>).MakeGenericType(registration.EntityType);
         var request = Activator.CreateInstance(requestType)!;
-        SetProperty(request, nameof(EntityPatchRequest<object, object>.Context), context);
+        SetProperty(request, nameof(EntityPatchRequest<object>.Context), context);
         var idNode = TryGet(args, "id") ?? throw new JsonException("Missing required 'id' parameter.");
         var id = ConvertValue(idNode, registration.KeyType);
-        SetProperty(request, nameof(EntityPatchRequest<object, object>.Id), id);
+        SetProperty(request, nameof(EntityPatchRequest<object>.Id), id);
         var patchNode = TryGet(args, "patch") ?? throw new JsonException("Missing required 'patch' payload.");
         if (patchNode is not JsonArray patchArray) throw new JsonException("Expected a JSON Patch operations array.");
         var ops = patchArray.Deserialize<PatchOp[]>(KoanJson.WireOptions)
             ?? throw new JsonException("Unable to read JSON Patch operations.");
         if (ops.Any(op => op is null || string.IsNullOrWhiteSpace(op.Op) || op.Path is null))
             throw new JsonException("Unable to read JSON Patch operations.");
+
+        IReadOnlyCollection<string>? writes = null;
+        if (tool.ControllerOperation?.Writes is not null)
+        {
+            var targets = ops
+                .SelectMany(change => new[] { change.Path, string.Equals(change.Op, "move", StringComparison.OrdinalIgnoreCase) ? change.From : null })
+                .Where(path => !string.IsNullOrEmpty(path))
+                .Select(path => path!.TrimStart('/').Split('/')[0]);
+            writes = ValidateWrittenMembers(tool.ControllerOperation, targets, checkRequired: false, body: null);
+        }
+
         fields.DemandPatch(ops);
         var set = Partition(args);
-        SetProperty(request, nameof(EntityPatchRequest<object, object>.Patch), BuildPatchPayload(registration.KeyType, id, set, ops));
-        SetProperty(request, nameof(EntityPatchRequest<object, object>.Set), set);
-        SetProperty(request, nameof(EntityPatchRequest<object, object>.Accept), ReadString(args, "accept"));
-        SetProperty(request, nameof(EntityPatchRequest<object, object>.DryRun), ReadBool(args, McpDryRun.ArgumentName) ?? false);
+        SetProperty(request, nameof(EntityPatchRequest<object>.Patch), BuildPatchPayload(registration.KeyType, id, set, ops));
+        SetProperty(request, nameof(EntityPatchRequest<object>.Set), set);
+        SetProperty(request, nameof(EntityPatchRequest<object>.Accept), ReadString(args, "accept"));
+        SetProperty(request, nameof(EntityPatchRequest<object>.DryRun), ReadBool(args, McpDryRun.ArgumentName) ?? false);
+        SetProperty(request, nameof(EntityPatchRequest<object>.Writes), writes);
         return request;
+    }
+
+    private static IReadOnlyCollection<string> ValidateWrittenMembers(
+        EntityOperation operation,
+        IEnumerable<string> wireNames,
+        bool checkRequired,
+        JsonObject? body)
+    {
+        var allowed = operation.Writes!;
+        var writes = new List<string>();
+        foreach (var name in wireNames)
+        {
+            var match = allowed.FirstOrDefault(member =>
+                string.Equals(EntityOperation.WireName(member), name, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(member.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                writes.Add(match.Name);
+            }
+            else if (!operation.InputMembers.Any(input =>
+                string.Equals(EntityOperation.WireName(input), name, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(input.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new McpRefusalException(Reason.Invalid(name, $"This address does not write '{name}'."));
+            }
+        }
+
+        if (checkRequired && body is not null)
+        {
+            foreach (var requiredName in operation.WritesRequired)
+            {
+                var member = allowed.FirstOrDefault(m => m.Name == requiredName);
+                if (member is null) continue;
+                var wireName = EntityOperation.WireName(member);
+                var found = (McpJson.TryGet(body, wireName) ?? McpJson.TryGet(body, member.Name));
+                if (found is null || found.GetValueKind() == JsonValueKind.Null)
+                {
+                    throw new McpRefusalException(Reason.Invalid(wireName, $"'{wireName}' is required."));
+                }
+            }
+        }
+
+        return writes;
     }
 
     private static object BuildPatchPayload(Type keyType, object id, string? set, IReadOnlyList<PatchOp> ops)
@@ -390,15 +498,14 @@ public sealed class RequestTranslator
         catch (Exception ex) when (ex is not JsonException) { throw new JsonException($"Unable to deserialize collection payload as {entityType.Name} list: {ex.Message}", ex); }
     }
 
-    private static object ConvertKeyCollection(JsonNode node, Type keyType)
+    private static IReadOnlyCollection<object> ConvertKeyCollection(JsonNode node, Type keyType)
     {
         if (node is not JsonArray array)
         {
             throw new JsonException("Expected an array of identifiers.");
         }
 
-        var listType = typeof(List<>).MakeGenericType(keyType);
-        var list = (IList)Activator.CreateInstance(listType)!;
+        var list = new List<object>(array.Count);
         foreach (var item in array)
         {
             if (item is null)

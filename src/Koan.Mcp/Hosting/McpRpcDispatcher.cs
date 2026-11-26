@@ -183,7 +183,7 @@ public sealed class McpRpcDispatcher
     {
         if (_registry.TryGetTool(tool.Name, out var registration, out var definition))
         {
-            return await visibility.Allows(registration.EntityType, definition.Operation, cancellationToken);
+            return await visibility.Allows(registration, definition, cancellationToken);
         }
 
         if (_customTools.TryGet(tool.Name, out var custom))

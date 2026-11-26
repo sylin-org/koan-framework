@@ -57,6 +57,8 @@ public sealed class SseResult : IActionResult, IResult
         ComposeHeaders(response);
 
         var aborted = httpContext.RequestAborted;
+        await response.StartAsync(aborted).ConfigureAwait(false);
+        await response.Body.FlushAsync(aborted).ConfigureAwait(false);
         using var ending = CancellationTokenSource.CreateLinkedTokenSource(aborted);
         var source = _source.GetAsyncEnumerator(ending.Token);
         var opened = Stopwatch.GetTimestamp();

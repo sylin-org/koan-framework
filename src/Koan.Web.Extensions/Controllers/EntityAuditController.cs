@@ -3,9 +3,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
+using Koan.Data.Core.Commands;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Polymorphism;
 using Koan.Web.Contracts;
+using Koan.Web.Controllers;
 using Koan.Web.Infrastructure;
 
 namespace Koan.Web.Extensions.Controllers;
@@ -33,7 +35,7 @@ public abstract class EntityAuditController<TEntity> : ControllerBase
     public virtual async Task<IActionResult> Snapshot([FromRoute] string id, CancellationToken ct)
     {
         var current = await Data<TEntity, string>.Get(id, ct);
-        if (current is null) return NotFound();
+        if (current is null) return this.Refused(Reason.Absent(Answers.Nothing));
         var nextVersion = await GetNextVersion(id, ct);
         var snapshotId = ComposeSnapshotId(id, nextVersion);
         var json = EntityJsonSerialization.SerializeDocument(current);
@@ -85,11 +87,11 @@ public abstract class EntityAuditController<TEntity> : ControllerBase
     [HttpPost("{id}/audit/revert")]
     public virtual async Task<IActionResult> Revert([FromRoute] string id, [FromBody] AuditRevert body, CancellationToken ct)
     {
-        if (body is null) return BadRequest(new { error = "body is required" });
+        if (body is null) return this.Refused(Reason.Invalid("Request body is required."));
         var snapshotId = ComposeSnapshotId(id, body.Version);
         using var _ = Data<TEntity, string>.WithPartition(AuditSet);
         var snapshot = await Data<TEntity, string>.Get(snapshotId, ct);
-        if (snapshot is null) return NotFound();
+        if (snapshot is null) return this.Refused(Reason.Absent(Answers.Nothing));
         SetEntityId(snapshot, id);
         if (!string.IsNullOrWhiteSpace(body.TargetSet))
         {

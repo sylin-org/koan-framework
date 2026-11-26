@@ -1,20 +1,14 @@
 using System;
 using System.Collections.Concurrent;
-using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
+using System.Net.Mime;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Controllers;
-using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
-using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Koan.Core.Json;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core;
 using Koan.Data.Core.Commands;
 using Koan.Data.Core.Model;
@@ -24,110 +18,94 @@ using Koan.Web.Authorization;
 using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
 using Koan.Web.Infrastructure;
-using System.Net.Mime;
 using Koan.Web.Options;
-using Koan.Data.Abstractions.Instructions;
-using Koan.Web.Queries;
 using Koan.Web.PatchOps;
+using Koan.Web.Queries;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 
 namespace Koan.Web.Controllers;
 
 /// <summary>
-/// Generic controller providing CRUD endpoints for any aggregate.
-/// Integrates pluggable hooks, pagination, capability headers, and content shaping. A derived controller that implements
-/// <see cref="IModelHook{TEntity}"/>, <see cref="IRequestOptionsHook{TEntity}"/>, <see cref="ICollectionHook{TEntity}"/> or
-/// <see cref="IEmitHook{TEntity}"/> runs as that hook for its own requests (WEB-0087); one marked <see cref="DeclaredAttribute"/> serves only
-/// the operations it overrides; a request naming a partition it does not serve (<see cref="PartitionsAttribute"/>) is refused.
+/// Tier 1: Read-only entity surface (<c>GET ""</c>, <c>POST "query"</c>, <c>GET "new"</c>, <c>GET "{id}"</c>).
+/// Single-generic over <typeparamref name="TEntity"/>, resolving key parsing and identity operations through <see cref="EntityShape{TEntity}"/>.
 /// </summary>
 [ApiController]
-public abstract class EntityController<TEntity, TKey> : ControllerBase
-    where TEntity : class, IEntity<TKey>
-    where TKey : notnull
+public abstract class EntityReadController<TEntity> : ControllerBase
+    where TEntity : class, IEntity
 {
-    private IEntityEndpointService<TEntity, TKey>? _endpointService;
+    private IEntityEndpointService<TEntity>? _endpointService;
     private EntityOperation? _operation;
     private object? _input;
     private static readonly ConcurrentDictionary<Type, bool> MapsKeys = new();
 
-    protected EntityController()
+    protected EntityReadController()
     {
     }
 
-    protected EntityController(IEntityEndpointService<TEntity, TKey> endpointService)
+    protected EntityReadController(IEntityEndpointService<TEntity> endpointService)
     {
         _endpointService = endpointService;
     }
 
-    // ARCH-0092 (§D): the CanRead/CanWrite/CanRemove virtuals were hard-cut — authorization is no longer a
-    // REST-only controller toggle. Base CRUD is gated by the unified IAuthorize seam inside the shared
-    // IEntityEndpointService (so REST and MCP enforce the same declaration). Declare access on the entity with
-    // standard [Authorize]/[AllowAnonymous] + [RequireScope].
+    protected IEntityEndpointService<TEntity> EndpointService =>
+        _endpointService ?? HttpContext.RequestServices.GetRequiredService<IEntityEndpointService<TEntity>>();
 
-    protected IEntityEndpointService<TEntity, TKey> EndpointService =>
-        _endpointService ?? HttpContext.RequestServices.GetRequiredService<IEntityEndpointService<TEntity, TKey>>();
+    private protected EntityEndpointOptions EndpointOptions => HttpContext.RequestServices.GetRequiredService<IOptions<EntityEndpointOptions>>().Value;
 
-    private EntityEndpointOptions EndpointOptions => HttpContext.RequestServices.GetRequiredService<IOptions<EntityEndpointOptions>>().Value;
-
-    private EntityRequestContextBuilder ContextBuilder => HttpContext.RequestServices.GetRequiredService<EntityRequestContextBuilder>();
+    private protected EntityRequestContextBuilder ContextBuilder => HttpContext.RequestServices.GetRequiredService<EntityRequestContextBuilder>();
 
     /// <summary>The collection view used only when the request omits an explicit view.</summary>
     protected virtual string DefaultCollectionView => EndpointOptions.DefaultView;
 
+    /// <summary>Whether this controller supports the <c>?view=</c> query parameter.</summary>
+    protected virtual bool SupportsViews => false;
+
+    /// <summary>Whether relationship expansion (<c>?with=</c>) is enabled on this controller's endpoints.</summary>
+    protected virtual bool AllowRelationshipExpansion => !Operation.Declared && EndpointOptions.AllowRelationshipExpansion;
+
     protected virtual string GetDisplay(TEntity e)
         => e?.ToString() ?? "";
 
-    private EntityRequestContext CreateRequestContext(QueryOptions options, CancellationToken ct)
+    private protected EntityRequestContext CreateRequestContext(QueryOptions options, CancellationToken ct)
     {
         var context = ContextBuilder.Build(options, ct, HttpContext, HttpContext?.User);
-        // WEB-0087: this controller runs as a hook of its own requests, and its hooks read what the operation took.
         context.Owner = this;
         context.Input = _input;
         return context;
     }
 
     /// <summary>What the operation answering this request serves and takes (WEB-0087).</summary>
-    private EntityOperation Operation
+    private protected EntityOperation Operation
         => _operation ??= EntityOperation.Of((ControllerContext?.ActionDescriptor as ControllerActionDescriptor)?.MethodInfo, GetType());
 
     /// <summary>
-    /// The id of the row an address names (WEB-0087). <c>GetById</c>, <c>Patch</c> and <c>Delete</c> ask it with their key segment, as the
-    /// route gave it, or <c>""</c> for a singleton that routes them at <c>""</c>, and then read the row by that id with every filter, as a read
-    /// by id does; null answers 404. Left alone the segment is the id. Override it to answer at another address of the row, such as a handle
-    /// or a slug, or to name the one row of a singleton.
+    /// Resolves a route segment (or slug/handle) into the entity identifier string to parse via <see cref="EntityShape.TryParseKey"/>.
+    /// Return <c>null</c> to answer 404 (<see cref="Answers.Nothing"/>).
     /// </summary>
-    protected virtual ValueTask<TKey?> KeyOf(string segment, CancellationToken ct)
-    {
-        if (typeof(TKey) == typeof(string)) return ValueTask.FromResult((TKey?)(object)segment);
-        try
-        {
-            return ValueTask.FromResult((TKey?)TypeDescriptor.GetConverter(typeof(TKey)).ConvertFromInvariantString(segment));
-        }
-        catch (Exception error) when (error is FormatException or NotSupportedException or ArgumentException)
-        {
-            return ValueTask.FromResult(default(TKey?));
-        }
-    }
+    protected virtual ValueTask<string?> KeyOf(string segment, CancellationToken ct)
+        => ValueTask.FromResult<string?>(segment);
 
-    /// <summary>The row an address names: its segment where <see cref="KeyOf"/> is left alone, otherwise what it answers.</summary>
-    private async ValueTask<(bool Found, TKey Key)> Keyed(TKey id, CancellationToken ct)
+    /// <summary>Resolves a route segment through <see cref="KeyOf"/> (if overridden) and parses it via <see cref="EntityShape{TEntity}"/>.</summary>
+    private protected async ValueTask<(bool Found, object? Key)> Keyed(string segment, CancellationToken ct)
     {
         var maps = MapsKeys.GetOrAdd(GetType(), static type => type.GetMethod(nameof(KeyOf), BindingFlags.Instance | BindingFlags.NonPublic,
-            [typeof(string), typeof(CancellationToken)])?.DeclaringType != typeof(EntityController<TEntity, TKey>));
-        if (!maps) return (true, id);
-        var key = await KeyOf(id is null ? "" : Convert.ToString(id, CultureInfo.InvariantCulture) ?? "", ct);
-        return key is null ? (false, default!) : (true, key);
+            [typeof(string), typeof(CancellationToken)])?.DeclaringType != typeof(EntityReadController<TEntity>));
+        var resolved = maps ? await KeyOf(segment, ct) : segment;
+        if (resolved is null) return (false, null);
+        if (!EntityShape<TEntity>.Current.TryParseKey(resolved, out var typedKey) || typedKey is null)
+            return (false, null);
+        return (true, typedKey);
     }
 
-    /// <summary>
-    /// What a request is refused with before anything else is read (WEB-0087), or null where it is admitted: a partition this controller does
-    /// not serve; on a declared controller, a query word a write does not take, or a word of a body that is all words, while a read ignores
-    /// the words it does not take (WEB-0090); and a value of the declared input that cannot be one. What it admits of the input is what this
-    /// request's hooks read.
-    /// </summary>
-    private IActionResult? Admit(JsonObject? body = null, bool bodyIsWords = false)
+    private protected IActionResult? Admit(JsonObject? body = null, bool bodyIsWords = false)
     {
         var query = HttpContext.Request.Query;
-        // Each place a request can name a partition is judged, since a query reads the one its body names over the one its address names.
         if (query.TryGetValue(KoanWebConstants.Query.Set, out var named) && PartitionsAttribute.Refusal(GetType(), named.ToString()) is { } unserved)
             return this.Refused(unserved);
         if (bodyIsWords && body is not null
@@ -143,14 +121,12 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             var request = HttpContext.Request;
             if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
             {
-                // WEB-0090: a read ignores the words it does not take, a link another site tagged among them: they leave the request here,
-                // before anything reads its query.
-                if (query.Keys.Any(word => !operation.Takes(word)))
-                    request.QueryString = QueryString.Create(query.Where(word => operation.Takes(word.Key)));
+                if (query.Keys.Any(word => !AdmitsQueryWord(operation, word)))
+                    request.QueryString = QueryString.Create(query.Where(word => AdmitsQueryWord(operation, word.Key)));
             }
             else
                 foreach (var word in query.Keys)
-                    if (!operation.Takes(word)) return this.Refused(EntityOperation.NotTaken(word));
+                    if (!AdmitsQueryWord(operation, word)) return this.Refused(EntityOperation.NotTaken(word));
             if (bodyIsWords && body is not null)
                 foreach (var word in body)
                     if (!operation.Takes(word.Key)) return this.Refused(EntityOperation.NotTaken(word.Key));
@@ -159,7 +135,15 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         return operation.Input is null ? null : BindInput(operation, body);
     }
 
-    /// <summary>The declared input, each member from the body where it names it and otherwise from the query.</summary>
+    private bool AdmitsQueryWord(EntityOperation operation, string word)
+    {
+        if (string.Equals(word, "with", StringComparison.OrdinalIgnoreCase))
+            return operation.SupportsWith && AllowRelationshipExpansion;
+        if (string.Equals(word, "view", StringComparison.OrdinalIgnoreCase))
+            return operation.SupportsView || SupportsViews;
+        return operation.Takes(word);
+    }
+
     private IActionResult? BindInput(EntityOperation operation, JsonObject? body)
     {
         var query = HttpContext.Request.Query;
@@ -186,7 +170,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
                 {
                     try
                     {
-                        token = SentForm.CoerceScalar(given.ToString(), member.PropertyType, options);
+                        token = ScalarValueCoercer.Coerce(given.ToString(), member.PropertyType, options);
                     }
                     catch (Exception error) when (error is JsonException or FormatException or InvalidCastException or ArgumentException or OverflowException or NotSupportedException)
                     {
@@ -225,85 +209,13 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         return false;
     }
 
-    /// <summary>The members a body names that this write writes, or the refusal of the first it does not write (WEB-0087); an input member is
-    /// the input's, not the entity's.</summary>
-    private (IActionResult? Refused, IReadOnlyCollection<string>? Writes) Written(EntityOperation operation, IEnumerable<string> names)
+    private protected IActionResult ResolveShortCircuit(EntityEndpointResult result)
     {
-        if (operation.Writes is null) return (null, null);
-        var writes = new List<string>();
-        foreach (var name in names)
-        {
-            if (operation.Written(name) is { } member) writes.Add(member.Name);
-            else if (!operation.InputMembers.Any(input => EntityOperation.Named(input, name)))
-                return (this.Refused(Reason.Invalid(name, $"This address does not write '{name}'.")), null);
-        }
-        return (null, writes);
-    }
-
-    /// <summary>A declared write's members as it sent them (WEB-0088): a page's form as the object of its fields, each typed as the member
-    /// it names, or a value that cannot be its member refused with its field; otherwise the JSON body.</summary>
-    private async Task<(JsonObject? Words, IActionResult? Refused)> Sent(EntityOperation operation, CancellationToken ct)
-    {
-        if (!HttpContext.Request.HasFormContentType) return (await SentBody(ct), null);
-        var form = await HttpContext.Request.ReadFormAsync(ct);
-        var options = HttpContext.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions;
-        var (words, unfit) = SentForm.Words(form, operation, options);
-        return unfit is null ? (words, null) : (null, this.Refused(unfit));
-    }
-
-    /// <summary>
-    /// The address a row this controller wrote answers at, as a path under the application's base (WEB-0088): where a committed write's
-    /// <c>Location</c> points and a form is sent on to when it names no <c>return</c>. Left alone it is the address the write was sent to
-    /// where that address named the row, and otherwise that address followed by the row's id, as a create's is. Override it where the row
-    /// answers at another address, such as its slug's.
-    /// </summary>
-    protected virtual string AddressOf(TEntity row)
-    {
-        var sent = HttpContext.Request.Path.ToUriComponent();
-        var created = (ControllerContext?.ActionDescriptor as ControllerActionDescriptor)?.MethodInfo.GetBaseDefinition().Name == nameof(Upsert);
-        return created ? sent.TrimEnd('/') + "/" + Uri.EscapeDataString(Convert.ToString(row.Id, CultureInfo.InvariantCulture) ?? "") : sent;
-    }
-
-    /// <summary>What a single write answers once it committed: on a declared controller through <see cref="Answers.Written"/> (WEB-0088), at
-    /// the written row's address, or for a delete at the address the row was listed under.</summary>
-    private IActionResult Answered(EntityModelResult<TEntity> result, bool created, bool deleted = false)
-    {
-        var body = result.Payload ?? result.Model;
-        if (!Operation.Declared) return PrepareResponse(body);
-        var address = deleted || result.Model is null ? Listed() : AddressOf(result.Model);
-        return this.Written(address, body, created);
-    }
-
-    /// <summary>The address the row a request names is listed under: the request's own, less its last segment.</summary>
-    private string Listed()
-    {
-        var sent = HttpContext.Request.Path.ToUriComponent().TrimEnd('/');
-        var last = sent.LastIndexOf('/');
-        return last <= 0 ? "/" : sent[..last];
-    }
-
-    /// <summary>A declared create's body as it was sent, kept readable by its buffering (WEB-0087).</summary>
-    private async Task<JsonObject?> SentBody(CancellationToken ct)
-    {
-        var body = HttpContext.Request.Body;
-        if (!body.CanSeek) throw new InvalidOperationException("A declared create's body was not kept readable after binding.");
-        body.Position = 0;
-        using var reader = new System.IO.StreamReader(body, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
-        var raw = await reader.ReadToEndAsync(ct);
-        body.Position = 0;
-        return string.IsNullOrWhiteSpace(raw) ? null : JsonNode.Parse(raw) as JsonObject;
-    }
-
-    private IActionResult ResolveShortCircuit(EntityEndpointResult result)
-    {
-        // ARCH-0092 (§D): a seam denial is carried as a transport-agnostic AuthorizeDecision; it answers here as every gate's does
-        // (WEB-0086): a refusal with its reason, otherwise the one sentence for its kind.
         if (result.DeniedDecision is { } decision) return Answers.Denied(HttpContext, decision);
-
         return result.ShortCircuitResult ?? PrepareResponse(result.ShortCircuitPayload ?? result.Payload);
     }
 
-    private static Dictionary<string, string?> ToQueryDictionary(IQueryCollection query)
+    private protected static Dictionary<string, string?> ToQueryDictionary(IQueryCollection query)
     {
         var dict = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var kv in query)
@@ -313,20 +225,20 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         return dict;
     }
 
-    private string? GetRelationshipParameter(IQueryCollection query)
+    private protected string? GetRelationshipParameter(IQueryCollection query)
     {
-        if (!EndpointOptions.AllowRelationshipExpansion) return null;
+        if (!AllowRelationshipExpansion || !EndpointOptions.AllowRelationshipExpansion) return null;
         return query.TryGetValue("with", out var value) ? value.ToString() : null;
     }
 
-    private string? GetShapeParameter(IQueryCollection query)
+    private protected string? GetShapeParameter(IQueryCollection query)
     {
         if (!query.TryGetValue("shape", out var value)) return null;
         var shape = value.ToString();
         return EndpointOptions.IsShapeAllowed(shape) ? shape : null;
     }
 
-    private static bool GetBooleanQueryValue(IQueryCollection query, string key)
+    private protected static bool GetBooleanQueryValue(IQueryCollection query, string key)
     {
         return query.TryGetValue(key, out var value) &&
                bool.TryParse(value.ToString(), out var result) && result;
@@ -339,44 +251,41 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             throw new InvalidOperationException("RequestServices is not available.");
         }
 
-        // The operation's [Pagination], as the route tool reads it, so both doors state and serve one bound.
         return PaginationPolicy.Resolve(HttpContext.RequestServices, Operation.Pagination);
     }
 
     protected virtual QueryOptions BuildOptions()
-    {
-        // Delegate to static parser for pure query transformation. Sort fields are resolved against TEntity here;
-        // unresolvable fields throw InvalidSortFieldException, which the controller actions convert to 400.
-        return EntityQueryParser.Parse<TEntity>(HttpContext.Request.Query, EndpointOptions);
-    }
+        => EntityQueryParser.Parse<TEntity>(HttpContext.Request.Query, EndpointOptions);
 
     /// <summary>
     /// Declares that <c>?q=</c> on this controller's collection and <c>POST query</c> endpoints is a provider-native
-    /// query - a SQL predicate on relational connectors - run as written. Off by default: a request that still carries
-    /// <c>q</c> when the read executes is refused with <c>400</c>, because request text is never a provider query
-    /// unless the endpoint says so (WEB-0074, DATA-0096 section 7.5). The MCP surface never grants it.
-    /// <para>Override it only on an endpoint restricted to trusted callers: it lets whoever can read the collection
-    /// read whatever the connector's database user can. SQLite and PostgreSQL confine the text to one read-only
-    /// statement, CockroachDB to one statement (its read-only mode refuses DML, not DDL); the other relational
-    /// connectors run it as written. To give <c>q</c> a meaning for untrusted callers, turn it into a filter in an
-    /// <c>IRequestOptionsHook&lt;TEntity&gt;</c> instead.</para>
+    /// query - a SQL predicate on relational connectors - run as written. Off by default.
     /// </summary>
     protected virtual bool AllowRawQuery => false;
 
     protected virtual ObjectResult PrepareResponse(object? content)
     {
         Response.Headers["Vary"] = "Accept";
-        // SEC-0004 (§C): the single Koan-Access list header (the permitted verbs for this principal) is computed
-        // from the seam inside the endpoint service and flows via result.Headers (ApplyResponseMetadata) — the
-        // single-item form of the per-row capability projection, not the old CanRead/CanWrite/CanRemove virtuals.
         return new ObjectResult(content);
     }
 
-    private void ApplyResponseMetadata(EntityEndpointResult result)
+    private protected void ApplyResponseMetadata(EntityEndpointResult result)
     {
         foreach (var header in result.Headers)
         {
             Response.Headers[header.Key] = header.Value;
+        }
+    }
+
+    private protected void ApplyETag(IActionResult response, TEntity? model)
+    {
+        if (model is not null
+            && response is ObjectResult { StatusCode: null or StatusCodes.Status200OK or StatusCodes.Status201Created }
+            && EntityShape<TEntity>.Current.VersionToken is { } versionToken
+            && versionToken.GetBoxed(model) is { } version
+            && Convert.ToString(version, CultureInfo.InvariantCulture) is { Length: > 0 } verText)
+        {
+            Response.Headers.ETag = $"\"{verText}\"";
         }
     }
 
@@ -396,7 +305,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         {
             if (parsedPage < 0)
             {
-                return BadRequest(new { error = "page must be >= 0" });
+                return this.Refused(Reason.Invalid("page", "page must be >= 0"));
             }
 
             page = parsedPage < 1 ? 1 : parsedPage;
@@ -435,7 +344,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         }
         catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
         {
-            return BadRequest(new { error = ex.Message, field = ex.Field });
+            return this.Refused(Reason.Invalid(ex.Field, ex.Message));
         }
         if (!query.TryGetValue("view", out var requestedView) || string.IsNullOrWhiteSpace(requestedView))
             options.View = DefaultCollectionView;
@@ -450,7 +359,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             }
             catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
             {
-                return BadRequest(new { error = $"Invalid PaginationAttribute.DefaultSort: {ex.Message}", field = ex.Field });
+                return this.Refused(Reason.Invalid(ex.Field, $"Invalid PaginationAttribute.DefaultSort: {ex.Message}"));
             }
         }
 
@@ -472,7 +381,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             AbsoluteMaxRecords = policy.AbsoluteMaxRecords,
             Accept = HttpContext.Request.Headers["Accept"].ToString(),
             BasePath = HttpContext.Request.Path.HasValue ? HttpContext.Request.Path.Value : "/",
-            // SEC-0004 (§C): ?access=true opts into the per-row `access` sidecar (decoupled from ?with= expansion).
             IncludeAccess = GetBooleanQueryValue(query, Koan.Web.Authorization.AccessProjection.QueryToggle),
             QueryParameters = ToQueryDictionary(query),
             AllowRawQuery = AllowRawQuery
@@ -489,11 +397,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         return PrepareResponse(result.Payload ?? result.Items);
     }
 
-    /// <summary>
-    /// A declared collection (DATA-0170): a page of at most <c>size</c> rows, bounded by its <see cref="PaginationAttribute"/>, after the row
-    /// its sealed <c>after</c> names, in the order its <c>DefaultSort</c> declares with the identity breaking ties, answered as its rows and the
-    /// <c>after</c> of the next page; no offset, count or total header. An <c>after</c> that does not open is refused, naming it.
-    /// </summary>
     private async Task<IActionResult> Continue(Keyset<TEntity> order, CancellationToken ct)
     {
         var query = HttpContext.Request.Query;
@@ -518,7 +421,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         }
         catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
         {
-            return BadRequest(new { error = ex.Message, field = ex.Field });
+            return this.Refused(Reason.Invalid(ex.Field, ex.Message));
         }
         if (!query.TryGetValue("view", out var requestedView) || string.IsNullOrWhiteSpace(requestedView))
             options.View = DefaultCollectionView;
@@ -529,6 +432,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         {
             Context = CreateRequestContext(options, ct),
             Set = query.TryGetValue(KoanWebConstants.Query.Set, out var set) ? set.ToString() : null,
+            With = GetRelationshipParameter(query),
             Policy = policy,
             AbsoluteMaxRecords = policy.AbsoluteMaxRecords,
             Accept = HttpContext.Request.Headers["Accept"].ToString(),
@@ -544,7 +448,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         return PrepareResponse(result.Payload ?? result.Items);
     }
 
-    // POST /query
     [HttpPost("query")]
     [Produces(MediaTypeNames.Application.Json)]
     public virtual async Task<IActionResult> Query([FromBody] object body, CancellationToken ct)
@@ -553,11 +456,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         string? set = null;
         bool ignoreCase = false;
 
-        // X-entitycontroller-query-parse: parse the body explicitly and fail loud on bad input (GET-parity).
-        // The previous bare catch swallowed JObject.Parse + (int) cast failures and ran the query with
-        // DEFAULTS — silently dropping the filter and returning unfiltered results (200). A non-object body
-        // now 400s, page/size mirror the GET-list path (non-coercible -> ignored; negative page rejected),
-        // and coercion no longer throws.
         JsonObject jobj;
         try
         {
@@ -572,13 +470,13 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             };
             if (parsed is not JsonObject obj)
             {
-                return BadRequest(new { error = "Request body must be a JSON object." });
+                return this.Refused(Reason.Invalid("Request body must be a JSON object."));
             }
             jobj = obj;
         }
         catch (JsonException)
         {
-            return BadRequest(new { error = "Invalid request body." });
+            return this.Refused(Reason.Invalid("Invalid request body."));
         }
 
         if (Admit(jobj, bodyIsWords: true) is { } refused) return refused;
@@ -589,13 +487,13 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         }
         catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
         {
-            return BadRequest(new { error = ex.Message, field = ex.Field });
+            return this.Refused(Reason.Invalid(ex.Field, ex.Message));
         }
         var context = CreateRequestContext(options, ct);
         if (jobj.TryGetPropertyValue("filter", out var f) && f is not null) filterJson = f.ToJsonString();
         if (jobj.TryGetPropertyValue("page", out var pageToken) && pageToken is not null && TryCoerceQueryInt(pageToken, out var pageValue))
         {
-            if (pageValue < 0) return BadRequest(new { error = "page must be >= 0" });
+            if (pageValue < 0) return this.Refused(Reason.Invalid("page", "page must be >= 0"));
             options.Page = pageValue;
         }
         if (jobj.TryGetPropertyValue("size", out var sizeToken) && sizeToken is not null && TryCoerceQueryInt(sizeToken, out var sizeValue))
@@ -603,8 +501,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             options.PageSize = sizeValue;
         }
         if (jobj.TryGetPropertyValue("set", out var st) && st is JsonValue stVal && stVal.TryGetValue<string>(out var setStr)) set = setStr;
-        // ADR-0093: body sort field. Accepts string array of URL-grammar specs (e.g. ["-createdAt", "+title"]).
-        // Body sort overrides any ?sort= query-string value to keep the schema unambiguous.
         if (jobj.TryGetPropertyValue("sort", out var sortNode) && sortNode is not null)
         {
             IEnumerable<string>? rawSpecs = null;
@@ -634,7 +530,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
                 }
                 catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
                 {
-                    return BadRequest(new { error = ex.Message, field = ex.Field });
+                    return this.Refused(Reason.Invalid(ex.Field, ex.Message));
                 }
             }
         }
@@ -650,7 +546,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             Set = set,
             IgnoreCase = ignoreCase,
             Accept = HttpContext.Request.Headers["Accept"].ToString(),
-            // WEB-0076: size and page are clamped to this controller's policy by the shared endpoint.
             Policy = GetPaginationPolicy(),
             AllowRawQuery = AllowRawQuery
         };
@@ -664,8 +559,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         return PrepareResponse(result.Payload ?? result.Items);
     }
 
-    // Coerce a JSON token to an int for paging without throwing (GET-parity: non-coercible -> ignored,
-    // out-of-range integers treated as absent rather than overflowing).
     private static bool TryCoerceQueryInt(JsonNode token, out int value)
     {
         value = 0;
@@ -701,16 +594,70 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         return PrepareResponse(result.Payload ?? result.Model);
     }
 
+    [HttpGet("search")]
+    [Produces(MediaTypeNames.Application.Json)]
+    public virtual async Task<IActionResult> Search(
+        [FromQuery] string? q,
+        [FromQuery] int topK = 10,
+        [FromQuery] double? minScore = null,
+        CancellationToken ct = default)
+    {
+        var provider = HttpContext.RequestServices.GetService<IEntitySemanticSearchProvider>();
+        if (provider is null || !provider.CanSearch(typeof(TEntity)))
+            return this.Refused(Reason.Absent(Answers.Nothing));
+        if (Admit() is { } refused) return refused;
+        if (string.IsNullOrWhiteSpace(q))
+            return this.Refused(Reason.Invalid("q", "Search query 'q' is required."));
+
+        topK = Math.Clamp(topK, 1, 100);
+        var context = CreateRequestContext(new QueryOptions(), ct);
+
+        if (context.AuthenticationRejected)
+            return Answers.Denied(HttpContext, AuthorizeDecision.Challenged());
+
+        var authorize = HttpContext.RequestServices.GetService<IAuthorize>();
+        if (await EntityAuthorization.Decide(authorize, context.User, EntityAuthorizeActions.Read, typeof(TEntity), ct).ConfigureAwait(false) is { } denied)
+            return Answers.Denied(HttpContext, denied);
+
+        var set = HttpContext.Request.Query.TryGetValue(KoanWebConstants.Query.Set, out var setVal) ? setVal.ToString() : null;
+        using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(set) ? null : set);
+
+        var hits = await provider.Search(typeof(TEntity), q, topK, minScore, ct).ConfigureAwait(false);
+
+        var accessor = HttpContext.RequestServices.GetService<EntityAccess<TEntity>>();
+        Func<TEntity, bool>? rowFilter = null;
+        if (accessor is not null)
+        {
+            accessor.Bind(context);
+            var accessFilter = new AccessFilter<TEntity>();
+            accessor.Constrain(accessFilter, AccessAction.Read);
+            if (accessFilter.Filter is not null)
+                rowFilter = Koan.Data.Abstractions.Filtering.InMemoryFilterEvaluator.Compile<TEntity>(accessFilter.Filter);
+        }
+
+        var visibleHits = new List<EntitySemanticSearchHit>(hits.Count);
+        foreach (var hit in hits)
+        {
+            if (hit.Entity is not TEntity entity) continue;
+            if (rowFilter is not null && !rowFilter(entity)) continue;
+            visibleHits.Add(new EntitySemanticSearchHit(entity, hit.Score));
+        }
+
+        return Ok(visibleHits);
+    }
+
+    private sealed record EntitySemanticSearchHit(TEntity Item, double Score);
+
     [HttpGet("{id}")]
-    public virtual async Task<IActionResult> GetById([FromRoute] TKey id, CancellationToken ct)
+    public virtual async Task<IActionResult> GetById([FromRoute] string id, CancellationToken ct)
     {
         if (Admit() is { } refused) return refused;
         var (found, key) = await Keyed(id, ct);
-        if (!found) return NotFound();
+        if (!found || key is null) return this.Refused(Reason.Absent(Answers.Nothing));
         var options = BuildOptions();
         var context = CreateRequestContext(options, ct);
         var query = HttpContext.Request.Query;
-        var request = new EntityGetByIdRequest<TKey>
+        var request = new EntityGetByIdRequest
         {
             Context = context,
             Id = key,
@@ -721,14 +668,198 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         var result = await EndpointService.GetById(request);
         ApplyResponseMetadata(result);
         if (result.IsShortCircuited) return ResolveShortCircuit(result);
-        return PrepareResponse(result.Payload ?? result.Model);
+        var response = PrepareResponse(result.Payload ?? result.Model);
+        ApplyETag(response, result.Model);
+        return response;
+    }
+}
+
+/// <summary>
+/// Tier 2: Single-entity read + write surface (adds <c>POST ""</c>, <c>PUT "{id}"</c>, <c>PATCH "{id}"</c>, <c>DELETE "{id}"</c>).
+/// </summary>
+public abstract class EntityWriteController<TEntity> : EntityReadController<TEntity>
+    where TEntity : class, IEntity
+{
+    protected EntityWriteController()
+    {
+    }
+
+    protected EntityWriteController(IEntityEndpointService<TEntity> endpointService) : base(endpointService)
+    {
+    }
+
+    private (IActionResult? Refused, IReadOnlyCollection<string>? Writes) Written(EntityOperation operation, IEnumerable<string> names)
+    {
+        if (operation.Writes is null) return (null, null);
+        var writes = new List<string>();
+        foreach (var name in names)
+        {
+            if (operation.Written(name) is { } member) writes.Add(member.Name);
+            else if (!operation.InputMembers.Any(input => EntityOperation.Named(input, name)))
+                return (this.Refused(Reason.Invalid(name, $"This address does not write '{name}'.")), null);
+        }
+        return (null, writes);
+    }
+
+    private async Task<(JsonObject? Words, IActionResult? Refused)> Sent(EntityOperation operation, CancellationToken ct)
+    {
+        if (!HttpContext.Request.HasFormContentType) return (await SentBody(ct), null);
+        var formReader = HttpContext.RequestServices.GetService<IFormWriteReader>();
+        if (formReader is null)
+        {
+            return (null, new Problem(StatusCodes.Status415UnsupportedMediaType,
+                "HTML form submissions require Sylin.Koan.Web.Forms.").ToResult());
+        }
+        var (words, unfit) = await formReader.ReadAsync(HttpContext, operation, ct);
+        return unfit is null ? (words, null) : (null, this.Refused(unfit));
+    }
+
+    /// <summary>
+    /// The address a row this controller wrote answers at, as a path under the application's base (WEB-0088).
+    /// </summary>
+    protected virtual string AddressOf(TEntity row)
+    {
+        var sent = HttpContext.Request.Path.ToUriComponent();
+        var created = (ControllerContext?.ActionDescriptor as ControllerActionDescriptor)?.MethodInfo.GetBaseDefinition().Name == nameof(Upsert);
+        var idText = EntityShape<TEntity>.Current.FormatKey(EntityShape<TEntity>.Current.GetIdBoxed(row)) ?? "";
+        return created ? sent.TrimEnd('/') + "/" + Uri.EscapeDataString(idText) : sent;
+    }
+
+    private IActionResult Answered(EntityModelResult<TEntity> result, bool created, bool deleted = false)
+    {
+        var body = result.Payload ?? result.Model;
+        IActionResult response;
+        if (!Operation.Declared)
+        {
+            response = PrepareResponse(body);
+        }
+        else
+        {
+            var address = deleted || result.Model is null ? Listed() : AddressOf(result.Model);
+            if (HttpContext.RequestServices.GetService<IWriteAnswerStrategy>() is { } strategy)
+            {
+                response = strategy.Answer(this, address, body, created);
+            }
+            else
+            {
+                HttpContext.Response.Headers.CacheControl = KoanWebConstants.Policies.NoStore;
+                HttpContext.Response.Headers.Location = Answers.EncodeLocation(HttpContext.Request, address);
+                response = new ObjectResult(body)
+                {
+                    StatusCode = created ? StatusCodes.Status201Created : StatusCodes.Status200OK,
+                    ContentTypes = { KoanWebConstants.ContentTypes.ApplicationJson }
+                };
+            }
+        }
+
+        if (!deleted)
+        {
+            ApplyETag(response, result.Model);
+        }
+        return response;
+    }
+
+    private string Listed()
+    {
+        var sent = HttpContext.Request.Path.ToUriComponent().TrimEnd('/');
+        var last = sent.LastIndexOf('/');
+        return last <= 0 ? "/" : sent[..last];
+    }
+
+    private async Task<JsonObject?> SentBody(CancellationToken ct)
+    {
+        var body = HttpContext.Request.Body;
+        if (!body.CanSeek) throw new InvalidOperationException("A declared create's body was not kept readable after binding.");
+        body.Position = 0;
+        using var reader = new System.IO.StreamReader(body, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        var raw = await reader.ReadToEndAsync(ct);
+        body.Position = 0;
+        return string.IsNullOrWhiteSpace(raw) ? null : JsonNode.Parse(raw) as JsonObject;
+    }
+
+    private bool TryReadIfMatch(out object? expectedVersion, out IActionResult? failure)
+    {
+        if (!Request.Headers.TryGetValue(HeaderNames.IfMatch, out var rawIfMatch) || rawIfMatch.Count == 0)
+        {
+            expectedVersion = null;
+            failure = null;
+            return true;
+        }
+
+        if (!EntityTagHeaderValue.TryParseList(rawIfMatch, out var tags) || tags.Count == 0)
+        {
+            expectedVersion = null;
+            failure = new Problem(StatusCodes.Status412PreconditionFailed, "Invalid If-Match header.", "concurrency").ToResult();
+            return false;
+        }
+
+        if (tags.Any(tag => tag == EntityTagHeaderValue.Any))
+        {
+            expectedVersion = null;
+            failure = null;
+            return true;
+        }
+
+        if (EntityShape<TEntity>.Current.VersionToken is not { } versionToken)
+        {
+            expectedVersion = null;
+            failure = null;
+            return true;
+        }
+
+        var rawTag = tags[0].Tag.ToString();
+        var unquoted = rawTag.Length >= 2 && rawTag[0] == '"' && rawTag[^1] == '"'
+            ? rawTag[1..^1]
+            : rawTag;
+
+        if (!TryParseVersionToken(versionToken, unquoted, out expectedVersion))
+        {
+            failure = new Problem(StatusCodes.Status412PreconditionFailed, "If-Match ETag does not match the entity version format.", "concurrency").ToResult();
+            return false;
+        }
+
+        failure = null;
+        return true;
+    }
+
+    private static bool TryParseVersionToken(VersionTokenSpec token, string raw, out object? parsed)
+    {
+        if (token.PropertyType == typeof(long))
+        {
+            if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
+            {
+                parsed = l;
+                return true;
+            }
+            parsed = null;
+            return false;
+        }
+
+        if (token.PropertyType == typeof(int))
+        {
+            if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i))
+            {
+                parsed = i;
+                return true;
+            }
+            parsed = null;
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(raw))
+        {
+            parsed = null;
+            return false;
+        }
+
+        parsed = raw;
+        return true;
     }
 
     [HttpPost("")]
     public virtual async Task<IActionResult> Upsert([FromBody][ValidateNever] TEntity model, CancellationToken ct)
     {
-        if (model is null) return BadRequest(new { error = "Request body is required" });
-        // WEB-0087: a declared create only creates, writes what it declares, and takes its input from the same body.
+        if (model is null) return this.Refused(Reason.Invalid("Request body is required."));
         var operation = Operation;
         JsonObject? body = null;
         IReadOnlyCollection<string>? writes = null;
@@ -742,18 +873,17 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             writes = written.Writes;
         }
         if (Admit(body) is { } refused) return refused;
-        return await ExecuteUpsert(model, ct, default!, writes, operation.Declared);
+        return await ExecuteUpsert(model, ct, null, writes, operation.Declared, expectedVersion: null);
     }
 
-    // WEB-0073: governed full-replace shim. The verb adds no authority of its own - the body travels
-    // the identical Upsert choke point (validation, [Access], hooks, stamps, audit, facts). The only
-    // PUT-specific rule is id authority: the route wins. The body's id is checked at the JSON level
-    // (the Entity constructor assigns an id at bind time, so the bound model cannot reveal whether
-    // the client sent one), then the route id is forced before materialization.
     [HttpPut("{id}")]
-    public virtual async Task<IActionResult> Put([FromRoute] TKey id, CancellationToken ct)
+    public virtual async Task<IActionResult> Put([FromRoute] string id, CancellationToken ct)
     {
         if (Admit() is { } refused) return refused;
+        if (!TryReadIfMatch(out var expectedVersion, out var ifMatchFailure)) return ifMatchFailure!;
+        var (found, key) = await Keyed(id, ct);
+        if (!found || key is null) return this.Refused(Reason.Absent(Answers.Nothing));
+
         Microsoft.AspNetCore.Http.HttpRequestRewindExtensions.EnableBuffering(HttpContext.Request);
         string raw;
         using (var reader = new System.IO.StreamReader(HttpContext.Request.Body, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true))
@@ -763,40 +893,40 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         }
 
         if (string.IsNullOrWhiteSpace(raw))
-            return BadRequest(new { error = "Request body is required" });
+            return this.Refused(Reason.Invalid("Request body is required."));
 
         JsonObject body;
         try
         {
             if (JsonNode.Parse(raw) is not JsonObject parsed)
-                return BadRequest(new { error = "Invalid PUT body: Request body must be a JSON object." });
+                return this.Refused(Reason.Invalid("Invalid PUT body: Request body must be a JSON object."));
             body = parsed;
         }
         catch (Exception ex)
         {
-            return BadRequest(new { error = $"Invalid PUT body: {ex.Message}" });
+            return this.Refused(Reason.Invalid($"Invalid PUT body: {ex.Message}"));
         }
 
         var jsonOptions = HttpContext.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions;
+        var keyType = EntityShape<TEntity>.Current.KeyType;
 
-        // Defense-in-depth, mirroring PATCH: a body that states an id must agree with the route.
-        if (body.TryGetPropertyValue("id", out var idNode) && idNode is not null)
+        if (body.TryGetPropertyValue("id", out var idNode) && idNode is not null && idNode.GetValueKind() != JsonValueKind.Null)
         {
-            TKey? bodyId;
+            object? bodyId;
             try
             {
-                bodyId = idNode.Deserialize<TKey>(jsonOptions);
+                bodyId = idNode.Deserialize(keyType, jsonOptions);
             }
             catch (Exception ex) when (ex is JsonException or NotSupportedException)
             {
-                return BadRequest(new { error = $"Invalid PUT body: {ex.Message}" });
+                return this.Refused(Reason.Invalid($"Invalid PUT body: {ex.Message}"));
             }
-            if (bodyId is not null && !EqualityComparer<TKey>.Default.Equals(bodyId, id))
+            if (bodyId is not null && !Equals(bodyId, key))
             {
-                return Conflict(new { code = Infrastructure.KoanWebConstants.Codes.Put.IdMismatch, message = "Route id does not match body id.", routeId = id, bodyId });
+                return this.Refused(Reason.Conflict(KoanWebConstants.Codes.Put.IdMismatch, "Route id does not match body id."));
             }
         }
-        body["id"] = JsonSerializer.SerializeToNode(id, jsonOptions);
+        body["id"] = JsonSerializer.SerializeToNode(key, keyType, jsonOptions);
 
         TEntity? model;
         try
@@ -808,23 +938,23 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         }
         catch (UnauthorizedAccessException error)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, new { code = KoanWebConstants.Codes.FieldAccess.Denied, error = error.Message });
+            return new Problem(StatusCodes.Status403Forbidden, error.Message, KoanWebConstants.Codes.FieldAccess.Denied).ToResult();
         }
         catch (Exception error) when (error is JsonException or NotSupportedException)
         {
-            return BadRequest(new { code = KoanWebConstants.Codes.FieldAccess.Unsupported, error = error.Message });
+            return new Problem(StatusCodes.Status400BadRequest, error.Message, KoanWebConstants.Codes.FieldAccess.Unsupported).ToResult();
         }
-        if (model is null) return BadRequest(new { error = "Request body could not be bound to the entity" });
-        return await ExecuteUpsert(model, ct, id);
+        if (model is null) return this.Refused(Reason.Invalid("Request body could not be bound to the entity."));
+        return await ExecuteUpsert(model, ct, key, writes: null, insert: false, expectedVersion: expectedVersion);
     }
 
-    private async Task<IActionResult> ExecuteUpsert(TEntity model, CancellationToken ct, TKey routeId,
-        IReadOnlyCollection<string>? writes = null, bool insert = false)
+    private async Task<IActionResult> ExecuteUpsert(TEntity model, CancellationToken ct, object? routeId,
+        IReadOnlyCollection<string>? writes, bool insert, object? expectedVersion)
     {
         var options = BuildOptions();
         var context = CreateRequestContext(options, ct);
         var query = HttpContext.Request.Query;
-        var request = new EntityUpsertRequest<TEntity, TKey>
+        var request = new EntityUpsertRequest<TEntity>
         {
             Context = context,
             Model = model,
@@ -832,40 +962,18 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             Set = query.TryGetValue("set", out var setVal) ? setVal.ToString() : null,
             Accept = HttpContext.Request.Headers["Accept"].ToString(),
             Insert = insert,
-            Writes = writes
+            Writes = writes,
+            ExpectedVersion = expectedVersion
         };
         var result = await EndpointService.Upsert(request);
         ApplyResponseMetadata(result);
         if (result.IsShortCircuited) return ResolveShortCircuit(result);
-        // A declared create only creates, so a replay its hook answers is answered as the create was.
         return Answered(result, insert || Equals(result.Context.Items.TryGetValue(EntityMutationProbe.OperationKey, out var done) ? done : null, "create"));
     }
 
-    [HttpPost("bulk")]
-    public virtual async Task<IActionResult> UpsertMany([FromBody][ValidateNever] IEnumerable<TEntity> models, CancellationToken ct)
-    {
-        if (models is null) return BadRequest(new { error = "Request body is required" });
-        if (Admit() is { } refused) return refused;
-        var list = models.ToList();
-        var options = BuildOptions();
-        var context = CreateRequestContext(options, ct);
-        var query = HttpContext.Request.Query;
-        var request = new EntityUpsertManyRequest<TEntity>
-        {
-            Context = context,
-            Models = list,
-            Set = query.TryGetValue("set", out var setVal) ? setVal.ToString() : null
-        };
-        var result = await EndpointService.UpsertMany(request);
-        ApplyResponseMetadata(result);
-        if (result.IsShortCircuited) return ResolveShortCircuit(result);
-        return PrepareResponse(result.Payload);
-    }
-
     [HttpDelete("{id}")]
-    public virtual async Task<IActionResult> Delete([FromRoute] TKey id, CancellationToken ct)
+    public virtual async Task<IActionResult> Delete([FromRoute] string id, CancellationToken ct)
     {
-        // WEB-0088: a declared delete sent as a form takes its input from the form's fields, as one sent as a tool takes it from the query.
         JsonObject? words = null;
         if (Operation.Declared && HttpContext.Request.HasFormContentType)
         {
@@ -874,17 +982,19 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             words = sent;
         }
         if (Admit(words, bodyIsWords: words is not null) is { } refused) return refused;
+        if (!TryReadIfMatch(out var expectedVersion, out var ifMatchFailure)) return ifMatchFailure!;
         var (found, key) = await Keyed(id, ct);
-        if (!found) return NotFound();
+        if (!found || key is null) return this.Refused(Reason.Absent(Answers.Nothing));
         var options = BuildOptions();
         var context = CreateRequestContext(options, ct);
         var query = HttpContext.Request.Query;
-        var request = new EntityDeleteRequest<TKey>
+        var request = new EntityDeleteRequest
         {
             Context = context,
             Id = key,
             Set = query.TryGetValue("set", out var setVal) ? setVal.ToString() : null,
-            Accept = HttpContext.Request.Headers["Accept"].ToString()
+            Accept = HttpContext.Request.Headers["Accept"].ToString(),
+            ExpectedVersion = expectedVersion
         };
         var result = await EndpointService.Delete(request);
         ApplyResponseMetadata(result);
@@ -892,81 +1002,19 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         return Answered(result, created: false, deleted: true);
     }
 
-    [HttpDelete("bulk")]
-    public virtual async Task<IActionResult> DeleteMany([FromBody] IEnumerable<TKey> ids, CancellationToken ct)
-    {
-        if (Admit() is { } refused) return refused;
-        var list = ids?.ToList() ?? new List<TKey>();
-        var options = BuildOptions();
-        var context = CreateRequestContext(options, ct);
-        var query = HttpContext.Request.Query;
-        var request = new EntityDeleteManyRequest<TKey>
-        {
-            Context = context,
-            Ids = list,
-            Set = query.TryGetValue("set", out var setVal) ? setVal.ToString() : null
-        };
-        var result = await EndpointService.DeleteMany(request);
-        ApplyResponseMetadata(result);
-        if (result.IsShortCircuited) return ResolveShortCircuit(result);
-        return PrepareResponse(result.Payload);
-    }
-
-    [HttpDelete("")]
-    public virtual async Task<IActionResult> DeleteByQuery([FromQuery] string? q, CancellationToken ct)
-    {
-        if (Admit() is { } refused) return refused;
-        if (string.IsNullOrWhiteSpace(q)) return BadRequest();
-        var options = BuildOptions();
-        var context = CreateRequestContext(options, ct);
-        var query = HttpContext.Request.Query;
-        var request = new EntityDeleteByQueryRequest
-        {
-            Context = context,
-            Query = q!,
-            Set = query.TryGetValue("set", out var setVal) ? setVal.ToString() : null
-        };
-        var result = await EndpointService.DeleteByQuery(request);
-        ApplyResponseMetadata(result);
-        if (result.IsShortCircuited) return ResolveShortCircuit(result);
-        return PrepareResponse(result.Payload);
-    }
-
-    [HttpDelete("all")]
-    public virtual async Task<IActionResult> DeleteAll(CancellationToken ct)
-    {
-        if (Admit() is { } refused) return refused;
-        var options = BuildOptions();
-        var context = CreateRequestContext(options, ct);
-        var query = HttpContext.Request.Query;
-        var request = new EntityDeleteAllRequest
-        {
-            Context = context,
-            Set = query.TryGetValue("set", out var setVal) ? setVal.ToString() : null
-        };
-        var result = await EndpointService.DeleteAll(request);
-        ApplyResponseMetadata(result);
-        if (result.IsShortCircuited) return ResolveShortCircuit(result);
-        return PrepareResponse(result.Payload);
-    }
-
-    // Single PATCH action that dispatches by Content-Type. Previously this was three sibling
-    // actions distinguished only by [Consumes(...)], but ASP.NET Core's media-type matcher treats
-    // a `+json` structured suffix (application/json-patch+json, application/merge-patch+json) as
-    // a subset of application/json — so all three endpoints matched any JSON-shaped payload and
-    // the router raised AmbiguousMatchException. One action with explicit dispatch sidesteps that.
     [HttpPatch("{id}")]
     [Consumes(
         Infrastructure.KoanWebConstants.ContentTypes.ApplicationJsonPatch,
         Infrastructure.KoanWebConstants.ContentTypes.ApplicationMergePatch,
         Infrastructure.KoanWebConstants.ContentTypes.ApplicationJson)]
-    public virtual async Task<IActionResult> Patch([FromRoute] TKey id, CancellationToken ct)
+    public virtual async Task<IActionResult> Patch([FromRoute] string id, CancellationToken ct)
     {
+        if (!TryReadIfMatch(out var expectedVersion, out var ifMatchFailure)) return ifMatchFailure!;
+
         string raw;
         string mediaType;
         if (Operation.Declared && HttpContext.Request.HasFormContentType)
         {
-            // WEB-0088: a page's form is the partial JSON object of the members it names, admitted and written as that object would be.
             var (sent, unfit) = await Sent(Operation, ct);
             if (unfit is not null) return unfit;
             raw = sent!.ToJsonString();
@@ -974,7 +1022,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         }
         else
         {
-            // Buffer the body so we can parse it with the right shape per Content-Type.
             Microsoft.AspNetCore.Http.HttpRequestRewindExtensions.EnableBuffering(HttpContext.Request);
             using (var reader = new System.IO.StreamReader(HttpContext.Request.Body, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true))
             {
@@ -983,7 +1030,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             }
 
             var contentType = HttpContext.Request.ContentType ?? Infrastructure.KoanWebConstants.ContentTypes.ApplicationJson;
-            // Take only the media type portion (strip ;charset=...).
             mediaType = contentType.Split(';', 2)[0].Trim();
         }
 
@@ -999,7 +1045,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             if (string.Equals(mediaType, Infrastructure.KoanWebConstants.ContentTypes.ApplicationJsonPatch, StringComparison.OrdinalIgnoreCase))
             {
                 var ops = PatchNormalizer.ParseJsonPatch(raw);
-                // WEB-0087: each operation writes the member its path, and a move's source, begin with.
                 var written = Written(operation, ops
                     .SelectMany(change => new[] { change.Path, string.Equals(change.Op, "move", StringComparison.OrdinalIgnoreCase) ? change.From : null })
                     .Where(path => !string.IsNullOrEmpty(path))
@@ -1011,14 +1056,12 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             else
             {
                 var token = string.IsNullOrWhiteSpace(raw) ? null : JsonNode.Parse(raw);
-                // WEB-0088: a declared change refuses a body that cannot bind as its create does, naming the field it could not take.
                 if (operation.Declared && operation.Unfit(token, jsonOptions) is { } unfit)
                     return this.Refused(unfit);
                 if (token is JsonObject tokenObj)
                     tokenObj.TryGetPropertyValue("id", out payloadId);
                 if (operation.Writes is not null || operation.Input is not null)
                 {
-                    // WEB-0087: the body names what it writes, and the declared input travels in it beside those members.
                     if (token is not JsonObject members) return this.Refused(EntityOperation.NotOneObject);
                     var written = Written(operation, members.Select(member => member.Key));
                     if (written.Refused is { } stranger) return stranger;
@@ -1037,35 +1080,34 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         }
         catch (Exception ex)
         {
-            // A declared change's body that is not JSON at all is refused as one that is not an object.
             if (operation.Declared && ex is JsonException
                 && !string.Equals(mediaType, Infrastructure.KoanWebConstants.ContentTypes.ApplicationJsonPatch, StringComparison.OrdinalIgnoreCase))
                 return this.Refused(EntityOperation.NotOneObject);
-            return BadRequest(new { error = $"Invalid PATCH body for content type '{mediaType}': {ex.Message}" });
+            return this.Refused(Reason.Invalid($"Invalid PATCH body for content type '{mediaType}': {ex.Message}"));
         }
 
         if (Admit(words) is { } refused) return refused;
         var (found, key) = await Keyed(id, ct);
-        if (!found) return NotFound();
+        if (!found || key is null) return this.Refused(Reason.Absent(Answers.Nothing));
 
-        // Defense-in-depth: an id inside the payload must agree with the row the route names.
         if (payloadId is not null && payloadId.GetValueKind() != JsonValueKind.Null)
         {
-            TKey? stated;
-            try { stated = payloadId.Deserialize<TKey>(jsonOptions); }
-            catch (Exception ex) { return BadRequest(new { error = $"Invalid PATCH body for content type '{mediaType}': {ex.Message}" }); }
+            object? stated;
+            try { stated = payloadId.Deserialize(EntityShape<TEntity>.Current.KeyType, jsonOptions); }
+            catch (Exception ex) { return this.Refused(Reason.Invalid($"Invalid PATCH body for content type '{mediaType}': {ex.Message}")); }
             if (stated is not null && !Equals(stated, key))
-                return BadRequest(new { code = Infrastructure.KoanWebConstants.Codes.Patch.IdMismatch, message = "Route id does not match payload id." });
+                return new Problem(
+                    StatusCodes.Status400BadRequest,
+                    "Route id does not match payload id.",
+                    KoanWebConstants.Codes.Patch.IdMismatch,
+                    new Dictionary<string, string[]> { ["id"] = ["Route id does not match payload id."] }).ToResult();
         }
 
-        // SEC-0004: route through the governed choke point - gate, row-scope constrain, stamps, hooks and
-        // audit all live there. The data-layer Patch instruction bypasses every one of those and must never
-        // be called directly from a public surface.
-        return await PatchNormalized(key, patch, kind, ct, writes);
+        return await PatchNormalized(key, patch, kind, ct, writes, expectedVersion);
     }
 
-    private async Task<IActionResult> PatchNormalized(TKey id, object? patch, EntityPatchKind kind, CancellationToken ct,
-        IReadOnlyCollection<string>? writes)
+    private async Task<IActionResult> PatchNormalized(object id, object? patch, EntityPatchKind kind, CancellationToken ct,
+        IReadOnlyCollection<string>? writes, object? expectedVersion)
     {
         var options = BuildOptions();
         var context = CreateRequestContext(options, ct);
@@ -1073,7 +1115,7 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         var set = query.TryGetValue(Koan.Web.Infrastructure.KoanWebConstants.Query.Set, out var setVal) ? setVal.ToString() : null;
         using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(set) ? null : set);
 
-        var request = new EntityPatchRequest<TEntity, TKey>
+        var request = new EntityPatchRequest<TEntity>
         {
             Context = context,
             Id = id,
@@ -1083,30 +1125,13 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
             Accept = HttpContext.Request.Headers["Accept"].ToString(),
             Options = TryBuildPatchOptionsOverride(query) ?? BuildPatchOptions(),
             Writes = writes,
+            ExpectedVersion = expectedVersion
         };
 
         var result = await EndpointService.Patch(request);
         ApplyResponseMetadata(result);
         if (result.IsShortCircuited) return ResolveShortCircuit(result);
         return Answered(result, created: false);
-    }
-
-    private Koan.Data.Abstractions.Instructions.PatchPayload<TKey> NormalizeFromJsonPatch(TKey id, IReadOnlyList<PatchOp> ops)
-    {
-        // Delegate to static normalizer for pure patch transformation
-        return PatchNormalizer.NormalizeJsonPatch(id, ops, BuildPatchOptions());
-    }
-
-    private Koan.Data.Abstractions.Instructions.PatchPayload<TKey> NormalizeFromMergePatch(TKey id, JsonNode? body)
-    {
-        // Delegate to static normalizer for merge patch semantics
-        return PatchNormalizer.NormalizeMergePatch(id, body, BuildPatchOptions());
-    }
-
-    private Koan.Data.Abstractions.Instructions.PatchPayload<TKey> NormalizeFromPartialJson(TKey id, JsonNode? body)
-    {
-        // Delegate to static normalizer for partial JSON semantics
-        return PatchNormalizer.NormalizePartialJson(id, body, BuildPatchOptions());
     }
 
     private Koan.Data.Abstractions.Instructions.PatchOptions BuildPatchOptions()
@@ -1119,7 +1144,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
 
     private Koan.Data.Abstractions.Instructions.PatchOptions? TryBuildPatchOptionsOverride(Microsoft.AspNetCore.Http.IQueryCollection query)
     {
-        // Read global override first
         Koan.Data.Abstractions.Instructions.MergePatchNullPolicy? merge = null;
         Koan.Data.Abstractions.Instructions.PartialJsonNullPolicy? partial = null;
 
@@ -1164,7 +1188,6 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
         }
 
         if (merge is null && partial is null) return null;
-        // Fill the other policy with current defaults to avoid nulls
         var defaults = BuildPatchOptions();
         return new Koan.Data.Abstractions.Instructions.PatchOptions(
             merge ?? defaults.MergeNulls,
@@ -1173,28 +1196,128 @@ public abstract class EntityController<TEntity, TKey> : ControllerBase
     }
 }
 
-public abstract class EntityController<TEntity> : EntityController<TEntity, string>
-    where TEntity : class, IEntity<string>
-{ }
+/// <summary>
+/// Tier 3: Bulk entity surface (adds <c>POST "bulk"</c>, <c>DELETE "bulk"</c>, <c>DELETE ""</c>, <c>DELETE "all"</c>).
+/// </summary>
+public abstract class EntityBulkController<TEntity> : EntityWriteController<TEntity>
+    where TEntity : class, IEntity
+{
+    protected EntityBulkController()
+    {
+    }
 
+    protected EntityBulkController(IEntityEndpointService<TEntity> endpointService) : base(endpointService)
+    {
+    }
 
+    [HttpPost("bulk")]
+    public virtual async Task<IActionResult> UpsertMany([FromBody][ValidateNever] IEnumerable<TEntity> models, CancellationToken ct)
+    {
+        if (models is null) return this.Refused(Reason.Invalid("Request body is required."));
+        if (Admit() is { } refused) return refused;
+        var list = models.ToList();
+        var options = BuildOptions();
+        var context = CreateRequestContext(options, ct);
+        var query = HttpContext.Request.Query;
+        var request = new EntityUpsertManyRequest<TEntity>
+        {
+            Context = context,
+            Models = list,
+            Set = query.TryGetValue("set", out var setVal) ? setVal.ToString() : null
+        };
+        var result = await EndpointService.UpsertMany(request);
+        ApplyResponseMetadata(result);
+        if (result.IsShortCircuited) return ResolveShortCircuit(result);
+        return PrepareResponse(result.Payload);
+    }
 
+    [HttpDelete("bulk")]
+    public virtual async Task<IActionResult> DeleteMany([FromBody] IEnumerable<object>? ids, CancellationToken ct)
+    {
+        if (Admit() is { } refused) return refused;
+        var parsedIds = new List<object>();
+        if (ids is not null)
+        {
+            foreach (var item in ids)
+            {
+                var raw = item switch
+                {
+                    JsonElement element => element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText(),
+                    string s => s,
+                    null => null,
+                    _ => Convert.ToString(item, CultureInfo.InvariantCulture)
+                };
+                if (!EntityShape<TEntity>.Current.TryParseKey(raw, out var typedKey) || typedKey is null)
+                    return this.Refused(Reason.Invalid("ids", $"Invalid identifier '{raw}'."));
+                parsedIds.Add(typedKey);
+            }
+        }
 
+        var options = BuildOptions();
+        var context = CreateRequestContext(options, ct);
+        var query = HttpContext.Request.Query;
+        var request = new EntityDeleteManyRequest
+        {
+            Context = context,
+            Ids = parsedIds,
+            Set = query.TryGetValue("set", out var setVal) ? setVal.ToString() : null
+        };
+        var result = await EndpointService.DeleteMany(request);
+        ApplyResponseMetadata(result);
+        if (result.IsShortCircuited) return ResolveShortCircuit(result);
+        return PrepareResponse(result.Payload);
+    }
 
+    [HttpDelete("")]
+    public virtual async Task<IActionResult> DeleteByQuery([FromQuery] string? q, CancellationToken ct)
+    {
+        if (Admit() is { } refused) return refused;
+        if (string.IsNullOrWhiteSpace(q)) return this.Refused(Reason.Invalid("q", "Query parameter 'q' is required."));
+        var options = BuildOptions();
+        var context = CreateRequestContext(options, ct);
+        var query = HttpContext.Request.Query;
+        var request = new EntityDeleteByQueryRequest
+        {
+            Context = context,
+            Query = q!,
+            Set = query.TryGetValue("set", out var setVal) ? setVal.ToString() : null
+        };
+        var result = await EndpointService.DeleteByQuery(request);
+        ApplyResponseMetadata(result);
+        if (result.IsShortCircuited) return ResolveShortCircuit(result);
+        return PrepareResponse(result.Payload);
+    }
 
+    [HttpDelete("all")]
+    public virtual async Task<IActionResult> DeleteAll(CancellationToken ct)
+    {
+        if (Admit() is { } refused) return refused;
+        var options = BuildOptions();
+        var context = CreateRequestContext(options, ct);
+        var query = HttpContext.Request.Query;
+        var request = new EntityDeleteAllRequest
+        {
+            Context = context,
+            Set = query.TryGetValue("set", out var setVal) ? setVal.ToString() : null
+        };
+        var result = await EndpointService.DeleteAll(request);
+        ApplyResponseMetadata(result);
+        if (result.IsShortCircuited) return ResolveShortCircuit(result);
+        return PrepareResponse(result.Payload);
+    }
+}
 
+/// <summary>
+/// Tier 4: Full convention entity controller (reads, single-entity writes, and bulk operations).
+/// </summary>
+public abstract class EntityController<TEntity> : EntityBulkController<TEntity>
+    where TEntity : class, IEntity
+{
+    protected EntityController()
+    {
+    }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    protected EntityController(IEntityEndpointService<TEntity> endpointService) : base(endpointService)
+    {
+    }
+}

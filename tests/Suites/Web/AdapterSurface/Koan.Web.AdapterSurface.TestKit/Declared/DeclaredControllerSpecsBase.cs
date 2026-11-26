@@ -263,6 +263,7 @@ public abstract class DeclaredControllerSpecsBase<TFactory> : IClassFixture<TFac
     [Fact]
     public async Task A_declared_read_ignores_the_words_it_does_not_take()
     {
+        Assert.SkipWhen(!Factory.SupportsKeysetPaging, $"[{typeof(TFactory).Name}] does not support keyset paging.");
         var board = Board();
         await Pins(board, ("a", 0), ("b", 0), ("c", 0));
         var plain = Labels(await List($"/api/pins/by-label?on={board}"));
@@ -294,6 +295,7 @@ public abstract class DeclaredControllerSpecsBase<TFactory> : IClassFixture<TFac
     [Fact]
     public async Task A_list_by_text_continues_from_its_sealed_cursor_and_reads_every_row_once_across_an_insert()
     {
+        Assert.SkipWhen(!Factory.SupportsKeysetPaging, $"[{typeof(TFactory).Name}] does not support keyset paging.");
         var board = Board();
         await Pins(board, ("b", 0), ("d", 0), ("f", 0), ("f", 0), ("h", 0), ("j", 0));
 
@@ -316,6 +318,7 @@ public abstract class DeclaredControllerSpecsBase<TFactory> : IClassFixture<TFac
     [Fact]
     public async Task A_list_newest_first_continues_through_the_page_its_emit_composes()
     {
+        Assert.SkipWhen(!Factory.SupportsKeysetPaging, $"[{typeof(TFactory).Name}] does not support keyset paging.");
         var board = Board();
         await Pins(board, ("t5", 5), ("t4", 4), ("t3a", 3), ("t3b", 3), ("t2", 2), ("t1", 1));
 
@@ -338,6 +341,7 @@ public abstract class DeclaredControllerSpecsBase<TFactory> : IClassFixture<TFac
     [Fact]
     public async Task An_after_that_does_not_open_is_refused_naming_it()
     {
+        Assert.SkipWhen(!Factory.SupportsKeysetPaging, $"[{typeof(TFactory).Name}] does not support keyset paging.");
         var board = Board();
         await Pins(board, ("a", 0), ("b", 0), ("c", 0));
         var next = Next(await List($"/api/pins/by-label?on={board}"))!;
@@ -360,6 +364,7 @@ public abstract class DeclaredControllerSpecsBase<TFactory> : IClassFixture<TFac
     [Fact]
     public async Task A_declared_list_counts_nothing_and_pages_by_nothing_but_its_cursor()
     {
+        Assert.SkipWhen(!Factory.SupportsKeysetPaging, $"[{typeof(TFactory).Name}] does not support keyset paging.");
         var board = Board();
         await Pins(board, ("a", 0), ("b", 0), ("c", 0), ("d", 0));
 
@@ -532,7 +537,10 @@ public abstract class DeclaredControllerSpecsBase<TFactory> : IClassFixture<TFac
         Told(made).Should().Be("save:Upsert emit:Upsert");
         var id = (await made.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
 
-        Told(await Client.GetAsync("/api/told-cards", Ct)).Should().Be("options:Collection emit:Collection");
+        if (Factory.SupportsKeysetPaging)
+        {
+            Told(await Client.GetAsync("/api/told-cards", Ct)).Should().Be("options:Collection emit:Collection");
+        }
         Told(await Client.GetAsync("/api/told-cards/new", Ct)).Should().Be("options:GetNew emit:GetNew");
         Told(await Client.GetAsync($"/api/told-cards/{id}", Ct)).Should().Be("options:GetById emit:GetById");
         Told(await Patch($"/api/told-cards/{id}", new { title = "Told again" })).Should().Be("save:Patch emit:Patch");

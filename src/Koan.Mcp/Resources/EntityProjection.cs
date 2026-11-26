@@ -30,7 +30,7 @@ internal static class EntityProjection
             var doors = new List<Door>();
             foreach (var tool in registration.Tools)
             {
-                if (await visibility.Allows(registration.EntityType, tool.Operation).ConfigureAwait(false))
+                if (await visibility.Allows(registration, tool).ConfigureAwait(false))
                 {
                     verbs.Add(tool);
                 }

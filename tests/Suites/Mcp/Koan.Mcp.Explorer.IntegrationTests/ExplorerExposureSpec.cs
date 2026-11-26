@@ -13,13 +13,13 @@ using Xunit;
 
 namespace Koan.Mcp.Explorer.IntegrationTests;
 
-/// <summary>SEC-0014: under <c>Exposure = Code</c> the console neither lists entity tools nor runs them.</summary>
-public sealed class ExplorerExposureSpec : IClassFixture<CodeExposureExplorerFixture>, IDisposable
+/// <summary>SEC-0014: under <c>Exposure = None</c> the console neither lists entity tools nor runs them.</summary>
+public sealed class ExplorerExposureSpec : IClassFixture<NoneExposureExplorerFixture>, IDisposable
 {
-    private readonly CodeExposureExplorerFixture _fx;
+    private readonly NoneExposureExplorerFixture _fx;
     private readonly HttpClient _client;
 
-    public ExplorerExposureSpec(CodeExposureExplorerFixture fx)
+    public ExplorerExposureSpec(NoneExposureExplorerFixture fx)
     {
         _fx = fx;
         _client = fx.NewClient();

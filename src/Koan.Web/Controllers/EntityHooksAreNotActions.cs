@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 
 namespace Koan.Web.Controllers;
 
-/// <summary>An <see cref="EntityController{TEntity,TKey}"/> that is a hook of its own requests (WEB-0087) answers no request through its hook
+/// <summary>An <see cref="EntityController{TEntity}"/> that is a hook of its own requests (WEB-0087) answers no request through its hook
 /// methods: each is a step of the controller's operations, never a route of its own.</summary>
 internal sealed class EntityHooksAreNotActions : IApplicationModelConvention, IConfigureOptions<MvcOptions>
 {

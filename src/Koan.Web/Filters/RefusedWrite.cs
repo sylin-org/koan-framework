@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Koan.Data.Abstractions;
 using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -13,9 +14,8 @@ namespace Koan.Web.Filters;
 /// <summary>
 /// How a declared entity write is refused (WEB-0088). A body that could not bind is Koan's one refusal, as every other refusal of the write
 /// is: a JSON body as the operation refuses what it cannot be (<see cref="EntityOperation.Unfit(JsonNode?, JsonSerializerOptions)"/>), one that is not
-/// an object or a value that cannot be the member it names, with that field named; a form with each field it could not take named. And a write
-/// that came as a form answers its <see cref="Problem"/> with what the form sent as <see cref="Problem.Sent"/>, so the page that renders the
-/// refusal shows the form again as it was filled.
+/// an object or a value that cannot be the member it names, with that field named; a form with each field it could not take named. When
+/// <see cref="IFormRefusalEnricher"/> is registered (<c>Sylin.Koan.Web.Forms</c>), a refused form carries <see cref="Problem.Sent"/>.
 /// </summary>
 internal sealed class RefusedWrite : IAsyncAlwaysRunResultFilter
 {
@@ -29,17 +29,10 @@ internal sealed class RefusedWrite : IAsyncAlwaysRunResultFilter
                 ? await Unbound(context).ConfigureAwait(false)
                 : request.HasFormContentType ? refused.Value as Problem : null) is { } problem)
         {
-            if (request.HasFormContentType)
+            if (request.HasFormContentType
+                && context.HttpContext.RequestServices.GetService<IFormRefusalEnricher>() is { } enricher)
             {
-                try
-                {
-                    var form = await request.ReadFormAsync(context.HttpContext.RequestAborted).ConfigureAwait(false);
-                    problem = problem with { Sent = SentForm.Fields(form) };
-                }
-                catch (Exception unread) when (unread is InvalidDataException or BadHttpRequestException)
-                {
-                    // A form past its limits, or one that cannot be read, is refused as it is, with nothing of it kept.
-                }
+                problem = await enricher.EnrichAsync(context.HttpContext, problem, context.HttpContext.RequestAborted).ConfigureAwait(false);
             }
 
             context.Result = problem.ToResult();
@@ -56,7 +49,7 @@ internal sealed class RefusedWrite : IAsyncAlwaysRunResultFilter
         var request = http.Request;
         // A create and a change take their members as one JSON object; a JSON Patch is a list of operations, and a delete takes no body.
         if (context.ActionDescriptor is ControllerActionDescriptor action && request.HasJsonContentType() && request.Body.CanSeek
-            && action.MethodInfo.GetBaseDefinition().Name is nameof(EntityController<,>.Upsert) or nameof(EntityController<,>.Patch)
+            && action.MethodInfo.GetBaseDefinition().Name is nameof(EntityWriteController<IEntity>.Upsert) or nameof(EntityWriteController<IEntity>.Patch)
             && !string.Equals(request.ContentType?.Split(';', 2)[0].Trim(), Infrastructure.KoanWebConstants.ContentTypes.ApplicationJsonPatch, StringComparison.OrdinalIgnoreCase))
         {
             request.Body.Position = 0;

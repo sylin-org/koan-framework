@@ -306,8 +306,8 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetProperty("error").GetString().Should().Contain("NonexistentField");
-        body.GetProperty("field").GetString().Should().Be("NonexistentField");
+        body.GetProperty("detail").GetString().Should().Contain("NonexistentField");
+        body.GetProperty("errors").TryGetProperty("NonexistentField", out _).Should().BeTrue();
     }
 
     [Fact]
@@ -320,7 +320,7 @@ public sealed class SortEndpointSpecs : IClassFixture<SortWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetProperty("error").GetString().Should().Contain("NonexistentSightingField");
+        body.GetProperty("detail").GetString().Should().Contain("NonexistentSightingField");
     }
 
     // === Lenient mode (per-controller) ===

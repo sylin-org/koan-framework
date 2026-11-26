@@ -574,12 +574,14 @@
       "maturity": "supported-extension",
       "packages": [
         "Sylin.Koan.Web.Extensions",
+        "Sylin.Koan.Web.Forms",
         "Sylin.Koan.Web.OpenApi",
         "Sylin.Koan.Web.Sse"
       ],
       "documentation": [
         "docs/reference/web/index.md",
         "src/Koan.Web.Extensions/README.md",
+        "src/Koan.Web.Forms/README.md",
         "src/Koan.Web.OpenApi/README.md",
         "src/Koan.Web.Sse/README.md"
       ],

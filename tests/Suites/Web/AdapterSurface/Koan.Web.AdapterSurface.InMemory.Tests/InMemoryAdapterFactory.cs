@@ -10,9 +10,10 @@ using Koan.Web.Endpoints;
 
 namespace Koan.Web.AdapterSurface.InMemory.Tests;
 
-public sealed class InMemoryAdapterFactory : AdapterTestFactoryBase
+public sealed class InMemoryAdapterFactory : AdapterTestFactoryBase, IAdapterCapabilities
 {
     public override bool IsAvailable => true;
+    bool IAdapterCapabilities.SupportsKeysetPaging => false;
     protected override string HostEnvironment => "Test";
 
     // The PredicateHook specs exercise VisibilityWidgetController + VisibilityHook (declared in this
