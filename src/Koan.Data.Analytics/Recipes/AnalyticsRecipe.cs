@@ -4,7 +4,6 @@ using System.Reflection;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Annotations;
-using Koan.Data.Abstractions.Filtering;
 
 namespace Koan.Data.Analytics.Recipes;
 
@@ -13,9 +12,8 @@ namespace Koan.Data.Analytics.Recipes;
 /// the mapping knows where that property physically lives; more than a direct property is a v0 refusal
 /// with a corrective, not a silent wrong answer.
 /// </summary>
-public sealed class AnalyticsRecipe<TEntity, TKey>
-    where TEntity : class, IEntity<TKey>
-    where TKey : notnull
+public class AnalyticsRecipe<TEntity>
+    where TEntity : class, IEntity
 {
     private const string DirectMemberOnly = "only direct property expressions are expressible in this grammar version";
 
@@ -50,7 +48,7 @@ public sealed class AnalyticsRecipe<TEntity, TKey>
     /// The predicate is kept as an expression, not compiled: ask-time parameter values are substituted
     /// before compilation, so a declared question is one artifact answering a family of slices.
     /// </summary>
-    public AnalyticsRecipe<TEntity, TKey> Where(Expression<Func<TEntity, bool>> predicate)
+    public AnalyticsRecipe<TEntity> Where(Expression<Func<TEntity, bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
         GuardWhereVisitor.Validate(predicate);
@@ -59,7 +57,7 @@ public sealed class AnalyticsRecipe<TEntity, TKey>
     }
 
     /// <summary>Declare an ask-time value this question accepts. The name must appear in the Where clause.</summary>
-    public AnalyticsRecipe<TEntity, TKey> WithParameter<T>(string name)
+    public AnalyticsRecipe<TEntity> WithParameter<T>(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (ParameterDeclarations.Any(p => p.Name == name))
@@ -72,7 +70,7 @@ public sealed class AnalyticsRecipe<TEntity, TKey>
     /// Declare a parameter with a default: ask-time values still override it, and a materialized
     /// question refreshes through the default (there is no ask-time value at refresh time).
     /// </summary>
-    public AnalyticsRecipe<TEntity, TKey> WithParameterDefault<T>(string name, T value)
+    public AnalyticsRecipe<TEntity> WithParameterDefault<T>(string name, T value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (ParameterDeclarations.Any(p => p.Name == name))
@@ -81,7 +79,7 @@ public sealed class AnalyticsRecipe<TEntity, TKey>
         return this;
     }
 
-    public AnalyticsRecipe<TEntity, TKey> By<TMember>(Expression<Func<TEntity, TMember>> member)
+    public AnalyticsRecipe<TEntity> By<TMember>(Expression<Func<TEntity, TMember>> member)
     {
         GroupMember = MemberOf(member, nameof(By));
         GroupType = typeof(TMember);
@@ -92,7 +90,7 @@ public sealed class AnalyticsRecipe<TEntity, TKey>
     /// Materialize this question: refresh it on a cadence (or by trigger), store the answer in the elected
     /// engine, and label every served answer with its age. Cron spelling arrives with the scheduler pillar.
     /// </summary>
-    public AnalyticsRecipe<TEntity, TKey> Materialize(Action<AnalyticsMaterializationBuilder> refresh)
+    public AnalyticsRecipe<TEntity> Materialize(Action<AnalyticsMaterializationBuilder> refresh)
     {
         ArgumentNullException.ThrowIfNull(refresh);
         var builder = new AnalyticsMaterializationBuilder();
@@ -101,33 +99,33 @@ public sealed class AnalyticsRecipe<TEntity, TKey>
         return this;
     }
 
-    public AnalyticsRecipe<TEntity, TKey> Count()
+    public AnalyticsRecipe<TEntity> Count()
     {
         MeasureKind = AnalyticsMeasureKind.Count;
         MeasureMember = null;
         return this;
     }
 
-    public AnalyticsRecipe<TEntity, TKey> Sum<TMember>(Expression<Func<TEntity, TMember>> member) =>
+    public AnalyticsRecipe<TEntity> Sum<TMember>(Expression<Func<TEntity, TMember>> member) =>
         Measure(AnalyticsMeasureKind.Sum, member);
 
-    public AnalyticsRecipe<TEntity, TKey> Min<TMember>(Expression<Func<TEntity, TMember>> member) =>
+    public AnalyticsRecipe<TEntity> Min<TMember>(Expression<Func<TEntity, TMember>> member) =>
         Measure(AnalyticsMeasureKind.Min, member);
 
-    public AnalyticsRecipe<TEntity, TKey> Max<TMember>(Expression<Func<TEntity, TMember>> member) =>
+    public AnalyticsRecipe<TEntity> Max<TMember>(Expression<Func<TEntity, TMember>> member) =>
         Measure(AnalyticsMeasureKind.Max, member);
 
-    public AnalyticsRecipe<TEntity, TKey> Average<TMember>(Expression<Func<TEntity, TMember>> member) =>
+    public AnalyticsRecipe<TEntity> Average<TMember>(Expression<Func<TEntity, TMember>> member) =>
         Measure(AnalyticsMeasureKind.Average, member);
 
-    public AnalyticsRecipe<TEntity, TKey> CapRowsAt(int cap)
+    public AnalyticsRecipe<TEntity> CapRowsAt(int cap)
     {
         if (cap <= 0) throw new ArgumentOutOfRangeException(nameof(cap), cap, "A row cap must be positive.");
         RowCap = cap;
         return this;
     }
 
-    private AnalyticsRecipe<TEntity, TKey> Measure<TMember>(AnalyticsMeasureKind kind, Expression<Func<TEntity, TMember>> member)
+    private AnalyticsRecipe<TEntity> Measure<TMember>(AnalyticsMeasureKind kind, Expression<Func<TEntity, TMember>> member)
     {
         MeasureKind = kind;
         MeasureMember = MemberOf(member, kind.ToString());
@@ -173,5 +171,79 @@ public sealed class AnalyticsRecipe<TEntity, TKey>
             EnsureAnalyticalMember(node.Member, nameof(Where));
             return base.VisitMember(node);
         }
+    }
+}
+
+/// <summary>Key-typed compatibility surface preserving fluent return types for <c>Analytics.Question&lt;TEntity, TKey&gt;</c> callers.</summary>
+public sealed class AnalyticsRecipe<TEntity, TKey> : AnalyticsRecipe<TEntity>
+    where TEntity : class, IEntity<TKey>
+    where TKey : notnull
+{
+    internal AnalyticsRecipe() { }
+
+    public new AnalyticsRecipe<TEntity, TKey> Where(Expression<Func<TEntity, bool>> predicate)
+    {
+        base.Where(predicate);
+        return this;
+    }
+
+    public new AnalyticsRecipe<TEntity, TKey> WithParameter<T>(string name)
+    {
+        base.WithParameter<T>(name);
+        return this;
+    }
+
+    public new AnalyticsRecipe<TEntity, TKey> WithParameterDefault<T>(string name, T value)
+    {
+        base.WithParameterDefault(name, value);
+        return this;
+    }
+
+    public new AnalyticsRecipe<TEntity, TKey> By<TMember>(Expression<Func<TEntity, TMember>> member)
+    {
+        base.By(member);
+        return this;
+    }
+
+    public new AnalyticsRecipe<TEntity, TKey> Materialize(Action<AnalyticsMaterializationBuilder> refresh)
+    {
+        base.Materialize(refresh);
+        return this;
+    }
+
+    public new AnalyticsRecipe<TEntity, TKey> Count()
+    {
+        base.Count();
+        return this;
+    }
+
+    public new AnalyticsRecipe<TEntity, TKey> Sum<TMember>(Expression<Func<TEntity, TMember>> member)
+    {
+        base.Sum(member);
+        return this;
+    }
+
+    public new AnalyticsRecipe<TEntity, TKey> Min<TMember>(Expression<Func<TEntity, TMember>> member)
+    {
+        base.Min(member);
+        return this;
+    }
+
+    public new AnalyticsRecipe<TEntity, TKey> Max<TMember>(Expression<Func<TEntity, TMember>> member)
+    {
+        base.Max(member);
+        return this;
+    }
+
+    public new AnalyticsRecipe<TEntity, TKey> Average<TMember>(Expression<Func<TEntity, TMember>> member)
+    {
+        base.Average(member);
+        return this;
+    }
+
+    public new AnalyticsRecipe<TEntity, TKey> CapRowsAt(int cap)
+    {
+        base.CapRowsAt(cap);
+        return this;
     }
 }

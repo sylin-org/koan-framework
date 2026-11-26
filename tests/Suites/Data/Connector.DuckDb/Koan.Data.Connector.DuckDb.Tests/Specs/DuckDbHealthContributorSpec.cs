@@ -142,13 +142,9 @@ public sealed class DuckDbHealthContributorSpec
 
                 contributor.IsCritical.Should().BeTrue();
 
-                // A managed database that has not been written to yet is not a fault, and this spec used to say
-                // it was. Readiness gates traffic: if it stays red until something provisions, and nothing
-                // provisions until traffic arrives, the probe can never pass — a fresh host would sit at 503
-                // forever under any orchestrator. What must not change is that observing never provisions,
-                // which the two File.Exists assertions below still hold to.
+                // The default route's tables are made at start (ARCH-0142); health only looks, as the NoDdl spec shows.
                 absent.State.Should().Be(HealthState.Healthy);
-                File.Exists(databasePath).Should().BeFalse("health is an observation, not a provisioning path");
+                File.Exists(databasePath).Should().BeTrue("a default route that holds makes its tables at start");
                 File.Exists(fallbackPath).Should().BeFalse(
                     "health must inspect the same configured Default source used by repositories");
 
@@ -167,6 +163,30 @@ public sealed class DuckDbHealthContributorSpec
         {
             if (File.Exists(databasePath)) File.Delete(databasePath);
             if (File.Exists(fallbackPath)) File.Delete(fallbackPath);
+        }
+    }
+
+    [Fact]
+    public async Task A_fresh_host_with_no_ddl_is_ready_without_creating_the_database()
+    {
+        var databasePath = TempDatabase("no-ddl-fresh");
+        try
+        {
+            await using var host = await KoanIntegrationHost.Configure()
+                .WithSetting("Koan:Environment", "Test")
+                .WithSetting("Koan:Data:Sources:Default:Adapter", "duckdb")
+                .WithSetting("Koan:Data:Sources:Default:ConnectionString", Connection(databasePath))
+                .WithSetting("Koan:Data:DuckDb:DdlPolicy", "NoDdl")
+                .ConfigureServices(services => services.AddKoan())
+                .StartAsync();
+
+            var contributor = DuckDbHealth(host.Services);
+            (await contributor.Check()).State.Should().Be(HealthState.Healthy, "an unprovisioned managed store is not a fault");
+            File.Exists(databasePath).Should().BeFalse("health is an observation, not a provisioning path");
+        }
+        finally
+        {
+            if (File.Exists(databasePath)) File.Delete(databasePath);
         }
     }
 

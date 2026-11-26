@@ -24,6 +24,10 @@ public static class Analytics
             $"Analytics parameter '{name}' is a marker and is only valid inside a Where clause.");
 
     /// <summary>The typed surface for one entity — the entry point for fluid asks and named runs.</summary>
+    public static AnalyticsSurface<TEntity> Of<TEntity>()
+        where TEntity : class, IEntity => default;
+
+    /// <summary>The typed surface for one entity — the entry point for fluid asks and named runs.</summary>
     public static AnalyticsSurface<TEntity, TKey> Of<TEntity, TKey>()
         where TEntity : class, IEntity<TKey>
         where TKey : notnull => default;
@@ -106,6 +110,41 @@ public static class Analytics
     /// Declare a named question. Declaration is active and startup-visible: names are unique, and the
     /// question joins the shared catalog that endpoints and agents read.
     /// </summary>
+    public static AnalyticsQuestion<TEntity> Question<TEntity>(
+        string name,
+        Action<AnalyticsRecipe<TEntity>> configure,
+        int? rowCap = null)
+        where TEntity : class, IEntity
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(configure);
+        var recipe = new AnalyticsRecipe<TEntity>();
+        configure(recipe);
+        AnalyticsQuestion<TEntity> question = null!;
+        question = new AnalyticsQuestion<TEntity>(
+            name.Trim(),
+            recipe.RowCap ?? rowCap ?? 0,
+            recipe.WhereExpression,
+            recipe.ParameterDeclarations,
+            recipe.GroupMember,
+            recipe.MeasureKind,
+            recipe.MeasureMember,
+            recipe.Projection,
+            recipe.ComputeColumns(),
+            static (services, q, cap, values, ask, token) =>
+                AnalyticsExecution.Run((AnalyticsQuestion<TEntity>)q, services, cap, values, token, ask),
+            (services, values, token) =>
+                AnalyticsExecution.Explain<TEntity>(question, services, values, token),
+            (services, trigger, token) =>
+                AnalyticsExecution.RefreshAsync<TEntity>(question, services, token, trigger));
+        AnalyticsCatalog.Register(question);
+        return question;
+    }
+
+    /// <summary>
+    /// Declare a named question. Declaration is active and startup-visible: names are unique, and the
+    /// question joins the shared catalog that endpoints and agents read.
+    /// </summary>
     public static AnalyticsQuestion<TEntity, TKey> Question<TEntity, TKey>(
         string name,
         Action<AnalyticsRecipe<TEntity, TKey>> configure,
@@ -128,12 +167,12 @@ public static class Analytics
             recipe.MeasureMember,
             recipe.Projection,
             recipe.ComputeColumns(),
-            (services, q, cap, values, ask, token) =>
-                AnalyticsExecution.Run((AnalyticsQuestion<TEntity, TKey>)q, services, cap, values, token, ask),
+            static (services, q, cap, values, ask, token) =>
+                AnalyticsExecution.Run((AnalyticsQuestion<TEntity>)q, services, cap, values, token, ask),
             (services, values, token) =>
-                AnalyticsExecution.Explain<TEntity, TKey>(question, services, values, token),
+                AnalyticsExecution.Explain<TEntity>(question, services, values, token),
             (services, trigger, token) =>
-                AnalyticsExecution.RefreshAsync<TEntity, TKey>(question, services, token, trigger));
+                AnalyticsExecution.RefreshAsync<TEntity>(question, services, token, trigger));
         AnalyticsCatalog.Register(question);
         return question;
     }
@@ -191,9 +230,8 @@ public static class Analytics
 }
 
 /// <summary>The per-entity surface: run declared questions, ask ephemeral fluid ones.</summary>
-public readonly struct AnalyticsSurface<TEntity, TKey>
-    where TEntity : class, IEntity<TKey>
-    where TKey : notnull
+public readonly struct AnalyticsSurface<TEntity>
+    where TEntity : class, IEntity
 {
     /// <summary>Run a declared question by name — the one-line door the whole grammar exists for.</summary>
     public Task<AnalyticsResult> Run(
@@ -219,7 +257,7 @@ public readonly struct AnalyticsSurface<TEntity, TKey>
             AnalyticsGapLog.Record(name);
             throw new KeyNotFoundException(UnknownQuestion(name));
         }
-        if (question is not AnalyticsQuestion<TEntity, TKey> typed)
+        if (question.EntityType != typeof(TEntity))
             throw new KeyNotFoundException(
                 $"Analytics question '{name}' is declared for '{question.EntityType.Name}', not " +
                 $"'{typeof(TEntity).Name}'. Ask it through that entity's surface or the catalog door.");
@@ -241,13 +279,20 @@ public readonly struct AnalyticsSurface<TEntity, TKey>
     /// vocabulary as a declaration — promotion is naming, not translation.
     /// </summary>
     public Task<AnalyticsResult> Ask(
-        Action<AnalyticsRecipe<TEntity, TKey>> configure,
+        Action<AnalyticsRecipe<TEntity>> configure,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(configure);
-        var recipe = new AnalyticsRecipe<TEntity, TKey>();
+        var recipe = new AnalyticsRecipe<TEntity>();
         configure(recipe);
-        var question = new AnalyticsQuestion<TEntity, TKey>(
+        return ExecuteEphemeral(recipe, ct);
+    }
+
+    internal static Task<AnalyticsResult> ExecuteEphemeral(
+        AnalyticsRecipe<TEntity> recipe,
+        CancellationToken ct)
+    {
+        var question = new AnalyticsQuestion<TEntity>(
             "(ephemeral)",
             recipe.RowCap ?? 0,
             recipe.WhereExpression,
@@ -258,7 +303,7 @@ public readonly struct AnalyticsSurface<TEntity, TKey>
             recipe.Projection,
             recipe.ComputeColumns(),
             static (services, q, cap, values, ask, token) =>
-                AnalyticsExecution.Run((AnalyticsQuestion<TEntity, TKey>)q, services, cap, values, token, ask),
+                AnalyticsExecution.Run((AnalyticsQuestion<TEntity>)q, services, cap, values, token, ask),
             static (services, values, token) =>
                 throw new NotSupportedException("An ephemeral ask is never materialized; there is nothing to explain cold or warm — ask it."),
             static (services, trigger, token) =>
@@ -271,12 +316,54 @@ public readonly struct AnalyticsSurface<TEntity, TKey>
             ct);
     }
 
-   /// <summary>The declared names — the same catalog the catalog door and the agents read.</summary>
+    /// <summary>The declared names — the same catalog the catalog door and the agents read.</summary>
     public IReadOnlyList<string> Questions => AnalyticsCatalog.Names();
 
     private static string UnknownQuestion(string name) =>
         $"No analytics question named '{name}' is declared. Declared questions: " +
         (AnalyticsCatalog.Names() is { Count: > 0 } names ? string.Join(", ", names) : "(none)") + ".";
+}
+
+/// <summary>The per-entity surface: run declared questions, ask ephemeral fluid ones.</summary>
+public readonly struct AnalyticsSurface<TEntity, TKey>
+    where TEntity : class, IEntity<TKey>
+    where TKey : notnull
+{
+    /// <summary>Run a declared question by name — the one-line door the whole grammar exists for.</summary>
+    public Task<AnalyticsResult> Run(
+        string name,
+        IReadOnlyDictionary<string, object?>? parameters = null,
+        CancellationToken ct = default)
+        => Analytics.Of<TEntity>().Run(name, parameters, maxAge: null, ct);
+
+    /// <summary>
+    /// Run with a per-ask freshness tolerance: a materialization within <paramref name="maxAge"/> is
+    /// served, anything older computes live (labeled so). Materialized questions only — the parameter
+    /// would lie on an on-demand question, which is always age zero.
+    /// </summary>
+    public Task<AnalyticsResult> Run(
+        string name,
+        IReadOnlyDictionary<string, object?>? parameters,
+        TimeSpan? maxAge,
+        CancellationToken ct = default)
+        => Analytics.Of<TEntity>().Run(name, parameters, maxAge, ct);
+
+    /// <summary>
+    /// An ephemeral ask: compose-and-compute now, bounded, without joining the catalog. The same
+    /// vocabulary as a declaration — promotion is naming, not translation.
+    /// </summary>
+    public Task<AnalyticsResult> Ask(
+        Action<AnalyticsRecipe<TEntity, TKey>> configure,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        var recipe = new AnalyticsRecipe<TEntity, TKey>();
+        configure(recipe);
+        return AnalyticsSurface<TEntity>.ExecuteEphemeral(recipe, ct);
+    }
+
+    /// <summary>The declared names — the same catalog the catalog door and the agents read.</summary>
+    public IReadOnlyList<string> Questions => AnalyticsCatalog.Names();
 }
 
 /// <summary>

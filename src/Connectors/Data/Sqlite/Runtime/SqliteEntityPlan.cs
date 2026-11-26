@@ -2,14 +2,12 @@ using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Core.Scope;
 using Koan.Data.Relational;
-using Microsoft.Data.Sqlite;
 
 namespace Koan.Data.Connector.Sqlite.Runtime;
 
 /// <summary>
-/// SQLite has no qualifier above the table. It differs from its siblings in three places: reads address columns
-/// through a named subquery, scalars are written in DATA-0100's order-preserving form, and the client hands
-/// back a reader rather than a row.
+/// SQLite has no qualifier above the table. It differs from its siblings in two places: reads address columns
+/// through a named subquery, and scalars are written in DATA-0100's order-preserving form.
 /// </summary>
 internal sealed class SqliteEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEntity, TKey, SqliteDialect>
     where TEntity : class, IEntity<TKey>
@@ -43,21 +41,9 @@ internal sealed class SqliteEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEn
 
     /// <summary>
     /// A scalar written to a real column, in the order-preserving form DATA-0100 defines. The same function encodes a
-    /// filter comparand on that column (<see cref="RelationalEntityPlan{TEntity,TKey,TDialect}.Filter"/>) and an
+    /// filter comparand on that column (<see cref="RelationalEntityPlan{TEntity,TKey}.Filter"/>) and an
     /// identity key bound to it, so a query, a Get and a Delete compare like for like with what was written
     /// (DATA-0136). A document column is encoded by the codec's converters instead.
     /// </summary>
     protected override object? EncodeScalar(object? value) => ComparableScalarEncoding.EncodeComparand(value);
-
-    /// <summary>The client exposes a reader rather than a row, so the columns are lifted out of it first.</summary>
-    internal TEntity Hydrate(SqliteDataReader reader)
-    {
-        var roots = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var root in Roots)
-        {
-            var ordinal = reader.GetOrdinal(root);
-            roots[root] = reader.IsDBNull(ordinal) ? null : reader.GetValue(ordinal);
-        }
-        return Hydrate(roots);
-    }
 }

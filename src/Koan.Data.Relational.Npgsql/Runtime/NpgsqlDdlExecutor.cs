@@ -20,19 +20,28 @@ namespace Koan.Data.Relational.Npgsql.Runtime;
 /// Whether the table is a partition of its entity, so that a declared index name, shared by every partition table, is
 /// qualified to belong to this one.
 /// </param>
+/// <param name="transaction">Optional transaction to enlist DDL commands in.</param>
 internal sealed class NpgsqlDdlExecutor(
     NpgsqlConnection connection,
     NpgsqlDialect dialect,
     bool verifyIndexes = false,
-    bool partitioned = false)
+    bool partitioned = false,
+    NpgsqlTransaction? transaction = null)
     : IRelationalDdlExecutor
 {
     private readonly Dictionary<string, string> _claimed = new(StringComparer.Ordinal);
 
+    private NpgsqlCommand CreateCommand(string sql)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command;
+    }
+
     public async Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
+        await using var command = CreateCommand("""
             SELECT c.column_name, k.ordinal_position
               FROM information_schema.columns AS c
               LEFT JOIN information_schema.table_constraints AS t
@@ -46,7 +55,7 @@ internal sealed class NpgsqlDdlExecutor(
                AND k.column_name = c.column_name
              WHERE c.table_schema = @schema AND c.table_name = @table
              ORDER BY c.ordinal_position
-            """;
+            """);
         command.Parameters.AddWithValue("schema", table.Schema);
         command.Parameters.AddWithValue("table", table.Name);
 
@@ -171,8 +180,8 @@ internal sealed class NpgsqlDdlExecutor(
     {
         var held = await LexicalStamp(table, ct).ConfigureAwait(false);
         if (!string.Equals(held, NpgsqlLexical.Stamp(dialect, lexical), StringComparison.Ordinal)) return false;
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1 FROM pg_indexes WHERE schemaname = @schema AND tablename = @table AND indexname = @name";
+        await using var command = CreateCommand(
+            "SELECT 1 FROM pg_indexes WHERE schemaname = @schema AND tablename = @table AND indexname = @name");
         command.Parameters.AddWithValue("schema", table.Schema);
         command.Parameters.AddWithValue("table", table.Name);
         command.Parameters.AddWithValue("name", NpgsqlLexical.IndexName(table));
@@ -182,14 +191,13 @@ internal sealed class NpgsqlDdlExecutor(
     /// <summary>The recipe recorded on the lexical column, or <see langword="null"/> when the table has no such column.</summary>
     private async Task<string?> LexicalStamp(RelationalTableDefinition table, CancellationToken ct)
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
+        await using var command = CreateCommand("""
             SELECT coalesce(col_description(c.oid, a.attnum), '')
               FROM pg_attribute AS a
               JOIN pg_class AS c ON c.oid = a.attrelid
               JOIN pg_namespace AS n ON n.oid = c.relnamespace
              WHERE n.nspname = @schema AND c.relname = @table AND a.attname = @column AND NOT a.attisdropped
-            """;
+            """);
         command.Parameters.AddWithValue("schema", table.Schema);
         command.Parameters.AddWithValue("table", table.Name);
         command.Parameters.AddWithValue("column", NpgsqlLexical.ColumnName);
@@ -198,15 +206,14 @@ internal sealed class NpgsqlDdlExecutor(
 
     private async Task<IReadOnlyList<NpgsqlIndexNames.CatalogEntry>> Catalog(string schema, string name, CancellationToken ct)
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
+        await using var command = CreateCommand("""
             SELECT t.relname, i.indisunique, i.indnkeyatts
               FROM pg_class AS c
               JOIN pg_namespace AS n ON n.oid = c.relnamespace
               JOIN pg_index AS i ON i.indexrelid = c.oid
               JOIN pg_class AS t ON t.oid = i.indrelid
              WHERE n.nspname = @schema AND c.relname = @name
-            """;
+            """);
         command.Parameters.AddWithValue("schema", schema);
         command.Parameters.AddWithValue("name", name);
         var entries = new List<NpgsqlIndexNames.CatalogEntry>();
@@ -218,8 +225,7 @@ internal sealed class NpgsqlDdlExecutor(
 
     private async Task Execute(string sql, CancellationToken ct)
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = sql;
+        await using var command = CreateCommand(sql);
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 

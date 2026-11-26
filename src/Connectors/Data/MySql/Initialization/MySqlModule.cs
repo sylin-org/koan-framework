@@ -4,10 +4,12 @@ using Koan.Core.Modules;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
 using Koan.Data.Core.Configuration;
 using Koan.Data.Connector.MySql.Discovery;
+using Koan.Data.Connector.MySql.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -29,6 +31,7 @@ public sealed class MySqlModule : KoanModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, MySqlHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, MySqlDiscoveryAdapter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, MySqlConnectionFactory>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataFailureClassifier, MySqlFailureClassifier>());
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration configuration, IHostEnvironment environment)

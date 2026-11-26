@@ -4,7 +4,9 @@ using System.Security.Cryptography;
 using System.Text;
 using DuckDB.NET.Data;
 using Koan.Core.Orchestration;
+using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.DuckDb.Infrastructure;
+using Koan.Data.Relational.Transactions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -20,12 +22,15 @@ namespace Koan.Data.Connector.DuckDb.Runtime;
 /// </summary>
 internal sealed class DuckDbConnections : IDisposable, IAsyncDisposable
 {
+    private static readonly TimeSpan DefaultHoldWaitTimeout = TimeSpan.FromSeconds(30);
+
     private readonly ILogger _logger;
     private readonly string _host = Guid.CreateVersion7().ToString("n");
     private readonly string? _contentRoot;
     private readonly IOptions<DuckDbOptions> _settings;
     private readonly object _gate = new();
     private readonly Dictionary<string, DuckDBConnection> _keepers = new(StringComparer.Ordinal);
+    private readonly RelationalTransactionHub _transactions;
     private bool _disposed;
 
     public DuckDbConnections(ILogger<DuckDbConnections> logger, IHostEnvironment? environment, IOptions<DuckDbOptions> settings)
@@ -33,6 +38,7 @@ internal sealed class DuckDbConnections : IDisposable, IAsyncDisposable
         _logger = logger;
         _contentRoot = environment?.ContentRootPath;
         _settings = settings;
+        _transactions = new RelationalTransactionHub(new DuckDbTransactionDriver(this));
     }
 
     /// <summary>
@@ -348,12 +354,98 @@ internal sealed class DuckDbConnections : IDisposable, IAsyncDisposable
     private static string Fingerprint(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant()[..24];
 
+    internal ValueTask<IAtomicCommitScope> BeginUnit(string connectionString, string source, CancellationToken ct)
+    {
+        lock (_gate) ObjectDisposedException.ThrowIf(_disposed, this);
+        PrepareManaged(connectionString);
+        return _transactions.BeginAtomicUnit(connectionString, source, ct);
+    }
+
+    internal ValueTask<IHeldTransaction> BeginHeldUnit(string connectionString, string source, CancellationToken ct)
+    {
+        lock (_gate) ObjectDisposedException.ThrowIf(_disposed, this);
+        PrepareManaged(connectionString);
+        return _transactions.BeginHeldUnit(connectionString, source, ct);
+    }
+
+    internal RelationalUnit? CurrentUnit(string connectionString, string source) =>
+        _transactions.CurrentUnit(connectionString, source);
+
+    private sealed class DuckDbTransactionDriver(DuckDbConnections connections) : IRelationalTransactionDriver
+    {
+        public TimeSpan HoldWaitTimeout => DefaultHoldWaitTimeout;
+
+        public string ResolveUnitKey(string connectionString, string source)
+        {
+            var (stripped, modeMemory, _) = StripSqliteOnlyKeys(connectionString);
+            var path = connections.DataSourceOf(stripped);
+            if (IsMemory(path) || modeMemory)
+                return Koan.Data.Core.DataSourceRegistry.IdentityOf("memory\n" + source + "\n" + stripped);
+            if (IsUri(path))
+                return Koan.Data.Core.DataSourceRegistry.IdentityOf("uri\n" + path);
+            return Koan.Data.Core.DataSourceRegistry.IdentityOf(
+                "file\n" + connections.AnchorDataSource(path).ToUpperInvariant());
+        }
+
+        public async Task<DbConnection> OpenDedicatedConnection(string connectionString, string source, CancellationToken ct)
+        {
+            var connection = connections.Create(connectionString, source);
+            try
+            {
+                await connection.OpenAsync(ct).ConfigureAwait(false);
+                return connection;
+            }
+            catch
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        public Task<DbTransaction> BeginAtomicTransaction(DbConnection connection, CancellationToken ct) =>
+            connection.BeginTransactionAsync(ct).AsTask();
+
+        public async Task<(DbTransaction Transaction, Func<ValueTask>? ReleaseLock)> BeginHeldTransaction(
+            DbConnection connection,
+            string unitKey,
+            TimeSpan waitTimeout,
+            CancellationToken ct)
+        {
+            var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+            return (transaction, null);
+        }
+
+        public Exception CreateHoldTimeoutException(TimeSpan waitTimeout) =>
+            new TimeoutException(
+                $"Another held DuckDB transaction in this process kept the database for the whole wait timeout of {waitTimeout}.");
+    }
+
     public void Dispose()
     {
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
+        }
+        _transactions.Dispose();
+        ReleaseKeepers();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+        await _transactions.DisposeAsync().ConfigureAwait(false);
+        ReleaseKeepers();
+    }
+
+    private void ReleaseKeepers()
+    {
+        lock (_gate)
+        {
             foreach (var keeper in _keepers.Values)
             {
                 var path = DataSourceOf(keeper.ConnectionString);
@@ -362,12 +454,6 @@ internal sealed class DuckDbConnections : IDisposable, IAsyncDisposable
             }
             _keepers.Clear();
         }
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        Dispose();
-        return ValueTask.CompletedTask;
     }
 
     private static void TryDelete(string path)

@@ -1,14 +1,20 @@
+using System.Data.Common;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Koan.Core;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
-using Koan.Data.Core;
+using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.SqlServer.Infrastructure;
 using Koan.Data.Connector.SqlServer.Runtime;
+using Koan.Data.Core;
 using Koan.Data.Relational;
-using Microsoft.Extensions.Configuration;
+using Koan.Data.Relational.Transactions;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -22,8 +28,17 @@ namespace Koan.Data.Connector.SqlServer;
     AppEnv = ["Koan__Data__SqlServer__ConnectionString={scheme}://{host}:{port}"],
     Scheme = "mssql", Host = "mssql", EndpointPort = 1433, UriPattern = "mssql://{host}:{port}",
     LocalScheme = "mssql", LocalHost = "localhost", LocalPort = 1433, LocalPattern = "mssql://{host}:{port}")]
-public sealed class SqlServerAdapterFactory : IDataAdapterFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
+public sealed class SqlServerAdapterFactory :
+    IDataAdapterFactory,
+    IDataSourceIntegrationFactory,
+    IDataAdapterSetup,
+    IAtomicCommitProvider,
+    IHeldTransactionProvider,
+    IDisposable,
+    IAsyncDisposable
 {
+    private readonly RelationalTransactionHub _transactions = new(new SqlServerTransactionDriver());
+
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => [Constants.Service, "microsoft.sqlserver"];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.SqlServer"];
@@ -66,6 +81,20 @@ public sealed class SqlServerAdapterFactory : IDataAdapterFactory, IDataSourceIn
             new SqlServerInspector(route));
     }
 
+    public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Plan.Demand(DataOperationEffect.Write, "atomic commit");
+        return _transactions.BeginAtomicUnit(route.ConnectionString, route.Source, ct);
+    }
+
+    public ValueTask<IHeldTransaction> BeginHeld(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Plan.Demand(DataOperationEffect.Write, "held transaction");
+        return _transactions.BeginHeldUnit(route.ConnectionString, route.Source, ct);
+    }
+
     public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = Constants.DefaultSource)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
@@ -80,7 +109,7 @@ public sealed class SqlServerAdapterFactory : IDataAdapterFactory, IDataSourceIn
             SchemaMatching = route.Options.SchemaMatching,
             AllowProductionDdl = route.Options.AllowProductionDdl,
             SourcePlan = route.Plan
-        });
+        }, _transactions);
     }
 
     /// <summary>
@@ -128,6 +157,86 @@ public sealed class SqlServerAdapterFactory : IDataAdapterFactory, IDataSourceIn
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
             MaxIdentifierBytes = 128
         };
+    }
+
+    public void Dispose() => _transactions.Dispose();
+    public ValueTask DisposeAsync() => _transactions.DisposeAsync();
+
+    private sealed class SqlServerTransactionDriver : IRelationalTransactionDriver
+    {
+        public TimeSpan HoldWaitTimeout => TimeSpan.FromSeconds(30);
+
+        public string ResolveUnitKey(string connectionString, string source)
+        {
+            try
+            {
+                var builder = new SqlConnectionStringBuilder(connectionString);
+                return $"{builder.DataSource?.ToLowerInvariant()}|{builder.InitialCatalog?.ToLowerInvariant()}";
+            }
+            catch (ArgumentException)
+            {
+                return connectionString;
+            }
+        }
+
+        public async Task<DbConnection> OpenDedicatedConnection(
+            string connectionString,
+            string source,
+            CancellationToken ct)
+        {
+            var builder = new SqlConnectionStringBuilder(connectionString) { Pooling = false };
+            var connection = new SqlConnection(builder.ConnectionString);
+            try
+            {
+                await connection.OpenAsync(ct).ConfigureAwait(false);
+                return connection;
+            }
+            catch
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        public async Task<DbTransaction> BeginAtomicTransaction(DbConnection connection, CancellationToken ct) =>
+            await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        public async Task<(DbTransaction Transaction, Func<ValueTask>? ReleaseLock)> BeginHeldTransaction(
+            DbConnection connection,
+            string unitKey,
+            TimeSpan waitTimeout,
+            CancellationToken ct)
+        {
+            var transaction = (SqlTransaction)await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var lockTimeoutMs = Math.Max(0, (int)Math.Ceiling(waitTimeout.TotalMilliseconds));
+                await using var command = ((SqlConnection)connection).CreateCommand();
+                command.Transaction = transaction;
+                command.CommandTimeout = Math.Max(30, (int)Math.Ceiling(waitTimeout.TotalSeconds) + 5);
+                command.CommandText =
+                    "DECLARE @rc int; " +
+                    "EXEC @rc = sp_getapplock @Resource = @key, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @ms; " +
+                    "SELECT @rc;";
+                command.Parameters.AddWithValue("@key", AppLockResource(unitKey));
+                command.Parameters.AddWithValue("@ms", lockTimeoutMs);
+                var rc = Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+                if (rc < 0)
+                    throw CreateHoldTimeoutException(waitTimeout);
+                return (transaction, null);
+            }
+            catch
+            {
+                await transaction.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        public Exception CreateHoldTimeoutException(TimeSpan waitTimeout) =>
+            new TimeoutException($"Another held transaction kept the SQL Server store for {waitTimeout}.");
+
+        private static string AppLockResource(string unitKey) =>
+            "koan:hold:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(unitKey))).ToLowerInvariant();
     }
 }
 

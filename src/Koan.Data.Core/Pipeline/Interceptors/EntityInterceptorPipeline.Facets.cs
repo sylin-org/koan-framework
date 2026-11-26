@@ -227,8 +227,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         CancellationToken ct)
     {
         var operationScope = await Guard(DataOperationEffect.Read, operation, ct);
-        if (FoldReadScope(operationScope.Scope) is null) return operationScope;
-        await operationScope.DisposeAsync();
+        if (FoldReadScope(operationScope.Scope) is null
+            && string.IsNullOrEmpty(EntityContext.Current?.Partition)
+            && operationScope.Scope.IsEmpty)
+        {
+            return operationScope;
+        }
+        await operationScope.DisposeAsync().ConfigureAwait(false);
         return null;
     }
 

@@ -24,9 +24,8 @@ namespace Koan.Data.Analytics.Web.Controllers;
 /// request ambiguous. The entity keeps its own controller; this one speaks answers.
 /// </summary>
 [ApiController]
-public abstract class AnalyticsController<TEntity, TKey> : ControllerBase
-    where TEntity : class, IEntity<TKey>
-    where TKey : notnull
+public abstract class AnalyticsController<TEntity> : ControllerBase
+    where TEntity : class, IEntity
 {
     private const int MaxResults = 10_000;
 
@@ -348,3 +347,8 @@ public abstract class AnalyticsController<TEntity, TKey> : ControllerBase
     private IEnumerable<AnalyticsQuestion> RecipesForEntity() =>
         AnalyticsCatalog.All().Where(static q => q.EntityType == typeof(TEntity));
 }
+
+/// <summary>Key-typed compatibility surface for analytics controllers.</summary>
+public abstract class AnalyticsController<TEntity, TKey> : AnalyticsController<TEntity>
+    where TEntity : class, IEntity<TKey>
+    where TKey : notnull;

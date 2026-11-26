@@ -38,6 +38,8 @@ public sealed class DuckDbModule : KoanModule
         services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<DuckDbAdapterFactory>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<DuckDbAdapterFactory>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, DuckDbHealthContributor>());
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<Koan.Data.Abstractions.Failures.IDataFailureClassifier, DuckDbFailureClassifier>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, DuckDbConnectionFactory>());
         services.AddSingleton<IAnalyticsEngine>(DuckDbAnalyticsEngine.Instance);
         services.AddSingleton<IAnalyticsProjectionSink, DuckDbAnalyticsProjectionSink>();

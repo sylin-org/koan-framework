@@ -40,6 +40,19 @@ internal static class SqlServerJsonSet
         [typeof(byte)] = "tinyint",
     };
 
+    /// <summary>Whether <see cref="Select"/> can represent <paramref name="members"/> as one <c>OPENJSON</c> set.</summary>
+    public static bool Supports(IReadOnlyList<object?> members)
+    {
+        if (members.Count == 0 || members[0] is not { } first) return false;
+        var type = first.GetType();
+        for (var index = 1; index < members.Count; index++)
+            if (members[index]?.GetType() != type) return false;
+
+        if (first is string or char or double or float) return true;
+        if (first is decimal) return members.Select(static m => Shape((decimal)m!)).Distinct().Count() <= 100;
+        return SqlTypes.ContainsKey(type);
+    }
+
     /// <summary>A <c>SELECT</c> of the members as one column, or null where these members stay one parameter each.</summary>
     public static string? Select(IReadOnlyList<object?> members, Func<object?, string> bind)
     {

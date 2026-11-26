@@ -8,12 +8,22 @@ namespace Koan.Data.Connector.SqlServer.Runtime;
 /// How SQL Server spells a schema, a table and a column. Every decision behind these words belongs to the schema
 /// orchestrator; this speaks over a connection the repository has already opened, for one schema operation.
 /// </summary>
-internal sealed class SqlServerDdlExecutor(SqlConnection connection, SqlServerDialect dialect) : IRelationalDdlExecutor
+internal sealed class SqlServerDdlExecutor(
+    SqlConnection connection,
+    SqlServerDialect dialect,
+    SqlTransaction? transaction = null) : IRelationalDdlExecutor
 {
+    private SqlCommand CreateCommand(string sql)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command;
+    }
+
     public async Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
+        await using var command = CreateCommand("""
             SELECT c.name, ic.key_ordinal
               FROM sys.columns AS c
               JOIN sys.tables AS t ON t.object_id = c.object_id
@@ -23,7 +33,7 @@ internal sealed class SqlServerDdlExecutor(SqlConnection connection, SqlServerDi
                 ON ic.object_id = t.object_id AND ic.index_id = i.index_id AND ic.column_id = c.column_id
              WHERE s.name = @schema AND t.name = @table
              ORDER BY c.column_id
-            """;
+            """);
         command.Parameters.AddWithValue("schema", table.Schema);
         command.Parameters.AddWithValue("table", table.Name);
 
@@ -121,8 +131,7 @@ internal sealed class SqlServerDdlExecutor(SqlConnection connection, SqlServerDi
 
     private async Task Execute(string sql, CancellationToken ct)
     {
-        await using var command = connection.CreateCommand();
-        command.CommandText = sql;
+        await using var command = CreateCommand(sql);
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 

@@ -4,8 +4,10 @@ using Koan.Core.Modules;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Connector.Firebird.Discovery;
+using Koan.Data.Connector.Firebird.Runtime;
 using Koan.Data.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +30,7 @@ public sealed class FirebirdModule : KoanModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, FirebirdHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, FirebirdDiscoveryAdapter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, FirebirdConnectionFactory>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataFailureClassifier, FirebirdFailureClassifier>());
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration configuration, IHostEnvironment environment)

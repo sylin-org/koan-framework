@@ -30,4 +30,16 @@ public sealed class NpgsqlRepositoryOptions
     /// declares <c>query.lexical</c> in its claims.
     /// </summary>
     public bool SupportsLexicalIndex { get; init; }
+
+    /// <summary>
+    /// Whether this store supports held transactions via advisory locks (<see cref="Data.Abstractions.Capabilities.DataCaps.Write.HeldTransaction"/>).
+    /// PostgreSQL does; CockroachDB does not.
+    /// </summary>
+    public bool SupportsHeldTransaction { get; init; }
+
+    /// <summary>
+    /// Whether this store exposes the <c>xmax</c> system column on <c>INSERT ... ON CONFLICT DO UPDATE RETURNING</c>.
+    /// PostgreSQL does; CockroachDB uses a transactional existence check instead.
+    /// </summary>
+    public bool SupportsXmax { get; init; } = true;
 }

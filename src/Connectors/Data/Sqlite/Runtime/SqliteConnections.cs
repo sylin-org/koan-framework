@@ -1,8 +1,10 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using Koan.Core.Orchestration;
 using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.Sqlite.Infrastructure;
+using Koan.Data.Relational.Transactions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -14,27 +16,31 @@ namespace Koan.Data.Connector.Sqlite.Runtime;
 /// The one owner of every connection the connector opens: it anchors and normalizes the connection string, keeps the
 /// in-memory keepers and pool groups, applies the host's posture (<see cref="SqliteOptions.JournalMode"/>,
 /// <see cref="SqliteOptions.BusyTimeout"/>, <see cref="SqliteOptions.Synchronous"/>) to each connection it opens, and
-/// holds the ambient native transaction an atomic commit runs in (DATA-0158).
+/// holds the ambient native transaction an atomic commit or held transaction runs in (DATA-0158, DATA-0166).
 /// </summary>
-internal sealed class SqliteConnections(
-    ILogger<SqliteConnections> logger,
-    IOptions<SqliteOptions> options,
-    IHostEnvironment? environment = null) : IDisposable, IAsyncDisposable
+internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
 {
-    // The atomic commit in flight for the calling flow. The box is set synchronously in the caller's flow, so the
-    // caller sees it after awaiting the open; the unit inside it is set once the connection and transaction exist and
-    // cleared as the first act of disposal, so a finished unit is never joined.
-    private static readonly AsyncLocal<UnitBox?> AmbientUnit = new();
-
+    private readonly ILogger<SqliteConnections> _logger;
+    private readonly IOptions<SqliteOptions> _options;
     private readonly string _host = Guid.CreateVersion7().ToString("n");
-    private readonly string? _contentRoot = environment?.ContentRootPath;
+    private readonly string? _contentRoot;
     private readonly object _gate = new();
     private readonly Dictionary<string, SqliteConnection> _keepers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _poolGroups = new(StringComparer.Ordinal);
     private readonly HashSet<string> _journalWarnings = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, SemaphoreSlim> _holdTurns = new(StringComparer.Ordinal);
-    private readonly HashSet<SqliteUnit> _heldUnits = [];
+    private readonly RelationalTransactionHub _transactions;
     private bool _disposed;
+
+    public SqliteConnections(
+        ILogger<SqliteConnections> logger,
+        IOptions<SqliteOptions> options,
+        IHostEnvironment? environment = null)
+    {
+        _logger = logger;
+        _options = options;
+        _contentRoot = environment?.ContentRootPath;
+        _transactions = new RelationalTransactionHub(new SqliteTransactionDriver(this));
+    }
 
     /// <summary>
     /// Anchors a relative Data Source to the application's content root. Auto-created databases must
@@ -93,7 +99,7 @@ internal sealed class SqliteConnections(
         var connection = new SqliteConnection(connectionString);
         // The driver retries SQLITE_BUSY until its own command timeout, whatever busy_timeout says, so the option
         // governs that timeout as well; otherwise a lock wait would last max(BusyTimeout, 30 s).
-        connection.DefaultTimeout = DriverTimeout(options.Value.BusyTimeout);
+        connection.DefaultTimeout = DriverTimeout(_options.Value.BusyTimeout);
         connection.StateChange += (sender, change) =>
         {
             if (change.CurrentState == System.Data.ConnectionState.Open) ApplyPosture((SqliteConnection)sender!);
@@ -109,7 +115,7 @@ internal sealed class SqliteConnections(
     /// </summary>
     private void ApplyPosture(SqliteConnection connection)
     {
-        var posture = options.Value;
+        var posture = _options.Value;
         using (var pragmas = connection.CreateCommand())
         {
             pragmas.CommandText =
@@ -138,7 +144,7 @@ internal sealed class SqliteConnections(
         {
             if (!_journalWarnings.Add(connection.ConnectionString)) return;
         }
-        logger.LogWarning(
+        _logger.LogWarning(
             "sqlite.posture journal-mode-refused requested={Requested} actual={Actual} connection={Connection}",
             requested,
             actual,
@@ -169,8 +175,9 @@ internal sealed class SqliteConnections(
     /// </summary>
     internal ValueTask<IAtomicCommitScope> BeginUnit(string connectionString, string source, CancellationToken ct)
     {
-        var (box, previous, key, normalized) = PrepareUnit(connectionString, source);
-        return new ValueTask<IAtomicCommitScope>(OpenAtomicUnit(box, previous, key, normalized, ct));
+        lock (_gate) ObjectDisposedException.ThrowIf(_disposed, this);
+        PrepareManaged(connectionString);
+        return _transactions.BeginAtomicUnit(connectionString, source, ct);
     }
 
     /// <summary>
@@ -181,67 +188,9 @@ internal sealed class SqliteConnections(
     /// </summary>
     internal ValueTask<IHeldTransaction> BeginHeldUnit(string connectionString, string source, CancellationToken ct)
     {
-        var (box, previous, key, normalized) = PrepareUnit(connectionString, source);
-        return new ValueTask<IHeldTransaction>(OpenHeldUnit(box, previous, key, normalized, ct));
-    }
-
-    private (UnitBox Box, UnitBox? Previous, string Key, string Normalized) PrepareUnit(string connectionString, string source)
-    {
+        lock (_gate) ObjectDisposedException.ThrowIf(_disposed, this);
         PrepareManaged(connectionString);
-        string normalized;
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            normalized = Normalize(connectionString, source, nonCreating: false);
-        }
-        var key = UnitKey(connectionString, source, normalized);
-        var box = new UnitBox();
-        var previous = AmbientUnit.Value;
-        AmbientUnit.Value = box;
-        return (box, previous, key, normalized);
-    }
-
-    private async Task<IAtomicCommitScope> OpenAtomicUnit(UnitBox box, UnitBox? previous, string key, string normalized, CancellationToken ct) =>
-        await OpenUnit(box, previous, key, normalized, ct).ConfigureAwait(false);
-
-    private async Task<IHeldTransaction> OpenHeldUnit(
-        UnitBox box,
-        UnitBox? previous,
-        string key,
-        string normalized,
-        CancellationToken ct)
-    {
-        var bound = options.Value.BusyTimeout;
-        SemaphoreSlim turn;
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_holdTurns.TryGetValue(key, out turn!)) _holdTurns[key] = turn = new SemaphoreSlim(1, 1);
-        }
-        if (!await turn.WaitAsync(bound, ct).ConfigureAwait(false))
-            throw new SqliteException(
-                $"Another held transaction in this process kept the database for the whole busy timeout of {bound}.",
-                Constants.BusyCode);
-        SqliteUnit unit;
-        try
-        {
-            unit = await OpenUnit(box, previous, key, normalized, ct, turn, bound).ConfigureAwait(false);
-        }
-        catch
-        {
-            turn.Release();
-            throw;
-        }
-        lock (_gate)
-        {
-            if (!_disposed)
-            {
-                _heldUnits.Add(unit);
-                return unit;
-            }
-        }
-        await unit.Abort("the host stopped").ConfigureAwait(false);
-        throw new ObjectDisposedException(nameof(SqliteConnections));
+        return _transactions.BeginHeldUnit(connectionString, source, ct);
     }
 
     /// <summary>
@@ -252,221 +201,42 @@ internal sealed class SqliteConnections(
     private string UnitKey(string connectionString, string source, string normalized) =>
         StoreIdentity(connectionString, source) ?? normalized;
 
-    private async Task<SqliteUnit> OpenUnit(
-        UnitBox box,
-        UnitBox? previous,
-        string key,
-        string normalized,
-        CancellationToken ct,
-        SemaphoreSlim? holdTurn = null,
-        TimeSpan operationBound = default)
+    /// <summary>The ambient atomic commit or held transaction of the calling flow when it covers this route's database; otherwise null.</summary>
+    internal RelationalUnit? CurrentUnit(string connectionString, string source) =>
+        _transactions.CurrentUnit(connectionString, source);
+
+    private sealed class SqliteTransactionDriver(SqliteConnections connections) : IRelationalTransactionDriver
     {
-        var connection = Postured(new SqliteConnectionStringBuilder(normalized) { Pooling = false }.ToString());
-        try
+        public TimeSpan HoldWaitTimeout => connections._options.Value.BusyTimeout;
+
+        public string ResolveUnitKey(string connectionString, string source)
         {
-            await connection.OpenAsync(ct).ConfigureAwait(false);
-            var transaction = connection.BeginTransaction(deferred: false);
-            var unit = new SqliteUnit(key, connection, transaction, box, previous, holdTurn is null
-                ? null
-                : new HeldState(holdTurn, operationBound, Released));
-            box.Unit = unit;
-            return unit;
-        }
-        catch
-        {
-            await connection.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    /// <summary>The ambient atomic commit of the calling flow when it covers this route's database; otherwise null.</summary>
-    internal SqliteUnit? CurrentUnit(string connectionString, string source)
-    {
-        var unit = AmbientUnit.Value?.Unit;
-        if (unit is null) return null;
-        string normalized;
-        lock (_gate)
-        {
-            normalized = Normalize(connectionString, source, nonCreating: false);
-        }
-        return string.Equals(unit.Key, UnitKey(connectionString, source, normalized), StringComparison.Ordinal)
-            ? unit
-            : null;
-    }
-
-    private void Released(SqliteUnit unit)
-    {
-        lock (_gate) _heldUnits.Remove(unit);
-    }
-
-    internal sealed class UnitBox
-    {
-        public SqliteUnit? Unit;
-    }
-
-    /// <summary>What a held unit adds: this process's queue for the database, its own queue of operations, and who to tell when it ends.</summary>
-    internal sealed record HeldState(SemaphoreSlim HoldTurn, TimeSpan OperationBound, Action<SqliteUnit> Released)
-    {
-        public SemaphoreSlim Operations { get; } = new(1, 1);
-    }
-
-    /// <summary>
-    /// One native transaction and the connection it runs on, shared by every operation of an atomic commit or a hold. An
-    /// atomic commit dispatches in one flow, in order. A hold is shared by whatever flows inherit it, so each operation
-    /// takes its turn on the connection, which is not safe for concurrent use.
-    /// </summary>
-    internal sealed class SqliteUnit(
-        string key,
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        UnitBox box,
-        UnitBox? previous,
-        HeldState? held) : IHeldTransaction
-    {
-        private readonly Dictionary<string, Action> _undo = new(StringComparer.Ordinal);
-        private bool _committed;
-        private int _finishing;
-        private int _released;
-        private volatile string? _endedBecause;
-
-        public string Key => key;
-        public SqliteConnection Connection => connection;
-        public SqliteTransaction Transaction => transaction;
-        public bool IsHeld => held is not null;
-        public string? EndedBecause => _endedBecause;
-
-        /// <summary>
-        /// Registers what to forget if the unit rolls back: a schema the unit provisioned rolls back with it, and the
-        /// readiness that remembered it as provisioned must be forgotten too, once per target.
-        /// </summary>
-        public void OnRollback(string target, Action undo)
-        {
-            lock (_undo) _undo.TryAdd(target, undo);
-        }
-
-        /// <summary>
-        /// Takes this operation's turn on a held unit, which ends when the returned turn is disposed; an atomic commit's
-        /// unit gives it at once. A turn that does not come within the busy timeout is refused, because a turn taken from
-        /// inside another, as a batch's mutate callback would, can never come.
-        /// </summary>
-        public async ValueTask<Turn> Enter(CancellationToken ct)
-        {
-            if (held is null) return default;
-            if (!await held.Operations.WaitAsync(held.OperationBound, ct).ConfigureAwait(false))
-                throw new InvalidOperationException(
-                    $"An operation waited {held.OperationBound} for its turn on a held transaction. A hold runs one operation " +
-                    "at a time; an operation started from inside another, such as a batch's mutate callback, can never get its turn.");
-            if (Volatile.Read(ref _finishing) == 0) return new Turn(held.Operations);
-            held.Operations.Release();
-            throw new InvalidOperationException(
-                $"The held transaction has ended{(_endedBecause is { } reason ? $": {reason}" : "")}, so this operation cannot join it.");
-        }
-
-        public async Task Commit(CancellationToken ct)
-        {
-            if (held is null)
+            string normalized;
+            lock (connections._gate)
             {
-                await transaction.CommitAsync(ct).ConfigureAwait(false);
-                _committed = true;
-                return;
+                normalized = connections.Normalize(connectionString, source, nonCreating: false);
             }
-            await held.Operations.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                // The token is honoured up to here, and the native commit runs without it, so a cancellation always means
-                // the commit never began (IHeldTransaction).
-                ct.ThrowIfCancellationRequested();
-                if (Interlocked.Exchange(ref _finishing, 1) != 0)
-                    throw new InvalidOperationException(
-                        $"The held transaction has ended{(_endedBecause is { } reason ? $": {reason}" : "")}, so it cannot commit.");
-                transaction.Commit();
-                _committed = true;
-            }
-            finally
-            {
-                held.Operations.Release();
-            }
+            return connections.UnitKey(connectionString, source, normalized);
         }
 
-        public async ValueTask Abort(string reason)
-        {
-            if (held is not null) await held.Operations.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                if (Interlocked.Exchange(ref _finishing, 1) != 0) return;
-                _endedBecause = reason;
-                ForgetRolledBackSchema();
-                await Release().ConfigureAwait(false);
-            }
-            finally
-            {
-                held?.Operations.Release();
-            }
-        }
+        public async Task<DbConnection> OpenDedicatedConnection(string connectionString, string source, CancellationToken ct) =>
+            await connections.Open(connectionString, source, ct, nonCreating: false, pooled: false).ConfigureAwait(false);
 
-        public ValueTask DisposeAsync()
-        {
-            // Leave the ambient first, synchronously, so no operation that follows in this flow joins a closed unit.
-            box.Unit = null;
-            if (ReferenceEquals(AmbientUnit.Value, box)) AmbientUnit.Value = previous;
-            return held is null ? Finish() : FinishAfterTheOperationInFlight();
-        }
+        public Task<DbTransaction> BeginAtomicTransaction(DbConnection connection, CancellationToken ct) =>
+            Task.FromResult<DbTransaction>(((SqliteConnection)connection).BeginTransaction(deferred: false));
 
-        private ValueTask Finish()
-        {
-            if (!_committed) ForgetRolledBackSchema();
-            Interlocked.Exchange(ref _finishing, 1);
-            return Release();
-        }
+        public Task<(DbTransaction Transaction, Func<ValueTask>? ReleaseLock)> BeginHeldTransaction(
+            DbConnection connection,
+            string unitKey,
+            TimeSpan waitTimeout,
+            CancellationToken ct) =>
+            Task.FromResult<(DbTransaction, Func<ValueTask>?)>(
+                (((SqliteConnection)connection).BeginTransaction(deferred: false), null));
 
-        private async ValueTask FinishAfterTheOperationInFlight()
-        {
-            await held!.Operations.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                await Finish().ConfigureAwait(false);
-            }
-            finally
-            {
-                held.Operations.Release();
-            }
-        }
-
-        private void ForgetRolledBackSchema()
-        {
-            Action[] undo;
-            lock (_undo)
-            {
-                undo = _undo.Values.ToArray();
-                _undo.Clear();
-            }
-            foreach (var action in undo) action();
-        }
-
-        private async ValueTask Release()
-        {
-            if (Interlocked.Exchange(ref _released, 1) != 0) return;
-            try
-            {
-                // An uncommitted transaction rolls back when it is disposed.
-                await transaction.DisposeAsync().ConfigureAwait(false);
-            }
-            finally
-            {
-                await connection.DisposeAsync().ConfigureAwait(false);
-                if (held is not null)
-                {
-                    held.Released(this);
-                    held.HoldTurn.Release();
-                }
-            }
-        }
-    }
-
-    /// <summary>An operation's turn on a held unit; the default value is no turn at all.</summary>
-    internal readonly struct Turn(SemaphoreSlim? operations) : IDisposable
-    {
-        public void Dispose() => operations?.Release();
+        public Exception CreateHoldTimeoutException(TimeSpan waitTimeout) =>
+            new SqliteException(
+                $"Another held transaction in this process kept the database for the whole busy timeout of {waitTimeout}.",
+                Constants.BusyCode);
     }
 
     public void PrepareManaged(string connectionString)
@@ -621,7 +391,7 @@ internal sealed class SqliteConnections(
         }
         catch (Exception error)
         {
-            logger.LogWarning("sqlite.connection parse-failed connection={Connection} error={Error}",
+            _logger.LogWarning("sqlite.connection parse-failed connection={Connection} error={Error}",
                 Koan.Core.Redaction.DeIdentify(connectionString), Koan.Core.Redaction.DeIdentify(error.Message));
             throw;
         }
@@ -673,15 +443,29 @@ internal sealed class SqliteConnections(
 
     public void Dispose()
     {
-        SqliteUnit[] held;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
-            held = _heldUnits.ToArray();
         }
         // A hold still open when the host stops ends here, so the host leaves no write lock behind (DATA-0166).
-        foreach (var unit in held) unit.Abort("the host stopped").AsTask().GetAwaiter().GetResult();
+        _transactions.Dispose();
+        ReleasePoolsAndKeepers();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+        await _transactions.DisposeAsync().ConfigureAwait(false);
+        ReleasePoolsAndKeepers();
+    }
+
+    private void ReleasePoolsAndKeepers()
+    {
         lock (_gate)
         {
             foreach (var keeper in _keepers.Values) keeper.Dispose();
@@ -690,11 +474,5 @@ internal sealed class SqliteConnections(
             _keepers.Clear();
             _poolGroups.Clear();
         }
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        Dispose();
-        return ValueTask.CompletedTask;
     }
 }

@@ -1,4 +1,7 @@
+using System.Globalization;
+using Koan.Core.Naming;
 using Koan.Data.Abstractions;
+using Koan.Data.Core;
 using Koan.Data.Relational.Orchestration;
 using MySqlConnector;
 
@@ -6,22 +9,56 @@ namespace Koan.Data.Connector.MySql.Runtime;
 
 /// <summary>
 /// How MySQL spells a table, a column and a generated column. Every decision behind these words belongs to the
-/// schema orchestrator; this speaks over a connection the repository has already opened, for one schema
-/// operation.
+/// schema orchestrator; this speaks over a connection the repository has already opened (or the ambient
+/// <see cref="Koan.Data.Relational.Transactions.RelationalUnit"/>), for one schema operation.
 ///
 /// <para>This is the one store that describes its own columns well enough to compare them, so it is the one that
 /// judges them: a character set is invisible to a CLR type, and this adapter was catching that drift before the
 /// seam existed.</para>
 /// </summary>
-internal sealed class MySqlDdlExecutor(MySqlConnection connection, MySqlDialect dialect) : IRelationalDdlExecutor
+internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
 {
     private const string RequiredEngine = "InnoDB";
+    private const int MaxIdentifierBytes = 64;
+    private const int TextKeyPrefix = 255;
+    private const string UniqueProjectedStringType = "varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin";
+    private const string StampPrefix = "koan-gen:";
+
+    private static readonly CompositionPolicy IndexNamePolicy =
+        new("_", VerbatimParticleFormatter.Instance, MaxIdentifierBytes);
+
+    private readonly MySqlConnection _connection;
+    private readonly MySqlDialect _dialect;
+    private readonly MySqlTransaction? _transaction;
+    private readonly HashSet<PhysicalPath>? _uniqueProjectedPaths;
+
+    public MySqlDdlExecutor(
+        MySqlConnection connection,
+        MySqlDialect dialect,
+        MySqlTransaction? transaction = null,
+        MappingPlan? mapping = null)
+    {
+        _connection = connection;
+        _dialect = dialect;
+        _transaction = transaction;
+        if (mapping is not null)
+        {
+            _uniqueProjectedPaths = mapping.Indexes
+                .Where(static index => index.Unique && !index.Primary)
+                .SelectMany(static index => index.Bindings)
+                .Select(static binding => binding.PhysicalPath)
+                .ToHashSet();
+        }
+    }
+
+    internal static string IndexName(RelationalIndexDefinition index) =>
+        IdentifierComposer.Compose(index.Name, [], IndexNamePolicy);
 
     public async Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
     {
         string? engine;
         bool isMariaDb;
-        await using (var probe = connection.CreateCommand())
+        await using (var probe = CreateCommand())
         {
             probe.CommandText =
                 "SELECT engine, VERSION() FROM information_schema.tables " +
@@ -36,7 +73,7 @@ internal sealed class MySqlDdlExecutor(MySqlConnection connection, MySqlDialect 
         }
         if (engine is null) return null;
 
-        await using var command = connection.CreateCommand();
+        await using var command = CreateCommand();
         // MariaDB implements its JSON alias as LONGTEXT plus an exact json_valid(column) check and
         // reports LONGTEXT through information_schema.columns. Preserve that semantic distinction:
         // an ordinary LONGTEXT must not satisfy a structured mapping merely because its collation matches.
@@ -130,7 +167,7 @@ internal sealed class MySqlDdlExecutor(MySqlConnection connection, MySqlDialect 
 
     public Task Create(RelationalTableDefinition table, CancellationToken ct = default)
     {
-        var definitions = table.Columns.Select(Definition).ToList();
+        var definitions = table.Columns.Select(column => Definition(column)).ToList();
         definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(MySqlDialect.Quote))})");
         return Execute(
             $"CREATE TABLE IF NOT EXISTS {Qualify(table)} " +
@@ -151,7 +188,7 @@ internal sealed class MySqlDdlExecutor(MySqlConnection connection, MySqlDialect 
         CancellationToken ct = default) =>
         Execute($"ALTER TABLE {Qualify(table)} MODIFY COLUMN {Definition(column)}", ct);
 
-    private string Definition(RelationalColumnDefinition column)
+    private string Definition(RelationalColumnDefinition column, bool forceUniqueString = false)
     {
         if (column.IsProjected)
         {
@@ -160,15 +197,15 @@ internal sealed class MySqlDdlExecutor(MySqlConnection connection, MySqlDialect 
                     $"Projected column '{column.Name}' carries no source path to compute from.");
             // The generated expression is the dialect's own read, so the column holds exactly what a query
             // computing the same value would produce.
-            var expression = dialect.Read(source, MappingValueShape.Scalar, column.ClrType);
-            return $"{MySqlDialect.Quote(column.Name)} {StoreType(column)} " +
+            var expression = _dialect.Read(source, MappingValueShape.Scalar, column.ClrType);
+            return $"{MySqlDialect.Quote(column.Name)} {StoreType(column, forceUniqueString)} " +
                    $"GENERATED ALWAYS AS ({expression}) STORED COMMENT '{StampPrefix}{Fingerprint(expression)}'";
         }
 
         var generated = column.IsIdentity && column.IsGenerated && IsInteger(column.ClrType)
             ? " AUTO_INCREMENT"
             : string.Empty;
-        return $"{MySqlDialect.Quote(column.Name)} {StoreType(column)}{generated} " +
+        return $"{MySqlDialect.Quote(column.Name)} {StoreType(column, forceUniqueString)}{generated} " +
                (column.IsIdentity ? "NOT NULL" : "NULL");
     }
 
@@ -183,26 +220,83 @@ internal sealed class MySqlDdlExecutor(MySqlConnection connection, MySqlDialect 
         RelationalIndexDefinition index,
         CancellationToken ct = default)
     {
+        var name = IndexName(index);
+
         // MySQL has no CREATE INDEX IF NOT EXISTS and no procedural IF outside a routine, so existence is a
-        // question asked before the statement rather than a clause inside it.
-        await using (var probe = connection.CreateCommand())
+        // question asked before the statement rather than a clause inside it. Verify uniqueness and column count
+        // so a name collision with a non-equivalent index fails loudly instead of silently passing.
+        await using (var probe = CreateCommand())
         {
             probe.CommandText = """
-                SELECT 1 FROM information_schema.statistics
+                SELECT MIN(non_unique), COUNT(*)
+                  FROM information_schema.statistics
                  WHERE table_schema = @database AND table_name = @table AND index_name = @name
-                 LIMIT 1
                 """;
             probe.Parameters.AddWithValue("database", table.Schema);
             probe.Parameters.AddWithValue("table", table.Name);
-            probe.Parameters.AddWithValue("name", index.Name);
-            if (await probe.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null) return;
+            probe.Parameters.AddWithValue("name", name);
+            await using var reader = await probe.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var count = Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture);
+                if (count > 0)
+                {
+                    var existingUnique = Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture) == 0;
+                    if (index.Unique != existingUnique)
+                        throw new InvalidOperationException(
+                            $"Index '{index.Name}' for {table} declares Unique={index.Unique}, but the existing MySQL index " +
+                            $"'{name}' on that table has Unique={existingUnique}. Resolve the difference with an explicit migration; " +
+                            "Koan does not drop or replace existing indexes.");
+                    if (count != index.Parts.Count)
+                        throw new InvalidOperationException(
+                            $"Index '{index.Name}' for {table} declares {index.Parts.Count} key(s), but the existing MySQL index " +
+                            $"'{name}' on that table has {count}. Resolve the difference with an explicit migration; " +
+                            "Koan does not drop or replace existing indexes.");
+                    return;
+                }
+            }
         }
 
-        var columns = index.Parts.Select(part => Quoted(table, part));
+        // If the executor was constructed without a MappingPlan, ensure projected string columns backing a UNIQUE
+        // index are sized as varchar(512) binary rather than silently truncating uniqueness at 255 characters.
+        if (index.Unique && _uniqueProjectedPaths is null)
+        {
+            foreach (var part in index.Parts)
+            {
+                var column = ResolveColumn(table, part);
+                if (column.IsProjected && IsStringLike(column.ClrType))
+                {
+                    await Execute(
+                        $"ALTER TABLE {Qualify(table)} MODIFY COLUMN {Definition(column, forceUniqueString: true)}",
+                        ct).ConfigureAwait(false);
+                }
+            }
+        }
+
+        var columns = index.Parts.Select(part => Quoted(table, part, index.Unique));
         await Execute(
-            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {MySqlDialect.Quote(index.Name)} " +
+            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {MySqlDialect.Quote(name)} " +
             $"ON {Qualify(table)} ({string.Join(", ", columns)})",
             ct).ConfigureAwait(false);
+    }
+
+    public async Task<RelationalIndexState?> FindIndex(
+        RelationalTableDefinition table,
+        RelationalIndexDefinition index,
+        CancellationToken ct = default)
+    {
+        var name = IndexName(index);
+        await using var probe = CreateCommand();
+        probe.CommandText = """
+            SELECT 1 FROM information_schema.statistics
+             WHERE table_schema = @database AND table_name = @table AND index_name = @name
+             LIMIT 1
+            """;
+        probe.Parameters.AddWithValue("database", table.Schema);
+        probe.Parameters.AddWithValue("table", table.Name);
+        probe.Parameters.AddWithValue("name", name);
+        if (await probe.ExecuteScalarAsync(ct).ConfigureAwait(false) is null) return null;
+        return new RelationalIndexState(name, $"DROP INDEX {MySqlDialect.Quote(name)} ON {Qualify(table)};");
     }
 
     /// <summary>
@@ -210,36 +304,39 @@ internal sealed class MySqlDdlExecutor(MySqlConnection connection, MySqlDialect 
     /// projected column the store already computes for it, which is the column reads resolve through; anything
     /// else is a physical column of its own.
     /// </summary>
-    private static string Quoted(RelationalTableDefinition table, RelationalIndexPart part)
+    internal string Quoted(RelationalTableDefinition table, RelationalIndexPart part, bool unique)
     {
-        var column = (part.Path.IsNested
-                ? table.Columns.FirstOrDefault(value => value.IsProjected && value.ProjectedFrom == part.Path)
-                : table.Columns.FirstOrDefault(value =>
-                    string.Equals(value.Name, part.Path.Name, StringComparison.Ordinal)))
-            ?? throw new InvalidOperationException(
-                $"Index part '{part.Path}' for {table} has no column to index. A declared index reads a single "
-                + "scalar property, which this store either holds physically or projects, so this is a mapping "
-                + "the schema owner and this executor disagree about.");
-
-        // MySQL refuses a key over TEXT or BLOB without a prefix length. A prefix is not an approximation: the
-        // engine seeks on it and then rechecks the full column, so results are exact and only selectivity
-        // changes. This is why text is indexable here and not on SQL Server, which has no prefix index.
+        var column = ResolveColumn(table, part);
         var name = MySqlDialect.Quote(column.Name);
-        return StoreType(column) is "longtext" or "longblob" ? $"{name}({TextKeyPrefix})" : name;
+        var storeType = StoreType(column, forceUniqueString: unique && column.IsProjected && IsStringLike(column.ClrType));
+        if (storeType is not ("longtext" or "longblob")) return name;
+        if (unique)
+            throw new NotSupportedException(
+                $"MySQL cannot enforce a unique index over unbounded {storeType} column '{column.Name}' on {table} " +
+                "without silent prefix truncation.");
+        return $"{name}({TextKeyPrefix})";
     }
 
-    /// <summary>
-    /// Characters of a text column taken into an index key.
-    ///
-    /// <para>255 characters is 1020 bytes in utf8mb4, so up to three text parts fit InnoDB's 3072-byte key
-    /// limit on the default DYNAMIC row format. Wider than that and MySQL refuses the statement by name, which
-    /// is the right way for a declared index nobody can build to surface.</para>
-    /// </summary>
-    private const int TextKeyPrefix = 255;
+    private static RelationalColumnDefinition ResolveColumn(RelationalTableDefinition table, RelationalIndexPart part) =>
+        (part.Path.IsNested
+            ? table.Columns.FirstOrDefault(value => value.IsProjected && value.ProjectedFrom == part.Path)
+            : table.Columns.FirstOrDefault(value =>
+                string.Equals(value.Name, part.Path.Name, StringComparison.Ordinal)))
+        ?? throw new InvalidOperationException(
+            $"Index part '{part.Path}' for {table} has no column to index. A declared index reads a single "
+            + "scalar property, which this store either holds physically or projects, so this is a mapping "
+            + "the schema owner and this executor disagree about.");
+
+    private MySqlCommand CreateCommand()
+    {
+        var command = _connection.CreateCommand();
+        command.Transaction = _transaction;
+        return command;
+    }
 
     private async Task Execute(string sql, CancellationToken ct)
     {
-        await using var command = connection.CreateCommand();
+        await using var command = CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -247,29 +344,12 @@ internal sealed class MySqlDdlExecutor(MySqlConnection connection, MySqlDialect 
     private static string Qualify(RelationalTableDefinition table) =>
         $"{MySqlDialect.Quote(table.Schema)}.{MySqlDialect.Quote(table.Name)}";
 
-    private const string StampPrefix = "koan-gen:";
-
-    /// <summary>
-    /// The recipe marker written onto a generated column, and read back to tell a current one from a stale one.
-    ///
-    /// <para>A generated column can go stale without its type changing: the dialect changes how it reads a JSON
-    /// scalar, new tables get the new expression, and an existing table keeps the old one. That is not
-    /// cosmetic — the old expression is what broke writes of a null before it was fixed, and the optimizer only
-    /// substitutes a generated column for a query that spells the value the same way, so a stale column also
-    /// quietly stops serving the indexes built on it.</para>
-    ///
-    /// <para>Comparing the stored expression directly does not work: <c>information_schema</c> returns MySQL's
-    /// own canonical rendering, not the text it was given, so a comparison would be against the server's
-    /// formatter rather than against Koan. A fingerprint Koan wrote itself is compared against a fingerprint
-    /// Koan computes, which is exact. A column with no marker was written by a Koan that did not know to leave
-    /// one, which is precisely the population that needs rebuilding.</para>
-    /// </summary>
     private string ExpectedStamp(RelationalColumnDefinition column)
     {
         var source = column.ProjectedFrom;
         return source is null
             ? string.Empty
-            : Fingerprint(dialect.Read(source, MappingValueShape.Scalar, column.ClrType));
+            : Fingerprint(_dialect.Read(source, MappingValueShape.Scalar, column.ClrType));
     }
 
     private static string Fingerprint(string expression) =>
@@ -317,7 +397,14 @@ internal sealed class MySqlDdlExecutor(MySqlConnection connection, MySqlDialect 
         return normalized;
     }
 
-    private static string StoreType(RelationalColumnDefinition column)
+    private bool IsUniqueProjectedString(RelationalColumnDefinition column) =>
+        column.IsProjected &&
+        column.ProjectedFrom is not null &&
+        IsStringLike(column.ClrType) &&
+        _uniqueProjectedPaths is not null &&
+        _uniqueProjectedPaths.Contains(column.ProjectedFrom);
+
+    internal string StoreType(RelationalColumnDefinition column, bool forceUniqueString = false)
     {
         if (column.Shape == RelationalStorageShape.Structured) return "json";
         var value = Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
@@ -340,8 +427,16 @@ internal sealed class MySqlDdlExecutor(MySqlConnection connection, MySqlDialect 
         if (value == typeof(DateOnly)) return "date";
         if (value == typeof(TimeOnly)) return "time(6)";
         if (value == typeof(byte[])) return "longblob";
-        // A key has to fit an index, and it is compared byte for byte, so its collation is part of the contract.
-        return column.IsIdentity ? "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin" : "longtext";
+        if (column.IsIdentity) return "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin";
+        if (column.IsProjected && (forceUniqueString || IsUniqueProjectedString(column)))
+            return UniqueProjectedStringType;
+        return "longtext";
+    }
+
+    private static bool IsStringLike(Type type)
+    {
+        var value = Nullable.GetUnderlyingType(type) ?? type;
+        return value == typeof(string) || value.IsEnum;
     }
 
     private static bool IsInteger(Type type)

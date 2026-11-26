@@ -6,12 +6,12 @@ using Koan.Data.Core.Failures;
 namespace Koan.Data.Connector.SqlServer.Tests.Specs;
 
 /// <summary>
-/// What SQL Server's deadlock means in Data's vocabulary, and what that meaning earns.
+/// What SQL Server's error numbers mean in Data's vocabulary, and what that meaning earns.
 ///
 /// <para>Dockerless: the classification is asserted directly, because a <c>SqlException</c> cannot be
 /// constructed outside the driver and provoking a real deadlock on demand is not a test, it is a coin toss.
 /// The deadlock itself is real and reproduced — eight concurrent claimers, about one full jobs-suite run in
-/// five (PMC-056) — and what this pins is the decision taken about it.</para>
+/// five (PMC-056) — and what this pins is the decision taken about it alongside unique-key violations (2601/2627).</para>
 /// </summary>
 public sealed class SqlServerFailureClassifierSpec
 {
@@ -22,13 +22,33 @@ public sealed class SqlServerFailureClassifierSpec
     [Fact(DisplayName = "SQL Server: a deadlock victim is a conflict that did not commit")]
     public void A_deadlock_victim_is_a_rolled_back_conflict()
     {
-        var failure = SqlServerFailureClassifier.Deadlocked();
+        SqlServerFailureClassifier.TryClassifyNumber(SqlServerFailureClassifier.DeadlockVictim, out var failure)
+            .Should().BeTrue();
 
         failure.Code.Should().Be("sqlserver:1205", "the number is the stable fact; the message is localized");
         failure.Kind.Should().Be(DataFailureKind.Conflict);
         failure.CommitOutcome.Should().Be(DataCommitOutcome.NotCommitted,
             "SQL Server rolls the victim back, which is what makes another attempt safe");
         failure.Retry.Should().Be(DataRetryDisposition.RequiresIdempotency);
+    }
+
+    [Theory(DisplayName = "SQL Server: unique violations (2601 and 2627) classify as unique-value conflicts that must not retry")]
+    [InlineData(SqlServerFailureClassifier.UniqueIndexViolation)]
+    [InlineData(SqlServerFailureClassifier.UniqueConstraintViolation)]
+    public void Unique_violations_are_classified_as_non_retriable_unique_value_conflicts(int errorNumber)
+    {
+        SqlServerFailureClassifier.TryClassifyNumber(errorNumber, out var failure).Should().BeTrue();
+
+        failure.Code.Should().Be(UniqueValueConflictException.FailureCode);
+        failure.Kind.Should().Be(DataFailureKind.Conflict);
+        failure.CommitOutcome.Should().Be(DataCommitOutcome.NotCommitted);
+        failure.Retry.Should().Be(DataRetryDisposition.Never);
+        failure.Replay.Should().Be(DataReplayDisposition.Never);
+
+        DataFailurePolicy.MayRetryIdempotent(
+            new ProbeFailure(failure),
+            Context,
+            [new ProbeClassifier()]).Should().BeFalse();
     }
 
     [Fact(DisplayName = "SQL Server: a deadlock permits an idempotent caller to try again")]
@@ -44,9 +64,10 @@ public sealed class SqlServerFailureClassifierSpec
     [Fact(DisplayName = "SQL Server: a failure it does not recognise stays raw")]
     public void An_unrecognised_failure_is_not_classified()
     {
+        SqlServerFailureClassifier.TryClassifyNumber(547, out _).Should().BeFalse();
         new SqlServerFailureClassifier()
             .TryClassify(new InvalidOperationException("something else"), Context, out _)
-            .Should().BeFalse("every SQL Server failure but this one is exactly as raw as it was before");
+            .Should().BeFalse("every SQL Server failure outside 1205/2601/2627 stays raw");
     }
 
     private sealed class ProbeFailure(DataFailure classification) : Exception

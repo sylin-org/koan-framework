@@ -16,10 +16,13 @@ internal sealed class FirebirdStoreFeatures : IRelationalStoreFeatures
 
     public bool SupportsPersistedComputedColumns => false;
 
-    /// <summary>Flat physical columns index directly; nested parts have no column and no expression route.</summary>
+    /// <summary>Flat physical columns and 1-segment shadow columns index directly.</summary>
     public bool SupportsMappedIndexes => true;
 
-    public bool SupportsRewriteFreeExpressionIndexes => false;
+    /// <summary>Top-level scalars and managed fields mirror into shadow columns read by the planner.</summary>
+    public bool SupportsRewriteFreeExpressionIndexes => true;
+
+    public bool SupportsManagedFieldIndexParts => true;
 
     public bool SupportsNativeTtl => false;
 }

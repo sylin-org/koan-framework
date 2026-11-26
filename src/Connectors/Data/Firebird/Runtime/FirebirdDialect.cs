@@ -19,6 +19,7 @@ internal sealed class FirebirdDialect : IRelationalMappingDialect
 {
     public string QuoteIdent(string ident) => Quote(ident);
     public string Parameter(int index) => $"@p{index}";
+    public int MaximumParameters => Infrastructure.Constants.MaximumParameters;
 
     /// <summary>Firebird before 5.0 refuses an IN list longer than 1,500 members, so a longer set of parameters is
     /// split into several lists (DATA-0162).</summary>

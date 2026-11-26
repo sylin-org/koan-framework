@@ -3,10 +3,12 @@ using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Core;
 using Koan.Data.Connector.MySql.Infrastructure;
 using Koan.Data.Connector.MySql.Runtime;
 using Koan.Data.Relational;
+using Koan.Data.Relational.Transactions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -22,8 +24,17 @@ namespace Koan.Data.Connector.MySql;
     AppEnv = ["Koan__Data__MySql__ConnectionString={scheme}://{host}:{port}"],
     Scheme = "mysql", Host = "mysql", EndpointPort = 3306, UriPattern = "mysql://{host}:{port}",
     LocalScheme = "mysql", LocalHost = "localhost", LocalPort = 3306, LocalPattern = "mysql://{host}:{port}")]
-public sealed class MySqlAdapterFactory : IDataAdapterFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
+public sealed class MySqlAdapterFactory :
+    IDataAdapterFactory,
+    IDataSourceIntegrationFactory,
+    IDataAdapterSetup,
+    IAtomicCommitProvider,
+    IHeldTransactionProvider,
+    IDisposable,
+    IAsyncDisposable
 {
+    private readonly RelationalTransactionHub _transactions = new(new MySqlTransactionDriver());
+
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => [];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.MySql"];
@@ -72,6 +83,20 @@ public sealed class MySqlAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
             new MySqlInspector(route));
     }
 
+    public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Plan.Demand(DataOperationEffect.Write, "atomic commit");
+        return _transactions.BeginAtomicUnit(route.ConnectionString, route.Source, ct);
+    }
+
+    public ValueTask<IHeldTransaction> BeginHeld(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Plan.Demand(DataOperationEffect.Write, "held transaction");
+        return _transactions.BeginHeldUnit(route.ConnectionString, route.Source, ct);
+    }
+
     public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = Constants.DefaultSource)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
@@ -85,9 +110,13 @@ public sealed class MySqlAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
             DdlPolicy = route.Options.DdlPolicy,
             SchemaMatching = route.Options.SchemaMatching,
             AllowProductionDdl = route.Options.AllowProductionDdl,
-            SourcePlan = route.Plan
+            SourcePlan = route.Plan,
+            Transactions = _transactions
         });
     }
+
+    public void Dispose() => _transactions.Dispose();
+    public ValueTask DisposeAsync() => _transactions.DisposeAsync();
 
     /// <summary>
     /// The resolved connection, normalized with its database. The value is a one-way digest; a server spelled two ways

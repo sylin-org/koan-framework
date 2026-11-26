@@ -7,10 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Data.Connector.Firebird.Tests.Specs;
 
 /// <summary>
-/// The honesty contract, locked as behavior: the adapter announces exactly the capabilities a real
-/// Firebird 5 store can honor. Streaming is absent (the AODB suite proves the fail-closed rejection),
-/// and the filter support carries no collection operators, because no JSON functions exist to lower
-/// them with. Over-claiming here is how a silent in-memory fallback gets born.
+/// The honesty contract, locked as behavior: the adapter announces the capabilities a real
+/// Firebird 5 store honors (including bounded ROWS paging via RelationalRepositoryBase), while
+/// filter support carries no collection operators because no JSON functions exist to lower them.
 /// </summary>
 public sealed class FirebirdCapabilityTruthSpec(FirebirdFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<FirebirdFixture>(fixture, output)
@@ -28,8 +27,10 @@ public sealed class FirebirdCapabilityTruthSpec(FirebirdFixture fixture, ITestOu
         caps.Has(DataCaps.Isolation.ContainerScoped).Should().BeTrue();
         caps.Has(DataCaps.Isolation.DatabaseScoped).Should().BeTrue();
         caps.Has(DataCaps.Write.AtomicBatch).Should().BeTrue();
-        caps.Has(DataCaps.Query.ProviderBoundedPaging).Should().BeFalse(
-            "streaming is not announced on this store; the adapter must reject streams, not materialize");
+        caps.Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
+        caps.Has(DataCaps.Write.InsertOnly).Should().BeTrue();
+        caps.Has(DataCaps.Query.ProviderBoundedPaging).Should().BeTrue(
+            "FirebirdRepository inherits RelationalRepositoryBase and pushes ROWS bounded candidate queries");
 
         var support = caps.Detail<FilterSupport>(DataCaps.Query.Filter);
         support.Should().NotBeNull();

@@ -1,4 +1,5 @@
 using Koan.Core.Capabilities;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
@@ -317,6 +318,22 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     bool IAxisScopeDiagnostics.IsFullyPushable(Filter folded)
         => _skipReadPushabilityCheck || FilterSplitter.Split(folded, _filterCaps, typeof(TEntity)).Residual is null;
     bool IAxisScopeDiagnostics.ScopedDeletesAtStore => _scopedDeletes is not null;
+
+    bool IAxisScopeDiagnostics.IsProjectionIsolated()
+    {
+        if (!string.IsNullOrEmpty(EntityContext.Current?.Partition))
+            return true;
+
+        try
+        {
+            var binding = _scope.Bind("entity scope diagnostics");
+            return !binding.IsEmpty || FoldReadScope(binding) is not null;
+        }
+        catch (ScopeRequiredException)
+        {
+            return true;
+        }
+    }
 
     /// <summary>
     /// Whether any registered read-filter contributor constrains the current read of this type (ambient-active) — DATA-0106 §4.
