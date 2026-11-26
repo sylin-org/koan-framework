@@ -9,7 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />
     <ProjectReference Include="..\..\..\Koan.AI\Koan.AI.csproj" />
-    <ProjectReference Include="..\..\..\Koan.AI.Contracts\Koan.AI.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- IHttpClientFactory. Declared explicitly per ARCH-0088 (see LMStudio connector). -->

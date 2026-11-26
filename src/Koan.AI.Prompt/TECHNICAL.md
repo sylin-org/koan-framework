@@ -4,7 +4,7 @@
 
 This package owns the optional persistence boundary for Koan prompt values. `PromptEntry : Entity<PromptEntry>` is the
 stored record; `PromptCatalog` is the read facade. Prompt parsing, composition, interpolation, examples, and output
-shape live in inert `Sylin.Koan.AI.Contracts` so the functional AI runtime has no Data dependency.
+shape live in `Sylin.Koan.AI` under `Koan.AI.Contracts.Prompts`.
 
 ## Lookup behavior
 

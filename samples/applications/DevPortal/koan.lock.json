@@ -57,10 +57,6 @@
     {
       "id": "Koan.Web.OpenGraph",
       "version": "1.0"
-    },
-    {
-      "id": "Koan.ZenGarden.Contracts",
-      "version": "1.0"
     }
   ],
   "directReferences": [

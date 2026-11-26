@@ -142,5 +142,5 @@ require the provider's compiled capability; unsupported intent throws the standa
   no supported promise.
 - Configuration is a host-composition input; live profile/provider reload is not a supported implicit contract.
 
-For provider-author contracts, reference `Sylin.Koan.Storage.Abstractions` and implement `IStorageProvider`, placement,
+For provider-author contracts, reference `Sylin.Koan.Storage` and implement `IStorageProvider`, placement,
 `Describe(ICapabilities)`, and only the optional operation interfaces the provider can honor.

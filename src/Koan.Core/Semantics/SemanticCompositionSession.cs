@@ -18,6 +18,7 @@ internal sealed class SemanticCompositionSession
     private int _compositionDepth;
     private int _coreConfigured;
     private int _moduleInitialization;
+    private int _entityConfigurationsInvoked;
     private Exception? _moduleInitializationFailure;
     private Exception? _compositionFailure;
     private readonly Dictionary<Type, IScheduledContributionTarget> _scheduledTargets = [];
@@ -109,6 +110,8 @@ internal sealed class SemanticCompositionSession
     }
 
     public bool TryConfigureCore() => Interlocked.CompareExchange(ref _coreConfigured, 1, 0) == 0;
+
+    public bool TryBeginEntityConfiguration() => Interlocked.CompareExchange(ref _entityConfigurationsInvoked, 1, 0) == 0;
 
     public void ScheduleContributions<TTarget, TPlan>(
         Func<SemanticId, TTarget> targetForOwner,

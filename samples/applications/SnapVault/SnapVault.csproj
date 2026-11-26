@@ -27,12 +27,10 @@
 
     <!-- On-demand media recipes served from one access-scoped original. -->
     <ProjectReference Include="..\..\..\src\Koan.Media.Core\Koan.Media.Core.csproj" />
-    <ProjectReference Include="..\..\..\src\Koan.Media.Abstractions\Koan.Media.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\src\Koan.Media.Web\Koan.Media.Web.csproj" />
 
     <!-- Storage -->
     <ProjectReference Include="..\..\..\src\Koan.Storage\Koan.Storage.csproj" />
-    <ProjectReference Include="..\..\..\src\Koan.Storage.Abstractions\Koan.Storage.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\src\Connectors\Storage\Local\Koan.Storage.Connector.Local.csproj" />
 
     <!-- AI/vector semantics. Add provider connector references when enrichment is desired. -->

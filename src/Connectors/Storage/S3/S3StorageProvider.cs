@@ -3,7 +3,6 @@ using Koan.Storage.Abstractions.Capabilities;
 using Koan.Core;
 using Koan.Core.Capabilities;
 using Koan.Core.Logging;
-using Koan.ZenGarden;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Minio;
@@ -19,31 +18,23 @@ namespace Koan.Storage.Connector.S3;
 /// <summary>
 /// S3-compatible storage provider using the MinIO .NET SDK.
 ///
-/// Supports standard S3 operations against any S3-compatible endpoint,
-/// including Zen Garden's Moss S3 gateway.
-///
-/// Endpoint resolution: if no explicit endpoint is configured, resolves lazily
-/// at first use via the connected Moss's S3 port catalog (ZenGarden.Client.BoundEndpoint).
-/// Storage is a first-class garden concept — not an offering.
+/// Supports standard S3 operations against any S3-compatible endpoint.
 /// </summary>
 [ProviderPriority(0)]
 public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServerSideCopy, IListOperations, IPresignOperations, IDisposable
 {
     private readonly IOptions<S3StorageOptions> _options;
     private readonly ILogger<S3StorageProvider>? _logger;
-    private readonly IZenGardenClient? _zenGardenClient;
     private readonly HttpClient _presignHttpClient;
     private readonly object _clientGate = new();
     private IMinioClient? _client;
 
     public S3StorageProvider(
         IOptions<S3StorageOptions> options,
-        ILogger<S3StorageProvider>? logger = null,
-        IZenGardenClient? zenGardenClient = null)
+        ILogger<S3StorageProvider>? logger = null)
     {
         _options = options;
         _logger = logger;
-        _zenGardenClient = zenGardenClient;
         _presignHttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
     }
 
@@ -402,123 +393,9 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
             BuildClient();
             if (_client is not null) return _client;
 
-            if (TryResolveViaZenGarden())
-            {
-                BuildClient();
-                if (_client is not null) return _client;
-            }
-
             throw new InvalidOperationException(
-                "S3 endpoint not resolved. Ensure Zen Garden is connected and a storage replica set is available, " +
-                "or set Koan:Storage:Providers:S3:Endpoint explicitly.");
+                "S3 endpoint not resolved. Set Koan:Storage:Providers:S3:Endpoint explicitly.");
         }
-    }
-
-    /// <summary>
-    /// Lazy two-hop endpoint resolution via the garden storage discovery API.
-    ///
-    /// 1. GET {bound_moss}/api/v1/garden/storage/{name} → which stone has it (instances)
-    /// 2. GET {primary_stone}/api/v1/garden/storage/{name} → s3 block (endpoint, credentials)
-    ///
-    /// The s3 block is only present when the responding stone hosts the storage locally.
-    /// The bound Moss acts as directory; the primary stone answers for itself.
-    /// </summary>
-    private bool TryResolveViaZenGarden()
-    {
-        var mossEndpoint = _zenGardenClient?.BoundEndpoint;
-        if (string.IsNullOrWhiteSpace(mossEndpoint))
-            return false;
-
-        try
-        {
-            var replicaSet = _options.Value.ReplicaSet ?? "storage";
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-            var path = $"/api/v1/garden/storage/{Uri.EscapeDataString(replicaSet)}";
-
-            // Hop 1: Ask bound Moss "who has this replica set?"
-            var hop1 = QueryStorageDiscovery(http, mossEndpoint, path);
-            if (hop1 is null) return false;
-
-            // If the bound Moss has the s3 block, we're done (storage is local to bound Moss)
-            if (TryExtractS3(hop1.Value, mossEndpoint))
-                return true;
-
-            // Find primary stone endpoint from instances
-            var primaryEndpoint = FindPrimaryEndpoint(hop1.Value);
-            if (primaryEndpoint is null || primaryEndpoint == mossEndpoint.TrimEnd('/'))
-            {
-                KoanLog.ServiceDebug(_logger, Infrastructure.S3StorageConstants.Logging.Discovery, "primary-unreachable",
-                    ("replicaSet", replicaSet));
-                return false;
-            }
-
-            // Hop 2: Ask the primary stone directly — it has the s3 block
-            var hop2 = QueryStorageDiscovery(http, primaryEndpoint, path);
-            if (hop2 is null) return false;
-
-            return TryExtractS3(hop2.Value, primaryEndpoint);
-        }
-        catch (Exception ex)
-        {
-            KoanLog.ServiceDebug(_logger, Infrastructure.S3StorageConstants.Logging.Discovery, "failed",
-                ("error", ex));
-            return false;
-        }
-    }
-
-    private static JsonElement? QueryStorageDiscovery(HttpClient http, string endpoint, string path)
-    {
-        var url = $"{endpoint.TrimEnd('/')}{path}";
-        var response = http.GetAsync(url).GetAwaiter().GetResult();
-        if (!response.IsSuccessStatusCode) return null;
-
-        var json = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        return (root.TryGetProperty("data", out var data) ? data : root).Clone();
-    }
-
-    private bool TryExtractS3(JsonElement data, string stoneEndpoint)
-    {
-        if (!data.TryGetProperty("s3", out var s3))
-            return false;
-
-        var s3Endpoint = s3.TryGetProperty("endpoint", out var ep) ? ep.GetString() : null;
-        var accessKey = s3.TryGetProperty("access_key", out var ak) ? ak.GetString() : null;
-        var secretKey = s3.TryGetProperty("secret_key", out var sk) ? sk.GetString() : null;
-
-        if (string.IsNullOrWhiteSpace(s3Endpoint))
-            return false;
-
-        var opts = _options.Value;
-        opts.Endpoint = s3Endpoint;
-        opts.MossEndpoint = stoneEndpoint;
-        if (!string.IsNullOrWhiteSpace(accessKey)) opts.AccessKey = accessKey;
-        if (!string.IsNullOrWhiteSpace(secretKey)) opts.SecretKey = secretKey;
-
-        KoanLog.ServiceInfo(_logger, Infrastructure.S3StorageConstants.Logging.Discovery, "resolved",
-            ("endpoint", s3Endpoint));
-        return true;
-    }
-
-    private static string? FindPrimaryEndpoint(JsonElement data)
-    {
-        if (!data.TryGetProperty("instances", out var instances))
-            return null;
-
-        string? firstEndpoint = null;
-        foreach (var instance in instances.EnumerateArray())
-        {
-            var ep = instance.TryGetProperty("endpoint", out var epProp) ? epProp.GetString() : null;
-            if (string.IsNullOrWhiteSpace(ep)) continue;
-
-            firstEndpoint ??= ep;
-
-            var role = instance.TryGetProperty("role", out var rp) ? rp.GetString() : null;
-            if (string.Equals(role, "primary", StringComparison.OrdinalIgnoreCase))
-                return ep;
-        }
-        return firstEndpoint;
     }
 
     private void BuildClient()

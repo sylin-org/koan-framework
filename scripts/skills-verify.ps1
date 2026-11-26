@@ -89,7 +89,7 @@ try {
     # ordinary choice -- its row has to say so.
     $unassessedMarkers = @('**not assessed**', '**Not assessed**')
     # Foundation internals arrive through the bundles; a developer never adds them by hand.
-    $shelfExclusions = @('Sylin.Koan.Core', 'Sylin.Koan.Data.Core', 'Sylin.Koan.ZenGarden.Contracts')
+    $shelfExclusions = @('Sylin.Koan.Core', 'Sylin.Koan.Data.Core')
 
     function Fail([string]$Message) { $failures.Add($Message) | Out-Null }
 

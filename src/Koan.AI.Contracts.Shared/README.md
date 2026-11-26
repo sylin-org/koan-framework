@@ -33,6 +33,6 @@ storage, or orchestration behavior with them.
 - `ComputeRequirement` describes requested characteristics; it does not elect or reserve compute.
 - `JobRef.Status` and evaluation values are snapshots, not live subscriptions.
 - The vocabulary is intentionally lifecycle-oriented and separate from inference adapters in
-  `Sylin.Koan.AI.Contracts`.
+  `Sylin.Koan.AI`.
 
 See [TECHNICAL.md](./TECHNICAL.md) for the complete ownership boundary.

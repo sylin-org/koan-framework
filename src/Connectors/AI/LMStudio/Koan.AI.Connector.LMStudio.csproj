@@ -9,7 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />
     <ProjectReference Include="..\..\..\Koan.AI\Koan.AI.csproj" />
-    <ProjectReference Include="..\..\..\Koan.AI.Contracts\Koan.AI.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- IHttpClientFactory. Previously free-rode on Microsoft.Extensions.Http leaked transitively through

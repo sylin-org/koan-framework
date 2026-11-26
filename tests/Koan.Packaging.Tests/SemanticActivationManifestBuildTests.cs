@@ -15,9 +15,6 @@ public sealed class SemanticActivationManifestBuildTests
     private const string CapabilityPackageId = "Sylin.Koan.Test.Activation.Capability";
     private const string CompatibilityPackageId = "Sylin.Koan.Test.Activation.Compatibility";
     private const string DownstreamSemanticModuleId = "Sylin.Koan.Test.Downstream";
-    private const string S3PackageId = "Sylin.Koan.Storage.Connector.S3";
-    private const string ZenGardenContractsPackageId = "Sylin.Koan.ZenGarden.Contracts";
-    private const string ZenGardenPackageId = "Sylin.Koan.ZenGarden";
     private const string PackageVersion = "1.0.0";
     private const string NuGetV3Source = "https://api.nuget.org/v3/index.json";
 
@@ -468,54 +465,6 @@ public sealed class SemanticActivationManifestBuildTests
             Assert.DoesNotContain("Sylin.Koan.Test.Configuration.Release", debugManifest, StringComparison.Ordinal);
             Assert.Contains("Sylin.Koan.Test.Configuration.Release", releaseManifest, StringComparison.Ordinal);
             Assert.DoesNotContain("Sylin.Koan.Test.Configuration.Debug", releaseManifest, StringComparison.Ordinal);
-        }
-        finally
-        {
-            try { Directory.Delete(root, recursive: true); } catch { }
-        }
-    }
-
-    [Fact]
-    public async Task S3_contract_dependency_does_not_activate_the_ZenGarden_implementation()
-    {
-        var root = Path.Combine(Path.GetTempPath(), $"koan-zengarden-contract-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
-
-        try
-        {
-            await File.WriteAllTextAsync(Path.Combine(root, "Program.cs"), "System.Console.WriteLine(\"ok\");");
-            await File.WriteAllTextAsync(Path.Combine(root, "Probe.csproj"), $$"""
-                <Project Sdk="Microsoft.NET.Sdk">
-                  <PropertyGroup>
-                    <OutputType>Exe</OutputType>
-                    <TargetFramework>net10.0</TargetFramework>
-                    <ImplicitUsings>enable</ImplicitUsings>
-                  </PropertyGroup>
-                  <ItemGroup>
-                    <ProjectReference Include="{{Path.Combine(RepositoryRoot(), "src", "Connectors", "Storage", "S3", "Koan.Storage.Connector.S3.csproj")}}" />
-                  </ItemGroup>
-                  <Import Project="{{CompositionTarget()}}" />
-                </Project>
-                """);
-
-            var runner = new ProcessRunner();
-            await runner.RequireAsync(
-                "dotnet",
-                ["restore", "Probe.csproj", "--nologo", "--ignore-failed-sources"],
-                root,
-                TestContext.Current.CancellationToken);
-            await runner.RequireAsync(
-                "dotnet",
-                ["build", "Probe.csproj", "-c", "Release", "--no-restore", "--nologo"],
-                root,
-                TestContext.Current.CancellationToken);
-
-            var manifest = await File.ReadAllLinesAsync(
-                ReferenceManifestPath(root, "Release"),
-                TestContext.Current.CancellationToken);
-            Assert.Contains($"reference|project|Koan.Storage.Connector.S3|{S3PackageId}", manifest);
-            Assert.Contains(manifest, line => line.Split('|').Contains(ZenGardenContractsPackageId, StringComparer.Ordinal));
-            Assert.DoesNotContain(manifest, line => line.Split('|').Contains(ZenGardenPackageId, StringComparer.Ordinal));
         }
         finally
         {

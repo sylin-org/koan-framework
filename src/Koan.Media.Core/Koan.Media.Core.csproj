@@ -8,9 +8,7 @@
     <PackageTags>$(CommonPackageTags);media;runtime;images;recipes;pipeline;derivative</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Koan.Media.Abstractions\Koan.Media.Abstractions.csproj" />
     <ProjectReference Include="..\Koan.Storage\Koan.Storage.csproj" />
-    <ProjectReference Include="..\Koan.Storage.Abstractions\Koan.Storage.Abstractions.csproj" />
     <ProjectReference Include="..\Koan.Data.Core\Koan.Data.Core.csproj" />
   </ItemGroup>
   <ItemGroup>

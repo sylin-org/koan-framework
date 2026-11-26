@@ -157,25 +157,6 @@
       ]
     },
     {
-      "id": "layered-provider-connection-intent",
-      "title": "Inert layered-provider connection intent",
-      "summary": "The module-free Zen Garden contract assembly supplies shared connection-intent, offering identity, catalog, subscription, and capability-wish vocabulary without registering services, opening connections, or activating a runtime.",
-      "maturity": "supported-foundation",
-      "packages": [
-        "Sylin.Koan.ZenGarden.Contracts"
-      ],
-      "documentation": [
-        "docs/reference/core/index.md",
-        "src/Koan.ZenGarden.Contracts/README.md",
-        "src/Koan.ZenGarden.Contracts/TECHNICAL.md"
-      ],
-      "evidence": [
-        "tests/Koan.ZenGarden.Tests/ZenGardenConnectionIntentTests.cs",
-        "tests/Koan.Packaging.Tests/SemanticActivationManifestBuildTests.cs",
-        "docs/initiatives/koan-v1/work-items/r13/R13-09-mongodb-provider-promotion.md"
-      ]
-    },
-    {
       "id": "mongodb-data-provider",
       "title": "MongoDB Entity persistence",
       "summary": "MongoDB preserves Koan Entity CRUD, native filtering, explicit paging, provider-bounded streaming, batch and conditional writes, source-aware pooling and routing, readiness, and declared isolation semantics while optional layered connection intent remains inert unless explicitly activated.",
@@ -377,7 +358,6 @@
       "summary": "Storage compiles logical Entity/object routes once and the Local provider supplies safe filesystem persistence, range, stat, listing, transfer, and segmentation behavior within its single-node boundary.",
       "maturity": "supported-foundation",
       "packages": [
-        "Sylin.Koan.Storage.Abstractions",
         "Sylin.Koan.Storage",
         "Sylin.Koan.Storage.Connector.Local"
       ],
@@ -395,10 +375,9 @@
     {
       "id": "media-processing",
       "title": "Media processing and serving",
-      "summary": "Inert recipe contracts, the Entity-backed media runtime, and controller-owned Web projection provide validated transformation and bounded HTTP-serving behavior over storage-backed originals.",
+      "summary": "Recipe contracts, the Entity-backed media runtime, and controller-owned Web projection provide validated transformation and bounded HTTP-serving behavior over storage-backed originals.",
       "maturity": "supported-extension",
       "packages": [
-        "Sylin.Koan.Media.Abstractions",
         "Sylin.Koan.Media.Core",
         "Sylin.Koan.Media.Web"
       ],
@@ -416,16 +395,14 @@
     {
       "id": "ai-runtime-semantics",
       "title": "AI runtime semantics",
-      "summary": "The inert AI contracts and compiled runtime expose one Client facade, activate referenced providers once with DI-owned lifetime, and route only through sources that advertise the requested capability while preserving corrective failures.",
+      "summary": "The AI contracts and compiled runtime expose one Client facade, activate referenced providers once with DI-owned lifetime, and route only through sources that advertise the requested capability while preserving corrective failures.",
       "maturity": "supported-foundation",
       "packages": [
-        "Sylin.Koan.AI.Contracts",
         "Sylin.Koan.AI",
         "Sylin.Koan.AI.Contracts.Shared"
       ],
       "documentation": [
         "docs/reference/ai/index.md",
-        "src/Koan.AI.Contracts/README.md",
         "src/Koan.AI/README.md"
       ],
       "evidence": [

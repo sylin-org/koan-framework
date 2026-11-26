@@ -11,10 +11,6 @@
       "version": "1.0"
     },
     {
-      "id": "Koan.AI.Contracts",
-      "version": "1.0"
-    },
-    {
       "id": "Koan.AI.Contracts.Shared",
       "version": "1.0"
     },
@@ -75,10 +71,6 @@
       "version": "1.0"
     },
     {
-      "id": "Koan.Media.Abstractions",
-      "version": "1.0"
-    },
-    {
       "id": "Koan.Media.Core",
       "version": "1.0"
     },
@@ -92,10 +84,6 @@
     },
     {
       "id": "Koan.Storage",
-      "version": "1.0"
-    },
-    {
-      "id": "Koan.Storage.Abstractions",
       "version": "1.0"
     },
     {
@@ -174,10 +162,6 @@
     },
     {
       "kind": "project",
-      "id": "Koan.Media.Abstractions"
-    },
-    {
-      "kind": "project",
       "id": "Koan.Media.Core"
     },
     {
@@ -187,10 +171,6 @@
     {
       "kind": "project",
       "id": "Koan.Storage"
-    },
-    {
-      "kind": "project",
-      "id": "Koan.Storage.Abstractions"
     },
     {
       "kind": "project",

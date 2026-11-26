@@ -3,8 +3,7 @@
 ## Activation and dependency boundary
 
 `S3StorageModule` binds `Koan:Storage:Providers:S3`, registers one Remote `IStorageProvider`, and reports safe endpoint,
-bucket-prefix, and capability posture. Its Zen Garden dependency is `Sylin.Koan.ZenGarden.Contracts`; that contract
-assembly has no module and cannot activate Garden functionality.
+bucket-prefix, and capability posture.
 
 The connector owns MinIO/Moss protocol conversion and lazy endpoint readiness. Storage owns profile election,
 replication composition, segmentation, and transfer policy.
@@ -12,10 +11,7 @@ replication composition, segmentation, and transfer policy.
 ## Resolution order
 
 1. Use explicit `Endpoint`, credentials, SSL, and region settings when supplied.
-2. Otherwise read the active `IZenGardenClient.BoundEndpoint` at first use.
-3. Query the bound Moss storage catalog for `ReplicaSet` (default `storage`).
-4. If necessary, query the reported primary stone and apply its S3 endpoint/credentials.
-5. If neither path resolves an endpoint, fail with the explicit configuration correction.
+2. If no endpoint is configured, fail with the explicit configuration correction.
 
 `BucketPrefix` is explicit when configured; otherwise the provider derives it lazily from `AppHost.Identity.Code`.
 The physical bucket is `<prefix>-<container>` when a prefix exists.

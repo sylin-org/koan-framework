@@ -22,10 +22,12 @@ public sealed class ClassificationFieldTransformSpec
         [Pii] public string Name { get; set; } = "";
     }
 
+#pragma warning disable KOAN002
     private sealed class BadEntity
     {
         [Pii] public int Ssn { get; set; }
     }
+#pragma warning restore KOAN002
 
     private static ClassificationFieldTransform Transform(IClassificationKeyProvider? keys = null, Type? entityType = null)
         => new(

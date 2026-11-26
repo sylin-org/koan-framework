@@ -15,7 +15,9 @@ public sealed class ClassifiedFieldFactsSpec
         [Secret] public string ApiKey { get; set; } = "";
         [Classified("Trade-Secret")] public string Formula { get; set; } = "";
         public string Plain { get; set; } = "";
+#pragma warning disable KOAN002
         [Pii] public string Computed => "read-only";
+#pragma warning restore KOAN002
     }
 
     private sealed class Unclassified

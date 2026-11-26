@@ -6,7 +6,7 @@
 with MVC through Koan Web's standard application-part seam. It registers no provider registry, AI pipeline, health
 subscriber, middleware, or duplicate routing policy.
 
-The package depends explicitly on `Sylin.Koan.AI`, `Sylin.Koan.AI.Contracts`, `Sylin.Koan.Web`, and
+The package depends explicitly on `Sylin.Koan.AI`, `Sylin.Koan.Web`, and
 `Sylin.Koan.Web.Sse`. A package reference therefore declares projection availability while provider references declare
 which native operations can execute.
 

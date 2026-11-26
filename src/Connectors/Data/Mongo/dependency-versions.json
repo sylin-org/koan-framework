@@ -1,7 +1,6 @@
 {
-  "Sylin.Koan.Data.Abstractions": "1.0.74",
-  "Sylin.Koan.Data.Core": "1.0.168",
-  "Sylin.Koan.Core": "1.0.52",
-  "Sylin.Koan.ZenGarden.Contracts": "1.0.18",
-  "$transitive": "963CCE34E7CCB7857B8CF23EA053B26FC3E5C6E388481A12AA3F488550DC5632"
+  "Sylin.Koan.Data.Abstractions": "1.0.75",
+  "Sylin.Koan.Data.Core": "1.0.169",
+  "Sylin.Koan.Core": "1.0.53",
+  "$transitive": "902CE17E17C36E701B6695DE265DBE792AB78B6B9FE4E92FFB49D21E075F9BDB"
 }
