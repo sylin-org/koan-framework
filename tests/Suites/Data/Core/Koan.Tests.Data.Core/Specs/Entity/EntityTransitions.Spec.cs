@@ -3,7 +3,7 @@ using Koan.Data.Core.Model;
 using Koan.Tests.Data.Core.Support;
 using DataConstants = Koan.Data.Core.Infrastructure.Constants;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 /// <summary>DATA-0171: an entity declares the transitions a state member takes, and the lifecycle refuses any other change, whoever saves.</summary>
 public sealed class EntityTransitionsSpec
@@ -116,7 +116,7 @@ public sealed class EntityTransitionsSpec
 
     private enum Stage { Draft, Open, Closed }
 
-    private sealed class Ticket : Entity<Ticket, string>
+    private sealed class Ticket : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;

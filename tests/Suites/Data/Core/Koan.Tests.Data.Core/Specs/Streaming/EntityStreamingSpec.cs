@@ -682,7 +682,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
         };
 
     [DataAdapter(FakeStreamingAdapterFactory.ProviderId)]
-    private sealed class StreamingRecord : Entity<StreamingRecord>
+    private sealed class StreamingRecord : Entity
     {
         public int BusinessId { get; set; }
         public int Sequence { get; set; }
@@ -701,7 +701,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
         public string Value { get; set; } = "";
     }
 
-    private sealed class CustomKeyRecord : Entity<CustomKeyRecord, decimal>
+    private sealed class CustomKeyRecord : Entity<decimal>
     {
     }
 

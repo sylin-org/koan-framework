@@ -272,7 +272,7 @@ public sealed class ScopedMutationSafetySpec
     }
 }
 
-public sealed class ScopedMutationMemo : Entity<ScopedMutationMemo>
+public sealed class ScopedMutationMemo : Entity
 {
     public string OwnerId { get; set; } = "";
     public string Text { get; set; } = "";
@@ -326,9 +326,9 @@ public sealed class ScopedMutationController : EntityController<ScopedMutationMe
     }
 }
 
-public sealed class NumericInsertMemo : Entity<NumericInsertMemo, long>;
+public sealed class NumericInsertMemo : Entity<long>;
 
-public sealed class ReadPolicyMemo : Entity<ReadPolicyMemo>
+public sealed class ReadPolicyMemo : Entity
 {
     public string OwnerId { get; set; } = "";
     public string Text { get; set; } = "";
@@ -345,7 +345,7 @@ public sealed class ReadPolicyAccess : EntityAccess<ReadPolicyMemo>
 [Route("scoped-mutation/read-policy")]
 public sealed class ReadPolicyController : EntityController<ReadPolicyMemo>;
 
-public sealed class StampOnlyMemo : Entity<StampOnlyMemo>
+public sealed class StampOnlyMemo : Entity
 {
     public string OwnerId { get; set; } = "";
     public string Text { get; set; } = "";

@@ -16,7 +16,7 @@ public enum SignShape
 }
 
 /// <summary>K57: a row a declared controller writes from JSON, a form and a tool, within the limits its routes declare.</summary>
-public sealed class Sign : Entity<Sign>
+public sealed class Sign : Entity
 {
     public string Text { get; set; } = "";
 

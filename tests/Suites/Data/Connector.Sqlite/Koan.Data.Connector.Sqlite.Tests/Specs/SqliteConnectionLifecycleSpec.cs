@@ -13,7 +13,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 public sealed class SqliteConnectionLifecycleSpec(SqliteFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<SqliteFixture>(fixture, output)
 {
-    public sealed class LifecycleRecord : Entity<LifecycleRecord>
+    public sealed class LifecycleRecord : Entity
     {
         public string Value { get; set; } = "";
     }

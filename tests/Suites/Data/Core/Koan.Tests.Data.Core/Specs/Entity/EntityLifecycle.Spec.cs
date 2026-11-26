@@ -6,7 +6,7 @@ using Koan.Core.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using DataConstants = Koan.Data.Core.Infrastructure.Constants;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 public sealed class EntityLifecycleSpec
 {
@@ -184,7 +184,7 @@ public sealed class EntityLifecycleSpec
             .WithMessage("*Lifecycle*AddKoan*");
     }
 
-    private sealed class LifecycleEntity : Entity<LifecycleEntity, string>
+    private sealed class LifecycleEntity : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;

@@ -155,7 +155,7 @@ public sealed class RabbitMqDeliverySpec(RabbitMqFixture rabbit) : IClassFixture
             .StartAsync(ct);
     }
 
-    public sealed class FailingOrder : Entity<FailingOrder>, IAmbientExempt
+    public sealed class FailingOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -169,7 +169,7 @@ public sealed class RabbitMqDeliverySpec(RabbitMqFixture rabbit) : IClassFixture
         }
     }
 
-    public sealed class StallRabbitOrder : Entity<StallRabbitOrder>, IAmbientExempt
+    public sealed class StallRabbitOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -183,7 +183,7 @@ public sealed class RabbitMqDeliverySpec(RabbitMqFixture rabbit) : IClassFixture
         }
     }
 
-    public sealed class PromptRabbitOrder : Entity<PromptRabbitOrder>, IAmbientExempt
+    public sealed class PromptRabbitOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -198,7 +198,7 @@ public sealed class RabbitMqDeliverySpec(RabbitMqFixture rabbit) : IClassFixture
         }
     }
 
-    public sealed class CountedOrder : Entity<CountedOrder>, IAmbientExempt
+    public sealed class CountedOrder : Entity, IAmbientExempt
     {
         public int Value { get; set; }
     }

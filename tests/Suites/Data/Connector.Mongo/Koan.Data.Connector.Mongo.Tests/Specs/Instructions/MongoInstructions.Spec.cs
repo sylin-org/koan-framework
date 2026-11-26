@@ -44,7 +44,7 @@ public sealed class MongoInstructionsSpec(MongoFixture fixture, ITestOutputHelpe
         second.Should().BeTrue();
     }
 
-    private sealed class InstructionProbe : Entity<InstructionProbe>
+    private sealed class InstructionProbe : Entity
     {
         public string Name { get; set; } = "";
     }

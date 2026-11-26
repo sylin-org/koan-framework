@@ -17,7 +17,7 @@ public interface ICanonPipelineContributor
 /// </summary>
 /// <typeparam name="TModel">Canonical entity type.</typeparam>
 public interface ICanonPipelineContributor<TModel> : ICanonPipelineContributor
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     /// <summary>
     /// Pipeline phase that the contributor belongs to.

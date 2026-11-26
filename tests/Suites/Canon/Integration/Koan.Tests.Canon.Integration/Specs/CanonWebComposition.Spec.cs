@@ -41,7 +41,7 @@ public sealed class CanonWebCompositionSpec
             .WithMessage("*slug 'customer'*First+Customer*Second+Customer*Rename one model*");
     }
 
-    private sealed class Account : CanonEntity<Account>
+    private sealed class Account : CanonEntity
     {
         [MatchKey]
         public string Key { get; set; } = "";
@@ -49,7 +49,7 @@ public sealed class CanonWebCompositionSpec
 
     private static class First
     {
-        internal sealed class Customer : CanonEntity<Customer>
+        internal sealed class Customer : CanonEntity
         {
             [MatchKey]
             public string Key { get; set; } = "";
@@ -58,7 +58,7 @@ public sealed class CanonWebCompositionSpec
 
     private static class Second
     {
-        internal sealed class Customer : CanonEntity<Customer>
+        internal sealed class Customer : CanonEntity
         {
             [MatchKey]
             public string Key { get; set; } = "";

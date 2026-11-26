@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Koan.Data.Core.Model;
 
 namespace Koan.AI.Prompt;
@@ -11,7 +12,7 @@ namespace Koan.AI.Prompt;
 /// var pinned = await PromptCatalog.Load("support-response", version: 3);
 /// </code>
 /// </summary>
-public class PromptEntry : Entity<PromptEntry>
+public class PromptEntry : Entity
 {
     /// <summary>Logical name used for lookup (e.g., "support-response").</summary>
     public string Name { get; set; } = "";

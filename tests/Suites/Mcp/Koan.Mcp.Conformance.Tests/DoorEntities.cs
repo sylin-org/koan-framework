@@ -14,7 +14,7 @@ namespace Koan.Mcp.Conformance.Tests;
 [Door]
 [Access(write: "has:scope:showcase:write")]
 [StorageName("conformance_showcases")]
-public sealed class Showcase : Entity<Showcase>
+public sealed class Showcase : Entity
 {
     public string Title { get; set; } = "";
 }
@@ -28,7 +28,7 @@ public sealed class Showcase : Entity<Showcase>
 [Door]
 [Access(remove: "is:admin")]
 [StorageName("conformance_vaultrooms")]
-public sealed class VaultRoom : Entity<VaultRoom>
+public sealed class VaultRoom : Entity
 {
     public string Note { get; set; } = "";
 }

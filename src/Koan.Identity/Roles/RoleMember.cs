@@ -10,7 +10,7 @@ namespace Koan.Identity.Roles;
 /// same member twice writes the same row. It is read by person (the roles one person holds) and by role then person
 /// (a role's members, a page at a time). <see cref="RoleCollection"/> is its only mutation owner.
 /// </summary>
-public sealed class RoleMember : Entity<RoleMember>, IAmbientExempt, IRequiresLifecycleEnforcement
+public sealed class RoleMember : Entity, IAmbientExempt, IRequiresLifecycleEnforcement
 {
     private const string RolePersonIndex = "ix_role_members_role_person";
     private const string PersonIndex = "ix_role_members_person";

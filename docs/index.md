@@ -17,7 +17,7 @@ validation:
 Koan starts with the thing your application is about.
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
     public string Title { get; set; } = "";
 }

@@ -6,7 +6,7 @@ using Koan.Testing.Integration;
 using Koan.Tests.Data.Core.EntityFamilyFixtures;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 public sealed class ConditionalPublicationSpec
 {

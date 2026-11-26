@@ -133,10 +133,10 @@ public sealed class JobsHarness : IAsyncDisposable
     public Task<int> Archive(CancellationToken ct = default) => Driver.ArchiveAsync(ct);
     public Task FlushMetrics(CancellationToken ct = default) => Driver.FlushMetricsAsync(ct);
 
-    public Task<JobStatus?> StatusOf<T>(string workId) where T : Entity<T>, IKoanJob<T>
+    public Task<JobStatus?> StatusOf<T>(string workId) where T : Entity, IKoanJob<T>
         => Coordinator.StatusAsync(typeof(T).FullName!, workId, default);
 
-    public async Task<JobRecord?> JobFor<T>(string workId) where T : Entity<T>, IKoanJob<T>
+    public async Task<JobRecord?> JobFor<T>(string workId) where T : Entity, IKoanJob<T>
     {
         var jobs = await Ledger.Query(new JobQuery(WorkType: typeof(T).FullName!, WorkId: workId), default);
         return jobs.OrderByDescending(j => j.FirstSubmittedAt).FirstOrDefault();

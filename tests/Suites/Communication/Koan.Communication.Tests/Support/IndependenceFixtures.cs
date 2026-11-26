@@ -23,7 +23,7 @@ public sealed class IndependenceState
 /// </summary>
 public static class IndependenceFixtures
 {
-    public sealed class StallOrder : Entity<StallOrder>, IAmbientExempt
+    public sealed class StallOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -51,7 +51,7 @@ public static class IndependenceFixtures
         }
     }
 
-    public sealed class StallTransportOrder : Entity<StallTransportOrder>, IAmbientExempt
+    public sealed class StallTransportOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -75,7 +75,7 @@ public static class IndependenceFixtures
         }
     }
 
-    public sealed class CrowdOrder : Entity<CrowdOrder>, IAmbientExempt
+    public sealed class CrowdOrder : Entity, IAmbientExempt
     {
         public string Name { get; set; } = "";
     }
@@ -96,7 +96,7 @@ public static class IndependenceFixtures
         }
     }
 
-    public sealed class LargeOrder : Entity<LargeOrder>, IAmbientExempt
+    public sealed class LargeOrder : Entity, IAmbientExempt
     {
         public string Body { get; set; } = "";
     }
@@ -121,7 +121,7 @@ public static class IndependenceFixtures
         }
     }
 
-    public sealed class TimeoutOrder : Entity<TimeoutOrder>, IAmbientExempt
+    public sealed class TimeoutOrder : Entity, IAmbientExempt
     {
         public int Value { get; set; }
     }

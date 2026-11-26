@@ -11,7 +11,7 @@ namespace GardenCoop.Models;
 // space must not depend on a model being loadable when the host starts. An application whose provider is a
 // hard runtime dependency anyway can omit it and let Koan measure.
 [Embedding(Template = "{Name}. {Description}", Model = "all-MiniLM-L6-v2", Dimensions = 384)]
-public sealed class Produce : Entity<Produce>
+public sealed class Produce : Entity
 {
     public string Name { get; set; } = "";
     public string Category { get; set; } = "";

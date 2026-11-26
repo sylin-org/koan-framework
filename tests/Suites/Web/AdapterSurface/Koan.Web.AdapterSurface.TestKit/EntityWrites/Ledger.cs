@@ -11,7 +11,7 @@ namespace Koan.Web.AdapterSurface.TestKit.EntityWrites;
 
 /// <summary>WEB-0086: a row whose write a hook extends with a line of its own, so a spec can see whether both stand or neither.</summary>
 [StorageName("ledgers_surface")]
-public sealed class Ledger : Entity<Ledger>
+public sealed class Ledger : Entity
 {
     public string Note { get; set; } = "";
 
@@ -24,7 +24,7 @@ public sealed class Ledger : Entity<Ledger>
 
 /// <summary>What the ledger hook writes beside each ledger it saves.</summary>
 [StorageName("ledger_lines_surface")]
-public sealed class LedgerLine : Entity<LedgerLine>
+public sealed class LedgerLine : Entity
 {
     public string LedgerId { get; set; } = "";
 }

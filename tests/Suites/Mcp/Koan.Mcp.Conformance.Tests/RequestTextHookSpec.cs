@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using System.Linq;
 using System.Threading.Tasks;
 using Koan.Mcp.TestKit;

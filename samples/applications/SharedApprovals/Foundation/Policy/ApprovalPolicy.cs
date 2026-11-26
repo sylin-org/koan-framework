@@ -7,7 +7,7 @@ namespace Example.Approvals.Foundation.Policy;
 public sealed class ApprovalPolicy(ApprovalPolicyOptions options)
 {
     public EntityLifecycleResult BeforeUpsert<TEntity>(EntityLifecycleContext<TEntity> context)
-        where TEntity : ApprovalRequest<TEntity>, new()
+        where TEntity : ApprovalRequest, new()
     {
         var current = context.Current;
         var prior = context.Prior;
@@ -36,7 +36,7 @@ public sealed class ApprovalPolicy(ApprovalPolicyOptions options)
     }
 
     public EntityLifecycleResult BeforeRemove<TEntity>(EntityLifecycleContext<TEntity> context)
-        where TEntity : ApprovalRequest<TEntity>, new() =>
+        where TEntity : ApprovalRequest, new() =>
         context.Current.State == ApprovalState.Approved
             ? context.Cancel("Keep approved requests as the record of the decision.", ApprovalConstants.Codes.AlreadyApproved)
             : context.Proceed();

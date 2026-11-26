@@ -5,7 +5,7 @@ approval policy. It brings Koan's application, SQLite, and MCP capabilities as d
 `Example.Approvals.Foundation` is a demonstration package built into a local feed, not a public
 Koan package identifier.
 
-Derive your business Entity from `ApprovalRequest<TEntity>`, its controller from
+Derive your business Entity from `ApprovalRequest`, its controller from
 `ApprovalController<TEntity>`, and its module from `ApprovalPolicyModule<TEntity>`. Call
 `base.Register(services)` before declaring additional Entity lifecycle rules in your module.
 Keep the host's bootstrap as `builder.Services.AddKoan()`.

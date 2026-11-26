@@ -14,7 +14,7 @@ namespace Koan.Data.Connector.Mongo.Tests.Specs.Naming;
 /// </summary>
 public sealed class MongoNamingSpec
 {
-    private sealed class Doc : Entity<Doc>
+    private sealed class Doc : Entity
     {
         public string Name { get; set; } = "";
     }

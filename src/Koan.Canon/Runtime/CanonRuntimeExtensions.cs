@@ -14,7 +14,7 @@ public static class CanonRuntimeExtensions
     /// Canonizes the entity using a runtime resolved from, and flow-scoped to, the provided service provider.
     /// </summary>
     public static async Task<CanonizationResult<T>> Canonize<T>(this T entity, IServiceProvider services, CanonizationOptions? options = null, CancellationToken cancellationToken = default)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         if (entity is null)
         {
@@ -39,7 +39,7 @@ public static class CanonRuntimeExtensions
     /// the intended Koan provider to be active for the complete operation.
     /// </remarks>
     public static Task<CanonizationResult<T>> Canonize<T>(this T entity, ICanonRuntime runtime, CanonizationOptions? options = null, CancellationToken cancellationToken = default)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         if (entity is null)
         {
@@ -58,7 +58,7 @@ public static class CanonRuntimeExtensions
     /// Rebuilds views using a runtime resolved from, and flow-scoped to, the provided service provider.
     /// </summary>
     public static async Task RebuildViews<T>(this T entity, IServiceProvider services, string[]? views = null, CancellationToken cancellationToken = default)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         if (entity is null)
         {

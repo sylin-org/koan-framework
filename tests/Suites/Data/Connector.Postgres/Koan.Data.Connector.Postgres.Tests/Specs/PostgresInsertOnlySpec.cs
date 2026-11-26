@@ -86,12 +86,12 @@ public sealed class PostgresInsertOnlySpec(PostgresFixture fixture, ITestOutputH
         (await PgInsertProbe.Get(row.Id)).Should().BeNull();
     }
 
-    public sealed class PgInsertProbe : Entity<PgInsertProbe>
+    public sealed class PgInsertProbe : Entity
     {
         public string Value { get; set; } = "";
     }
 
-    public sealed class PgUniqueProbe : Entity<PgUniqueProbe>
+    public sealed class PgUniqueProbe : Entity
     {
         [Index(Unique = true)] public string Email { get; set; } = "";
     }

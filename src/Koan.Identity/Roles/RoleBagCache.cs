@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Identity.Roles;

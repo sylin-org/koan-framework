@@ -20,7 +20,7 @@ public sealed class MultiAxisCompositionSpec(SqliteFixture fixture, ITestOutputH
 {
     [Regional]
     [Archived]
-    public sealed class Doc : Entity<Doc> { public string Title { get; set; } = ""; }
+    public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
     [Fact(DisplayName = "region equality + archived predicate fold into one read together")]
     public async Task Two_axes_scope_one_read()

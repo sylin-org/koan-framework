@@ -11,7 +11,7 @@ namespace Koan.Web.AdapterSurface.TestKit.Declared;
 
 /// <summary>DATA-0170: a row two declared collections list, one by its label and one newest first.</summary>
 [StorageName("pins_surface")]
-public sealed class Pin : Entity<Pin>
+public sealed class Pin : Entity
 {
     public string Label { get; set; } = "";
 

@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Jobs.Infrastructure;
 
@@ -13,7 +14,7 @@ namespace Koan.Jobs;
 /// fingerprint moved — or on the slow fallback timer regardless. A missed bump costs one <c>PollInterval</c>, never work:
 /// polling remains the complete correctness mechanism.
 /// </summary>
-public sealed class WakeStamp : Entity<WakeStamp>, IAmbientExempt
+public sealed class WakeStamp : Entity, IAmbientExempt
 {
     /// <summary>The id prefix every shard row shares; a shard's id is the prefix and its index.</summary>
     public const string ShardPrefix = "koan-jobs-wake-";
@@ -30,7 +31,7 @@ public sealed class WakeStamp : Entity<WakeStamp>, IAmbientExempt
         try
         {
             var shard = Random.Shared.Next(Constants.Wake.StampShards);
-            await Upsert(new WakeStamp
+            await WakeStamp.Upsert(new WakeStamp
             {
                 Id = ShardPrefix + shard,
                 Version = Random.Shared.NextInt64(1, long.MaxValue),
@@ -52,7 +53,7 @@ public sealed class WakeStamp : Entity<WakeStamp>, IAmbientExempt
         try
         {
             var fingerprint = 0L;
-            foreach (var shard in await FirstPage(Constants.Wake.StampShards, ct)) fingerprint ^= shard.Version;
+            foreach (var shard in await WakeStamp.FirstPage(Constants.Wake.StampShards, ct)) fingerprint ^= shard.Version;
             return fingerprint;   // versions are positive, so the fingerprint never reads as the failure value
         }
         catch (Exception)

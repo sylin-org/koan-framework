@@ -10,7 +10,7 @@ namespace Koan.Canon;
 /// </summary>
 /// <typeparam name="TModel">Canonical entity type.</typeparam>
 internal sealed class CanonPipelineDescriptor<TModel> : ICanonPipelineDescriptor
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     private static readonly IReadOnlyList<ICanonPipelineContributor<TModel>> EmptyContributors = Array.Empty<ICanonPipelineContributor<TModel>>();
     private readonly IReadOnlyDictionary<CanonPipelinePhase, IReadOnlyList<ICanonPipelineContributor<TModel>>> _contributors;

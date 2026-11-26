@@ -19,7 +19,7 @@ Five minutes. One Entity. One Controller. A real API that keeps its data.
 This is the application you are about to run:
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }

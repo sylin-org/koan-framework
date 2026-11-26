@@ -15,7 +15,7 @@ namespace Koan.Mcp.Conformance.Tests;
 /// </summary>
 [McpEntity(Name = "author", Description = "A content author", Exposure = McpExposureMode.Full)]
 [StorageName("an7_authors")]
-public sealed class Author : Entity<Author>
+public sealed class Author : Entity
 {
     public string Name { get; set; } = "";
 }
@@ -26,7 +26,7 @@ public sealed class Author : Entity<Author>
 [McpEntity(Name = "article", Description = "An article", Exposure = McpExposureMode.Full)]
 [Access(all: "has:scope:articles:read")]
 [StorageName("an7_articles")]
-public sealed class Article : Entity<Article>
+public sealed class Article : Entity
 {
     public string Title { get; set; } = "";
 

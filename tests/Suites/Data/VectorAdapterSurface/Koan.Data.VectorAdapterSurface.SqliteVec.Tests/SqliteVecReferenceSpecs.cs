@@ -161,7 +161,7 @@ public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsy
     private static float[] Point(float x, float y) => [x, y, 0f, 0f, 0f, 0f, 0f, 0f];
 }
 
-public sealed class SqliteVecEuclideanDoc : Koan.Data.Core.Model.Entity<SqliteVecEuclideanDoc>;
-public sealed class SqliteVecDotProductDoc : Koan.Data.Core.Model.Entity<SqliteVecDotProductDoc>;
-public sealed class SqliteVecDurableDoc : Koan.Data.Core.Model.Entity<SqliteVecDurableDoc>;
-public sealed class SqliteVecMetadataDoc : Koan.Data.Core.Model.Entity<SqliteVecMetadataDoc>;
+public sealed class SqliteVecEuclideanDoc : Koan.Data.Core.Model.Entity;
+public sealed class SqliteVecDotProductDoc : Koan.Data.Core.Model.Entity;
+public sealed class SqliteVecDurableDoc : Koan.Data.Core.Model.Entity;
+public sealed class SqliteVecMetadataDoc : Koan.Data.Core.Model.Entity;

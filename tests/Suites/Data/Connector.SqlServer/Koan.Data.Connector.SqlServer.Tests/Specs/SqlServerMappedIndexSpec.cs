@@ -134,21 +134,21 @@ public sealed class SqlServerMappedIndexSpec(SqlServerFixture fixture, ITestOutp
     }
 
     [Storage(Name = "KOAN_MAPPED_REQUIRED_PROBE")]
-    private sealed class RequiredTextProbe : Entity<RequiredTextProbe>
+    private sealed class RequiredTextProbe : Entity
     {
         [Index(Name = "ix_sqlserver_required_label", Required = true)]
         public string Label { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_MAPPED_TEXT_PROBE")]
-    private sealed class TextProbe : Entity<TextProbe>
+    private sealed class TextProbe : Entity
     {
         [Index(Name = "ix_sqlserver_probe_label")]
         public string Label { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_MAPPED_INDEX_PROBE")]
-    private sealed class IndexedProbe : Entity<IndexedProbe>
+    private sealed class IndexedProbe : Entity
     {
         [Index(Name = "ix_sqlserver_probe_status_due", Order = 0)]
         public int Status { get; set; }

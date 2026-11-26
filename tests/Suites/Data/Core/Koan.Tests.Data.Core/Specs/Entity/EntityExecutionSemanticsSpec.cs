@@ -14,7 +14,7 @@ using Koan.Data.Core.Execution;
 using Koan.Data.Core.Querying;
 using System.Linq.Expressions;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 public sealed class EntityExecutionSemanticsSpec
 {
@@ -69,7 +69,7 @@ public sealed class EntityExecutionSemanticsSpec
     {
         var before = 0;
         var after = 0;
-        var lifecycle = new EntityLifecyclePlan<ReceiptEntity, string>();
+        var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
         lifecycle.AddBeforeUpsert(context =>
         {
             context.Prior.Should().BeNull();
@@ -97,7 +97,7 @@ public sealed class EntityExecutionSemanticsSpec
     [Fact]
     public async Task Unsupported_insert_rejects_before_lifecycle_or_dispatch()
     {
-        var lifecycle = new EntityLifecyclePlan<ReceiptEntity, string>();
+        var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
         lifecycle.AddBeforeUpsert(_ => throw new Exception("Lifecycle must not run"));
         var repository = new ReceiptRepository();
         var facade = new RepositoryFacade<ReceiptEntity, string>(repository, lifecycle: lifecycle);
@@ -114,7 +114,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Impossible_insert_receipts_never_complete_or_replay(string defect)
     {
         var after = 0;
-        var lifecycle = new EntityLifecyclePlan<ReceiptEntity, string>();
+        var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
         lifecycle.AddAfterUpsert(_ => { after++; return ValueTask.CompletedTask; });
         var repository = new ReceiptRepository(advertiseInsert: true)
         {
@@ -274,7 +274,7 @@ public sealed class EntityExecutionSemanticsSpec
     {
         var before = 0;
         var after = 0;
-        var lifecycle = new EntityLifecyclePlan<ReceiptEntity, string>();
+        var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
         lifecycle.AddBeforeUpsert(context =>
         {
             before++;
@@ -383,7 +383,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Load_lifecycle_observes_only_the_final_visible_page()
     {
         var observed = new List<string>();
-        var lifecycle = new EntityLifecyclePlan<ReceiptEntity, string>();
+        var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
         lifecycle.AddAfterLoad(context =>
         {
             observed.Add(context.Current.Id);
@@ -453,7 +453,7 @@ public sealed class EntityExecutionSemanticsSpec
     {
         var before = new List<string>();
         var after = new List<string>();
-        var lifecycle = new EntityLifecyclePlan<ReceiptEntity, string>();
+        var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
         lifecycle.AddBeforeRemove(context =>
         {
             before.Add(context.Current.Id);
@@ -499,7 +499,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Lifecycle_batch_never_dispatches_ids_it_cannot_see()
     {
         var before = 0;
-        var lifecycle = new EntityLifecyclePlan<ReceiptEntity, string>();
+        var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
         lifecycle.AddBeforeRemove(context =>
         {
             before++;
@@ -522,7 +522,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Complete_batch_runs_after_remove_only_for_applied_deletes()
     {
         var after = new List<string>();
-        var lifecycle = new EntityLifecyclePlan<ReceiptEntity, string>();
+        var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
         lifecycle.AddAfterRemove(context =>
         {
             after.Add(context.Current.Id);
@@ -552,7 +552,7 @@ public sealed class EntityExecutionSemanticsSpec
     {
         // NK-302: without per-item outcomes the count is the only fact; a shortfall cannot say which remove completed.
         var after = new List<string>();
-        var lifecycle = new EntityLifecyclePlan<ReceiptEntity, string>();
+        var lifecycle = new EntityLifecyclePlan<ReceiptEntity>();
         lifecycle.AddAfterRemove(context =>
         {
             after.Add(context.Current.Id);
@@ -568,7 +568,7 @@ public sealed class EntityExecutionSemanticsSpec
         after.Should().BeEmpty("no remove can be shown to have completed");
     }
 
-    private sealed class ReceiptEntity : Entity<ReceiptEntity, string>
+    private sealed class ReceiptEntity : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = string.Empty;

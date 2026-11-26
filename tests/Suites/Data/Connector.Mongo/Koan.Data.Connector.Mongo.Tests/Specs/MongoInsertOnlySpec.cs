@@ -129,7 +129,7 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
     }
 
     [Storage(Name = "KOAN_INSERT_NUMERIC_PROBE")]
-    private sealed class NumericProbe : Entity<NumericProbe, long>;
+    private sealed class NumericProbe : Entity<long>;
 
     private IMongoDatabase Database() => new MongoClient(Fixture.ConnectionString).GetDatabase(Fixture.Database);
 
@@ -137,18 +137,18 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
         .Find(new BsonDocument("_id", id)).SingleAsync();
 
     [Storage(Name = "KOAN_INSERT_PROBE")]
-    private sealed class InsertProbe : Entity<InsertProbe>
+    private sealed class InsertProbe : Entity
     {
         public string Value { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_INSERT_UNIQUE_PROBE")]
-    private sealed class UniqueProbe : Entity<UniqueProbe>
+    private sealed class UniqueProbe : Entity
     {
         public string Value { get; set; } = "";
     }
 
-    private sealed class MappedProbe : Entity<MappedProbe, long>
+    private sealed class MappedProbe : Entity<long>
     {
         public string Value { get; set; } = "";
     }

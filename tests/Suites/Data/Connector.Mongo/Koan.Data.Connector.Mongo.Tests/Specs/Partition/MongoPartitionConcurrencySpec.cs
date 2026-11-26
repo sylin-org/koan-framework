@@ -60,7 +60,7 @@ public sealed class MongoPartitionConcurrencySpec(MongoFixture fixture, ITestOut
         (await ConcurrentTenant.All()).Should().BeEmpty("the default (un-partitioned) scope received no writes");
     }
 
-    private sealed class ConcurrentTenant : Entity<ConcurrentTenant>
+    private sealed class ConcurrentTenant : Entity
     {
         public string Name { get; set; } = "";
     }

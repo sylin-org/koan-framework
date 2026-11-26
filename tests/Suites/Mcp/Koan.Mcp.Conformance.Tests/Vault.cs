@@ -13,7 +13,7 @@ namespace Koan.Mcp.Conformance.Tests;
 [McpEntity(Name = "vault", Description = "A scoped vault", Exposure = McpExposureMode.Full)]
 [Access(all: "has:scope:vault:read")]
 [StorageName("conformance_vaults")]
-public sealed class Vault : Entity<Vault>
+public sealed class Vault : Entity
 {
     public string Secret { get; set; } = "";
 }

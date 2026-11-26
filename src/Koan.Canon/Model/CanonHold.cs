@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 
 namespace Koan.Canon;
@@ -11,7 +12,7 @@ namespace Koan.Canon;
 /// <see cref="Model"/> in place, Canon-style.
 /// </summary>
 public sealed class HoldContext<TModel>
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     public required TModel Model { get; set; }
     public required string StageId { get; init; }
@@ -32,7 +33,7 @@ public sealed record HoldOutcome(string StageId, CanonStageStatus Status, string
 
 /// <summary>The scoreboard: held-record totals, index-served.</summary>
 public sealed class HoldCounts<TModel>
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     public Task<int> All(CancellationToken ct = default)
         => Count(s => s.Status == CanonStageStatus.Parked, ct);
@@ -77,7 +78,7 @@ public sealed class HoldCounts<TModel>
 /// Recovery always re-enters the funnel at Intake: a fix is a hypothesis, not a pass.
 /// </summary>
 public sealed class HoldGateway<TModel>
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     public HoldCounts<TModel> Counts => new();
 

@@ -6,7 +6,7 @@ namespace Koan.Canon;
 /// <summary>
 /// Shared lookup index across all canonical entities.
 /// </summary>
-public sealed class CanonIndex : Entity<CanonIndex>
+public sealed class CanonIndex : Entity
 {
     /// <summary>
     /// Initializes a new index entry for the provided entity type and key.

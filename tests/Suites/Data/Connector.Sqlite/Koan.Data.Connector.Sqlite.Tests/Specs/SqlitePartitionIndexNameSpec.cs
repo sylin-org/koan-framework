@@ -21,13 +21,13 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
     private const string Audit = "audit";
 
     [Storage(Name = "KOAN_PARTITION_INDEX_NOTE")]
-    public sealed class Note : Entity<Note>
+    public sealed class Note : Entity
     {
         [Index(Name = "ix_partition_note_topic")] public string Topic { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_PARTITION_INDEX_ARTICLE")]
-    public sealed class Article : Entity<Article>
+    public sealed class Article : Entity
     {
         [Index(Name = "ix_partition_article_topics")] public string Topics { get; set; } = "";
         [Index(Name = "ix_partition_article_author")] public string Author { get; set; } = "";
@@ -38,25 +38,25 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
     }
 
     [Storage(Name = "KOAN_PARTITION_INDEX_FIRST_OWNER")]
-    public sealed class FirstOwner : Entity<FirstOwner>
+    public sealed class FirstOwner : Entity
     {
         [Index(Name = "ix_partition_shared_code")] public string Code { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_PARTITION_INDEX_SECOND_OWNER")]
-    public sealed class SecondOwner : Entity<SecondOwner>
+    public sealed class SecondOwner : Entity
     {
         [Index(Name = "ix_partition_shared_code")] public string Code { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_PARTITION_INDEX_LEGACY")]
-    public sealed class Legacy : Entity<Legacy>
+    public sealed class Legacy : Entity
     {
         [Index(Name = "ix_partition_legacy_code")] public string Code { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_PARTITION_INDEX_MEMO")]
-    public sealed class Memo : Entity<Memo>
+    public sealed class Memo : Entity
     {
         [Index(Name = "ix_partition_memo_topic")] public string Topic { get; set; } = "";
         [Lexical] public string Title { get; set; } = "";

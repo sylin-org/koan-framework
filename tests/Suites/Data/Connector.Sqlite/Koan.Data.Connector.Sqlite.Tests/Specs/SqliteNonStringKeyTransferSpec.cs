@@ -16,12 +16,12 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 [CollectionDefinition(nameof(SqliteNonStringKeyTransferSpec), DisableParallelization = true)]
 public sealed class SqliteNonStringKeyTransferSpec
 {
-    public sealed class Shipment : Entity<Shipment, Guid>
+    public sealed class Shipment : Entity<Guid>
     {
         public string Label { get; set; } = "";
     }
 
-    public sealed class Counter : Entity<Counter, int>
+    public sealed class Counter : Entity<int>
     {
         public string Label { get; set; } = "";
     }

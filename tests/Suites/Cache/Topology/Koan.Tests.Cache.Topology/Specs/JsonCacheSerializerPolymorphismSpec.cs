@@ -41,17 +41,12 @@ public sealed class JsonCacheSerializerPolymorphismSpec
     }
 }
 
-internal class CacheMedia : Entity<CacheMedia>
+internal class CacheMedia : Entity
 {
     public string Kind { get; set; } = "";
 }
 
-internal abstract class CacheMedia<TVariant> :
-    CacheMedia,
-    IEntityFamilyVariant<CacheMedia, TVariant, string>
-    where TVariant : CacheMedia<TVariant>;
-
-internal sealed class CacheAnime : CacheMedia<CacheAnime>
+internal sealed class CacheAnime : CacheMedia
 {
     public int? Episodes { get; set; }
 }

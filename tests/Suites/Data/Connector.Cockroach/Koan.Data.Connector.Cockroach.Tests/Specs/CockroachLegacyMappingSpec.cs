@@ -226,7 +226,7 @@ public sealed class CockroachLegacyMappingSpec(CockroachFixture fixture)
         return await command.ExecuteScalarAsync();
     }
 
-    public sealed class LegacyCustomer : Entity<LegacyCustomer, long>
+    public sealed class LegacyCustomer : Entity<long>
     {
         public string DisplayName { get; set; } = "";
         public Profile Profile { get; set; } = new();
@@ -234,35 +234,35 @@ public sealed class CockroachLegacyMappingSpec(CockroachFixture fixture)
 
     public sealed class Profile { public string Language { get; set; } = ""; }
 
-    public sealed class PathCustomer : Entity<PathCustomer, long>
+    public sealed class PathCustomer : Entity<long>
     {
         public string Full { get; set; } = "";
         public string First { get; set; } = "";
     }
 
-    public sealed class ReadOnlyCustomer : Entity<ReadOnlyCustomer, long>
+    public sealed class ReadOnlyCustomer : Entity<long>
     {
         public string DisplayName { get; set; } = "";
     }
 
-    public sealed class MappedEnvelope : Entity<MappedEnvelope>
+    public sealed class MappedEnvelope : Entity
     {
         public string Value { get; set; } = "";
     }
 
     public readonly record struct CustomerSiteId(long CustomerNo, short SiteNo);
 
-    public sealed class MappedSite : Entity<MappedSite, CustomerSiteId>
+    public sealed class MappedSite : Entity<CustomerSiteId>
     {
         public string DisplayName { get; set; } = "";
     }
 
-    public sealed class GeneratedCustomer : Entity<GeneratedCustomer, long>
+    public sealed class GeneratedCustomer : Entity<long>
     {
         public string DisplayName { get; set; } = "";
     }
 
-    public sealed class ExternalMissing : Entity<ExternalMissing, long>
+    public sealed class ExternalMissing : Entity<long>
     {
         public string Name { get; set; } = "";
     }

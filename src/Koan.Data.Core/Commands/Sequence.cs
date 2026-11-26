@@ -31,7 +31,7 @@ public sealed class Sequence
         _highest = highest;
     }
 
-    public static Sequence Of<TEntity>(Expression<Func<TEntity, long>> column) where TEntity : Entity<TEntity>
+    public static Sequence Of<TEntity>(Expression<Func<TEntity, long>> column) where TEntity : Entity
     {
         if (column.Body is not MemberExpression { Member.Name: var name } ||
             !IndexMetadata.GetIndexes(typeof(TEntity)).Any(index => index.Unique && index.Properties is [var only] && only.Name == name))
@@ -41,7 +41,7 @@ public sealed class Sequence
         return new Sequence(typeof(TEntity), async ct =>
         {
             RefuseAReadThatHidesRows(typeof(TEntity));
-            return await Data<TEntity, string>.Top(sort => sort.OrderByDescending(column), ct) is { } top ? read(top) : 0;
+            return await EntityShape<TEntity>.Current.Ops.Top(sort => sort.OrderByDescending(column), ct).ConfigureAwait(false) is { } top ? read(top) : 0;
         });
     }
 

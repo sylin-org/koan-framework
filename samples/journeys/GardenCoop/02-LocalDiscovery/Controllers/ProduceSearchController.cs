@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using GardenCoop.Infrastructure;
 using GardenCoop.Models;
 using Koan.AI;

@@ -3,6 +3,7 @@ using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Core.Lifecycle;
+using Koan.Data.Core.Model;
 using Koan.Identity.Roles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;

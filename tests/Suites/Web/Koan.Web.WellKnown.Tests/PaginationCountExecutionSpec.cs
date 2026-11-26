@@ -102,7 +102,7 @@ public sealed class PaginationCountExecutionSpec
 }
 
 [Access(read: Access.Anyone)]
-public sealed class PaginationCountProbeEntity : Entity<PaginationCountProbeEntity>;
+public sealed class PaginationCountProbeEntity : Entity;
 
 [Route("pagination-without-count")]
 [Pagination(Mode = PaginationMode.Required, DefaultSize = 20, MaxSize = 20, IncludeCount = false)]

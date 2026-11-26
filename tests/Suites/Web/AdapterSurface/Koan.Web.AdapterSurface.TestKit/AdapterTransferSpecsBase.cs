@@ -113,7 +113,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     }
 
     // ============================================================================================
-    // Entity<T>.Copy().From().To().Run()
+    // Widget.Copy().From().To().Run()
     // ============================================================================================
 
     [Fact]
@@ -124,7 +124,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
 
         await SeedPartition("src", count: 3);
 
-        var result = await Entity<Widget>.Copy()
+        var result = await Widget.Copy()
             .From(partition: "src")
             .To(partition: "dst")
             .Run();
@@ -137,7 +137,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     }
 
     // ============================================================================================
-    // Entity<T>.Move().From().To().Run()
+    // Widget.Move().From().To().Run()
     // ============================================================================================
 
     [Fact]
@@ -148,7 +148,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
 
         await SeedPartition("staging", count: 4);
 
-        var result = await Entity<Widget>.Move()
+        var result = await Widget.Move()
             .From(partition: "staging")
             .To(partition: "prod")
             .Run();
@@ -161,7 +161,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     }
 
     // ============================================================================================
-    // Entity<T>.Copy(predicate).From().To().Run() — filtered transfer
+    // Widget.Copy(predicate).From().To().Run() — filtered transfer
     // ============================================================================================
 
     [Fact]
@@ -177,7 +177,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
             await Widget.Upsert(new Widget { Id = "hi-1", Name = "Hi", Priority = 99 });
         }
 
-        var result = await Entity<Widget>.Copy(w => w.Priority >= 10)
+        var result = await Widget.Copy(w => w.Priority >= 10)
             .From(partition: "mixed")
             .To(partition: "high")
             .Run();
@@ -339,7 +339,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
 
         Exception? refusal;
         using (EntityContext.With(partition: "ambient"))
-            refusal = await Record.ExceptionAsync(() => Entity<Widget>.Move()
+            refusal = await Record.ExceptionAsync(() => Widget.Move()
                 .From(partition: "ambient")
                 .To()
                 .Run());

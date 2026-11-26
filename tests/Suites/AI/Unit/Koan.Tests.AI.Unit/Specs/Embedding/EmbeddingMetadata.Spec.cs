@@ -245,7 +245,7 @@ public sealed class EmbeddingMetadataSpec
     #region Test Entities
 
     [Embedding(Policy = EmbeddingPolicy.AllStrings)]
-    public class AllStringsTestEntity : Entity<AllStringsTestEntity>
+    public class AllStringsTestEntity : Entity
     {
         public string Title { get; set; } = "";
         public string Description { get; set; } = "";
@@ -256,7 +256,7 @@ public sealed class EmbeddingMetadataSpec
     [Embedding(
         Policy = EmbeddingPolicy.Explicit,
         Properties = new[] { "Title", "Description" })]
-    public class ExplicitPropertiesEntity : Entity<ExplicitPropertiesEntity>
+    public class ExplicitPropertiesEntity : Entity
     {
         public string Title { get; set; } = "";
         public string Description { get; set; } = "";
@@ -264,7 +264,7 @@ public sealed class EmbeddingMetadataSpec
     }
 
     [Embedding(Template = "{Title} by {Author} ({Year})")]
-    public class TemplateEntity : Entity<TemplateEntity>
+    public class TemplateEntity : Entity
     {
         public string Title { get; set; } = "";
         public string Author { get; set; } = "";
@@ -274,7 +274,7 @@ public sealed class EmbeddingMetadataSpec
     [Embedding(
         Policy = EmbeddingPolicy.FullJson,
         MaxDepth = 2)]
-    public class FullJsonEntity : Entity<FullJsonEntity>
+    public class FullJsonEntity : Entity
     {
         public string Name { get; set; } = "";
         public decimal Price { get; set; }
@@ -284,7 +284,7 @@ public sealed class EmbeddingMetadataSpec
     [Embedding(
         Policy = EmbeddingPolicy.FullJson,
         Exclude = new[] { "InternalNotes", "PasswordHash" })]
-    public class FullJsonWithExclusionsEntity : Entity<FullJsonWithExclusionsEntity>
+    public class FullJsonWithExclusionsEntity : Entity
     {
         public string Name { get; set; } = "";
         public decimal Price { get; set; }
@@ -293,24 +293,24 @@ public sealed class EmbeddingMetadataSpec
     }
 
     [Embedding(MaxTokens = 10)] // Very low limit to force truncation
-    public class TruncationTestEntity : Entity<TruncationTestEntity>
+    public class TruncationTestEntity : Entity
     {
         public string Content { get; set; } = "";
     }
 
     [Embedding(Version = 1)]
-    public class VersionedEntityV1 : Entity<VersionedEntityV1>
+    public class VersionedEntityV1 : Entity
     {
         public string Content { get; set; } = "";
     }
 
     [Embedding(Version = 2)]
-    public class VersionedEntityV2 : Entity<VersionedEntityV2>
+    public class VersionedEntityV2 : Entity
     {
         public string Content { get; set; } = "";
     }
 
-    public class VersionedEntity : Entity<VersionedEntity>
+    public class VersionedEntity : Entity
     {
         public string Content { get; set; } = "";
     }

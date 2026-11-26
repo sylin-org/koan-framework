@@ -16,7 +16,7 @@ namespace Koan.Data.Axes.Integration.Tests;
 /// </summary>
 public sealed class VectorSourceFoldInjectivitySpec
 {
-    private sealed class Doc : Entity<Doc> { }
+    private sealed class Doc : Entity { }
 
     // A case-folding adapter (Lowercase=true) — Qdrant / Milvus shape.
     private static StorageNamingCapability CaseFolding() => new()

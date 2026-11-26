@@ -817,7 +817,7 @@ internal sealed class EntityEndpointService<TEntity, TKey> : IEntityEndpointServ
             context.Headers["Koan-Access"] = string.Join(", ", projector.Can(model));
         }
 
-        if (context.Options.IncludeRelationships && model is Entity<TEntity, TKey>)
+        if (context.Options.IncludeRelationships && model is EntityBase)
         {
             // WEB-0068 / AN-leak: relationship expansion must govern every related entity by ITS OWN
             // type's visibility predicates — domain Relatives() is app-authority and would tunnel
@@ -1228,7 +1228,7 @@ internal sealed class EntityEndpointService<TEntity, TKey> : IEntityEndpointServ
         {
             if (bound is null && !hooked)
             {
-                var deleted = await Entity<TEntity, TKey>.RemoveAll(request.Context.CancellationToken);
+                var deleted = await Data<TEntity, TKey>.RemoveAll(RemoveStrategy.Optimized, request.Context.CancellationToken);
                 await AuditMutation(request.Context, EntityAuthorizeActions.Remove, "").ConfigureAwait(false);
                 return Stands(new EntityEndpointResult(request.Context, new { deleted }));
             }
@@ -1720,7 +1720,7 @@ internal sealed class EntityEndpointService<TEntity, TKey> : IEntityEndpointServ
     {
         using var _ = EntityContext.With(partition: set);
         if (list.Count == 0) return Array.Empty<RelationshipGraph<TEntity>>();
-        if (list.Any(item => item is not Entity<TEntity, TKey>)) return list;
+        if (list.Any(item => item is not EntityBase)) return list;
         var roots = list.Select(item => (item, item.Id)).ToArray();
         var checks = new List<Func<bool>>();
         var enriched = await GovernedRelationshipExpander.ExpandManyAsync<TEntity, TKey>(roots, context, checks);

@@ -33,7 +33,7 @@ public sealed class MongoAcronymFieldSpec(MongoFixture fixture, ITestOutputHelpe
             .Should().Equal("b3", "b2", "b1");
     }
 
-    private sealed class Book : Entity<Book>
+    private sealed class Book : Entity
     {
         public string ISBN { get; set; } = "";
         public string IPAddress { get; set; } = "";

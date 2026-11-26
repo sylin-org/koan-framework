@@ -111,9 +111,9 @@ public sealed class EntityCardinalitySpec
         return result;
     }
 
-    private sealed class StringEntity : Entity<StringEntity>;
+    private sealed class StringEntity : Entity;
 
-    private sealed class IntEntity : Entity<IntEntity, int>;
+    private sealed class IntEntity : Entity<int>;
 
     private sealed class TrackingEnumerable<TEntity>(IReadOnlyList<TEntity> items) : IEnumerable<TEntity>
     {

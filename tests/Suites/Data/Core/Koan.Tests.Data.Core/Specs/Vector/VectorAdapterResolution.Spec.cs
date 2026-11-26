@@ -225,14 +225,14 @@ public sealed class VectorAdapterResolutionSpec
     }
 
     [SourceAdapter("nomatch")]
-    private sealed class EntityWithUnmatchedSource : Entity<EntityWithUnmatchedSource, string>
+    private sealed class EntityWithUnmatchedSource : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;
     }
 
     [SourceAdapter("json")]
-    private sealed class EntityWithSourceOnly : Entity<EntityWithSourceOnly, string>
+    private sealed class EntityWithSourceOnly : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;
@@ -240,14 +240,14 @@ public sealed class VectorAdapterResolutionSpec
 
     [VectorAdapter("foo")]
     [SourceAdapter("json")]
-    private sealed class EntityWithVectorAdapter : Entity<EntityWithVectorAdapter, string>
+    private sealed class EntityWithVectorAdapter : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;
     }
 
     [VectorAdapter("missing")]
-    private sealed class EntityWithMissingVectorAdapter : Entity<EntityWithMissingVectorAdapter, string>
+    private sealed class EntityWithMissingVectorAdapter : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;

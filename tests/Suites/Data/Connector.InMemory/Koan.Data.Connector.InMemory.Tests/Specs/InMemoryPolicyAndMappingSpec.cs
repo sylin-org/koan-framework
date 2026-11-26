@@ -47,10 +47,10 @@ public sealed class InMemoryPolicyAndMappingSpec(InMemoryFixture fixture, ITestO
                 .WithMessage("*cannot open source 'ExternalMemory' as External*");
     }
 
-    public sealed class MappedItem : Entity<MappedItem>
+    public sealed class MappedItem : Entity
     {
         public string Name { get; set; } = "";
     }
 
-    public sealed class ExternalItem : Entity<ExternalItem>;
+    public sealed class ExternalItem : Entity;
 }

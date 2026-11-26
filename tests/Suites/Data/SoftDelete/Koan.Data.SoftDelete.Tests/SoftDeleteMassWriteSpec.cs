@@ -26,7 +26,7 @@ public sealed class SoftDeleteMassWriteSpec(SqliteFixture fixture, ITestOutputHe
     : KoanDataSpec<SqliteFixture>(fixture, output)
 {
     [SoftDelete]
-    public sealed class Ledger : Entity<Ledger> { public string Title { get; set; } = ""; }
+    public sealed class Ledger : Entity { public string Title { get; set; } = ""; }
 
     private const int FailAt = 3;
     private static volatile Writes? _writes;

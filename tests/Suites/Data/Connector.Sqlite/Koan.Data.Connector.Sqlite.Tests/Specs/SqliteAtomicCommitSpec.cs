@@ -21,35 +21,35 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<SqliteFixture>(fixture, output)
 {
-    public sealed class Order : Entity<Order>
+    public sealed class Order : Entity
     {
         public string Title { get; set; } = "";
     }
 
-    public sealed class Line : Entity<Line>
+    public sealed class Line : Entity
     {
         public string Sku { get; set; } = "";
         public bool FailOnSave { get; set; }
     }
 
     [Storage(Name = "KOAN_ATOMIC_CLAIMANT")]
-    public sealed class Claimant : Entity<Claimant>
+    public sealed class Claimant : Entity
     {
         [Index(Name = "ix_atomic_claimed_code")] public string Code { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_ATOMIC_INTRUDER")]
-    public sealed class Intruder : Entity<Intruder>
+    public sealed class Intruder : Entity
     {
         [Index(Name = "ix_atomic_claimed_code")] public string Code { get; set; } = "";
     }
 
-    public sealed class Pinned : Entity<Pinned>
+    public sealed class Pinned : Entity
     {
         public string Label { get; set; } = "";
     }
 
-    public sealed class Receipt : Entity<Receipt>
+    public sealed class Receipt : Entity
     {
         public string Note { get; set; } = "";
     }

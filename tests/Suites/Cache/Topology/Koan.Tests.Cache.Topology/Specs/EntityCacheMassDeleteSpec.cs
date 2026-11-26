@@ -48,7 +48,7 @@ public sealed class EntityCacheMassDeleteSpec
 }
 
 [Cacheable]
-public sealed class CachedNote : Entity<CachedNote>
+public sealed class CachedNote : Entity
 {
     public string Title { get; set; } = "";
 }

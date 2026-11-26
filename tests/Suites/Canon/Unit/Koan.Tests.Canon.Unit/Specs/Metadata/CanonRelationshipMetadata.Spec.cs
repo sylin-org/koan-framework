@@ -32,13 +32,13 @@ public sealed class CanonRelationshipMetadataSpec
     }
 
     [Canon]
-    private sealed class Order : CanonEntity<Order>
+    private sealed class Order : CanonEntity
     {
         [MatchKey]
         public string OrderNumber { get; set; } = "";
     }
 
-    private sealed class OrderLine : CanonEntity<OrderLine>
+    private sealed class OrderLine : CanonEntity
     {
         [MatchKey]
         public string LineNumber { get; set; } = "";

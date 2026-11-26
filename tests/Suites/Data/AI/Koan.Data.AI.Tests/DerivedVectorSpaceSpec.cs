@@ -26,22 +26,22 @@ namespace Koan.Data.AI.Tests;
 public sealed class DerivedVectorSpaceSpec
 {
     [Embedding(Model = "test-embed", Dimensions = 4)]
-    public sealed class DerivedDoc : Entity<DerivedDoc> { public string Title { get; set; } = ""; }
+    public sealed class DerivedDoc : Entity { public string Title { get; set; } = ""; }
 
     [Embedding(Model = "test-embed", Dimensions = 4)]
-    public sealed class DeclaredDoc : Entity<DeclaredDoc> { public string Title { get; set; } = ""; }
+    public sealed class DeclaredDoc : Entity { public string Title { get; set; } = ""; }
 
     [Embedding(Model = "test-embed")]
-    public sealed class WidthlessDoc : Entity<WidthlessDoc> { public string Title { get; set; } = ""; }
+    public sealed class WidthlessDoc : Entity { public string Title { get; set; } = ""; }
 
     [Embedding(Model = "test-embed")]
-    public sealed class GlobalWidthDoc : Entity<GlobalWidthDoc> { public string Title { get; set; } = ""; }
+    public sealed class GlobalWidthDoc : Entity { public string Title { get; set; } = ""; }
 
     [Embedding(Model = "test-embed", Dimensions = 4)]
-    public sealed class LocalBeatsGlobalDoc : Entity<LocalBeatsGlobalDoc> { public string Title { get; set; } = ""; }
+    public sealed class LocalBeatsGlobalDoc : Entity { public string Title { get; set; } = ""; }
 
     [Embedding(Model = "measured-embed")]
-    public sealed class MeasuredDoc : Entity<MeasuredDoc> { public string Title { get; set; } = ""; }
+    public sealed class MeasuredDoc : Entity { public string Title { get; set; } = ""; }
 
     [Fact(DisplayName = "an [Embedding] width lets a vector Entity work from a bare AddKoan()")]
     public async Task Width_derives_the_space()

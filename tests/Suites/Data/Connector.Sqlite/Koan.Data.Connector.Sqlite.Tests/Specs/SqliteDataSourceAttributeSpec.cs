@@ -16,13 +16,13 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 public sealed class SqliteDataSourceAttributeSpec
 {
     [DataSource("Archive")]
-    public sealed class ArchivedNote : Entity<ArchivedNote>
+    public sealed class ArchivedNote : Entity
     {
         public string Text { get; set; } = "";
     }
 
     [DataSource("Vault")]
-    public sealed class VaultNote : Entity<VaultNote>
+    public sealed class VaultNote : Entity
     {
         public string Text { get; set; } = "";
     }

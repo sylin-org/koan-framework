@@ -3,6 +3,54 @@ using Koan.Data.Abstractions;
 
 namespace Koan.Data.Core.Transfers;
 
+public sealed class CopyTransferBuilder<TEntity>
+    where TEntity : class, IEntity
+{
+    private readonly ITransferOps<TEntity> _inner;
+
+    internal CopyTransferBuilder(ITransferOps<TEntity> inner)
+        => _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+
+    public CopyTransferBuilder<TEntity> From(string? source = null, string? adapter = null, string? partition = null)
+    {
+        _inner.SetFrom(source, adapter, partition);
+        return this;
+    }
+
+    public CopyTransferBuilder<TEntity> To(string? source = null, string? adapter = null, string? partition = null)
+    {
+        _inner.SetTo(source, adapter, partition);
+        return this;
+    }
+
+    public CopyTransferBuilder<TEntity> Batch(int size)
+    {
+        _inner.SetBatch(size);
+        return this;
+    }
+
+    public CopyTransferBuilder<TEntity> Fidelity(TransferFidelity fidelity)
+    {
+        _inner.SetFidelity(fidelity);
+        return this;
+    }
+
+    public CopyTransferBuilder<TEntity> AcrossDatabaseRoutes()
+    {
+        _inner.SetAcrossDatabaseRoutes();
+        return this;
+    }
+
+    public CopyTransferBuilder<TEntity> Audit(Action<TransferAuditBatch> callback)
+    {
+        _inner.AddAudit(callback);
+        return this;
+    }
+
+    public Task<TransferResult> Run(CancellationToken ct = default)
+        => _inner.RunUntyped(ct);
+}
+
 public sealed class CopyTransferBuilder<TEntity, TKey>
     : EntityTransferBuilderBase<TEntity, TKey, CopyTransferBuilder<TEntity, TKey>>
     where TEntity : class, IEntity<TKey>
@@ -12,6 +60,9 @@ public sealed class CopyTransferBuilder<TEntity, TKey>
         : base(predicate)
     {
     }
+
+    private protected override async Task<TransferResult> RunAsTransferResult(CancellationToken ct)
+        => await Run(ct).ConfigureAwait(false);
 
     public async Task<TransferResult<TKey>> Run(CancellationToken ct = default)
     {

@@ -23,7 +23,7 @@ the same canonical id. The invalid request returns `422` and leaves the stored c
 
 ## Read the business
 
-- `Customer : CanonEntity<Customer>` declares the canonical shape and uses email as its aggregation key.
+- `Customer : CanonEntity` declares the canonical shape and uses email as its aggregation key.
 - `CustomerPolicy` owns normalization, validation, display-name, and account-tier rules.
 - `CustomerValidationContributor` and `CustomerEnrichmentContributor` are thin adapters from those rules
   to explicit Canon phases.

@@ -78,7 +78,7 @@ public sealed class AccessGatePolicyLoweringSpec
 
     // A real attribute on a real Entity would refuse every AddKoan host that discovers this assembly, so the entity's
     // [Authorize] exists only in supplied reflection metadata (as in AccessGateDiscoverySpec).
-    private sealed class ShapedEntity : Entity<ShapedEntity>;
+    private sealed class ShapedEntity : Entity;
 
     private sealed class PolicyEntity() : TypeDelegator(typeof(ShapedEntity))
     {

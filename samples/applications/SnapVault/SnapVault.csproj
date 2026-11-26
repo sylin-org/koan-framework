@@ -16,7 +16,7 @@
     <!-- Upload progress is a Server-Sent Events projection of the durable Jobs ledger. -->
     <ProjectReference Include="..\..\..\src\Koan.Web.Sse\Koan.Web.Sse.csproj" />
 
-    <!-- Every non-[HostScoped] Entity<T> is isolated by the ambient studio. -->
+    <!-- Every non-[HostScoped] Entity is isolated by the ambient studio. -->
     <ProjectReference Include="..\..\..\src\Koan.Tenancy\Koan.Tenancy.csproj" />
 
     <!-- Durable, studio-carrying background jobs. -->

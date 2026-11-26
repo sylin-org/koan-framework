@@ -38,7 +38,7 @@ public sealed class SqlServerCollectionSetSpec(SqlServerFixture fixture, ITestOu
 
     private static IEnumerable<string> Pad(int count) => Enumerable.Range(0, count).Select(static i => $"pad-{i}");
 
-    public sealed class TaggedRow : Entity<TaggedRow>
+    public sealed class TaggedRow : Entity
     {
         public List<string> Tags { get; set; } = [];
     }

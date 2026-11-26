@@ -10,7 +10,7 @@ namespace Koan.Jobs;
 /// adapters; durability follows the host default store). The <c>Id</c> is the Job id; <see cref="WorkId"/>
 /// points at the work-item entity. JOBS-0005 §3/§7/§9.
 /// </summary>
-public sealed class JobRecord : Entity<JobRecord>, IAmbientExempt
+public sealed class JobRecord : Entity, IAmbientExempt
 {
     /// <summary>Stable key of the discovered <see cref="IKoanJob"/> work-item type (its full name).</summary>
     // JOBS-0005 §19.3 / JOBS-0010: (WorkType,Status,FirstSubmittedAt) serves the newest-first dashboard page and the

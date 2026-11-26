@@ -7,7 +7,7 @@ namespace Koan.Data.AI;
 /// Stores content signature to detect changes and avoid redundant embedding generation.
 /// Invisible to users - managed automatically by the embedding system.
 /// </summary>
-internal class EmbeddingState<TEntity> : Entity<EmbeddingState<TEntity>>
+internal class EmbeddingState<TEntity> : Entity
     where TEntity : class
 {
     /// <summary>

@@ -8,12 +8,12 @@ using Koan.Data.Core.Model;
 namespace Koan.Tenancy;
 
 /// <summary>
-/// A control-plane audit entry — a dogfooded <c>[HostScoped]</c> <see cref="Entity{T}"/> written by every supported
+/// A control-plane audit entry — a dogfooded <c>[HostScoped]</c> <see cref="Entity"/> written by every supported
 /// operator mutation: <c>actor / action / tenant / summary / at</c>. It is an application-owned integrity record,
 /// not an append-only or externally attested ledger. It lives in host scope and is never tenant-scoped.
 /// </summary>
 [HostScoped]
-public sealed class TenantAuditEntry : Entity<TenantAuditEntry>
+public sealed class TenantAuditEntry : Entity
 {
     /// <summary>Who performed the action — the operator principal (subject/name), or <c>system</c> for automated ops.</summary>
     public string Actor { get; set; } = "";

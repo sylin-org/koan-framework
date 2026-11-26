@@ -21,7 +21,7 @@ namespace Koan.Web.Extensions.Tests;
 /// <summary>Terse default — CRUD auto-exposed at <c>api/trinket</c> (kebab of the type name).</summary>
 [RestEntity]
 [StorageName("rest_trinkets")]
-public sealed class Trinket : Entity<Trinket>
+public sealed class Trinket : Entity
 {
     public string Name { get; set; } = "";
 }
@@ -29,7 +29,7 @@ public sealed class Trinket : Entity<Trinket>
 /// <summary>WEB-0076 — paging bounds probe: only the body-query paging spec writes it.</summary>
 [RestEntity]
 [StorageName("rest_pebbles")]
-public sealed class Pebble : Entity<Pebble>
+public sealed class Pebble : Entity
 {
     public string Name { get; set; } = "";
 }
@@ -37,7 +37,7 @@ public sealed class Pebble : Entity<Pebble>
 /// <summary>WEB-0077 — a row its model hook refuses to delete while <see cref="Locked"/>.</summary>
 [RestEntity]
 [StorageName("rest_lockers")]
-public sealed class Locker : Entity<Locker>
+public sealed class Locker : Entity
 {
     public string Tag { get; set; } = "";
     public bool Locked { get; set; }
@@ -74,7 +74,7 @@ public sealed class LockerDeleteHook : Koan.Web.Hooks.IModelHook<Locker>
 /// <summary>Lifecycle parity probe for the generated REST path.</summary>
 [RestEntity]
 [StorageName("rest_lifecycle_widgets")]
-public sealed class LifecycleWidget : Entity<LifecycleWidget>
+public sealed class LifecycleWidget : Entity
 {
     public string Name { get; set; } = "";
 }
@@ -82,7 +82,7 @@ public sealed class LifecycleWidget : Entity<LifecycleWidget>
 /// <summary>Terse with an explicit route override — CRUD at <c>api/gizmos</c>, not <c>api/gizmo</c>.</summary>
 [RestEntity("api/gizmos")]
 [StorageName("rest_gizmos")]
-public sealed class Gizmo : Entity<Gizmo>
+public sealed class Gizmo : Entity
 {
     public string Label { get; set; } = "";
 }
@@ -93,7 +93,7 @@ public sealed class Gizmo : Entity<Gizmo>
 /// </summary>
 [RestEntity]
 [StorageName("rest_cogs")]
-public sealed class Cog : Entity<Cog>
+public sealed class Cog : Entity
 {
     public string Teeth { get; set; } = "";
 }
@@ -111,7 +111,7 @@ public sealed class CogController : EntityController<Cog>
 [RestEntity]
 [RequireScope("vault:read")]
 [StorageName("rest_vaults")]
-public sealed class Vault : Entity<Vault>
+public sealed class Vault : Entity
 {
     public string Secret { get; set; } = "";
 }
@@ -123,7 +123,7 @@ public sealed class Vault : Entity<Vault>
 [RestEntity]
 [Access(read: "has:scope:strongbox:read", write: "has:scope:strongbox:write")]
 [StorageName("rest_strongboxes")]
-public sealed class Strongbox : Entity<Strongbox>
+public sealed class Strongbox : Entity
 {
     public string Contents { get; set; } = "";
 }
@@ -135,7 +135,7 @@ public sealed class Strongbox : Entity<Strongbox>
 [RestEntity]
 [Access(remove: "is:admin")]
 [StorageName("rest_ledgers")]
-public sealed class Ledger : Entity<Ledger>
+public sealed class Ledger : Entity
 {
     public string Entry { get; set; } = "";
 }
@@ -147,7 +147,7 @@ public sealed class Ledger : Entity<Ledger>
 [RestEntity]
 [Audit]
 [StorageName("rest_audited")]
-public sealed class Audited : Entity<Audited>
+public sealed class Audited : Entity
 {
     public string Note { get; set; } = "";
 }
@@ -158,7 +158,7 @@ public sealed class Audited : Entity<Audited>
 /// </summary>
 [RestEntity]
 [StorageName("rest_memos")]
-public sealed class Memo : Entity<Memo>
+public sealed class Memo : Entity
 {
     public string? OwnerId { get; set; }
     public string Text { get; set; } = "";
@@ -183,7 +183,7 @@ public sealed class MemoAccess : EntityAccess<Memo>
 /// </summary>
 [RestEntity]
 [StorageName("rest_journals")]
-public sealed class Journal : Entity<Journal>
+public sealed class Journal : Entity
 {
     public string? OwnerId { get; set; }
     public string Text { get; set; } = "";
@@ -211,7 +211,7 @@ public sealed class JournalAccess : EntityAccess<Journal>
 [RestEntity]
 [Access(read: Access.Anyone, write: Access.Authenticated, remove: Access.Authenticated)]
 [StorageName("rest_sprockets")]
-public sealed class Sprocket : Entity<Sprocket>
+public sealed class Sprocket : Entity
 {
     public string? OwnerId { get; set; }
     public string Spec { get; set; } = "";
@@ -238,7 +238,7 @@ public sealed class SprocketAccess : EntityAccess<Sprocket>
 /// </summary>
 [RestEntity]
 [StorageName("rest_orders")]
-public sealed class Order : Entity<Order>
+public sealed class Order : Entity
 {
     public string Item { get; set; } = "";
 }

@@ -121,7 +121,7 @@ public sealed class JsonStoreMarkerSpec
         }
     }
 
-    public sealed class MarkedNote : Entity<MarkedNote>
+    public sealed class MarkedNote : Entity
     {
         public string Text { get; set; } = "";
     }

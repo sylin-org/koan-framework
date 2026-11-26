@@ -20,6 +20,8 @@
     <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Koan.Media.Core" />
+    <InternalsVisibleTo Include="Koan.Media.Web" />
     <InternalsVisibleTo Include="Koan.Storage.Core.Tests" />
   </ItemGroup>
 </Project>

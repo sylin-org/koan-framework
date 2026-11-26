@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using System.ComponentModel.DataAnnotations;
 using Koan.Jobs;
 using Microsoft.AspNetCore.Mvc;

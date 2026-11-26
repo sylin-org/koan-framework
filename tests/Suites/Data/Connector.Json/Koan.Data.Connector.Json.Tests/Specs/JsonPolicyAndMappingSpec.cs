@@ -73,14 +73,14 @@ public sealed class JsonPolicyAndMappingSpec(JsonFixture fixture, ITestOutputHel
         Directory.EnumerateFiles(Fixture.RootPath, "*.json").Should().BeEmpty();
     }
 
-    public sealed class MappedItem : Entity<MappedItem>
+    public sealed class MappedItem : Entity
     {
         public string Name { get; set; } = "";
     }
 
-    public sealed class ExternalItem : Entity<ExternalItem>;
+    public sealed class ExternalItem : Entity;
 
-    public sealed class FrozenItem : Entity<FrozenItem>
+    public sealed class FrozenItem : Entity
     {
         public string Name { get; set; } = "";
     }

@@ -21,7 +21,7 @@ namespace Koan.Tenancy.Tests;
 /// </summary>
 public sealed class TenancyIsolationGradeSpec
 {
-    public sealed class GradeNote : Entity<GradeNote>
+    public sealed class GradeNote : Entity
     {
         public string Title { get; set; } = "";
     }

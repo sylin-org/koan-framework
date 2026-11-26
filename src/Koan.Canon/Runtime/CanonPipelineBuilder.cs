@@ -11,7 +11,7 @@ namespace Koan.Canon;
 /// </summary>
 /// <typeparam name="TModel">Canonical entity type.</typeparam>
 internal sealed class CanonPipelineBuilder<TModel>
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     private readonly Dictionary<CanonPipelinePhase, List<ICanonPipelineContributor<TModel>>> _contributors = new();
 

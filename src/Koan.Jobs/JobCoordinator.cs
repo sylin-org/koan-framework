@@ -63,7 +63,7 @@ internal sealed class JobCoordinator : IJobCoordinator
         IAsyncEnumerable<T> workItems,
         string action,
         CancellationToken ct)
-        where T : Entity<T>, IKoanJob<T>
+        where T : Entity, IKoanJob<T>
     {
         ArgumentNullException.ThrowIfNull(workItems);
 

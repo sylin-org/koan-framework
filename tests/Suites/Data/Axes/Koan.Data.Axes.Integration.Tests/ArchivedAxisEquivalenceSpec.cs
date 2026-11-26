@@ -22,10 +22,10 @@ public sealed class ArchivedAxisEquivalenceSpec(SqliteFixture fixture, ITestOutp
     : KoanDataSpec<SqliteFixture>(fixture, output)
 {
     [Archived]
-    public sealed class Doc : Entity<Doc> { public string Title { get; set; } = ""; }
+    public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
     // No [Archived] ⇒ the archived axis is a no-op (AppliesTo is false) ⇒ byte-identical to a vanilla entity.
-    public sealed class Plain : Entity<Plain> { public string Title { get; set; } = ""; }
+    public sealed class Plain : Entity { public string Title { get; set; } = ""; }
 
     private static async Task<bool> HardDelete(Doc doc)
     {

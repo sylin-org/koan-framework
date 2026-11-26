@@ -58,7 +58,7 @@ public sealed class PostgresCapabilitiesSpec(PostgresFixture fixture, ITestOutpu
         linqQuery.Should().ContainSingle();
     }
 
-    private sealed class CapabilityProbe : Entity<CapabilityProbe>
+    private sealed class CapabilityProbe : Entity
     {
         public string Name { get; set; } = "";
     }

@@ -82,17 +82,17 @@ public sealed class MongoAcronymIndexSpec(MongoFixture fixture, ITestOutputHelpe
         return await cursor.ToListAsync();
     }
 
-    private sealed class Volume : Entity<Volume>
+    private sealed class Volume : Entity
     {
         [Index(Unique = true)] public string ISBN { get; set; } = "";
     }
 
-    private sealed class Shelf : Entity<Shelf>
+    private sealed class Shelf : Entity
     {
         [Index] public string ISBN { get; set; } = "";
     }
 
-    private sealed class Catalogue : Entity<Catalogue>
+    private sealed class Catalogue : Entity
     {
         [Index(Name = "ux_isbn", Unique = true)] public string ISBN { get; set; } = "";
     }

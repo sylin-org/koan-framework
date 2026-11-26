@@ -69,7 +69,7 @@ public sealed class InMemoryPartitionSpec(InMemoryFixture fixture, ITestOutputHe
             .WithMessage("*host bound of 4096 source/root/partition stores*");
     }
 
-    private sealed class TenantRecord : Entity<TenantRecord>
+    private sealed class TenantRecord : Entity
     {
         public string Name { get; set; } = "";
     }

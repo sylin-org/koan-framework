@@ -169,10 +169,10 @@ public sealed class AggregateConfigHostOwnershipSpec
             .StartAsync();
 
     [DataAdapter(RecordingAdapterFactory.ProviderId)]
-    private sealed class AggregateOwnershipEntity : Koan.Data.Core.Model.Entity<AggregateOwnershipEntity>;
+    private sealed class AggregateOwnershipEntity : Koan.Data.Core.Model.Entity;
 
     [DataAdapter(RecordingAdapterFactory.ProviderId)]
-    private sealed class SecondAggregateOwnershipEntity : Koan.Data.Core.Model.Entity<SecondAggregateOwnershipEntity>;
+    private sealed class SecondAggregateOwnershipEntity : Koan.Data.Core.Model.Entity;
 
     private sealed class RecordingAdapterFactory : IDataAdapterFactory
     {

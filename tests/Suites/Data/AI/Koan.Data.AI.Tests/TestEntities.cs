@@ -10,7 +10,7 @@ namespace Koan.Data.AI.Tests;
 /// </summary>
 [Storage(Name = "TestDocs")]
 [Embedding] // Uses AllStrings policy by default
-public class TestDocument : Entity<TestDocument>
+public class TestDocument : Entity
 {
     public string Title { get; set; } = "";
     public string Content { get; set; } = "";
@@ -27,7 +27,7 @@ public class TestDocument : Entity<TestDocument>
 /// </summary>
 [Storage(Name = "TestArticles")]
 [Embedding(Properties = new[] { nameof(Title), nameof(Summary) })]
-public class TestArticle : Entity<TestArticle>
+public class TestArticle : Entity
 {
     public string Title { get; set; } = "";
     public string Summary { get; set; } = "";
@@ -39,7 +39,7 @@ public class TestArticle : Entity<TestArticle>
 /// </summary>
 [Storage(Name = "TestPosts")]
 [Embedding(Template = "Title: {Title}\nAuthor: {Author}\nContent: {Content}")]
-public class TestPost : Entity<TestPost>
+public class TestPost : Entity
 {
     public string Title { get; set; } = "";
     public string Author { get; set; } = "";
@@ -51,7 +51,7 @@ public class TestPost : Entity<TestPost>
 /// </summary>
 [Storage(Name = "TestAsyncDocs")]
 [Embedding(Async = true)]
-public class TestAsyncDocument : Entity<TestAsyncDocument>
+public class TestAsyncDocument : Entity
 {
     public string Title { get; set; } = "";
     public string Content { get; set; } = "";
@@ -62,7 +62,7 @@ public class TestAsyncDocument : Entity<TestAsyncDocument>
 /// </summary>
 [Storage(Name = "TestExplicit")]
 [Embedding(Policy = EmbeddingPolicy.Explicit, Properties = new[] { nameof(PublicField) })]
-public class TestExplicitEntity : Entity<TestExplicitEntity>
+public class TestExplicitEntity : Entity
 {
     public string PublicField { get; set; } = "";
     public string PrivateField { get; set; } = "";
@@ -73,7 +73,7 @@ public class TestExplicitEntity : Entity<TestExplicitEntity>
 /// </summary>
 [Storage(Name = "TestTemplateBad")]
 [Embedding(Template = "Title: {Title}\nMissing: {NonExistentProp}\nContent: {Content}")]
-public class TestTemplateWithBadProperty : Entity<TestTemplateWithBadProperty>
+public class TestTemplateWithBadProperty : Entity
 {
     public string Title { get; set; } = "";
     public string Content { get; set; } = "";
@@ -85,7 +85,7 @@ public class TestTemplateWithBadProperty : Entity<TestTemplateWithBadProperty>
 /// </summary>
 [Storage(Name = "TestTemplateMixed")]
 [Embedding(Template = "{ValidProp} - {InvalidProp} - {AnotherValid}")]
-public class TestTemplateMixedProperties : Entity<TestTemplateMixedProperties>
+public class TestTemplateMixedProperties : Entity
 {
     public string ValidProp { get; set; } = "";
     public string AnotherValid { get; set; } = "";
@@ -97,7 +97,7 @@ public class TestTemplateMixedProperties : Entity<TestTemplateMixedProperties>
 /// </summary>
 [Storage(Name = "TestTemplateNullable")]
 [Embedding(Template = "Required: {RequiredField}, Optional: {OptionalField}")]
-public class TestTemplateWithNullable : Entity<TestTemplateWithNullable>
+public class TestTemplateWithNullable : Entity
 {
     public string RequiredField { get; set; } = "";
     public string? OptionalField { get; set; }
@@ -108,7 +108,7 @@ public class TestTemplateWithNullable : Entity<TestTemplateWithNullable>
 /// </summary>
 [Storage(Name = "TestAllPublic")]
 [Embedding(Policy = EmbeddingPolicy.AllPublic)]
-public class TestAllPublicEntity : Entity<TestAllPublicEntity>
+public class TestAllPublicEntity : Entity
 {
     public string StringProp { get; set; } = "";
     public int IntProp { get; set; }
@@ -123,7 +123,7 @@ public class TestAllPublicEntity : Entity<TestAllPublicEntity>
 /// </summary>
 [Storage(Name = "TestEmptyProps")]
 [Embedding(Properties = new string[0])]
-public class TestEmptyPropertiesArray : Entity<TestEmptyPropertiesArray>
+public class TestEmptyPropertiesArray : Entity
 {
     public string Field1 { get; set; } = "";
     public string Field2 { get; set; } = "";

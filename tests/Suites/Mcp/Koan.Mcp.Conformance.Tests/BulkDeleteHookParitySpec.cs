@@ -16,7 +16,7 @@ namespace Koan.Mcp.Conformance.Tests;
 /// <summary>WEB-0077: a row whose model hook refuses deletion while locked.</summary>
 [McpEntity(Name = "crate", Exposure = McpExposureMode.Full)]
 [StorageName("conformance_crates")]
-public sealed class Crate : Entity<Crate>
+public sealed class Crate : Entity
 {
     public string Tag { get; set; } = "";
     public bool Locked { get; set; }

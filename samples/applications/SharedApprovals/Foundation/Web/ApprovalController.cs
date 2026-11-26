@@ -7,12 +7,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace Example.Approvals.Foundation.Web;
 
 public abstract class ApprovalController<TEntity> : EntityController<TEntity>
-    where TEntity : ApprovalRequest<TEntity>, new()
+    where TEntity : ApprovalRequest, new()
 {
     [HttpPost(ApprovalConstants.ApproveRoute)]
     public async Task<ActionResult<TEntity>> Approve(string id, CancellationToken ct)
     {
-        var request = await ApprovalRequest<TEntity>.Get(id, ct);
+        var request = await TEntity.Get(id, ct);
         if (request is null) return NotFound();
         request.State = ApprovalState.Approved;
         return Ok(await request.Save(ct));

@@ -33,17 +33,17 @@ public sealed class AssertNoTenantLeakSpec
     // (ARCH-0091); the tenant axis is orthogonal and still does the in-test isolation.
     private static IDisposable Isolate() => EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 
-    public sealed class Note : Entity<Note> { public string Title { get; set; } = ""; }
+    public sealed class Note : Entity { public string Title { get; set; } = ""; }
 
     [HostScoped]
-    public sealed class SystemFlag : Entity<SystemFlag> { public string Name { get; set; } = ""; }
+    public sealed class SystemFlag : Entity { public string Name { get; set; } = ""; }
 
     // ARCH-0100: the generic, tenancy-free exemption marker — infra entities (e.g. the Koan.Jobs ledger) use it
     // instead of [HostScoped] so they never take a Koan.Tenancy dependency. It must earn the SAME exemption.
-    public sealed class InfraRow : Entity<InfraRow>, IAmbientExempt { public string Name { get; set; } = ""; }
+    public sealed class InfraRow : Entity, IAmbientExempt { public string Name { get; set; } = ""; }
 
     [Cacheable(300)]
-    public sealed class CachedNote : Entity<CachedNote> { public string Title { get; set; } = ""; }
+    public sealed class CachedNote : Entity { public string Title { get; set; } = ""; }
 
     [Fact(DisplayName = "no tenant leak: reads/key-gets/deletes are isolated; a cross-tenant upsert cannot take over a row")]
     public async Task Tenant_isolation_holds_for_reads_writes_and_deletes()

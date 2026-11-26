@@ -6,7 +6,7 @@ namespace Koan.Canon;
 /// <summary>
 /// Persisted audit entry for canonical property changes.
 /// </summary>
-public sealed class CanonAuditLog : Entity<CanonAuditLog>
+public sealed class CanonAuditLog : Entity
 {
     [Index]
     public string CanonicalId { get; set; } = "";

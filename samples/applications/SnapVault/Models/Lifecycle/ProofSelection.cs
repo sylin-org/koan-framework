@@ -17,7 +17,7 @@ namespace SnapVault.Models;
 /// </para>
 /// </summary>
 [HostScoped]
-public sealed class ProofSelection : Entity<ProofSelection>
+public sealed class ProofSelection : Entity
 {
     /// <summary>The canonical guest person (Identity id) who made the mark.</summary>
     public string GuestIdentityId { get; set; } = "";

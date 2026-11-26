@@ -16,16 +16,16 @@ namespace Koan.Data.VectorAdapterSurface.TestKit;
 // (off-proofs stay byte-identical), and the axis is inert without an ambient shard.
 
 /// <summary>Tenant-scoped conformance entity (Shared / RowScoped) — non-[HostScoped], so tenancy applies.</summary>
-public sealed class VectorConformanceTenantDoc : Entity<VectorConformanceTenantDoc> { }
+public sealed class VectorConformanceTenantDoc : Entity { }
 
 /// <summary>Partition-isolated conformance entity (Container / ContainerScoped) — [HostScoped], tenancy-exempt.</summary>
 [HostScoped]
-public sealed class VectorConformancePartitionDoc : Entity<VectorConformancePartitionDoc> { }
+public sealed class VectorConformancePartitionDoc : Entity { }
 
 /// <summary>Source-routed conformance entity (Database / DatabaseScoped) — [HostScoped], only the shard axis applies.</summary>
 [VectorConformanceSharded]
 [HostScoped]
-public sealed class VectorConformanceShardedDoc : Entity<VectorConformanceShardedDoc> { }
+public sealed class VectorConformanceShardedDoc : Entity { }
 
 [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
 public sealed class VectorConformanceShardedAttribute : Attribute;

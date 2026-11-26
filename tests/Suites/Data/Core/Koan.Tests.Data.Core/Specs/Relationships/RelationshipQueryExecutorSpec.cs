@@ -134,10 +134,10 @@ public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
         => _fixture.Services.GetRequiredService<IKoanRuntimeFacts>();
 
     [DataAdapter("inmemory")]
-    private sealed class MemoryParent : Entity<MemoryParent> { public string? Name { get; set; } }
+    private sealed class MemoryParent : Entity { public string? Name { get; set; } }
 
     [DataAdapter("inmemory")]
-    private sealed class MemoryChild : Entity<MemoryChild>
+    private sealed class MemoryChild : Entity
     {
         [Parent(typeof(MemoryParent))]
         public string ParentId { get; set; } = "";
@@ -145,10 +145,10 @@ public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
     }
 
     [DataAdapter("sqlite")]
-    private sealed class SqliteParent : Entity<SqliteParent>;
+    private sealed class SqliteParent : Entity;
 
     [DataAdapter("sqlite")]
-    private sealed class SqliteChild : Entity<SqliteChild>
+    private sealed class SqliteChild : Entity
     {
         [Parent(typeof(SqliteParent))]
         public string ParentId { get; set; } = "";
@@ -156,10 +156,10 @@ public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
     }
 
     [DataAdapter("json")]
-    private sealed class JsonParent : Entity<JsonParent>;
+    private sealed class JsonParent : Entity;
 
     [DataAdapter("json")]
-    private sealed class JsonChild : Entity<JsonChild>
+    private sealed class JsonChild : Entity
     {
         [Parent(typeof(JsonParent))]
         public string ParentId { get; set; } = "";
@@ -167,10 +167,10 @@ public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
     }
 
     [DataAdapter("json")]
-    private sealed class LimitedJsonParent : Entity<LimitedJsonParent>;
+    private sealed class LimitedJsonParent : Entity;
 
     [DataAdapter("json")]
-    private sealed class LimitedJsonChild : Entity<LimitedJsonChild>
+    private sealed class LimitedJsonChild : Entity
     {
         [Parent(typeof(LimitedJsonParent))]
         public string ParentId { get; set; } = "";

@@ -14,14 +14,14 @@ namespace Example.Approvals.Foundation.Initialization;
 
 /// <summary>Binds the organization's approval policy to a consumer's business Entity.</summary>
 public abstract class ApprovalPolicyModule<TEntity> : KoanModule
-    where TEntity : ApprovalRequest<TEntity>, new()
+    where TEntity : ApprovalRequest, new()
 {
     private readonly ApprovalPolicyOptions _options = new();
 
     public override void Register(IServiceCollection services)
     {
         var policy = new ApprovalPolicy(_options);
-        ApprovalRequest<TEntity>.Lifecycle.BeforeUpsert(policy.BeforeUpsert<TEntity>).BeforeRemove(policy.BeforeRemove<TEntity>);
+        TEntity.Lifecycle.BeforeUpsert(policy.BeforeUpsert<TEntity>).BeforeRemove(policy.BeforeRemove<TEntity>);
         services.AddSingleton(_options);
         services.Configure<MvcOptions>(options => options.Filters.Add<ApprovalExceptionFilter>());
         services.AddKoanControllersFrom<ApprovalPolicyController>();

@@ -34,7 +34,7 @@ internal sealed class CanonRuntimeBuilder
     /// Subsequent invocations replace the previous configuration for the same type.
     /// </summary>
     public CanonRuntimeBuilder ConfigurePipeline<TModel>(Action<CanonPipelineBuilder<TModel>> configure)
-        where TModel : CanonEntity<TModel>, new()
+        where TModel : CanonEntity, new()
     {
         if (configure is null)
         {

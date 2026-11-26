@@ -9,7 +9,7 @@ namespace ExpenseDesk.Domain;
 
 [McpEntity(Name = ExpenseConstants.AgentEntityName, Description = "An employee expense awaiting approval and reimbursement", Exposure = McpExposureMode.Tools)]
 [Access(read: Access.Anyone, write: Access.Anyone, remove: ApprovalConstants.LocalOrigin)]
-public sealed class ExpenseClaim : ApprovalRequest<ExpenseClaim>
+public sealed class ExpenseClaim : ApprovalRequest
 {
     [Required]
     public string Employee { get; set; } = "";

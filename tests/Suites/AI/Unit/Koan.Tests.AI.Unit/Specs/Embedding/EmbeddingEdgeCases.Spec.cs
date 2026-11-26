@@ -342,45 +342,45 @@ public sealed class EmbeddingEdgeCasesSpec
     #region Test Entities
 
     [Embedding(Policy = EmbeddingPolicy.AllStrings)]
-    public class AllStringsTestEntity : Entity<AllStringsTestEntity>
+    public class AllStringsTestEntity : Entity
     {
         public string Title { get; set; } = "";
         public string Description { get; set; } = "";
     }
 
     [Embedding(Template = "Title: {Title}\n\nContent: {Content}")]
-    public class TemplateEntity : Entity<TemplateEntity>
+    public class TemplateEntity : Entity
     {
         public string Title { get; set; } = "";
         public string Content { get; set; } = "";
     }
 
     [Embedding(Policy = EmbeddingPolicy.AllStrings, MaxTokens = 100)]
-    public class TruncationTestEntity : Entity<TruncationTestEntity>
+    public class TruncationTestEntity : Entity
     {
         public string Content { get; set; } = "";
     }
 
     [Embedding(Policy = EmbeddingPolicy.AllStrings, MaxTokens = 1)]
-    public class MaxTokensOneEntity : Entity<MaxTokensOneEntity>
+    public class MaxTokensOneEntity : Entity
     {
         public string Content { get; set; } = "";
     }
 
     [Embedding(Policy = EmbeddingPolicy.AllStrings, MaxTokens = 0)]
-    public class MaxTokensZeroEntity : Entity<MaxTokensZeroEntity>
+    public class MaxTokensZeroEntity : Entity
     {
         public string Content { get; set; } = "";
     }
 
     [Embedding(Policy = EmbeddingPolicy.AllStrings)]
-    public class StringArrayEntity : Entity<StringArrayEntity>
+    public class StringArrayEntity : Entity
     {
         public string[] Tags { get; set; } = [];
     }
 
     [Embedding(Policy = EmbeddingPolicy.FullJson, MaxDepth = 1)]
-    public class MaxDepthOneEntity : Entity<MaxDepthOneEntity>
+    public class MaxDepthOneEntity : Entity
     {
         public string Title { get; set; } = "";
         public NestedObject? Nested { get; set; }
@@ -398,7 +398,7 @@ public sealed class EmbeddingEdgeCasesSpec
     }
 
     [Embedding(Policy = EmbeddingPolicy.FullJson)]
-    public class CircularReferenceEntity : Entity<CircularReferenceEntity>
+    public class CircularReferenceEntity : Entity
     {
         public string Title { get; set; } = "";
         public CircularReferenceEntity? Parent { get; set; }
@@ -406,33 +406,33 @@ public sealed class EmbeddingEdgeCasesSpec
     }
 
     [Embedding(Policy = EmbeddingPolicy.AllStrings, Exclude = new[] { "SecretData" })]
-    public class ExclusionEntity : Entity<ExclusionEntity>
+    public class ExclusionEntity : Entity
     {
         public string PublicData { get; set; } = "";
         public string SecretData { get; set; } = "";
     }
 
     [Embedding(Policy = EmbeddingPolicy.FullJson, Exclude = new[] { "SecretData" })]
-    public class FullJsonExclusionEntity : Entity<FullJsonExclusionEntity>
+    public class FullJsonExclusionEntity : Entity
     {
         public string PublicData { get; set; } = "";
         public string SecretData { get; set; } = "";
     }
 
     [Embedding(Template = "")]
-    public class EmptyTemplateEntity : Entity<EmptyTemplateEntity>
+    public class EmptyTemplateEntity : Entity
     {
         public string Title { get; set; } = "";
     }
 
     [Embedding(Policy = EmbeddingPolicy.AllStrings, Version = 1)]
-    public class VersionedEntity : Entity<VersionedEntity>
+    public class VersionedEntity : Entity
     {
         public string Content { get; set; } = "";
     }
 
     [Embedding(Policy = EmbeddingPolicy.AllStrings, Version = 2)]
-    public class VersionedEntityV2 : Entity<VersionedEntityV2>
+    public class VersionedEntityV2 : Entity
     {
         public string Content { get; set; } = "";
     }

@@ -12,7 +12,7 @@ using Xunit;
 namespace Koan.Web.Extensions.Tests;
 
 /// <summary>An Entity an application put an audit controller over, and mapped no policy for.</summary>
-public sealed class AuditedWidget : Entity<AuditedWidget>
+public sealed class AuditedWidget : Entity
 {
     public string Name { get; set; } = "";
 }

@@ -140,7 +140,7 @@ public sealed class CompositionEntryPathSpec : IDisposable
         return services;
     }
 
-    private sealed class Ledger : Koan.Data.Core.Model.Entity<Ledger, string>
+    private sealed class Ledger : Koan.Data.Core.Model.Entity<string>
     {
         public string Title { get; set; } = "";
     }

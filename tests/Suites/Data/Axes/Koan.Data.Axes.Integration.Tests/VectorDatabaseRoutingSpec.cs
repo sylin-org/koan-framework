@@ -35,11 +35,11 @@ public sealed class VectorDatabaseRoutingSpec : IAsyncLifetime
     // exercised in one host without the data-provider-derived election picking one for both.
     [Sharded]
     [VectorAdapter("inmemory")]
-    public sealed class MemVec : Entity<MemVec> { }
+    public sealed class MemVec : Entity { }
 
     [Sharded]
     [VectorAdapter("sqlitevec")]
-    public sealed class SqlVec : Entity<SqlVec> { }
+    public sealed class SqlVec : Entity { }
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"koan-vec-multidb-{Guid.CreateVersion7():n}");
     private IntegrationHost? _host;

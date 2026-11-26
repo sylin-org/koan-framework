@@ -20,7 +20,7 @@ public enum SortedTier { Bronze = 1, Silver = 2, Gold = 3, Platinum = 4, Diamond
 /// Widget carrying one distinct value of every type whose ordering is asserted here — the scalars a caller
 /// would reach for, plus a nested collection whose aggregate is an order key in its own right.
 /// </summary>
-public sealed class SortedWidget : Entity<SortedWidget>
+public sealed class SortedWidget : Entity
 {
     public string Name { get; set; } = "";
     public long Sequence { get; set; }

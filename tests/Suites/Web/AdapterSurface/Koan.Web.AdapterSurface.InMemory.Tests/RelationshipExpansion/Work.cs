@@ -10,7 +10,7 @@ namespace Koan.Web.AdapterSurface.InMemory.Tests.RelationshipExpansion;
 /// case. <see cref="WorkVisibilityHook"/> walls non-Published works for anonymous callers.
 /// </summary>
 [StorageName("an_works")]
-public sealed class Work : Entity<Work>
+public sealed class Work : Entity
 {
     public string Title { get; set; } = "";
 

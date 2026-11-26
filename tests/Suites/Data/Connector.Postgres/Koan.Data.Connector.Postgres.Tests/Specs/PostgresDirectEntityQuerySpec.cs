@@ -114,7 +114,7 @@ public sealed class PostgresDirectEntityQuerySpec(PostgresFixture fixture, ITest
         return await command.ExecuteScalarAsync();
     }
 
-    public sealed class DirectBoundProbe : Entity<DirectBoundProbe>
+    public sealed class DirectBoundProbe : Entity
     {
         public string Name { get; set; } = "";
     }

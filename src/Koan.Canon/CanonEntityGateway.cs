@@ -3,13 +3,13 @@ using System;
 namespace Koan.Canon;
 
 /// <summary>
-/// Type-scoped canon surface for a closed <see cref="CanonEntity{TModel}"/>: reached as
+/// Type-scoped canon surface for a <see cref="CanonEntity"/>: reached as
 /// <c>Person.Canon</c>. Holds the rules composition registers for this entity type - the
-/// external complement to the model's own <see cref="CanonEntity{TModel}.OnIntake"/> override.
+/// external complement to the model's own <see cref="CanonEntity.OnIntake"/> override.
 /// Rules run after the model's override, in registration order, before user Validation contributors.
 /// </summary>
 public sealed class CanonEntityGateway<TModel>
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     private readonly object _gate = new();
     private List<Func<TModel, TModel>> _intakeRules = [];

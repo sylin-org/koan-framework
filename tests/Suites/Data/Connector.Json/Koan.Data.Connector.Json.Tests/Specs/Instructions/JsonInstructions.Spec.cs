@@ -56,7 +56,7 @@ public sealed class JsonInstructionsSpec(JsonFixture fixture, ITestOutputHelper 
         }
     }
 
-    private sealed class InstructionProbe : Entity<InstructionProbe>
+    private sealed class InstructionProbe : Entity
     {
         public string Name { get; set; } = "";
     }

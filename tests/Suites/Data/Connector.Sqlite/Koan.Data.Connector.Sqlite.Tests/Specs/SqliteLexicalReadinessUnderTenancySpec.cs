@@ -43,7 +43,7 @@ public sealed class SqliteLexicalReadinessUnderTenancySpec(SqliteFixture fixture
         }
     }
 
-    public sealed class TenantNote : Entity<TenantNote>
+    public sealed class TenantNote : Entity
     {
         [Lexical] public string Title { get; set; } = "";
     }

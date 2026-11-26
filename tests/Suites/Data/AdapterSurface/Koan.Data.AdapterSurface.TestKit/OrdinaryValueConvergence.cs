@@ -5,7 +5,7 @@ using Koan.Data.Core.Model;
 namespace Koan.Data.AdapterSurface.TestKit;
 
 /// <summary>A document holding the numbers an application ordinarily writes.</summary>
-public sealed class OrdinaryValueWidget : Entity<OrdinaryValueWidget>
+public sealed class OrdinaryValueWidget : Entity
 {
     public double Number { get; set; }
     public decimal Money { get; set; }
@@ -13,7 +13,7 @@ public sealed class OrdinaryValueWidget : Entity<OrdinaryValueWidget>
 }
 
 /// <summary>A row whose id differs from others only by case or accent.</summary>
-public sealed class ExactIdWidget : Entity<ExactIdWidget>
+public sealed class ExactIdWidget : Entity
 {
     public string Label { get; set; } = "";
 }

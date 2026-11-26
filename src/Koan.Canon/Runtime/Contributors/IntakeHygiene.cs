@@ -6,7 +6,7 @@ namespace Koan.Canon.Internal;
 /// <summary>
 /// Per-model sweep over the shared hygiene annotations (<see cref="TrimAttribute"/>, <see cref="LowercaseAttribute"/>,
 /// <see cref="UppercaseAttribute"/>) applied at canon intake, so match keys and validators always see prepared values
-/// even when the model carries no manual <see cref="CanonEntity{TModel}.OnIntake"/> normalization. The meaning of the
+/// even when the model carries no manual <see cref="CanonEntity.OnIntake"/> normalization. The meaning of the
 /// attributes is owned by <see cref="HygieneTransform"/> in Data.Abstractions — the identical semantics the persistence
 /// tier applies at save — so intake and stored rows can never disagree on an identity token's shape.
 ///

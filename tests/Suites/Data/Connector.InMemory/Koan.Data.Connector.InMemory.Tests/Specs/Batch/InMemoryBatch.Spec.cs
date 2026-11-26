@@ -32,7 +32,7 @@ public sealed class InMemoryBatchSpec(InMemoryFixture fixture, ITestOutputHelper
         remaining.Should().ContainSingle(item => item.Name == "New" && item.Quantity == 7);
     }
 
-    private sealed class InventoryItem : Entity<InventoryItem>
+    private sealed class InventoryItem : Entity
     {
         public string Name { get; set; } = "";
         public int Quantity { get; set; }

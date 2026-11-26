@@ -17,19 +17,19 @@ public interface ICanonPersistence
     /// <see langword="null"/> means the record is absent; storage and provider failures must propagate.
     /// </remarks>
     Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
-        where TModel : CanonEntity<TModel>, new();
+        where TModel : CanonEntity, new();
 
     /// <summary>
     /// Persists the canonical entity and returns the materialized snapshot.
     /// </summary>
     Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
-        where TModel : CanonEntity<TModel>, new();
+        where TModel : CanonEntity, new();
 
     /// <summary>
     /// Persists the staging record and returns the materialized snapshot.
     /// </summary>
     Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
-        where TModel : CanonEntity<TModel>, new();
+        where TModel : CanonEntity, new();
 
     /// <summary>
     /// Retrieves an match-key index entry if one exists for the provided key.

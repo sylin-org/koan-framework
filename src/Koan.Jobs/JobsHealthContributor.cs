@@ -1,5 +1,6 @@
 using Koan.Core;
 using Koan.Core.Observability.Health;
+using Koan.Data.Core;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Jobs;

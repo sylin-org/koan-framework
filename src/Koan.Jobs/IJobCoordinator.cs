@@ -19,7 +19,7 @@ public interface IJobCoordinator
         IAsyncEnumerable<T> workItems,
         string action,
         CancellationToken ct)
-        where T : Entity<T>, IKoanJob<T>;
+        where T : Entity, IKoanJob<T>;
 
     /// <summary>Submit an action at the type level (no caller instance) against an auto-provisioned singleton
     /// work-item — the on-demand twin of a scheduled tick. Overlap is coalesced when the type declares an

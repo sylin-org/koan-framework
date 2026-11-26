@@ -160,13 +160,13 @@ public sealed class MongoConditionalPublicationSpec(MongoFixture fixture, ITestO
         .Find(new BsonDocument("_id", id)).SingleAsync();
 
     [Storage(Name = "KOAN_CONDITIONAL_PUBLICATION")]
-    private sealed class Publication : Entity<Publication>
+    private sealed class Publication : Entity
     {
         public string Revision { get; set; } = "";
         public string Text { get; set; } = "";
     }
 
-    private sealed class MappedPublication : Entity<MappedPublication, long>
+    private sealed class MappedPublication : Entity<long>
     {
         public string Revision { get; set; } = "";
     }

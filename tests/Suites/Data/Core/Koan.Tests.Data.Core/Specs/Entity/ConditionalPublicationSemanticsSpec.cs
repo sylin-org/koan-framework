@@ -14,7 +14,7 @@ using Koan.Tests.Data.Core.Support;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 public sealed class ConditionalPublicationSemanticsSpec
 {
@@ -71,7 +71,7 @@ public sealed class ConditionalPublicationSemanticsSpec
     public async Task Lifecycle_cannot_substitute_a_different_runtime_entity_shape()
     {
         var native = new ConditionalProbeRepository();
-        var lifecycle = new EntityLifecyclePlan<ConditionalProbe, string>();
+        var lifecycle = new EntityLifecyclePlan<ConditionalProbe>();
         lifecycle.AddBeforeUpsert(context =>
         {
             context.Current = new DerivedConditionalProbe { Id = context.Current.Id, Revision = "substituted" };
@@ -156,7 +156,7 @@ public sealed class ConditionalPublicationSemanticsSpec
     {
         var before = 0;
         var after = 0;
-        var lifecycle = new EntityLifecyclePlan<ConditionalProbe, string>();
+        var lifecycle = new EntityLifecyclePlan<ConditionalProbe>();
         lifecycle.AddBeforeUpsert(context =>
         {
             context.Prior!.Revision.Should().Be("old");
@@ -181,7 +181,7 @@ public sealed class ConditionalPublicationSemanticsSpec
     {
         var native = new ConditionalProbeRepository { ThrowAfterCommit = duringNativeReturn };
         var after = 0;
-        var lifecycle = new EntityLifecyclePlan<ConditionalProbe, string>();
+        var lifecycle = new EntityLifecyclePlan<ConditionalProbe>();
         lifecycle.AddAfterUpsert(_ => { after++; throw new IOException("after-write observer failed"); });
         var facade = new RepositoryFacade<ConditionalProbe, string>(native, lifecycle: lifecycle);
         await ((Func<Task>)(() => facade.ConditionalReplaceAsync(new() { Id = "one", Revision = "new" }, Filter.Eq("Revision", "old"))))
@@ -201,7 +201,7 @@ public sealed class ConditionalPublicationSemanticsSpec
         var selected = new DataRouteBinding(DataSourcePlan.Default, DataRouteOrigin.Default, 1, 1);
         var current = selected;
         using var cancellation = new CancellationTokenSource();
-        var lifecycle = new EntityLifecyclePlan<ConditionalProbe, string>();
+        var lifecycle = new EntityLifecyclePlan<ConditionalProbe>();
         lifecycle.AddBeforeUpsert(context =>
         {
             if (change == "key") context.Current.Id = "other";
@@ -230,7 +230,7 @@ public sealed class ConditionalPublicationSemanticsSpec
     public async Task Unsupported_intent_refuses_before_readiness_and_lifecycle(string kind)
     {
         var native = new ConditionalProbeRepository { Advertise = kind != "capability" };
-        var lifecycle = new EntityLifecyclePlan<ConditionalProbe, string>();
+        var lifecycle = new EntityLifecyclePlan<ConditionalProbe>();
         lifecycle.AddBeforeUpsert(_ => throw new Exception("Must not run lifecycle"));
         var facade = new RepositoryFacade<ConditionalProbe, string>(native, lifecycle: lifecycle);
         Filter guard = kind switch
@@ -275,7 +275,7 @@ public sealed class ConditionalPublicationSemanticsSpec
         else stored.Should().BeNull();
     }
 
-    public class ConditionalProbe : Entity<ConditionalProbe, string>
+    public class ConditionalProbe : Entity<string>
     {
         public string Revision { get; set; } = "";
         [Secret] public string Secret { get; set; } = "";
@@ -332,7 +332,7 @@ public sealed class ConditionalPublicationSemanticsSpec
     }
 }
 
-public sealed class ConditionalRaceProbe : Entity<ConditionalRaceProbe>
+public sealed class ConditionalRaceProbe : Entity
 {
     public static Action? OnRead;
     private string _revision = "";

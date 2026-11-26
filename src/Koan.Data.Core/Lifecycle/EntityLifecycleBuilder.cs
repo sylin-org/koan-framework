@@ -7,46 +7,45 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Data.Core.Lifecycle;
 
 /// <summary>Host-composed lifecycle declarations for one entity type.</summary>
-public sealed class EntityLifecycleBuilder<TEntity, TKey>
+public sealed class EntityLifecycleBuilder<TEntity>
     where TEntity : class
-    where TKey : notnull
 {
     internal EntityLifecycleBuilder() { }
 
-    public EntityLifecycleBuilder<TEntity, TKey> BeforeLoad(
+    public EntityLifecycleBuilder<TEntity> BeforeLoad(
         Func<EntityLifecycleContext<TEntity>, ValueTask<EntityLifecycleResult>> handler)
     {
         Plan().AddBeforeLoad(handler ?? throw new ArgumentNullException(nameof(handler)));
         return this;
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> BeforeLoad(
+    public EntityLifecycleBuilder<TEntity> BeforeLoad(
         Func<EntityLifecycleContext<TEntity>, EntityLifecycleResult> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
         return BeforeLoad(ctx => new ValueTask<EntityLifecycleResult>(handler(ctx)));
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> AfterLoad(Func<EntityLifecycleContext<TEntity>, ValueTask> handler)
+    public EntityLifecycleBuilder<TEntity> AfterLoad(Func<EntityLifecycleContext<TEntity>, ValueTask> handler)
     {
         Plan().AddAfterLoad(handler ?? throw new ArgumentNullException(nameof(handler)));
         return this;
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> AfterLoad(Action<EntityLifecycleContext<TEntity>> handler)
+    public EntityLifecycleBuilder<TEntity> AfterLoad(Action<EntityLifecycleContext<TEntity>> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
         return AfterLoad(ctx => { handler(ctx); return ValueTask.CompletedTask; });
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> BeforeUpsert(
+    public EntityLifecycleBuilder<TEntity> BeforeUpsert(
         Func<EntityLifecycleContext<TEntity>, ValueTask<EntityLifecycleResult>> handler)
     {
         Plan().AddBeforeUpsert(handler ?? throw new ArgumentNullException(nameof(handler)));
         return this;
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> BeforeUpsert(
+    public EntityLifecycleBuilder<TEntity> BeforeUpsert(
         Func<EntityLifecycleContext<TEntity>, EntityLifecycleResult> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
@@ -62,7 +61,7 @@ public sealed class EntityLifecycleBuilder<TEntity, TKey>
     /// that sets the member.
     /// <code>Order.Lifecycle.Transitions(order => order.Status, (Status.Open, Status.Shipped), (Status.Open, Status.Cancelled));</code>
     /// </summary>
-    public EntityLifecycleBuilder<TEntity, TKey> Transitions<TState>(
+    public EntityLifecycleBuilder<TEntity> Transitions<TState>(
         Expression<Func<TEntity, TState>> member, params (TState From, TState To)[] transitions)
         => Transitions(member, static value => $"{value}", transitions);
 
@@ -70,7 +69,7 @@ public sealed class EntityLifecycleBuilder<TEntity, TKey>
     /// does, its refusal wording each value by <paramref name="word"/>, as a client sends it, and a null as <c>none</c>.
     /// <code>Order.Lifecycle.Transitions(order => order.Status, status => status.ToString().ToLowerInvariant(), (Status.Open, Status.Shipped));</code>
     /// </summary>
-    public EntityLifecycleBuilder<TEntity, TKey> Transitions<TState>(
+    public EntityLifecycleBuilder<TEntity> Transitions<TState>(
         Expression<Func<TEntity, TState>> member, Func<TState, string> word, params (TState From, TState To)[] transitions)
     {
         ArgumentNullException.ThrowIfNull(word);
@@ -91,55 +90,55 @@ public sealed class EntityLifecycleBuilder<TEntity, TKey>
         });
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> AfterUpsert(Func<EntityLifecycleContext<TEntity>, ValueTask> handler)
+    public EntityLifecycleBuilder<TEntity> AfterUpsert(Func<EntityLifecycleContext<TEntity>, ValueTask> handler)
     {
         Plan().AddAfterUpsert(handler ?? throw new ArgumentNullException(nameof(handler)));
         return this;
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> AfterUpsert(Action<EntityLifecycleContext<TEntity>> handler)
+    public EntityLifecycleBuilder<TEntity> AfterUpsert(Action<EntityLifecycleContext<TEntity>> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
         return AfterUpsert(ctx => { handler(ctx); return ValueTask.CompletedTask; });
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> BeforeRemove(
+    public EntityLifecycleBuilder<TEntity> BeforeRemove(
         Func<EntityLifecycleContext<TEntity>, ValueTask<EntityLifecycleResult>> handler)
     {
         Plan().AddBeforeRemove(handler ?? throw new ArgumentNullException(nameof(handler)));
         return this;
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> BeforeRemove(
+    public EntityLifecycleBuilder<TEntity> BeforeRemove(
         Func<EntityLifecycleContext<TEntity>, EntityLifecycleResult> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
         return BeforeRemove(ctx => new ValueTask<EntityLifecycleResult>(handler(ctx)));
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> AfterRemove(Func<EntityLifecycleContext<TEntity>, ValueTask> handler)
+    public EntityLifecycleBuilder<TEntity> AfterRemove(Func<EntityLifecycleContext<TEntity>, ValueTask> handler)
     {
         Plan().AddAfterRemove(handler ?? throw new ArgumentNullException(nameof(handler)));
         return this;
     }
 
-    public EntityLifecycleBuilder<TEntity, TKey> AfterRemove(Action<EntityLifecycleContext<TEntity>> handler)
+    public EntityLifecycleBuilder<TEntity> AfterRemove(Action<EntityLifecycleContext<TEntity>> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
         return AfterRemove(ctx => { handler(ctx); return ValueTask.CompletedTask; });
     }
 
-    private static EntityLifecyclePlan<TEntity, TKey> Plan()
+    private static EntityLifecyclePlan<TEntity> Plan()
     {
         var services = KoanCompositionScope.RequireServices($"{typeof(TEntity).Name}.Lifecycle");
         var existing = services
-            .Where(d => d.ServiceType == typeof(EntityLifecyclePlan<TEntity, TKey>))
+            .Where(d => d.ServiceType == typeof(EntityLifecyclePlan<TEntity>))
             .Select(d => d.ImplementationInstance)
-            .OfType<EntityLifecyclePlan<TEntity, TKey>>()
+            .OfType<EntityLifecyclePlan<TEntity>>()
             .LastOrDefault();
         if (existing is not null) return existing;
 
-        var plan = new EntityLifecyclePlan<TEntity, TKey>();
+        var plan = new EntityLifecyclePlan<TEntity>();
         services.AddSingleton(plan);
         services.AddSingleton<IEntityLifecyclePlan>(plan);
         return plan;

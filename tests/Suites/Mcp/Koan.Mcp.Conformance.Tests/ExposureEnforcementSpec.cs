@@ -10,7 +10,7 @@ namespace Koan.Mcp.Conformance.Tests;
 
 [McpEntity(Name = "marble", Exposure = McpExposureMode.Full)]
 [StorageName("conformance_marbles")]
-public sealed class Marble : Entity<Marble>
+public sealed class Marble : Entity
 {
     public string Tag { get; set; } = "";
 }

@@ -18,7 +18,7 @@ namespace Koan.Tests.Data.Core.Specs.Pipeline;
 /// </summary>
 public class StorageWritePlanSpec
 {
-    private sealed class Stamped : Entity<Stamped, string>
+    private sealed class Stamped : Entity<string>
     {
         [Identifier] public override string Id { get; set; } = default!;
         public string Title { get; set; } = "";
@@ -26,7 +26,7 @@ public class StorageWritePlanSpec
         [Timestamp(OnSave = true)] public DateTimeOffset UpdatedAt { get; set; }
     }
 
-    private sealed class GuidKeyed : Entity<GuidKeyed, Guid>
+    private sealed class GuidKeyed : Entity<Guid>
     {
         [Identifier] public override Guid Id { get; set; }
     }

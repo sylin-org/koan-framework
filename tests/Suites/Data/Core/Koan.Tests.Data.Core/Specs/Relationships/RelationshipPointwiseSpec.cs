@@ -114,13 +114,13 @@ public sealed class RelationshipPointwiseSpec : IAsyncLifetime
         => graph.Children[nameof(JsonChild)][nameof(JsonChild.ParentId)].Cast<JsonChild>().ToArray();
 
     [DataAdapter("inmemory")]
-    private sealed class MemoryParent : Entity<MemoryParent>
+    private sealed class MemoryParent : Entity
     {
         public string Name { get; set; } = "";
     }
 
     [DataAdapter("inmemory")]
-    private sealed class MemoryChild : Entity<MemoryChild>
+    private sealed class MemoryChild : Entity
     {
         [Parent(typeof(MemoryParent))]
         public string ParentId { get; set; } = "";
@@ -129,10 +129,10 @@ public sealed class RelationshipPointwiseSpec : IAsyncLifetime
     }
 
     [DataAdapter("json")]
-    private sealed class JsonParent : Entity<JsonParent>;
+    private sealed class JsonParent : Entity;
 
     [DataAdapter("json")]
-    private sealed class JsonChild : Entity<JsonChild>
+    private sealed class JsonChild : Entity
     {
         [Parent(typeof(JsonParent))]
         public string ParentId { get; set; } = "";
@@ -140,16 +140,16 @@ public sealed class RelationshipPointwiseSpec : IAsyncLifetime
         public string Name { get; set; } = "";
     }
 
-    private sealed class CustomKeyEntity : Entity<CustomKeyEntity, int>
+    private sealed class CustomKeyEntity : Entity<int>
     {
         public string Name { get; set; } = "";
     }
 
     [DataAdapter("inmemory")]
-    private sealed class CrossKeyParent : Entity<CrossKeyParent>;
+    private sealed class CrossKeyParent : Entity;
 
     [DataAdapter("inmemory")]
-    private sealed class CrossKeyChild : Entity<CrossKeyChild, int>
+    private sealed class CrossKeyChild : Entity<int>
     {
         [Parent(typeof(CrossKeyParent))]
         public string ParentId { get; set; } = "";

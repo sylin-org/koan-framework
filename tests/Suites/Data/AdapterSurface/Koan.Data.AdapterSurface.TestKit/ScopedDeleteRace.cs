@@ -25,7 +25,7 @@ public static class ScopedDeleteRace
     // One armed interleaving at a time; the oracle runs its legs sequentially inside one spec.
     private static volatile Interleaving? _race;
 
-    public sealed class RaceDoc : Entity<RaceDoc> { public string Title { get; set; } = ""; }
+    public sealed class RaceDoc : Entity { public string Title { get; set; } = ""; }
 
     /// <summary>Declares the managed discriminator and the interleaving decorator while the owning host composes.</summary>
     public static void Declare() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(

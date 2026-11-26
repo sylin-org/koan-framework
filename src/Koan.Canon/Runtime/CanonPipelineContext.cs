@@ -8,7 +8,7 @@ namespace Koan.Canon;
 /// </summary>
 /// <typeparam name="TModel">Canonical entity type.</typeparam>
 public sealed class CanonPipelineContext<TModel> : ICanonPipelineContext
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     private readonly Dictionary<string, object?> _items = new(StringComparer.OrdinalIgnoreCase);
 

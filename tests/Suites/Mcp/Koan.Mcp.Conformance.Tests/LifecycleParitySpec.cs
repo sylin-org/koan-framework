@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
 using Newtonsoft.Json.Linq;

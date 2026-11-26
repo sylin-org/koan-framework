@@ -12,7 +12,7 @@ namespace Koan.Mcp.RelationshipVisibility.Tests;
 /// </summary>
 [McpEntity(Name = "maker", Description = "A maker of works")]
 [StorageName("mcp_an_makers")]
-public sealed class Maker : Entity<Maker>
+public sealed class Maker : Entity
 {
     public string Name { get; set; } = "";
 
@@ -26,7 +26,7 @@ public sealed class Maker : Entity<Maker>
 /// </summary>
 [McpEntity(Name = "work", Description = "A work")]
 [StorageName("mcp_an_works")]
-public sealed class Work : Entity<Work>
+public sealed class Work : Entity
 {
     public string Title { get; set; } = "";
 

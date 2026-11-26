@@ -13,7 +13,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 [CollectionDefinition(nameof(SqliteSourceConnectionSpec), DisableParallelization = true)]
 public sealed class SqliteSourceConnectionSpec
 {
-    public sealed class Draft : Entity<Draft>
+    public sealed class Draft : Entity
     {
         public string Title { get; set; } = "";
     }

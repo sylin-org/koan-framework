@@ -199,5 +199,5 @@ public sealed class MongoCounterpartScopeSpec(MongoFixture fixture, ITestOutputH
     }
 
     [Storage(Name = "KOAN_COUNTERPART_SCOPED")]
-    public sealed class ScopedCatalog : Entity<ScopedCatalog> { public bool Allowed { get; set; } }
+    public sealed class ScopedCatalog : Entity { public bool Allowed { get; set; } }
 }

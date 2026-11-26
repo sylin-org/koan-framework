@@ -475,15 +475,15 @@ public sealed class ElasticSearchVectorAodbConformanceSpec(ElasticSearchTestFact
 }
 
 [HostScoped]
-public sealed class ElasticSearchReadOnlyDoc : Koan.Data.Core.Model.Entity<ElasticSearchReadOnlyDoc>;
+public sealed class ElasticSearchReadOnlyDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class ElasticSearchExternalDoc : Koan.Data.Core.Model.Entity<ElasticSearchExternalDoc>;
+public sealed class ElasticSearchExternalDoc : Koan.Data.Core.Model.Entity;
 
-public sealed class ElasticSearchWrongShapeDoc : Koan.Data.Core.Model.Entity<ElasticSearchWrongShapeDoc>;
-
-[HostScoped]
-public sealed class ElasticSearchEuclideanDoc : Koan.Data.Core.Model.Entity<ElasticSearchEuclideanDoc>;
+public sealed class ElasticSearchWrongShapeDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class ElasticSearchDotProductDoc : Koan.Data.Core.Model.Entity<ElasticSearchDotProductDoc>;
+public sealed class ElasticSearchEuclideanDoc : Koan.Data.Core.Model.Entity;
+
+[HostScoped]
+public sealed class ElasticSearchDotProductDoc : Koan.Data.Core.Model.Entity;

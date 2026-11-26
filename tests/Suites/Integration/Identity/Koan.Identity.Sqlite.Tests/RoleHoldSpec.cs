@@ -26,7 +26,7 @@ namespace Koan.Identity.Sqlite.Tests;
 /// </summary>
 public sealed class RoleHoldSpec
 {
-    public sealed class HeldRoleNote : Entity<HeldRoleNote>
+    public sealed class HeldRoleNote : Entity
     {
         public string Text { get; set; } = "";
     }

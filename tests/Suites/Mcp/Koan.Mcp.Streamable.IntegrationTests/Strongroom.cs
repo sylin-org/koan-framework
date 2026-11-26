@@ -9,7 +9,7 @@ namespace Koan.Mcp.Streamable.IntegrationTests;
 [McpEntity(Name = "strongroom", Exposure = McpExposureMode.Tools)]
 [Access(all: "authenticated")]
 [StorageName("streamable_strongrooms")]
-public sealed class Strongroom : Entity<Strongroom>
+public sealed class Strongroom : Entity
 {
     public string Item { get; set; } = "";
 }

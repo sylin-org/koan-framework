@@ -6,7 +6,7 @@ namespace SnapVault.Models;
 /// <summary>
 /// Represents a photography event (wedding, conference, birthday, etc.)
 /// </summary>
-public class Event : Entity<Event>
+public class Event : Entity
 {
     public string Name { get; set; } = "";
     public EventType Type { get; set; }

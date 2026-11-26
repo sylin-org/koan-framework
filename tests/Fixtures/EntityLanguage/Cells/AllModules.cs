@@ -7,7 +7,7 @@ using Koan.Cache;
 // One receiver deliberately satisfies every current module constraint. This makes the cell prove
 // actual member coexistence, rather than merely proving that the namespaces can be imported together.
 [SoftDelete]
-public sealed class AllModuleTodo : Entity<AllModuleTodo>, IKoanJob<AllModuleTodo>
+public sealed class AllModuleTodo : Entity, IKoanJob<AllModuleTodo>
 {
     public static Task Execute(AllModuleTodo job, JobContext context, CancellationToken ct)
         => Task.CompletedTask;

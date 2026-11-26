@@ -15,7 +15,7 @@ namespace Koan.Web.AdapterSurface.TestKit;
 /// </para>
 /// </summary>
 [StorageName("widgets_surface")]
-public sealed class Widget : Entity<Widget>
+public sealed class Widget : Entity
 {
     public string Name { get; set; } = "";
     public int Priority { get; set; }

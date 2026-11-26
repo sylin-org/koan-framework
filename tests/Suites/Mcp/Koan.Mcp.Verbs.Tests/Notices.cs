@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Koan.Mcp.Verbs.Tests;
 
 /// <summary>WEB-0087: a row whose controller serves what it declares, on REST and as tools.</summary>
-public sealed class Notice : Entity<Notice>
+public sealed class Notice : Entity
 {
     [Description("What the notice says.")]
     public string Text { get; set; } = "";

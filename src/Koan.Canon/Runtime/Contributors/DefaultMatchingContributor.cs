@@ -14,7 +14,7 @@ namespace Koan.Canon.Internal;
 /// </summary>
 /// <typeparam name="TModel">Canonical entity type.</typeparam>
 internal sealed class DefaultMatchingContributor<TModel> : ICanonPipelineContributor<TModel>
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     internal const string ExistingEntityContextKey = Infrastructure.Constants.Context.ExistingEntity;
     internal const string ExistingMetadataContextKey = Infrastructure.Constants.Context.ExistingMetadata;

@@ -21,9 +21,9 @@ public static class LargeIdentitySets
     private const string Field = "__bulk";
     private static readonly AsyncLocal<string?> _scope = new();
 
-    public sealed class PlainBulkDoc : Entity<PlainBulkDoc> { public int Ordinal { get; set; } }
+    public sealed class PlainBulkDoc : Entity { public int Ordinal { get; set; } }
 
-    public sealed class ScopedBulkDoc : Entity<ScopedBulkDoc> { public int Ordinal { get; set; } }
+    public sealed class ScopedBulkDoc : Entity { public int Ordinal { get; set; } }
 
     /// <summary>Declares the managed field that read-scopes <see cref="ScopedBulkDoc"/> while the owning host composes.</summary>
     public static void Declare() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(

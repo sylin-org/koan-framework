@@ -19,7 +19,7 @@ namespace Koan.Canon.Web.Controllers;
 /// </summary>
 /// <typeparam name="TModel">Canonical entity type.</typeparam>
 public class CanonEntitiesController<TModel> : EntityController<TModel>
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     private readonly ICanonRuntime _runtime;
     private readonly ICanonModelCatalog _catalog;
@@ -286,7 +286,7 @@ public class CanonEntitiesController<TModel> : EntityController<TModel>
         IReadOnlyList<CanonizationEvent> Events,
         bool ReprojectionTriggered,
         bool DistributionSkipped)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         public static CanonizationResponse<T> FromResult(CanonizationResult<T> result)
             => new(

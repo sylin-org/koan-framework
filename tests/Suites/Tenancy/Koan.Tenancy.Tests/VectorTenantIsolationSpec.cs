@@ -34,7 +34,7 @@ public sealed class VectorTenantIsolationSpec
         => new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = p };
 
     [VectorAdapter("inmemory")]
-    public sealed class VecDoc : Entity<VecDoc> { public string Title { get; set; } = ""; }
+    public sealed class VecDoc : Entity { public string Title { get; set; } = ""; }
 
     private static readonly float[] AcmePoint = [1f, 0f, 0f];
     private static readonly float[] GlobexPoint = [0f, 1f, 0f];
@@ -94,7 +94,7 @@ public sealed class VectorTenantIsolationSpec
     // [HostScoped] so the TENANT axis does not apply — this entity carries ONLY the fake non-equality moderation axis.
     [VectorAdapter("inmemory")]
     [HostScoped]
-    public sealed class ModDoc : Entity<ModDoc> { }
+    public sealed class ModDoc : Entity { }
 
     private static void RegisterModAxis() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
         StorageName: "__vis",
@@ -153,7 +153,7 @@ public sealed class VectorTenantIsolationSpec
     //     DATA row's lifecycle, never stamped into the independent vector store) — tenant isolation stays enforced. ---
 
     [VectorAdapter("inmemory")]
-    public sealed class ArchDoc : Entity<ArchDoc> { }   // tenant-scoped (NOT [HostScoped]) + the fake override below
+    public sealed class ArchDoc : Entity { }   // tenant-scoped (NOT [HostScoped]) + the fake override below
 
     private sealed class ArchiveReadContributor : IReadFilterContributor
     {

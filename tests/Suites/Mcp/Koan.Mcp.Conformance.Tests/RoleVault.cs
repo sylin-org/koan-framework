@@ -12,7 +12,7 @@ namespace Koan.Mcp.Conformance.Tests;
 [McpEntity(Name = "rolevault", Exposure = McpExposureMode.Full)]
 [Access(read: "is:admin")]
 [StorageName("conformance_rolevaults")]
-public sealed class RoleVault : Entity<RoleVault>
+public sealed class RoleVault : Entity
 {
     public string Note { get; set; } = "";
 }

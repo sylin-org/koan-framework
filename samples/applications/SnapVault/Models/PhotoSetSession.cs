@@ -7,7 +7,7 @@ namespace SnapVault.Models;
 /// Stores query definition for on-demand materialization
 /// Auto-expires, no cleanup needed
 /// </summary>
-public class PhotoSetSession : Entity<PhotoSetSession>
+public class PhotoSetSession : Entity
 {
     /// <summary>
     /// Context type: all-photos, search, collection, favorites

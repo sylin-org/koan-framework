@@ -39,7 +39,7 @@ public sealed class JobStagePilot
     /// the chain stopped or the stage was terminal).
     /// </returns>
     public async Task<StageRunResult> RunStageAsync<T>(T workItem, string action = "", CancellationToken ct = default)
-        where T : Entity<T>, IKoanJob<T>
+        where T : Entity, IKoanJob<T>
     {
         // Submit through the coordinator: saves the work-item, appends the record, no auto-drain (Mode = Normal).
         var result = await _harness.Driver.RunStageAsync(workItem, action, ct);

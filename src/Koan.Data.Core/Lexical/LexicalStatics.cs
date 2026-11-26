@@ -1,5 +1,5 @@
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Lexical;
-using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Lexical;
 
@@ -9,7 +9,7 @@ namespace Koan.Data.Core.Lexical;
 /// Entity. The index itself is declared with <c>[Lexical]</c> on the entity's string properties and kept by the
 /// routed store in step with every write.
 /// </summary>
-public readonly struct LexicalStatics<T> where T : Entity<T>
+public readonly struct LexicalStatics<T> where T : class, IEntity<string>
 {
     /// <summary>
     /// The ranked matches for <paramref name="text"/>: identities with scores, best first, and a snippet when the
@@ -64,7 +64,7 @@ public readonly struct LexicalStatics<T> where T : Entity<T>
 /// </summary>
 public static class EntityLexicalExtensions
 {
-    extension<T>(T) where T : Entity<T>
+    extension<T>(T) where T : class, IEntity<string>
     {
         /// <summary>Lexical search over this Entity kind's <c>[Lexical]</c> properties: search, find, rebuild, status.</summary>
         public static LexicalStatics<T> Lexical => default;

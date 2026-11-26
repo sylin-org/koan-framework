@@ -8,6 +8,54 @@ using Newtonsoft.Json;
 
 namespace Koan.Data.Core.Transfers;
 
+public sealed class MoveTransferBuilder<TEntity>
+    where TEntity : class, IEntity
+{
+    private readonly ITransferOps<TEntity> _inner;
+
+    internal MoveTransferBuilder(ITransferOps<TEntity> inner)
+        => _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+
+    public MoveTransferBuilder<TEntity> From(string? source = null, string? adapter = null, string? partition = null)
+    {
+        _inner.SetFrom(source, adapter, partition);
+        return this;
+    }
+
+    public MoveTransferBuilder<TEntity> To(string? source = null, string? adapter = null, string? partition = null)
+    {
+        _inner.SetTo(source, adapter, partition);
+        return this;
+    }
+
+    public MoveTransferBuilder<TEntity> Batch(int size)
+    {
+        _inner.SetBatch(size);
+        return this;
+    }
+
+    public MoveTransferBuilder<TEntity> Fidelity(TransferFidelity fidelity)
+    {
+        _inner.SetFidelity(fidelity);
+        return this;
+    }
+
+    public MoveTransferBuilder<TEntity> AcrossDatabaseRoutes()
+    {
+        _inner.SetAcrossDatabaseRoutes();
+        return this;
+    }
+
+    public MoveTransferBuilder<TEntity> Audit(Action<TransferAuditBatch> callback)
+    {
+        _inner.AddAudit(callback);
+        return this;
+    }
+
+    public Task<TransferResult> Run(CancellationToken ct = default)
+        => _inner.RunUntyped(ct);
+}
+
 public sealed class MoveTransferBuilder<TEntity, TKey>
     : EntityTransferBuilderBase<TEntity, TKey, MoveTransferBuilder<TEntity, TKey>>
     where TEntity : class, IEntity<TKey>
@@ -17,6 +65,9 @@ public sealed class MoveTransferBuilder<TEntity, TKey>
         : base(predicate)
     {
     }
+
+    private protected override async Task<TransferResult> RunAsTransferResult(CancellationToken ct)
+        => await Run(ct).ConfigureAwait(false);
 
     public async Task<TransferResult<TKey>> Run(CancellationToken ct = default)
     {

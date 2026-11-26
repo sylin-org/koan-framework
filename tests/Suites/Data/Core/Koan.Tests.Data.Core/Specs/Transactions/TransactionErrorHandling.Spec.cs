@@ -280,7 +280,7 @@ public sealed class TransactionErrorHandlingSpec
         entity2.Should().NotBeNull();
     }
 
-    private sealed class DeferredFailureEntity : Entity<DeferredFailureEntity>
+    private sealed class DeferredFailureEntity : Entity
     {
         public bool FailOnSave { get; set; }
     }

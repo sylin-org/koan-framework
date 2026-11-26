@@ -156,18 +156,18 @@ public sealed class CanonIntakeSpec
         public object? LastCanonical { get; private set; }
 
         public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
             => Task.FromResult<TModel?>(null);
 
         public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
         {
             LastCanonical = entity;
             return Task.FromResult(entity);
         }
 
         public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
-            where TModel : CanonEntity<TModel>, new()
+            where TModel : CanonEntity, new()
             => Task.FromResult(stage);
 
         public Task<CanonIndex?> GetIndex(string entityType, string key, CancellationToken cancellationToken)
@@ -177,19 +177,19 @@ public sealed class CanonIntakeSpec
             => Task.CompletedTask;
     }
 
-    public sealed class OnboardCanon : CanonEntity<OnboardCanon>
+    public sealed class OnboardCanon : CanonEntity
     {
         [MatchKey]
         public string Email { get; set; } = "";
 
-        public override OnboardCanon OnIntake(OnboardCanon candidate)
+        public override void OnIntake()
         {
-            candidate.Email = candidate.Email.Trim().ToLowerInvariant();
-            return candidate;
+            Email = Email.Trim().ToLowerInvariant();
+            base.OnIntake();
         }
     }
 
-    public sealed class Person : CanonEntity<Person>
+    public sealed class Person : CanonEntity
     {
         [MatchKey]
         public string Email { get; set; } = "";
@@ -199,16 +199,16 @@ public sealed class CanonIntakeSpec
         /// Static side-channel for ordering assertions without coupling to rule closures.
         public static List<string>? OverrideOrder { get; set; }
 
-        public override Person OnIntake(Person candidate)
+        public override void OnIntake()
         {
             OverrideOrder?.Add("model");
-            return base.OnIntake(candidate);
+            base.OnIntake();
         }
     }
 
     /// <summary>Declares hygiene annotations on identity-ish tokens but NO manual OnIntake normalization —
     /// the intake sweep must do the preparation (intake parity with Data.Hygiene).</summary>
-    public sealed class AnnotatedCanon : CanonEntity<AnnotatedCanon>
+    public sealed class AnnotatedCanon : CanonEntity
     {
         [MatchKey]
         [Trim, Lowercase]

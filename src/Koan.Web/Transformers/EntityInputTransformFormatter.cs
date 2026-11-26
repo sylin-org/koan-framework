@@ -48,24 +48,7 @@ internal sealed class EntityInputTransformFormatter : InputFormatter
     }
 
     private static bool ImplementsIEntity(Type type)
-    {
-        var current = type;
-        while (current is not null && current != typeof(object))
-        {
-            if (current.IsGenericType)
-            {
-                var definition = current.GetGenericTypeDefinition();
-                if (definition == typeof(Koan.Data.Core.Model.Entity<>) || definition == typeof(Koan.Data.Core.Model.Entity<,>))
-                {
-                    return true;
-                }
-            }
-
-            current = current.BaseType;
-        }
-
-        return false;
-    }
+        => typeof(Koan.Data.Abstractions.IEntity).IsAssignableFrom(type);
 
     public override async Task<InputFormatterResult> ReadRequestBodyAsync(InputFormatterContext context)
     {

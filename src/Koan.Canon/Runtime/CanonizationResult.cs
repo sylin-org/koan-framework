@@ -7,7 +7,7 @@ namespace Koan.Canon;
 /// </summary>
 /// <typeparam name="T">Canonical entity type.</typeparam>
 public sealed class CanonizationResult<T>
-    where T : CanonEntity<T>, new()
+    where T : CanonEntity, new()
 {
     private readonly IReadOnlyList<CanonizationEvent> _events;
 

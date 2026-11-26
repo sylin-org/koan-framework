@@ -18,7 +18,7 @@ using Xunit;
 namespace Koan.Web.OpenGraph.Tests;
 
 /// <summary>Readable by anyone the resolver admits: its own Hidden flag is the application's rule.</summary>
-public sealed class ResolvedWork : Entity<ResolvedWork>
+public sealed class ResolvedWork : Entity
 {
     public string Name { get; set; } = "";
     public bool Hidden { get; set; }
@@ -26,13 +26,13 @@ public sealed class ResolvedWork : Entity<ResolvedWork>
 
 /// <summary>Its read gate admits only signed-in readers.</summary>
 [Access(read: Access.Authenticated)]
-public sealed class GatedWork : Entity<GatedWork>
+public sealed class GatedWork : Entity
 {
     public string Name { get; set; } = "";
 }
 
 /// <summary>Its read constraint admits only the rows marked public.</summary>
-public sealed class ConstrainedWork : Entity<ConstrainedWork>
+public sealed class ConstrainedWork : Entity
 {
     public string Name { get; set; } = "";
     public bool Public { get; set; }
@@ -45,7 +45,7 @@ public sealed class ConstrainedWorkAccess : EntityAccess<ConstrainedWork>
 }
 
 /// <summary>Routed by a slug rather than its id.</summary>
-public sealed class SluggedWork : Entity<SluggedWork>
+public sealed class SluggedWork : Entity
 {
     public string Slug { get; set; } = "";
     public string Name { get; set; } = "";

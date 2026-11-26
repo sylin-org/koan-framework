@@ -27,8 +27,8 @@ request sequence.
 
 ## Read the application
 
-- `TrialOrder : Entity<TrialOrder>` is the business payload.
-- `OrderIntakeTrial : Entity<OrderIntakeTrial>, IKoanJob<OrderIntakeTrial>` owns write → verify → exact cleanup.
+- `TrialOrder : Entity` is the business payload.
+- `OrderIntakeTrial : Entity, IKoanJob<OrderIntakeTrial>` owns write → verify → exact cleanup.
 - `WorkloadTarget` names intent: `Local`, `Documents`, `Relational`, or `KeyValue`.
 - `TrialsController` submits and observes the durable work item; Jobs owns queuing, progress, retries, and settlement.
 - `appsettings.json` maps target names to providers. The job scopes only TrialOrder operations to the selected source,

@@ -548,7 +548,7 @@ public class Phase1_CoreInfrastructureTests
 /// Used to test error handling
 /// </summary>
 [Koan.Data.AI.Attributes.Embedding(Policy = Koan.Data.AI.Attributes.EmbeddingPolicy.Explicit)]
-public class TestExplicitEntityWithoutProperties : Koan.Data.Core.Model.Entity<TestExplicitEntityWithoutProperties>
+public class TestExplicitEntityWithoutProperties : Koan.Data.Core.Model.Entity
 {
     public string Field { get; set; } = "";
 }

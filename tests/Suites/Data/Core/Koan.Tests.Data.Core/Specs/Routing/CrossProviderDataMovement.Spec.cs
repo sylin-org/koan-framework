@@ -69,7 +69,7 @@ public sealed class CrossProviderDataMovementSpec
         File.Exists(runtime.SqlitePath!).Should().BeTrue();
     }
 
-    private sealed class TestEntity : Entity<TestEntity, string>
+    private sealed class TestEntity : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;

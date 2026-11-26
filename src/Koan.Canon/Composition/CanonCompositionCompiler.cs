@@ -14,7 +14,7 @@ internal static class CanonCompositionCompiler
         var modelTypes = KoanRegistry
             .GetDiscoveredImplementors(typeof(ICanonModel))
             .Where(static type => type is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false })
-            .Where(static type => IsClosedSubclass(type, typeof(CanonEntity<>)))
+            .Where(static type => typeof(CanonEntity).IsAssignableFrom(type))
             .Distinct()
             .OrderBy(static type => type.FullName, StringComparer.Ordinal)
             .ToArray();
@@ -31,7 +31,7 @@ internal static class CanonCompositionCompiler
 
         var models = modelTypes
             .Where(static type => type is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false })
-            .Where(static type => IsClosedSubclass(type, typeof(CanonEntity<>)))
+            .Where(static type => typeof(CanonEntity).IsAssignableFrom(type))
             .Distinct()
             .OrderBy(static type => type.FullName, StringComparer.Ordinal)
             .ToArray();
@@ -50,7 +50,7 @@ internal static class CanonCompositionCompiler
         {
             throw new InvalidOperationException(
                 $"Canon contributor '{invalid.ContributorType.FullName}' targets undiscovered model " +
-                $"'{invalid.ModelType.FullName}'. Derive the model from CanonEntity<T> and keep it discoverable.");
+                $"'{invalid.ModelType.FullName}'. Derive the model from CanonEntity and keep it discoverable.");
         }
 
         var byModel = bindings
@@ -94,7 +94,7 @@ internal static class CanonCompositionCompiler
     }
 
     private static void ConfigureModel<TModel>(CanonRuntimeBuilder builder, ICanonPipelineContributor[] contributors)
-        where TModel : CanonEntity<TModel>, new()
+        where TModel : CanonEntity, new()
     {
         var typed = contributors
             .Cast<ICanonPipelineContributor<TModel>>()
@@ -110,19 +110,6 @@ internal static class CanonCompositionCompiler
                 pipeline.AddContributor(contributor);
             }
         });
-    }
-
-    private static bool IsClosedSubclass(Type type, Type openGenericBase)
-    {
-        for (var current = type.BaseType; current is not null; current = current.BaseType)
-        {
-            if (current.IsGenericType && current.GetGenericTypeDefinition() == openGenericBase)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private sealed record Binding(Type ContributorType, Type ModelType);

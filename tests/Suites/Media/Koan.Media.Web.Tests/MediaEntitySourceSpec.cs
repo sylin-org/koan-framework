@@ -117,7 +117,7 @@ public sealed class MediaEntitySourceSpec
 
 /// <summary>A media entity whose owner predicate is contributed once by the Web request edge.</summary>
 [StorageBinding(Profile = "test", Container = "media")]
-public sealed class ScopedMedia : MediaEntity<ScopedMedia>
+public sealed class ScopedMedia : MediaEntity
 {
     public string OwnerId { get; set; } = "";
 }

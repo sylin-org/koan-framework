@@ -48,7 +48,7 @@ public sealed class OverlappingHostEntrySpec
             .StartAsync();
 
     [DataAdapter(OverlapAdapterFactory.ProviderId)]
-    private sealed class OverlapNote : Entity<OverlapNote>;
+    private sealed class OverlapNote : Entity;
 
     private sealed class OverlapAdapterFactory : IDataAdapterFactory
     {

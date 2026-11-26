@@ -60,7 +60,7 @@ public sealed class CouchbaseMappedIndexSpec(CouchbaseFixture fixture, ITestOutp
         return rows;
     }
 
-    private sealed class IndexedProbe : Entity<IndexedProbe>
+    private sealed class IndexedProbe : Entity
     {
         [Index(Name = "ix_couchbase_probe_status_due", Order = 0)]
         public int Status { get; set; }

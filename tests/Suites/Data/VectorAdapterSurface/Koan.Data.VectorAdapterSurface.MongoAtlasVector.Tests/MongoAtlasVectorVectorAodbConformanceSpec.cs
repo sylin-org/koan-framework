@@ -653,24 +653,24 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
 }
 
 [HostScoped]
-public sealed class MongoAtlasVectorReadOnlyDoc : Koan.Data.Core.Model.Entity<MongoAtlasVectorReadOnlyDoc>;
+public sealed class MongoAtlasVectorReadOnlyDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class MongoAtlasVectorExternalDoc : Koan.Data.Core.Model.Entity<MongoAtlasVectorExternalDoc>;
+public sealed class MongoAtlasVectorExternalDoc : Koan.Data.Core.Model.Entity;
 
 public sealed class MongoAtlasVectorWrongDimensionDoc :
-    Koan.Data.Core.Model.Entity<MongoAtlasVectorWrongDimensionDoc>;
+    Koan.Data.Core.Model.Entity;
 
-public sealed class MongoAtlasVectorWrongMetricDoc : Koan.Data.Core.Model.Entity<MongoAtlasVectorWrongMetricDoc>;
+public sealed class MongoAtlasVectorWrongMetricDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class MongoAtlasVectorCoexistDoc : Koan.Data.Core.Model.Entity<MongoAtlasVectorCoexistDoc>
+public sealed class MongoAtlasVectorCoexistDoc : Koan.Data.Core.Model.Entity
 {
     public string Title { get; set; } = string.Empty;
 }
 
 [HostScoped]
-public sealed class MongoAtlasVectorEuclideanDoc : Koan.Data.Core.Model.Entity<MongoAtlasVectorEuclideanDoc>;
+public sealed class MongoAtlasVectorEuclideanDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
-public sealed class MongoAtlasVectorDotProductDoc : Koan.Data.Core.Model.Entity<MongoAtlasVectorDotProductDoc>;
+public sealed class MongoAtlasVectorDotProductDoc : Koan.Data.Core.Model.Entity;

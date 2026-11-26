@@ -30,7 +30,7 @@ public sealed class EntityCacheEvictionSpec
         Task<EntityCacheEviction> pending;
         using (EntityContext.Partition("captured"))
         {
-            pending = coordinator.Evict<Note, string>(Delayed(note, release.Task), default);
+            pending = coordinator.Evict<Note>(Delayed(note, release.Task), default);
         }
 
         using (EntityContext.Partition("changed"))
@@ -64,7 +64,7 @@ public sealed class EntityCacheEvictionSpec
         });
         var coordinator = Coordinator(writer, Policy(CacheableAttribute.DefaultKeyTemplate));
 
-        var pending = coordinator.Evict<Note, string>(CountedSource(), default);
+        var pending = coordinator.Evict<Note>(CountedSource(), default);
         await firstEntered.Task;
 
         yielded.Should().Be(1, "the terminal must not request a second source item while the first removal is pending");
@@ -79,7 +79,7 @@ public sealed class EntityCacheEvictionSpec
         eviction.SourceCompleted.Should().BeTrue();
         writer.MaxConcurrent.Should().Be(1);
 
-        async IAsyncEnumerable<Entity<Note, string>> CountedSource()
+        async IAsyncEnumerable<Note> CountedSource()
         {
             foreach (var id in new[] { "one", "two", "three" })
             {
@@ -96,7 +96,7 @@ public sealed class EntityCacheEvictionSpec
         var writer = new RecordingWriter();
         var coordinator = Coordinator(writer, Policy(CacheableAttribute.DefaultKeyTemplate, typeof(IntNote)));
 
-        var eviction = await coordinator.Evict<IntNote, int>(IntItems(new IntNote()), default);
+        var eviction = await coordinator.Evict<IntNote>(IntItems(new IntNote()), default);
 
         eviction.Enumerated.Should().Be(1);
         eviction.Skipped.Should().Be(1);
@@ -114,7 +114,7 @@ public sealed class EntityCacheEvictionSpec
                 : ValueTask.FromResult(true));
         var coordinator = Coordinator(writer, Policy(CacheableAttribute.DefaultKeyTemplate));
 
-        var action = () => coordinator.Evict<Note, string>(Items(
+        var action = () => coordinator.Evict<Note>(Items(
             new Note { Id = "one" },
             new Note { Id = "two" },
             new Note { Id = "three" }), default);
@@ -134,7 +134,7 @@ public sealed class EntityCacheEvictionSpec
         var writer = new RecordingWriter();
         var coordinator = Coordinator(writer, Policy(CacheableAttribute.DefaultKeyTemplate));
 
-        var action = () => coordinator.Evict<Note, string>(FailingSource(), default);
+        var action = () => coordinator.Evict<Note>(FailingSource(), default);
 
         var error = (await action.Should().ThrowAsync<EntityCacheEvictionException>()).Which;
         error.Failure.Should().Be(EntityCacheEvictionException.FailureKind.SourceFailed);
@@ -162,7 +162,7 @@ public sealed class EntityCacheEvictionSpec
         var coordinator = Coordinator(writer, Policy(CacheableAttribute.DefaultKeyTemplate));
         using var cancellation = new CancellationTokenSource();
 
-        var pending = coordinator.Evict<Note, string>(Items(
+        var pending = coordinator.Evict<Note>(Items(
             new Note { Id = "one" },
             new Note { Id = "two" },
             new Note { Id = "three" }), cancellation.Token);
@@ -183,13 +183,13 @@ public sealed class EntityCacheEvictionSpec
         var enumerated = false;
         var coordinator = Coordinator(new RecordingWriter());
 
-        var action = () => coordinator.Evict<Note, string>(Source(), default);
+        var action = () => coordinator.Evict<Note>(Source(), default);
 
         var error = (await action.Should().ThrowAsync<InvalidOperationException>()).Which;
         error.Message.Should().Contain("[Cacheable]");
         enumerated.Should().BeFalse();
 
-        async IAsyncEnumerable<Entity<Note, string>> Source()
+        async IAsyncEnumerable<Note> Source()
         {
             enumerated = true;
             yield return new Note { Id = "one" };
@@ -274,7 +274,7 @@ public sealed class EntityCacheEvictionSpec
             null,
             entityType ?? typeof(Note));
 
-    private static async IAsyncEnumerable<Entity<Note, string>> Items(params Note[] notes)
+    private static async IAsyncEnumerable<Note> Items(params Note[] notes)
     {
         foreach (var note in notes)
         {
@@ -284,7 +284,7 @@ public sealed class EntityCacheEvictionSpec
         await Task.CompletedTask;
     }
 
-    private static async IAsyncEnumerable<Entity<IntNote, int>> IntItems(params IntNote[] notes)
+    private static async IAsyncEnumerable<IntNote> IntItems(params IntNote[] notes)
     {
         foreach (var note in notes)
         {
@@ -294,7 +294,7 @@ public sealed class EntityCacheEvictionSpec
         await Task.CompletedTask;
     }
 
-    private static async IAsyncEnumerable<Entity<Note, string>> Delayed(
+    private static async IAsyncEnumerable<Note> Delayed(
         Note note,
         Task release,
         [EnumeratorCancellation] CancellationToken ct = default)
@@ -303,16 +303,16 @@ public sealed class EntityCacheEvictionSpec
         yield return note;
     }
 
-    private static async IAsyncEnumerable<Entity<Note, string>> FailingSource()
+    private static async IAsyncEnumerable<Note> FailingSource()
     {
         yield return new Note { Id = "one" };
         await Task.Yield();
         throw new IOException("source failed");
     }
 
-    private sealed class Note : Entity<Note>;
+    private sealed class Note : Entity;
 
-    private sealed class IntNote : Entity<IntNote, int>;
+    private sealed class IntNote : Entity<int>;
 
     private sealed class StubPolicyRegistry(params CachePolicyDescriptor[] policies) : ICachePolicyRegistry
     {

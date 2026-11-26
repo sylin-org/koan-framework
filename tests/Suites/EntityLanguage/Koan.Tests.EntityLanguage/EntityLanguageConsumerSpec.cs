@@ -95,7 +95,7 @@ public sealed class EntityLanguageConsumerSpec
     {
         var result = Compile("InvalidRelationshipsReceiver", includeCache: false);
         result.Succeeded.Should().BeFalse();
-        result.Output.Should().Contain("Relatives");
+        result.Output.Should().Contain("IEntity");
     }
 
     [Fact]
@@ -188,6 +188,14 @@ public sealed class EntityLanguageConsumerSpec
     public void Communication_facets_are_discoverable_from_the_normal_entity_namespace()
     {
         var result = Compile("CommunicationFacetNamespaceAccess", includeCache: false, includeCommunication: true);
+
+        result.Succeeded.Should().BeTrue(result.Output);
+    }
+
+    [Fact]
+    public void Plain_multilevel_inheritance_and_typed_key_entities_resolve_entity_verbs_cleanly()
+    {
+        var result = Compile("EntityHierarchyAndKeyAccess", includeCache: false);
 
         result.Succeeded.Should().BeTrue(result.Output);
     }

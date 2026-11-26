@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using System.IO;
 using AwesomeAssertions;
 using Koan.Jobs;

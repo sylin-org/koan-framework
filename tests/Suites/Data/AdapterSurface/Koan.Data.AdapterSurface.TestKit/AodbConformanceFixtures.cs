@@ -15,7 +15,7 @@ namespace Koan.Data.AdapterSurface.TestKit;
 
 /// <summary>The Container-mode conformance entity: written under different ambient partitions; each partition must
 /// resolve to a distinct physical container (proven by <c>AodbConformanceSpecsBase</c>'s Container cell).</summary>
-public sealed class ConformancePartitionDoc : Entity<ConformancePartitionDoc>
+public sealed class ConformancePartitionDoc : Entity
 {
     public string Title { get; set; } = "";
     public bool Flag { get; set; }
@@ -29,7 +29,7 @@ public sealed class ConformancePartitionDoc : Entity<ConformancePartitionDoc>
 /// <summary>The Database-mode conformance entity: a <see cref="ConformanceShardedAttribute"/> routes each op to the
 /// data source named by the ambient shard (proven by the Database cell).</summary>
 [ConformanceSharded]
-public sealed class ConformanceShardedDoc : Entity<ConformanceShardedDoc>
+public sealed class ConformanceShardedDoc : Entity
 {
     public string Title { get; set; } = "";
 }

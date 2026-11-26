@@ -136,13 +136,13 @@ public sealed class VectorAdapterParticipationSpec
     }
 
     [VectorAdapter("test")]
-    private sealed class ParticipationEntity : Entity<ParticipationEntity, string>
+    private sealed class ParticipationEntity : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = "";
     }
 
-    private sealed class VectorOnlyEntity : Entity<VectorOnlyEntity, string>
+    private sealed class VectorOnlyEntity : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = "";

@@ -19,7 +19,7 @@ public sealed class TenancyDevAutoSeedSpec
 {
     private static IDisposable Isolate() => EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 
-    public sealed class Note : Entity<Note> { public string Title { get; set; } = ""; }
+    public sealed class Note : Entity { public string Title { get; set; } = ""; }
 
     [Fact]
     public async Task Open_unscoped_op_resolves_to_the_dev_tenant_and_isolates_from_other_tenants()

@@ -447,11 +447,11 @@ public sealed class WeaviateVectorAodbConformanceSpec(WeaviateTestFactory fixtur
 }
 
 [HostScoped]
-public sealed class WeaviateReadOnlyDoc : Koan.Data.Core.Model.Entity<WeaviateReadOnlyDoc>;
+public sealed class WeaviateReadOnlyDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class WeaviateExternalDoc : Koan.Data.Core.Model.Entity<WeaviateExternalDoc>;
-public sealed class WeaviateWrongShapeDoc : Koan.Data.Core.Model.Entity<WeaviateWrongShapeDoc>;
+public sealed class WeaviateExternalDoc : Koan.Data.Core.Model.Entity;
+public sealed class WeaviateWrongShapeDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class WeaviateEuclideanDoc : Koan.Data.Core.Model.Entity<WeaviateEuclideanDoc>;
+public sealed class WeaviateEuclideanDoc : Koan.Data.Core.Model.Entity;
 [HostScoped]
-public sealed class WeaviateDotProductDoc : Koan.Data.Core.Model.Entity<WeaviateDotProductDoc>;
+public sealed class WeaviateDotProductDoc : Koan.Data.Core.Model.Entity;

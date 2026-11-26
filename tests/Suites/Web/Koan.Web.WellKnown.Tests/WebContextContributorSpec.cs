@@ -98,7 +98,7 @@ public sealed class GalleryContextContributor : IWebContextContributor
 
 public sealed record ContextMarker(string Value);
 
-public sealed class ContextWidget : Entity<ContextWidget>
+public sealed class ContextWidget : Entity
 {
     public string Group { get; set; } = "";
 }

@@ -13,7 +13,7 @@ namespace Koan.Tests.Communication.Specs;
 /// lambda handlers enter the same binding pipeline as discovered IHandleEntityEvent classes.</summary>
 public sealed class EventGatewaySpec
 {
-    public sealed class Note : Entity<Note>, Koan.Data.Abstractions.IAmbientExempt
+    public sealed class Note : Entity, Koan.Data.Abstractions.IAmbientExempt
     {
         public string Title { get; set; } = "";
     }

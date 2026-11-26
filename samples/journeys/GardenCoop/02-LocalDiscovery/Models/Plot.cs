@@ -5,7 +5,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace GardenCoop.Models;
 
-public sealed class Plot : Entity<Plot>
+public sealed class Plot : Entity
 {
     [Required]
     public string Name { get; set; } = "";

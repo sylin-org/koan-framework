@@ -33,7 +33,7 @@ namespace Koan.Data.Connector.Json.Tests.Specs.Routing;
 public sealed class JsonDatabaseRoutingSpec : IAsyncLifetime
 {
     [JsonSharded]
-    public sealed class Doc : Entity<Doc> { public string Title { get; set; } = ""; }
+    public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"koan-json-multidb-{Guid.CreateVersion7():n}");
     private IntegrationHost? _host;

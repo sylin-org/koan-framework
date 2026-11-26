@@ -11,7 +11,7 @@ namespace Koan.Identity.Impersonation;
 /// can revoke. It is a queryable, revocable entity — issue = approve, revoke = <c>Remove</c>/flag, expire =
 /// <see cref="ExpiresAt"/>. "Who may impersonate whom" being an entity means it audits and explains for free.
 /// </summary>
-public sealed class ImpersonationGrant : Entity<ImpersonationGrant>, IAmbientExempt
+public sealed class ImpersonationGrant : Entity, IAmbientExempt
 {
     private const string ActorTargetIndex = "ix_impersonation_grants_actor_target";
 

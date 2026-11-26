@@ -17,7 +17,7 @@ namespace Koan.Identity;
     Justification = "SEC-0007 D1: the durable person entity is intentionally named Identity; the ambient " +
                     "Koan.Security.Trust.Identity is the claims view and is FQN-disambiguated. Renaming to Person " +
                     "was considered and rejected — Identity is the domain noun.")]
-public sealed class Identity : Entity<Identity>, IAmbientExempt
+public sealed class Identity : Entity, IAmbientExempt
 {
     /// <summary>Human-facing display name (last writer wins between the user and an IdP backfill — user edits are never clobbered).</summary>
     public string? DisplayName { get; set; }

@@ -7,8 +7,8 @@ namespace Koan.Media.Web.Routing;
 /// The framework-owned durable cache row for a recipe render (MEDIA-0007), used by
 /// <see cref="MediaEntitySource{TEntity}"/>'s derivation-cache override. One row per
 /// <c>(SourceMediaId, DerivationKey)</c> — <see cref="DerivationKey"/> is the recipe fingerprint the
-/// controller computes — with the rendered bytes held as this <see cref="StorageEntity{TEntity}"/>'s
-/// blob. Kept a distinct entity type (not a derived row of the app's <c>MediaEntity&lt;T&gt;</c>) so
+/// controller computes — with the rendered bytes held as this <see cref="StorageEntity"/>'s
+/// blob. Kept a distinct entity type (not a derived row of the app's <c>MediaEntity</c>) so
 /// cached renders never pollute the app's own queries, and tenant-scoped like any entity so a studio's
 /// renders stay isolated. It deliberately carries no separate request-context policy: the source entity resolve
 /// already ran in <see cref="MediaEntitySource{TEntity}.OpenAsync"/> (which the controller calls before any
@@ -21,10 +21,10 @@ namespace Koan.Media.Web.Routing;
 /// concern, never a serving leak).</para>
 /// </summary>
 [StorageBinding(Container = "media-derivations")]
-public sealed class MediaDerivation : StorageEntity<MediaDerivation>
+public sealed class MediaDerivation : StorageEntity
 {
     /// <summary>
-    /// The source media id this render derives from (the <c>MediaEntity&lt;T&gt;</c> id). Queried by the
+    /// The source media id this render derives from (the <c>MediaEntity</c> id). Queried by the
     /// owning app's eviction-on-delete path; an index can be declared there when that path lands.
     /// </summary>
     public string? SourceMediaId { get; set; }

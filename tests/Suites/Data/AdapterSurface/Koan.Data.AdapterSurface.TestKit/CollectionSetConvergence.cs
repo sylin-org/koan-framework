@@ -6,7 +6,7 @@ using Koan.Data.Core.Model;
 namespace Koan.Data.AdapterSurface.TestKit;
 
 /// <summary>A row holding one JSON array of each element type a list filter is written over.</summary>
-public sealed class ListMemberDoc : Entity<ListMemberDoc>
+public sealed class ListMemberDoc : Entity
 {
     public List<string>? Names { get; set; }
     public List<Guid>? Refs { get; set; }

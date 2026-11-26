@@ -109,7 +109,7 @@ internal sealed class IdentityCoreErasureContributor(RoleCollection roles, IOpti
     }
 
     private static async Task<int> RemoveAll<TEntity>(IReadOnlyList<TEntity> rows, CancellationToken ct)
-        where TEntity : Entity<TEntity>
+        where TEntity : Entity
     {
         var removed = 0;
         foreach (var row in rows)

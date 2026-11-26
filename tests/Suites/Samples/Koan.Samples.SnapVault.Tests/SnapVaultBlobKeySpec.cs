@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Data.Core;
+using Koan.Storage.Model;
 using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using SnapVault.Models;

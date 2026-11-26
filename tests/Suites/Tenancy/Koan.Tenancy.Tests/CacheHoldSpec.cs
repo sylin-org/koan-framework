@@ -24,14 +24,14 @@ public sealed class CacheHoldSpec
 {
     [HostScoped]
     [Cacheable(300)]
-    public sealed class HeldCachedNote : Entity<HeldCachedNote>
+    public sealed class HeldCachedNote : Entity
     {
         public string Title { get; set; } = "";
     }
 
     [HostScoped]
     [Cacheable(300)]
-    public sealed class HeldCachedClaim : Entity<HeldCachedClaim>
+    public sealed class HeldCachedClaim : Entity
     {
         [Index(Name = "ix_held_cached_claim_code", Unique = true)] public string Code { get; set; } = "";
         public string Title { get; set; } = "";

@@ -19,7 +19,7 @@ Koan 1.0 is the stable release train behind every claim below.
 Start with the idea:
 
 ```csharp
-public sealed class Todo : Entity<Todo>;
+public sealed class Todo : Entity;
 [Route("api/todos")]
 public sealed class TodosController : EntityController<Todo>;
 ```
@@ -72,7 +72,7 @@ sense.
 
 ```csharp
 [McpEntity(Name = "Todo", Description = "Work the team intends to finish")]
-public sealed class Todo : Entity<Todo>;
+public sealed class Todo : Entity;
 ```
 
 Now an MCP client can discover and work with the same Entity. No mirrored agent model. No handwritten

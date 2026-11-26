@@ -21,7 +21,7 @@ namespace Koan.Tests.Integration.Bootstrap.Infrastructure.Specs;
 public sealed class SqliteVecPillarBootstrapSpec
 {
     [VectorAdapter("sqlitevec")]
-    public sealed class SqliteVecDoc : Entity<SqliteVecDoc> { }
+    public sealed class SqliteVecDoc : Entity { }
 
     [Fact(Explicit = true)]
     public async Task AddKoan_loads_vec0_and_ranks_durably()

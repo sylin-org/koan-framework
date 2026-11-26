@@ -31,7 +31,7 @@ public class StorageAnchorCacheSpec : IDisposable
         _provider.Dispose();
     }
 
-    public class Widget : Entity<Widget>
+    public class Widget : Entity
     {
         public string Name { get; set; } = "";
     }

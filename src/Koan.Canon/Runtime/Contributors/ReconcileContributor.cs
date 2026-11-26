@@ -13,7 +13,7 @@ namespace Koan.Canon.Internal;
 /// </summary>
 /// <typeparam name="TModel">Canonical entity type.</typeparam>
 internal sealed class ReconcileContributor<TModel> : ICanonPipelineContributor<TModel>
-    where TModel : CanonEntity<TModel>, new()
+    where TModel : CanonEntity, new()
 {
     internal const string AuditEntriesContextKey = Infrastructure.Constants.Context.AuditEntries;
 

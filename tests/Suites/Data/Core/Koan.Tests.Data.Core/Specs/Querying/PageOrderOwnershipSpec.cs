@@ -22,7 +22,7 @@ namespace Koan.Tests.Data.Core.Specs.Querying;
 /// </summary>
 public sealed class PageOrderOwnershipSpec
 {
-    private sealed class Widget : Entity<Widget>
+    private sealed class Widget : Entity
     {
         public string Name { get; set; } = "";
     }
@@ -36,7 +36,7 @@ public sealed class PageOrderOwnershipSpec
         var (adapterQuery, _) = FilterPushdownCoordinator.Plan(query, FilterSupport.None, typeof(Widget));
 
         adapterQuery.Sort.Should().ContainSingle("the framework supplies the order a page is a window onto")
-            .Which.Path.Members.Single().Name.Should().Be(nameof(Entity<Widget>.Id));
+            .Which.Path.Members.Single().Name.Should().Be(nameof(Widget.Id));
         adapterQuery.Sort[0].Desc.Should().BeFalse();
     }
 
@@ -55,7 +55,7 @@ public sealed class PageOrderOwnershipSpec
         adapterQuery.Sort.Should().HaveCount(2);
         adapterQuery.Sort[0].Path.Members.Single().Name.Should().Be(nameof(Widget.Name), "the caller leads");
         adapterQuery.Sort[0].Desc.Should().BeTrue("the caller's direction is untouched");
-        adapterQuery.Sort[1].Path.Members.Single().Name.Should().Be(nameof(Entity<Widget>.Id));
+        adapterQuery.Sort[1].Path.Members.Single().Name.Should().Be(nameof(Widget.Id));
     }
 
     [Fact(DisplayName = "an unpaged read keeps exactly the order the caller named")]

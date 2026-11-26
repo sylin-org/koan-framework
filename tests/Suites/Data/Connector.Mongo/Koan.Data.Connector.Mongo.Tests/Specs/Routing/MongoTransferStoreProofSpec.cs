@@ -73,7 +73,7 @@ public sealed class MongoTransferStoreProofSpec(MongoFixture fixture, ITestOutpu
         ? connection.Replace("127.0.0.1", "localhost", StringComparison.Ordinal)
         : connection.Replace("localhost", "127.0.0.1", StringComparison.OrdinalIgnoreCase);
 
-    public sealed class ProofParcel : Entity<ProofParcel>
+    public sealed class ProofParcel : Entity
     {
         public string Label { get; set; } = "";
     }

@@ -135,7 +135,7 @@ public sealed class InMemorySortingSpec(InMemoryFixture fixture, ITestOutputHelp
         await Widget.Upsert(new Widget { Id = "id3", Name = "Bravo", Priority = 2 });
     }
 
-    public sealed class Widget : Entity<Widget>
+    public sealed class Widget : Entity
     {
         public string Name { get; set; } = "";
         public int Priority { get; set; }

@@ -46,7 +46,7 @@ public sealed class SqliteStringMatchSpec(SqliteFixture fixture, ITestOutputHelp
         actual.Should().Equal(oracle, json);
     }
 
-    public sealed class StringMatchProbe : Entity<StringMatchProbe, string>
+    public sealed class StringMatchProbe : Entity<string>
     {
         public string? Text { get; set; }
     }

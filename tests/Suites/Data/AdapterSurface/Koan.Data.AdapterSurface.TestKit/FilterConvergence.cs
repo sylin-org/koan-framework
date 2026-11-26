@@ -10,7 +10,7 @@ namespace Koan.Data.AdapterSurface.TestKit;
 
 public enum ConvergenceTier { Free, Pro, Enterprise }
 
-public sealed class ConvergenceWidget : Entity<ConvergenceWidget, string>
+public sealed class ConvergenceWidget : Entity<string>
 {
     public string Name { get; set; } = "";
     public int Level { get; set; }
@@ -24,7 +24,7 @@ public sealed class ConvergenceWidget : Entity<ConvergenceWidget, string>
 /// so the shared convergence corpus stays byte-identical while this battery covers the corners the
 /// operator adds: LIKE metacharacters inside stored elements, case mismatches, null vs empty arrays.
 /// </summary>
-public sealed class HasContainsProbe : Entity<HasContainsProbe, string>
+public sealed class HasContainsProbe : Entity<string>
 {
     public string Name { get; set; } = "";
     public List<string>? Ingredients { get; set; }

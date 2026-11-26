@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Koan.Data.Abstractions;
+using Koan.Data.Core;
 
 namespace Koan.Jobs;
 

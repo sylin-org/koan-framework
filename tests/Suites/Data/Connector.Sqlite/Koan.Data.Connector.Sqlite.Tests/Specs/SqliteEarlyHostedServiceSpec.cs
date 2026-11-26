@@ -45,7 +45,7 @@ public sealed class SqliteEarlyHostedServiceSpec
         }
     }
 
-    public sealed class EarlyNote : Entity<EarlyNote>
+    public sealed class EarlyNote : Entity
     {
         public string Text { get; set; } = "";
     }

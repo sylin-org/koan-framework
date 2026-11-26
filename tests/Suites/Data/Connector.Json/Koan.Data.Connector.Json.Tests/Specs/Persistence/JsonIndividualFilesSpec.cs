@@ -224,7 +224,7 @@ public sealed class JsonIndividualFilesSpec
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 
-    private sealed class IndividualArticle : Entity<IndividualArticle>
+    private sealed class IndividualArticle : Entity
     {
         public string Title { get; set; } = "";
 

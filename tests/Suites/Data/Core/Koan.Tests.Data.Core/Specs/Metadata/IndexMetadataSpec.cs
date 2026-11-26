@@ -15,23 +15,23 @@ namespace Koan.Tests.Data.Core.Specs.Metadata;
 /// </summary>
 public class IndexMetadataSpec
 {
-    public class PkOnly : Entity<PkOnly>
+    public class PkOnly : Entity
     {
         public string Name { get; set; } = "";
     }
 
-    public class SingleIndex : Entity<SingleIndex>
+    public class SingleIndex : Entity
     {
         [Index] public string Email { get; set; } = "";
     }
 
-    public class CompositeIndex : Entity<CompositeIndex>
+    public class CompositeIndex : Entity
     {
         [Index(Group = "g", Order = 2)] public string Last { get; set; } = "";
         [Index(Group = "g", Order = 1)] public string First { get; set; } = "";
     }
 
-    public class TwoAnonymousOnSameProp : Entity<TwoAnonymousOnSameProp>
+    public class TwoAnonymousOnSameProp : Entity
     {
         [Index]
         [Index(Unique = true)]
@@ -39,7 +39,7 @@ public class IndexMetadataSpec
     }
 
     [Index(Name = "ix_declared_nothing")]
-    public class ClassIndexWithoutFields : Entity<ClassIndexWithoutFields>
+    public class ClassIndexWithoutFields : Entity
     {
         public string Code { get; set; } = "";
     }

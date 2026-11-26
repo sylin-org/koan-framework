@@ -12,9 +12,8 @@ public static class EntityTypeCatalog
 {
     private static readonly ConditionalWeakTable<Type, Registration> Registrations = new();
     private static readonly ConditionalWeakTable<Type, RootCatalog> Roots = new();
-    private static readonly Lazy<bool> DiscoveryLoaded = new(
-        LoadDiscovered,
-        LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly object SyncGate = new();
+    private static int _lastSyncedCount = -1;
 
     public static string TypeId(Type entityType)
     {
@@ -54,9 +53,8 @@ public static class EntityTypeCatalog
     {
         ArgumentNullException.ThrowIfNull(rootType);
         rootType = EntityRootDescriptor.For(rootType).RootType;
-        var root = Roots.GetValue(rootType, static _ => new RootCatalog());
-        if (root.HasVariants) return true;
         EnsureDiscovered();
+        var root = Roots.GetValue(rootType, static _ => new RootCatalog());
         return root.HasVariants;
     }
 
@@ -79,12 +77,29 @@ public static class EntityTypeCatalog
         return id;
     }
 
-    private static void EnsureDiscovered() => _ = DiscoveryLoaded.Value;
-
-    private static bool LoadDiscovered()
+    private static void EnsureDiscovered()
     {
-        foreach (var candidate in KoanRegistry.GetDiscoveredImplementors(typeof(IEntity))) TryRegister(candidate);
-        return true;
+        var discovered = KoanRegistry.GetDiscoveredImplementors(typeof(IEntity));
+        if (discovered.Length == Volatile.Read(ref _lastSyncedCount))
+        {
+            return;
+        }
+
+        lock (SyncGate)
+        {
+            discovered = KoanRegistry.GetDiscoveredImplementors(typeof(IEntity));
+            if (discovered.Length == _lastSyncedCount)
+            {
+                return;
+            }
+
+            foreach (var candidate in discovered)
+            {
+                TryRegister(candidate);
+            }
+
+            Volatile.Write(ref _lastSyncedCount, discovered.Length);
+        }
     }
 
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(

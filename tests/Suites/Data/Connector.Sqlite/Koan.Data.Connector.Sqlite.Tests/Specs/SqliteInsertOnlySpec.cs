@@ -197,19 +197,19 @@ public sealed class SqliteInsertOnlySpec(SqliteFixture fixture, ITestOutputHelpe
     }
 
     [Storage(Name = "KOAN_INSERT_NUMERIC_PROBE")]
-    private sealed class NumericProbe : Entity<NumericProbe, long>;
+    private sealed class NumericProbe : Entity<long>;
 
     [Storage(Name = "KOAN_INSERT_PROBE")]
-    private sealed class InsertProbe : Entity<InsertProbe>
+    private sealed class InsertProbe : Entity
     {
         public string Value { get; set; } = "";
     }
 
-    private sealed class GeneratedProbe : Entity<GeneratedProbe, long>
+    private sealed class GeneratedProbe : Entity<long>
     {
         public string Value { get; set; } = "";
     }
 
     [Storage(Name = "KOAN_INSERT_TRIGGER_PROBE")]
-    private sealed class TriggerProbe : Entity<TriggerProbe>;
+    private sealed class TriggerProbe : Entity;
 }

@@ -571,7 +571,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
 
 [Access(read: Access.Anyone, write: "is:admin", remove: "is:admin")]
 [McpEntity(Name = "counterpart-page")]
-public sealed class CounterpartPage : Entity<CounterpartPage>
+public sealed class CounterpartPage : Entity
 {
     public string Title { get; set; } = "";
     public bool Published { get; set; }

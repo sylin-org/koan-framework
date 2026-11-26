@@ -94,13 +94,13 @@ public sealed class SqliteScalarColumnEncodingSpec(SqliteFixture fixture)
             .StartAsync(TestContext.Current.CancellationToken);
     }
 
-    public sealed class StampedRow : Entity<StampedRow, long>
+    public sealed class StampedRow : Entity<long>
     {
         public DateTimeOffset At { get; set; }
         public TimeSpan Elapsed { get; set; }
     }
 
-    public sealed class Reading : Entity<Reading, DateTimeOffset>
+    public sealed class Reading : Entity<DateTimeOffset>
     {
         public int Value { get; set; }
     }

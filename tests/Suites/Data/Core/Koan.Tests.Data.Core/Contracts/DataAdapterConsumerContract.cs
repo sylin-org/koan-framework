@@ -39,7 +39,7 @@ internal static class DataAdapterConsumerContract
     }
 }
 
-public sealed class ContractCustomer : Entity<ContractCustomer, long>
+public sealed class ContractCustomer : Entity<long>
 {
     public ContractName Name { get; set; } = new();
     public ContractProfile Profile { get; set; } = new();

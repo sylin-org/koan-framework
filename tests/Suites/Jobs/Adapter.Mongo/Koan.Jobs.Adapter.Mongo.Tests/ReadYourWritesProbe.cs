@@ -18,7 +18,7 @@ public sealed class ReadYourWritesProbe : IClassFixture<MongoJobsFixture>
     private readonly MongoJobsFixture _fx;
     public ReadYourWritesProbe(MongoJobsFixture fx) => _fx = fx;
 
-    public sealed class Probe : Entity<Probe> { public int N { get; set; } }
+    public sealed class Probe : Entity { public int N { get; set; } }
 
     [Fact]
     public async Task immediate_query_sees_the_just_saved_row()
@@ -37,7 +37,7 @@ public sealed class ReadYourWritesProbe : IClassFixture<MongoJobsFixture>
         misses.Should().Be(0, "every immediate query should see its just-saved row (read-your-writes)");
     }
 
-    public sealed class Phased : Entity<Phased> { public string Phase { get; set; } = ""; }
+    public sealed class Phased : Entity { public string Phase { get; set; } = ""; }
 
     [Fact]
     public async Task immediate_query_reflects_the_just_updated_value()

@@ -5,7 +5,7 @@ namespace Koan.Mcp.TestHost.Models;
 
 // Read-only entity for TypeScript generator mutation omission test
 [McpEntity(Name = "AuditLog", Description = "Read-only audit log", AllowMutations = false)]
-public sealed class AuditLog : Entity<AuditLog>
+public sealed class AuditLog : Entity
 {
     public string Action { get; set; } = "";
     public string Actor { get; set; } = "";

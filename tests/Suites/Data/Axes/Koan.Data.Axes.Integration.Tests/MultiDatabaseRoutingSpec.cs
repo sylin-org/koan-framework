@@ -28,7 +28,7 @@ namespace Koan.Data.Axes.Integration.Tests;
 public sealed class MultiDatabaseRoutingSpec : IAsyncLifetime
 {
     [Sharded]
-    public sealed class Doc : Entity<Doc> { public string Title { get; set; } = ""; }
+    public sealed class Doc : Entity { public string Title { get; set; } = ""; }
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"koan-multidb-{Guid.CreateVersion7():n}");
     private IntegrationHost? _host;

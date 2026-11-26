@@ -99,7 +99,7 @@ public sealed class EntityCacheFacetSpec
             null,
             typeof(Todo));
 
-    private sealed class Todo : Entity<Todo>
+    private sealed class Todo : Entity
     {
     }
 

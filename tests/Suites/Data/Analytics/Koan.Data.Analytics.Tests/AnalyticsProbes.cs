@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Data.Analytics.Tests;
 
 /// <summary>The entity the analytics specs ask questions about. Stored on the ambient SQLite store.</summary>
-public sealed class AnalyticsProbe : Entity<AnalyticsProbe>
+public sealed class AnalyticsProbe : Entity
 {
     public string Name { get; set; } = "";
     public int Priority { get; set; }

@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using System;
 using System.Linq;
 using GardenCoop.Models;

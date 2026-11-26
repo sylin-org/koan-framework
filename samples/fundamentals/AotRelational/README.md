@@ -1,7 +1,7 @@
 # AotRelational — one app, five relational backends, published as a native binary
 
 The whole point of this sample is that [Program.cs](Program.cs) does not change. It writes one `Note`
-and reads it back through the ordinary `Entity<T>` surface. Which store answers is decided by the
+and reads it back through the ordinary `Entity` surface. Which store answers is decided by the
 connector referenced at build time and a connection string — never by the application code.
 
 It exists to keep a specific claim honest: that a Koan application publishes under **NativeAOT** —

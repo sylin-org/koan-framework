@@ -18,7 +18,7 @@ namespace SnapVault.Models;
     Version = 2,
     Model = "nomic-embed-text",
     Exclude = ["EventId", "InferredStyleId"])]
-public class PhotoAsset : MediaEntity<PhotoAsset>
+public class PhotoAsset : MediaEntity
 {
     // Event relationship
     [Parent(typeof(Event))]

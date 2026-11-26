@@ -16,7 +16,7 @@ namespace Koan.Data.Analytics.Tests.Specs;
 public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDisposable
 {
     [SoftDelete]
-    public sealed class ScopedProbe : Entity<ScopedProbe>
+    public sealed class ScopedProbe : Entity
     {
         public string Name { get; set; } = "";
         public decimal Score { get; set; }

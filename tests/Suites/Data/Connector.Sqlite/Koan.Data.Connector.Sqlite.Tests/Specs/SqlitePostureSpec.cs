@@ -21,7 +21,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<SqliteFixture>(fixture, output)
 {
-    public sealed class PostureRecord : Entity<PostureRecord>
+    public sealed class PostureRecord : Entity
     {
         public string Value { get; set; } = "";
     }

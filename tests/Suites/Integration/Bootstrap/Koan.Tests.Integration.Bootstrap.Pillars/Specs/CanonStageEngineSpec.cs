@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Koan.Canon;
 using Koan.Core;
+using Koan.Data.Core;
 using Koan.Jobs;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
@@ -157,7 +158,7 @@ public sealed class CanonStageEngineSpec
     }
 }
 
-public sealed class Poke : CanonEntity<Poke>
+public sealed class Poke : CanonEntity
 {
     public string Name { get; set; } = "";
 

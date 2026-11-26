@@ -120,7 +120,7 @@ public sealed class SqliteRawQueryBoundarySpec(SqliteFixture fixture, ITestOutpu
     }
 
     [StorageName("KOAN_RAW_BOUNDARY_PROBE")]
-    private sealed class RawBoundaryProbe : Entity<RawBoundaryProbe>
+    private sealed class RawBoundaryProbe : Entity
     {
         public string Label { get; set; } = "";
     }

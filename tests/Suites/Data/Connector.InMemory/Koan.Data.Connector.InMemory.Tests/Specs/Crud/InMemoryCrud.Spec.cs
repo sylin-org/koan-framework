@@ -114,7 +114,7 @@ public sealed class InMemoryCrudSpec(InMemoryFixture fixture, ITestOutputHelper 
         (await InMemoryLibraryItem.Get(original.Id))!.Title.Should().Be("Koan");
     }
 
-    private sealed class Person : Entity<Person>
+    private sealed class Person : Entity
     {
         public string Name { get; set; } = "";
         public int Age { get; set; }
@@ -122,7 +122,7 @@ public sealed class InMemoryCrudSpec(InMemoryFixture fixture, ITestOutputHelper 
         public DateTimeOffset LastUpdated { get; set; }
     }
 
-    public sealed class SnapshotEntity : Entity<SnapshotEntity>
+    public sealed class SnapshotEntity : Entity
     {
         public string Name { get; set; } = "";
         public SnapshotDetail Detail { get; set; } = new();
@@ -136,17 +136,17 @@ public sealed class InMemoryCrudSpec(InMemoryFixture fixture, ITestOutputHelper 
 
 }
 
-public class InMemoryLibraryItem : Entity<InMemoryLibraryItem>
+public class InMemoryLibraryItem : Entity
 {
     public string Title { get; set; } = "";
     public InMemoryLibraryItem? Related { get; set; }
 
-    public sealed class Book : InMemoryLibraryItem<Book>
+    public sealed class Book : InMemoryLibraryItem
     {
         public int Pages { get; set; }
     }
 
-    public sealed class Video : InMemoryLibraryItem<Video>
+    public sealed class Video : InMemoryLibraryItem
     {
         public int Minutes { get; set; }
     }

@@ -6,8 +6,62 @@ using Koan.Data.Abstractions.Annotations;
 
 namespace Koan.Data.Core.Transfers;
 
+public sealed class MirrorTransferBuilder<TEntity>
+    where TEntity : class, IEntity
+{
+    private readonly IMirrorTransferOps<TEntity> _inner;
+
+    internal MirrorTransferBuilder(IMirrorTransferOps<TEntity> inner)
+        => _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+
+    public MirrorTransferBuilder<TEntity> From(string? source = null, string? adapter = null, string? partition = null)
+    {
+        _inner.SetFrom(source, adapter, partition);
+        return this;
+    }
+
+    public MirrorTransferBuilder<TEntity> To(string? source = null, string? adapter = null, string? partition = null)
+    {
+        _inner.SetTo(source, adapter, partition);
+        return this;
+    }
+
+    public MirrorTransferBuilder<TEntity> Batch(int size)
+    {
+        _inner.SetBatch(size);
+        return this;
+    }
+
+    public MirrorTransferBuilder<TEntity> Fidelity(TransferFidelity fidelity)
+    {
+        _inner.SetFidelity(fidelity);
+        return this;
+    }
+
+    public MirrorTransferBuilder<TEntity> AcrossDatabaseRoutes()
+    {
+        _inner.SetAcrossDatabaseRoutes();
+        return this;
+    }
+
+    public MirrorTransferBuilder<TEntity> Audit(Action<TransferAuditBatch> callback)
+    {
+        _inner.AddAudit(callback);
+        return this;
+    }
+
+    public MirrorTransferBuilder<TEntity> Conflict(MirrorConflict policy)
+    {
+        _inner.SetConflict(policy);
+        return this;
+    }
+
+    public Task<TransferResult> Run(CancellationToken ct = default)
+        => _inner.RunUntyped(ct);
+}
+
 public sealed class MirrorTransferBuilder<TEntity, TKey>
-    : EntityTransferBuilderBase<TEntity, TKey, MirrorTransferBuilder<TEntity, TKey>>
+    : EntityTransferBuilderBase<TEntity, TKey, MirrorTransferBuilder<TEntity, TKey>>, IMirrorTransferOps<TEntity>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -17,6 +71,11 @@ public sealed class MirrorTransferBuilder<TEntity, TKey>
     internal MirrorTransferBuilder(MirrorMode mode, Expression<Func<TEntity, bool>>? predicate)
         : base(predicate)
         => _mode = mode;
+
+    void IMirrorTransferOps<TEntity>.SetConflict(MirrorConflict policy) => Conflict(policy);
+
+    private protected override async Task<TransferResult> RunAsTransferResult(CancellationToken ct)
+        => await Run(ct).ConfigureAwait(false);
 
     public MirrorTransferBuilder<TEntity, TKey> Conflict(MirrorConflict policy)
     {

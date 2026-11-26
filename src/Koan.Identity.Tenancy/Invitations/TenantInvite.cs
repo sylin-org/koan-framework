@@ -27,7 +27,7 @@ public enum TenantInviteStatus
 /// and the row is <c>[HostScoped]</c> control-plane state: acceptance runs before any tenant scope exists.
 /// </summary>
 [HostScoped]
-public sealed class TenantInvite : Entity<TenantInvite>
+public sealed class TenantInvite : Entity
 {
     /// <summary>The tenant whose seat this invitation grants.</summary>
     [Index(Name = "ix_tenantinvite_tenant")]

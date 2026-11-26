@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Koan.Web.Auth.Domain;
 
 namespace Koan.Identity.Infrastructure;

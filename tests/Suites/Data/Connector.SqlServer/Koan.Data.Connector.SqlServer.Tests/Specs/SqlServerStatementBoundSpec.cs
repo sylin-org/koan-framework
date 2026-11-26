@@ -89,7 +89,7 @@ public sealed class SqlServerStatementBoundSpec(SqlServerFixture fixture)
         return await command.ExecuteScalarAsync();
     }
 
-    public sealed class WideRow : Entity<WideRow, long>
+    public sealed class WideRow : Entity<long>
     {
         public string C01 { get; set; } = "";
         public string C02 { get; set; } = "";

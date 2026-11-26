@@ -262,7 +262,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
             .GetRequiredService<IDataService>()
             .GetRepository<CountTestEntity, string>();
 
-    public class CountTestEntity : Entity<CountTestEntity>
+    public class CountTestEntity : Entity
     {
         public string Name { get; set; } = "";
         public int Value { get; set; }

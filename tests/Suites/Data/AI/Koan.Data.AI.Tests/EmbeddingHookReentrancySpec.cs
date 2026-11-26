@@ -275,14 +275,14 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
 /// <summary>A 1-arg <see cref="Entity{TEntity}"/> with a synchronous <c>[Embedding]</c>, routed to the in-process vector floor.</summary>
 [Embedding(Template = "{Text}", Model = "test-embed")]
 [VectorAdapter("inmemory")]
-public sealed class ReentrancyDoc : Entity<ReentrancyDoc>
+public sealed class ReentrancyDoc : Entity
 {
     public string Text { get; set; } = "";
 }
 
 [Embedding(Async = true, Template = "{Text}", Model = "test-embed")]
 [VectorAdapter("inmemory")]
-public sealed class AsyncEmbeddingDoc : Entity<AsyncEmbeddingDoc>
+public sealed class AsyncEmbeddingDoc : Entity
 {
     public string Text { get; set; } = "";
 }

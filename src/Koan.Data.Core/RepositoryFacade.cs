@@ -77,7 +77,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     private readonly bool _skipReadPushabilityCheck;
     private readonly OperationOverrideDescriptor? _deleteOverride;
     private readonly Filter? _notYetDeleted;
-    private readonly EntityLifecyclePlan<TEntity, TKey>? _lifecycle;
+    private readonly EntityLifecyclePlan<TEntity>? _lifecycle;
     private readonly IConditionalDeleteRepository<TEntity, TKey>? _scopedDeletes;
     // Why this entity cannot be written or searched here: it declares a lexical index its route cannot keep. Null for
     // an entity without the declaration (the common path pays one memoized lookup) and for a route that keeps it.
@@ -87,7 +87,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
     /// The Lifecycle this operation runs: none for an exact transfer's own reads and writes (DATA-0149), else the
     /// host-composed plan.
     /// </summary>
-    private EntityLifecyclePlan<TEntity, TKey>? Lifecycle
+    private EntityLifecyclePlan<TEntity>? Lifecycle
         => _lifecycle is null || Transfers.TransferFidelityScope.IsExact ? null : _lifecycle;
     private readonly DataSubjectScope _scope;
     private readonly DataSourcePlan _sourcePlan;
@@ -99,7 +99,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> :
         IDataRepository<TEntity, TKey> inner,
         IStorageGuard[]? guards = null,
         IReadFilterContributor[]? readContributors = null,
-        EntityLifecyclePlan<TEntity, TKey>? lifecycle = null,
+        EntityLifecyclePlan<TEntity>? lifecycle = null,
         DataSubjectScope? scope = null,
         StorageFieldTransformPlan? fieldTransforms = null,
         DataSourcePlan? sourcePlan = null,

@@ -26,7 +26,7 @@ await app.RunAsync();
 ```
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
     public string Title { get; set; } = "";
 }
@@ -47,7 +47,7 @@ await todo.Remove();
 ## Architectural laws
 
 - References make capabilities available; `AddKoan()` compiles generated semantic modules once.
-- `Entity<T>` is the primary application and IntelliSense surface.
+- `Entity` is the primary application and IntelliSense surface.
 - A functional assembly normally owns one domain-named `KoanModule`. Its identity comes from normal
   package/assembly identity.
 - Cross-module contracts live in genuinely inert Core, Abstractions, or Contracts assemblies.
@@ -62,7 +62,7 @@ await todo.Remove();
 
 ## Public capability language
 
-- Data: `Entity<T>` with `Save`, `Get`, `Query`, paging, streams, and `Remove`.
+- Data: `Entity` with `Save`, `Get`, `Query`, paging, streams, and `Remove`.
 - Web: `EntityController<T>` and contributor-owned request context/policy.
 - Jobs: an Entity implements `IKoanJob<T>` and owns its business execution.
 - Communication: `entity.Events.Raise<TEvent>()` says something happened;

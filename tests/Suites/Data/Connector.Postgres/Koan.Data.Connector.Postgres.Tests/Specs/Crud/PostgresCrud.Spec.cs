@@ -83,7 +83,7 @@ public sealed class PostgresCrudSpec(PostgresFixture fixture, ITestOutputHelper 
         remaining[0].Id.Should().Be(survivor.Id);
     }
 
-    private sealed class Person : Entity<Person>
+    private sealed class Person : Entity
     {
         public string Name { get; set; } = "";
         public int Age { get; set; }

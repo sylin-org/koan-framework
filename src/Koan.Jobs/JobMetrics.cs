@@ -1,3 +1,5 @@
+using Koan.Data.Core;
+
 namespace Koan.Jobs;
 
 /// <summary>Retained throughput summaries for completed Jobs work.</summary>

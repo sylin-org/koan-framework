@@ -268,7 +268,7 @@ public sealed class SqliteLegacyMappingSpec(SqliteFixture fixture)
             ["Koan:Data:Sources:Legacy:Access"] = DataSourceAccess.ReadWrite.ToString()
         };
 
-    public sealed class LegacyCustomer : Entity<LegacyCustomer, long>
+    public sealed class LegacyCustomer : Entity<long>
     {
         public CustomerName Name { get; set; } = new();
         public CustomerProfile Profile { get; set; } = new();
@@ -285,30 +285,30 @@ public sealed class SqliteLegacyMappingSpec(SqliteFixture fixture)
         public IReadOnlyList<string> Tags { get; set; } = [];
     }
 
-    public sealed class FlatLegacyCustomer : Entity<FlatLegacyCustomer, long>
+    public sealed class FlatLegacyCustomer : Entity<long>
     {
         public string NameFull { get; set; } = "";
         public string NameFirst { get; set; } = "";
     }
 
-    public sealed class MappedEnvelope : Entity<MappedEnvelope>
+    public sealed class MappedEnvelope : Entity
     {
         public string Value { get; set; } = "";
     }
 
     public readonly record struct CustomerSiteId(long CustomerNo, short SiteNo);
 
-    public sealed class MappedSite : Entity<MappedSite, CustomerSiteId>
+    public sealed class MappedSite : Entity<CustomerSiteId>
     {
         public string DisplayName { get; set; } = "";
     }
 
-    public sealed class GeneratedCustomer : Entity<GeneratedCustomer, long>
+    public sealed class GeneratedCustomer : Entity<long>
     {
         public string DisplayName { get; set; } = "";
     }
 
-    public sealed class ReadOnlyCustomer : Entity<ReadOnlyCustomer, long>
+    public sealed class ReadOnlyCustomer : Entity<long>
     {
         public string DisplayName { get; set; } = "";
     }

@@ -3,7 +3,7 @@ using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Model;
 using Koan.Tests.Data.Core.Support;
 
-namespace Koan.Tests.Data.Core.Specs.Entity;
+namespace Koan.Tests.Data.Core.Specs.Entities;
 
 /// <summary>
 /// NK-014 (DATA-0132): protection guards handlers, not the framework's own write stamps. After the write, protection
@@ -44,7 +44,7 @@ public sealed class EntityLifecycleProtectionSpec
         await save.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Title*protected*");
     }
 
-    private sealed class StampedDoc : Entity<StampedDoc, string>
+    private sealed class StampedDoc : Entity<string>
     {
         [Identifier]
         public override string Id { get; set; } = default!;

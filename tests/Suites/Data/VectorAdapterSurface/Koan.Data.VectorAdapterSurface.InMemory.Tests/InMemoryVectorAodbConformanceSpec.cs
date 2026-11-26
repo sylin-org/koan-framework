@@ -407,4 +407,4 @@ public sealed class InMemoryVectorAodbConformanceSpec : VectorAodbConformanceSpe
 }
 
 [HostScoped]
-public sealed class InMemoryReadOnlyVectorDoc : Koan.Data.Core.Model.Entity<InMemoryReadOnlyVectorDoc> { }
+public sealed class InMemoryReadOnlyVectorDoc : Koan.Data.Core.Model.Entity { }

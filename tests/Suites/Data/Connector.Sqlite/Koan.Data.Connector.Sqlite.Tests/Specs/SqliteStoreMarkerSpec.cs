@@ -17,7 +17,7 @@ public sealed class SqliteStoreMarkerSpec
 {
     private const int Rows = 3;
 
-    public sealed class MarkedParcel : Entity<MarkedParcel>
+    public sealed class MarkedParcel : Entity
     {
         public string Label { get; set; } = "";
     }

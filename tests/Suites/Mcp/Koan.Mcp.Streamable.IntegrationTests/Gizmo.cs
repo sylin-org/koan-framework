@@ -11,7 +11,7 @@ namespace Koan.Mcp.Streamable.IntegrationTests;
 /// </summary>
 [McpEntity(Name = "gizmo", Description = "A gizmo", Exposure = McpExposureMode.Tools)]
 [StorageName("streamable_gizmos")]
-public sealed class Gizmo : Entity<Gizmo>
+public sealed class Gizmo : Entity
 {
     public string Name { get; set; } = "";
     public int Quantity { get; set; }

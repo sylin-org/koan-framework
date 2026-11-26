@@ -65,7 +65,7 @@ public sealed class JsonCrudSpec(JsonFixture fixture, ITestOutputHelper output)
         remaining[0].Name.Should().Be("Grace");
     }
 
-    private sealed class Person : Entity<Person>
+    private sealed class Person : Entity
     {
         public string Name { get; set; } = "";
         public int Age { get; set; }

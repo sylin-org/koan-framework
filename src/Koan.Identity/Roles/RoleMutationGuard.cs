@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Model;
 
@@ -15,14 +16,14 @@ internal static class RoleMutationGuard
     }
     public static void Register()
     {
-        Entity<Role>.Lifecycle.BeforeUpsert(context => Demand(context));
-        Entity<Role>.Lifecycle.BeforeRemove(context => Demand(context));
-        Entity<RoleMember>.Lifecycle.BeforeUpsert(context => Demand(context));
-        Entity<RoleMember>.Lifecycle.BeforeRemove(context => Demand(context));
-        Entity<PermissionOverwrite>.Lifecycle.BeforeUpsert(context => Demand(context));
-        Entity<PermissionOverwrite>.Lifecycle.BeforeRemove(context => Demand(context));
+        Role.Lifecycle.BeforeUpsert(context => Demand(context));
+        Role.Lifecycle.BeforeRemove(context => Demand(context));
+        RoleMember.Lifecycle.BeforeUpsert(context => Demand(context));
+        RoleMember.Lifecycle.BeforeRemove(context => Demand(context));
+        PermissionOverwrite.Lifecycle.BeforeUpsert(context => Demand(context));
+        PermissionOverwrite.Lifecycle.BeforeRemove(context => Demand(context));
     }
-    private static ValueTask<EntityLifecycleResult> Demand<TEntity>(EntityLifecycleContext<TEntity> context) where TEntity : Entity<TEntity>
+    private static ValueTask<EntityLifecycleResult> Demand<TEntity>(EntityLifecycleContext<TEntity> context) where TEntity : Entity
     {
         var p = Current.Value;
         if (p is not null && !p.Consumed && p.Entity == typeof(TEntity) && p.Operation == context.Operation && StringComparer.Ordinal.Equals(p.Id, context.Current.Id))

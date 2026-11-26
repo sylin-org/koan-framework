@@ -93,7 +93,7 @@ public sealed class RedisTtlSpec(RedisFixture fixture, ITestOutputHelper output)
         return server.Keys(database, pattern: $"*:{id}").Single();
     }
 
-    private sealed class TtlProbe : Entity<TtlProbe>
+    private sealed class TtlProbe : Entity
     {
         public string Name { get; set; } = "";
 

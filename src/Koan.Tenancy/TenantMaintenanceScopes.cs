@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Core;
 
 namespace Koan.Tenancy;
 

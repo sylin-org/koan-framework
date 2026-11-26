@@ -393,7 +393,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     }
 
     [Storage(Name = "KOAN_COUNTERPART_CATALOG")]
-    public sealed class Catalog : Entity<Catalog>
+    public sealed class Catalog : Entity
     {
         public string Title { get; set; } = "";
         public DateTime Created { get; set; }
@@ -408,7 +408,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
 
     public sealed class Score { public int Value { get; set; } }
 
-    public sealed class Invoice : Entity<Invoice, Guid> { public bool Approved { get; set; } }
-    public sealed class LoadedCatalog : Entity<LoadedCatalog>;
-    public sealed class MutableKeyCatalog : Entity<MutableKeyCatalog, byte[]>;
+    public sealed class Invoice : Entity<Guid> { public bool Approved { get; set; } }
+    public sealed class LoadedCatalog : Entity;
+    public sealed class MutableKeyCatalog : Entity<byte[]>;
 }

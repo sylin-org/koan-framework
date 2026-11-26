@@ -15,7 +15,7 @@ namespace Koan.Data.VectorAdapterSurface.TestKit;
 /// </para>
 /// </summary>
 [StorageName("TodosVector")]
-public sealed class TodoVector : Entity<TodoVector>
+public sealed class TodoVector : Entity
 {
     public string Title { get; set; } = "";
 

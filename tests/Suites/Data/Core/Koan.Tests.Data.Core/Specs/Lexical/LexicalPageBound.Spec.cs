@@ -14,7 +14,7 @@ namespace Koan.Tests.Data.Core.Specs.Lexical;
 public sealed class LexicalPageBoundSpec
 {
     [DataAdapter("sqlite")]
-    public sealed class Note : Koan.Data.Core.Model.Entity<Note>
+    public sealed class Note : Koan.Data.Core.Model.Entity
     {
         [Lexical] public string Title { get; set; } = "";
     }

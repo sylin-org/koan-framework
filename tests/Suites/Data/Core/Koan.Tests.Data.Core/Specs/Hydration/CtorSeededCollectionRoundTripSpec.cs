@@ -19,7 +19,7 @@ public sealed class CtorSeededCollectionRoundTripSpec
 {
     // Same structural shape as CanonStage<TModel>: constructor seeds an audit entry.
     [DataAdapter("sqlite")]
-    public sealed class SeededRow : Entity<SeededRow>
+    public sealed class SeededRow : Entity
     {
         public SeededRow() => Audit.Add("row created");
 

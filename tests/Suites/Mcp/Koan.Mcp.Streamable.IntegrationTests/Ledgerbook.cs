@@ -9,7 +9,7 @@ namespace Koan.Mcp.Streamable.IntegrationTests;
 [McpEntity(Name = "ledgerbook", Exposure = McpExposureMode.Tools)]
 [Access(write: "has:scope:items:write")]
 [StorageName("streamable_ledgerbooks")]
-public sealed class Ledgerbook : Entity<Ledgerbook>
+public sealed class Ledgerbook : Entity
 {
     public string Entry { get; set; } = "";
 }

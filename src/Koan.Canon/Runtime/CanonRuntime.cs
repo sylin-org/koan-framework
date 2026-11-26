@@ -41,7 +41,7 @@ internal sealed class CanonRuntime : ICanonRuntime
 
     /// <inheritdoc />
     public async Task<CanonizationResult<T>> Canonize<T>(T entity, CanonizationOptions? options = null, CancellationToken cancellationToken = default)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         if (entity is null)
         {
@@ -223,7 +223,7 @@ internal sealed class CanonRuntime : ICanonRuntime
             innerException);
 
     private static async Task CommitIndexesAsync<T>(CanonPipelineContext<T> context, CancellationToken cancellationToken)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         if (!context.TryGetItem(DefaultMatchingContributor<T>.PendingIndexesContextKey, out List<CanonIndex>? pending)
             || pending is null)
@@ -238,7 +238,7 @@ internal sealed class CanonRuntime : ICanonRuntime
     }
 
     private async Task EmitAuditAsync<T>(CanonPipelineContext<T> context, CancellationToken cancellationToken)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         if (!context.TryGetItem(ReconcileContributor<T>.AuditEntriesContextKey, out List<CanonAuditEntry>? entries) || entries is null || entries.Count == 0)
         {
@@ -263,7 +263,7 @@ internal sealed class CanonRuntime : ICanonRuntime
 
     /// <inheritdoc />
     public async Task RebuildViews<T>(string canonicalId, string[]? views = null, CancellationToken cancellationToken = default)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         if (string.IsNullOrWhiteSpace(canonicalId))
         {
@@ -287,7 +287,7 @@ internal sealed class CanonRuntime : ICanonRuntime
     }
 
     private CanonPipelineDescriptor<T>? GetDescriptorOrDefault<T>()
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         if (!_pipelines.TryGetValue(typeof(T), out var descriptor))
         {
@@ -303,7 +303,7 @@ internal sealed class CanonRuntime : ICanonRuntime
     }
 
     private static CanonizationEvent NormalizeEvent<T>(CanonizationEvent? candidate, CanonPipelinePhase phase, CanonPipelineContext<T> context)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         var baseline = CreateDefaultEvent(phase, context);
 
@@ -329,7 +329,7 @@ internal sealed class CanonRuntime : ICanonRuntime
     }
 
     private static CanonizationEvent CreateDefaultEvent<T>(CanonPipelinePhase phase, CanonPipelineContext<T> context)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
         => new()
         {
             Phase = phase,
@@ -340,7 +340,7 @@ internal sealed class CanonRuntime : ICanonRuntime
         };
 
     private static CanonizationOutcome ResolveOutcome<T>(CanonPipelineContext<T> context)
-        where T : CanonEntity<T>, new()
+        where T : CanonEntity, new()
     {
         if (context.TryGetItem("canon:outcome", out CanonizationOutcome custom))
         {
@@ -361,7 +361,7 @@ internal sealed class CanonRuntime : ICanonRuntime
     }
 
     private async Task<CanonStage<TModel>> CreateStageAsync<TModel>(CanonPipelineContext<TModel> context, CancellationToken cancellationToken)
-        where TModel : CanonEntity<TModel>, new()
+        where TModel : CanonEntity, new()
     {
         var stage = new CanonStage<TModel>
         {

@@ -33,12 +33,12 @@ public sealed class SqliteReplacementArchitectureSpec(SqliteFixture fixture)
                 "managed and mapped storage are physical shapes of one relational execution path");
     }
 
-    public sealed class ManagedRecord : Entity<ManagedRecord>
+    public sealed class ManagedRecord : Entity
     {
         public string Value { get; set; } = "";
     }
 
-    public sealed class MappedRecord : Entity<MappedRecord>
+    public sealed class MappedRecord : Entity
     {
         public string Value { get; set; } = "";
     }

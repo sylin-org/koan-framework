@@ -6,7 +6,7 @@ namespace Koan.Mcp.Conformance.Tests;
 
 [McpEntity(Name = "field-shape-record")]
 [Access(read: Access.Anyone, write: Access.Anyone, remove: Access.Anyone)]
-public sealed class FieldShapeRecord : Entity<FieldShapeRecord>
+public sealed class FieldShapeRecord : Entity
 {
     [McpIgnore(McpFieldDirection.Output)]
     public string Name { get; set; } = "";

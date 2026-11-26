@@ -62,7 +62,7 @@ public sealed class CanonModule : KoanModule
     {
         var stageJobTypes = KoanRegistry.GetDiscoveredImplementors(typeof(ICanonModel))
             .Where(static t => t is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false }
-                               && typeof(CanonEntity<>).IsAssignableFrom(t))
+                               && typeof(CanonEntity).IsAssignableFrom(t))
             .Select(static model => typeof(CanonStage<>).MakeGenericType(model))
             .Distinct()
             .ToArray();

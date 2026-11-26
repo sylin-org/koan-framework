@@ -458,7 +458,7 @@ public sealed class FieldAccessSpec
 }
 
 [Access(read: Access.Anyone, write: Access.Anyone, remove: Access.Anyone)]
-public sealed class FieldAccessWork : Entity<FieldAccessWork>
+public sealed class FieldAccessWork : Entity
 {
     public string Name { get; set; } = "";
     [Koan.Data.Core.Relationships.Parent(typeof(FieldAccessRelatedParent))]
@@ -638,7 +638,7 @@ public sealed class FieldAccessInheritedA : FieldAccessInheritedBase { }
 public sealed class FieldAccessInheritedB : FieldAccessInheritedBase { }
 
 [Access(read: Access.Anyone, write: Access.Anyone)]
-public sealed class FieldAccessSummaryEntity : Entity<FieldAccessSummaryEntity>
+public sealed class FieldAccessSummaryEntity : Entity
 {
     public string Name { get; set; } = "";
 }
@@ -660,13 +660,13 @@ internal sealed class FieldAccessSummaryEmit : IEmitHook<FieldAccessSummaryEntit
 }
 
 [Access(read: Access.Anyone)]
-public sealed class FieldAccessRelatedParent : Entity<FieldAccessRelatedParent>
+public sealed class FieldAccessRelatedParent : Entity
 {
     [Access(read: "is:admin", write: "is:admin")]
     public string Secret { get; set; } = "";
 }
 [Access(read: Access.Anyone)]
-public sealed class FieldAccessRelatedChild : Entity<FieldAccessRelatedChild>
+public sealed class FieldAccessRelatedChild : Entity
 {
     [Koan.Data.Core.Relationships.Parent(typeof(FieldAccessWork))]
     public string WorkId { get; set; } = "";
@@ -675,7 +675,7 @@ public sealed class FieldAccessRelatedChild : Entity<FieldAccessRelatedChild>
 }
 
 [Access(read: Access.Anyone, write: Access.Anyone)]
-public sealed class FieldAccessIgnoredEntity : Entity<FieldAccessIgnoredEntity>
+public sealed class FieldAccessIgnoredEntity : Entity
 {
     public string Name { get; set; } = "";
     [JsonIgnore]

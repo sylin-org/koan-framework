@@ -1129,7 +1129,7 @@ public sealed class EntityTransferDslSpec
         using (runtime.UsePartition("secondary"))
             target = await new AuditedNote { Id = source.Id, Content = "v2" }.Save();
 
-        Task<TransferResult<string>> Mirror()
+        Task<TransferResult> Mirror()
             => AuditedNote.Mirror(MirrorMode.Bidirectional).To(partition: "secondary").Run();
 
         (await Mirror()).CopiedCount.Should().Be(1, "the newer target row is written back to the source");
@@ -1261,7 +1261,7 @@ public sealed class EntityTransferDslSpec
     }
 
     [DataAdapter(TransferAdapterFactory.ProviderId)]
-    private sealed class TransferTodo : Entity<TransferTodo>
+    private sealed class TransferTodo : Entity
     {
         public string Title { get; set; } = "";
         public bool Active { get; set; }
@@ -1271,13 +1271,13 @@ public sealed class EntityTransferDslSpec
     }
 
     [DataAdapter(TransferAdapterFactory.ProviderId)]
-    private sealed class BasicNote : Entity<BasicNote>
+    private sealed class BasicNote : Entity
     {
         public string Content { get; set; } = "";
     }
 
     [DataAdapter(TransferAdapterFactory.ProviderId)]
-    private sealed class MirrorFlag : Entity<MirrorFlag>
+    private sealed class MirrorFlag : Entity
     {
         public bool Enabled { get; set; } = true;
         public string Owner { get; private set; } = "unassigned";
@@ -1292,7 +1292,7 @@ public sealed class EntityTransferDslSpec
     }
 
     [DataAdapter(TransferAdapterFactory.ProviderId)]
-    private sealed class AuditedNote : Entity<AuditedNote>
+    private sealed class AuditedNote : Entity
     {
         public string Content { get; set; } = "";
 
@@ -1305,7 +1305,7 @@ public sealed class EntityTransferDslSpec
     }
 
     [DataAdapter(TransferAdapterFactory.ProviderId)]
-    private sealed class TwiceStampedNote : Entity<TwiceStampedNote>
+    private sealed class TwiceStampedNote : Entity
     {
         public string Content { get; set; } = "";
 
@@ -1318,7 +1318,7 @@ public sealed class EntityTransferDslSpec
 
     /// <summary>Counts every Lifecycle hook and write stamp that runs for it, and marks what Load produced.</summary>
     [DataAdapter(TransferAdapterFactory.ProviderId)]
-    private sealed class HookedNote : Entity<HookedNote>
+    private sealed class HookedNote : Entity
     {
         public static ConcurrentDictionary<string, int> Counts { get; } = new(StringComparer.Ordinal);
 
@@ -1329,13 +1329,13 @@ public sealed class EntityTransferDslSpec
 
         public static void Register()
         {
-            Lifecycle.AfterLoad(context =>
+            HookedNote.Lifecycle.AfterLoad(context =>
             {
                 Tally("load");
                 context.Current.Content += "|loaded";
             });
-            Lifecycle.BeforeUpsert(context => { Tally("upsert"); return context.Proceed(); });
-            Lifecycle.BeforeRemove(context => { Tally("remove"); return context.Proceed(); });
+            HookedNote.Lifecycle.BeforeUpsert(context => { Tally("upsert"); return context.Proceed(); });
+            HookedNote.Lifecycle.BeforeRemove(context => { Tally("remove"); return context.Proceed(); });
             StorageWriteContributorRegistry.Register(new WriteStampContributor(
                 "transfer-spec-counting-stamp",
                 type => type == typeof(HookedNote) ? new CountingStamp() : null));

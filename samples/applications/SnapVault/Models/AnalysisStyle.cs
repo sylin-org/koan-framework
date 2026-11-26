@@ -11,7 +11,7 @@ namespace SnapVault.Models;
 /// <c>[HostScoped]</c> makes the library common to every studio. It is system configuration, not studio-owned data.
 /// </remarks>
 [HostScoped]
-public class AnalysisStyle : Entity<AnalysisStyle>
+public class AnalysisStyle : Entity
 {
     // ==================== Metadata ====================
 

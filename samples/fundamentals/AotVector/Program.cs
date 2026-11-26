@@ -97,4 +97,4 @@ internal static class Program
 }
 
 /// <summary>One ordinary vector document. Nothing here knows which vector store it lands in.</summary>
-public sealed class ProbeVectorDocument : Koan.Data.Core.Model.Entity<ProbeVectorDocument>;
+public sealed class ProbeVectorDocument : Koan.Data.Core.Model.Entity;

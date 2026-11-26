@@ -15,7 +15,7 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 [CollectionDefinition(nameof(SqliteMoveConcurrencySpec), DisableParallelization = true)]
 public sealed class SqliteMoveConcurrencySpec
 {
-    public sealed class Job : Entity<Job>
+    public sealed class Job : Entity
     {
         public string Title { get; set; } = "";
     }
@@ -40,7 +40,7 @@ public sealed class SqliteMoveConcurrencySpec
 
             result.CopiedCount.Should().Be(3);
             result.DeletedCount.Should().Be(2);
-            result.Conflicts.Should().ContainSingle(conflict => conflict.Id == "a");
+            result.Conflicts.Should().ContainSingle(conflict => (string)conflict.Id == "a");
             using (EntityContext.Partition("hot"))
                 (await Job.Get("a"))!.Title.Should().Be("updated after copy", "the newer source row must survive");
             using (EntityContext.Partition("hot"))

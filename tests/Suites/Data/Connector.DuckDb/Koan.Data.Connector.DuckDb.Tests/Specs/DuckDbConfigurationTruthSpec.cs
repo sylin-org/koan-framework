@@ -16,7 +16,7 @@ namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 public sealed class DuckDbConfigurationTruthSpec
 {
     [DataAdapter("duckdb")]
-    public sealed class ExplicitDuckDbRecord : Entity<ExplicitDuckDbRecord>
+    public sealed class ExplicitDuckDbRecord : Entity
     {
         public string Value { get; set; } = "";
     }

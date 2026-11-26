@@ -1,18 +1,14 @@
-using Koan.Storage.Abstractions;
-
-namespace Koan.Media.Core.Extensions;
-
-using Microsoft.Extensions.DependencyInjection;
-using Koan.Core;
-using Koan.Media;
-using Koan.Media.Abstractions;
 using Koan.Media.Abstractions.Model;
 using Koan.Storage;
+using Koan.Storage.Abstractions;
+using Koan.Storage.Model;
+
+namespace Koan.Media.Core.Extensions;
 
 public static class MediaEntityExtensions
 {
     private static IStorageService Storage()
-    => Koan.Core.Hosting.App.AppHost.Current?.GetService(typeof(IStorageService)) as IStorageService
+        => Koan.Core.Hosting.App.AppHost.Current?.GetService(typeof(IStorageService)) as IStorageService
            ?? throw new InvalidOperationException("IStorageService not available");
 
     // Url helper - presigned when supported; falls back to a routed fetch URL (left to Web layer later)
@@ -21,26 +17,26 @@ public static class MediaEntityExtensions
     {
         // STOR-0011: declare the concrete type so the decorator composes this media's data-axis particle into the
         // presigned key (a presigned URL must address only the caller-scope's blob) and runs the guard.
-        using var _scope = Koan.Storage.Keys.StorageScope.For(media.GetType());
-        var (profile, container) = ResolveBinding<TEntity>(media.Container);
+        var runtimeType = media.GetType();
+        using var _scope = Koan.Storage.Keys.StorageScope.For(runtimeType);
+        var (profile, container) = ResolveBinding(runtimeType, media.Container);
         if (ttl is { } t)
             return await Storage().PresignRead(profile, container!, media.Key, t, ct);
         // MVP: presign required; later add a web route fallback
         return await Storage().PresignRead(profile, container!, media.Key, TimeSpan.FromMinutes(15), ct);
     }
 
-    // First-class static-like on model: TEntity.Url(id, ...)
+    // Explicit generic static helper for callers passing TEntity explicitly: MediaEntityExtensions.Url<Photo>(key, ...)
     public static async Task<Uri> Url<TEntity>(string key, TimeSpan? ttl = null, CancellationToken ct = default)
-        where TEntity : MediaEntity<TEntity>
+        where TEntity : MediaEntity, new()
     {
-        var inst = MediaEntity<TEntity>.Get(key);
+        var inst = MediaEntity.MediaRefCore<TEntity>(key);
         return await inst.Url(ttl, ct);
     }
 
-    private static (string Profile, string? Container) ResolveBinding<TEntity>(string? instanceContainer)
+    private static (string Profile, string? Container) ResolveBinding(Type entityType, string? instanceContainer)
     {
-        var t = typeof(TEntity);
-        var attr = t.GetCustomAttributes(typeof(StorageBindingAttribute), inherit: false)
+        var attr = entityType.GetCustomAttributes(typeof(StorageBindingAttribute), inherit: false)
             .OfType<StorageBindingAttribute>().FirstOrDefault();
         var profile = attr?.Profile ?? "";
         var container = instanceContainer ?? attr?.Container ?? "";
