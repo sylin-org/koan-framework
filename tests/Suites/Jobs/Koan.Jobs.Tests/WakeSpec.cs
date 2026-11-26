@@ -2,6 +2,7 @@ using System.Diagnostics;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Koan.Jobs.TestKit;
 using Koan.Testing.Integration;

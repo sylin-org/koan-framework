@@ -1,10 +1,11 @@
 using Koan.AI;
 using Koan.AI.Contracts.Options;
 using Koan.Data.Abstractions;
+using Koan.Data.AI;
 using Koan.Data.Core;
 using Koan.Data.Vector;
 
-namespace Koan.Data.AI;
+namespace Koan.Data.Core.Model;
 
 /// <summary>
 /// Extension methods for semantic search on entities.

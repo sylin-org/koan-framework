@@ -1,3 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
+using Koan.Core.Composition;
+using Koan.Core.Hosting.App;
+using Microsoft.Extensions.DependencyInjection;
+
 namespace Koan.Identity.Roles;
 
 public enum RoleChangePhase { Before, After }
@@ -45,26 +50,138 @@ internal enum RoleEventKind
     RoleDeleting, RoleDeleted, OverwriteChanging, OverwriteChanged, OverwriteRemoving, OverwriteRemoved,
 }
 
+public sealed class RoleEventCatalog
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<RoleEventKind, Delegate[]> _handlers = [];
+    private readonly AsyncLocal<bool> _dispatching = new();
+
+    internal RoleEventCatalog() { }
+
+    internal void Add(RoleEventKind kind, Delegate handler)
+    {
+        lock (_gate) _handlers[kind] = _handlers.TryGetValue(kind, out var h) ? [.. h, handler] : [handler];
+    }
+
+    public void Reset()
+    {
+        lock (_gate) _handlers.Clear();
+    }
+
+    internal void DemandMutationAllowed()
+    {
+        if (_dispatching.Value) throw new InvalidOperationException("Recursive role mutation from a role lifecycle handler is not supported.");
+    }
+
+    internal async ValueTask Before<TContext>(RoleEventKind kind, TContext context)
+    {
+        DemandMutationAllowed();
+        var handlers = Snapshot(kind);
+        _dispatching.Value = true;
+        try
+        {
+            foreach (var h in handlers.Cast<Func<TContext, ValueTask<RoleChangeDecision>>>())
+            {
+                var d = await h(context);
+                if (!d.Allowed) throw new UnauthorizedAccessException($"{d.Code}: {d.Message}");
+            }
+        }
+        finally
+        {
+            _dispatching.Value = false;
+        }
+    }
+
+    internal async ValueTask After<TContext>(RoleEventKind kind, TContext context)
+    {
+        DemandMutationAllowed();
+        var handlers = Snapshot(kind);
+        _dispatching.Value = true;
+        try
+        {
+            foreach (var h in handlers.Cast<Func<TContext, ValueTask>>()) await h(context);
+        }
+        catch (Exception e)
+        {
+            throw new RolePostEventException("The role change committed and the compiled state it affects was invalidated, but a post-change handler failed.", e);
+        }
+        finally
+        {
+            _dispatching.Value = false;
+        }
+    }
+
+    private Delegate[] Snapshot(RoleEventKind kind)
+    {
+        lock (_gate) return _handlers.TryGetValue(kind, out var h) ? h : [];
+    }
+
+    internal static RoleEventCatalog CreateSeededFrom(RoleEventCatalog source)
+    {
+        var catalog = new RoleEventCatalog();
+        lock (source._gate)
+        {
+            foreach (var entry in source._handlers)
+            {
+                if (entry.Value.Length > 0)
+                {
+                    catalog._handlers[entry.Key] = [.. entry.Value];
+                }
+            }
+        }
+        return catalog;
+    }
+}
+
 internal static class RoleEventRegistry
 {
-    private static readonly object Gate = new();
-    private static readonly Dictionary<RoleEventKind, Delegate[]> Handlers = [];
-    private static readonly AsyncLocal<bool> Dispatching = new();
-    public static void Add(RoleEventKind kind, Delegate handler) { lock (Gate) Handlers[kind] = Handlers.TryGetValue(kind, out var h) ? [.. h, handler] : [handler]; }
-    public static void Reset() { lock (Gate) Handlers.Clear(); }
-    public static void DemandMutationAllowed() { if (Dispatching.Value) throw new InvalidOperationException("Recursive role mutation from a role lifecycle handler is not supported."); }
-    public static async ValueTask Before<TContext>(RoleEventKind kind, TContext context)
+    private static readonly RoleEventCatalog FallbackCatalog = new();
+
+    public static void EnsureAttached(IServiceCollection services)
     {
-        DemandMutationAllowed(); var handlers = Snapshot(kind); Dispatching.Value = true;
-        try { foreach (var h in handlers.Cast<Func<TContext, ValueTask<RoleChangeDecision>>>()) { var d = await h(context); if (!d.Allowed) throw new UnauthorizedAccessException($"{d.Code}: {d.Message}"); } }
-        finally { Dispatching.Value = false; }
+        ArgumentNullException.ThrowIfNull(services);
+        _ = Attach(services);
     }
-    public static async ValueTask After<TContext>(RoleEventKind kind, TContext context)
+
+    public static RoleEventCatalog Current()
     {
-        DemandMutationAllowed(); var handlers = Snapshot(kind); Dispatching.Value = true;
-        try { foreach (var h in handlers.Cast<Func<TContext, ValueTask>>()) await h(context); }
-        catch (Exception e) { throw new RolePostEventException("The role change committed and the compiled state it affects was invalidated, but a post-change handler failed.", e); }
-        finally { Dispatching.Value = false; }
+        if (KoanCompositionScope.TryGetServices(out var services))
+            return Attach(services);
+        if (TryGetService(AppHost.Current, out var hostCatalog))
+            return hostCatalog;
+        return FallbackCatalog;
     }
-    private static Delegate[] Snapshot(RoleEventKind kind) { lock (Gate) return Handlers.TryGetValue(kind, out var h) ? h : []; }
+
+    public static void Add(RoleEventKind kind, Delegate handler) => Current().Add(kind, handler);
+    public static void Reset() => Current().Reset();
+
+    private static RoleEventCatalog Attach(IServiceCollection services)
+    {
+        var catalog = FindAttached(services);
+        if (catalog is not null) return catalog;
+        catalog = RoleEventCatalog.CreateSeededFrom(FallbackCatalog);
+        services.AddSingleton(catalog);
+        return catalog;
+    }
+
+    private static RoleEventCatalog? FindAttached(IServiceCollection services)
+        => services.Where(static descriptor => descriptor.ServiceType == typeof(RoleEventCatalog))
+            .Select(static descriptor => descriptor.ImplementationInstance)
+            .OfType<RoleEventCatalog>()
+            .LastOrDefault();
+
+    private static bool TryGetService(IServiceProvider? services, [NotNullWhen(true)] out RoleEventCatalog? catalog)
+    {
+        catalog = null;
+        if (services is null) return false;
+        try
+        {
+            catalog = services.GetService(typeof(RoleEventCatalog)) as RoleEventCatalog;
+            return catalog is not null;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
 }

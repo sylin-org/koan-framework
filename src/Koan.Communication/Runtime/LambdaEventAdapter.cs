@@ -10,15 +10,25 @@ namespace Koan.Communication;
 /// filters are evaluated in Handle (not Where), so a filtered lambda does not suppress other
 /// lambdas on the same event.
 /// </summary>
-internal sealed class LambdaEventAdapter<TEntity, TEvent> : IHandleEntityEvent<TEntity, TEvent>
+internal sealed class LambdaEventAdapter<TEntity, TEvent>(EventSubscriptionCatalog? subscriptions = null)
+    : IHandleEntityEvent<TEntity, TEvent>
     where TEntity : class, IEntity
     where TEvent : class
 {
-    public bool Where(TEntity entity, EventOccurrence<TEvent> occurrence) => true;
+    public bool Where(TEntity entity, EventOccurrence<TEvent> occurrence)
+    {
+        var handlers = (subscriptions ?? EventSubscriptionRegistry.Current()).Get<TEntity, TEvent>();
+        foreach (var (_, filter) in handlers)
+        {
+            if (filter is null || filter(entity, occurrence))
+                return true;
+        }
+        return false;
+    }
 
     public async Task Handle(TEntity entity, EventOccurrence<TEvent> occurrence, CancellationToken ct)
     {
-        var handlers = EventSubscriptionRegistry.Get<TEntity, TEvent>();
+        var handlers = (subscriptions ?? EventSubscriptionRegistry.Current()).Get<TEntity, TEvent>();
         foreach (var (handler, filter) in handlers)
         {
             if (filter is { } f && !f(entity, occurrence)) continue;

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Koan.Web.Sse;
 using SnapVault.Models;

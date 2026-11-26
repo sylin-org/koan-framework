@@ -1,4 +1,5 @@
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using System.ComponentModel.DataAnnotations;
 using Koan.Jobs;
 using Microsoft.AspNetCore.Mvc;

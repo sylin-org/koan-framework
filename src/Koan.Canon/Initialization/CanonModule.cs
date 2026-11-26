@@ -20,6 +20,7 @@ public sealed class CanonModule : KoanModule
 {
     public override void Register(IServiceCollection services)
     {
+        CanonGatewayRegistry.EnsureAttached(services);
         var plan = CanonCompositionCompiler.Discover();
         services.AddSingleton(plan);
 

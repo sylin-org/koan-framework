@@ -20,6 +20,7 @@ internal static class CanonRuntimeServiceCollectionExtensions
             throw new ArgumentNullException(nameof(services));
         }
 
+        CanonGatewayRegistry.EnsureAttached(services);
         services.TryAddSingleton<ICanonPersistence, DefaultCanonPersistence>();
         services.TryAddSingleton<ICanonAuditSink, DefaultCanonAuditSink>();
 

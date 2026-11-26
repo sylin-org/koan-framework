@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Koan.Core;
+using Koan.Core.Composition;
 using Koan.Core.Hosting.Registry;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
@@ -39,6 +40,7 @@ public sealed class SecIdentityModule : KoanModule
         // the bidirectional explainer. Contributors are discovered ([KoanDiscoverable]) so an external Membership
         // contributor (with Koan.Tenancy) lights up over the same resolver — graceful degradation, no fork.
         services.AddKoanOptions<RoleOptions>(RoleOptions.SectionPath);
+        RoleEventRegistry.EnsureAttached(services);
         services.TryAddSingleton<RoleBagCache>();
         services.TryAddSingleton<RoleCollection>();
         services.TryAddScoped<Access.EffectiveAccessResolver>();
@@ -55,8 +57,13 @@ public sealed class SecIdentityModule : KoanModule
         services.TryAddSingleton<Impersonation.ImpersonationService>();
         services.TryAddSingleton<Management.JitGrantService>();
         services.TryAddSingleton<Audit.AuditChain>();
-        RoleMutationGuard.Register();
-        Audit.IdentityAuditHooks.Register();
+        if (!services.Any(static descriptor => descriptor.ServiceType == typeof(IdentityLifecycleHooksMarker)))
+        {
+            services.AddSingleton<IdentityLifecycleHooksMarker>();
+            using var scope = KoanCompositionScope.TryGetServices(out _) ? null : KoanCompositionScope.Enter(services);
+            RoleMutationGuard.Register();
+            Audit.IdentityAuditHooks.Register();
+        }
 
         // Replace the in-memory stubs with durable Entity<>-backed stores. This is order-independent: Web Auth uses
         // TryAdd, so it cannot overwrite these registrations when its functional package is also present.
@@ -76,4 +83,6 @@ public sealed class SecIdentityModule : KoanModule
             $"audit={auditSnapshotMode}; erasure=preview+owner-receipt; " +
             "durable person of Koan's own id + IUserStore/IExternalIdentityStore reconciliation; no per-MAU axis (SEC-0007 D2, SEC-0040)"));
     }
+
+    private sealed class IdentityLifecycleHooksMarker;
 }

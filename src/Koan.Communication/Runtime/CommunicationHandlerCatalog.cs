@@ -43,14 +43,15 @@ internal sealed class CommunicationHandlerCatalog
     public IReadOnlyList<EventHandlerBinding> EventsFor(Type entityType, Type eventType)
         => _eventsByContract.TryGetValue((entityType, eventType), out var bindings) ? bindings : [];
 
-    public static CommunicationHandlerCatalog FromDiscovery()
+    public static CommunicationHandlerCatalog FromDiscovery(EventSubscriptionCatalog? subscriptions = null)
     {
         var discoveredEventHandlers = KoanRegistry.GetDiscoveredImplementors(typeof(IHandleEntityEvent));
 
         // PMC-056: gateway-registered lambda handlers enter the same binding pipeline as
         // discovered classes. Each registration produces a synthetic adapter class that
         // implements IHandleEntityEvent and dispatches through the captured lambda.
-        var lambdaAdapterTypes = EventSubscriptionRegistry.Registrations
+        var catalog = subscriptions ?? EventSubscriptionRegistry.Current();
+        var lambdaAdapterTypes = catalog.Registrations
             .Select(static r => typeof(LambdaEventAdapter<,>).MakeGenericType(r.Model, r.Event))
             .ToArray();
 

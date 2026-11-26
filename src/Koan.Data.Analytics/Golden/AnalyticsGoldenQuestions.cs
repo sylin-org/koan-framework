@@ -38,9 +38,11 @@ public static class AnalyticsHarness
     public static async Task<IReadOnlyList<string>> AuditAsync(IServiceProvider services, CancellationToken ct = default)
     {
         var failures = new List<string>();
+        var registry = services.GetService(typeof(AnalyticsCatalogRegistry)) as AnalyticsCatalogRegistry
+            ?? AnalyticsCatalog.CurrentRegistry;
         foreach (var golden in AnalyticsGoldenQuestions.All())
         {
-            if (!AnalyticsCatalog.TryGet(golden.QuestionName, out var question))
+            if (!registry.TryGet(golden.QuestionName, out var question))
             {
                 failures.Add($"[{golden.QuestionName}] no such question — the golden set is stale.");
                 continue;

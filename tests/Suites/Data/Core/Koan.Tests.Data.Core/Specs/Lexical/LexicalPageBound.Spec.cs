@@ -1,6 +1,7 @@
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Core.Lexical;
+using Koan.Data.Core.Model;
 using Koan.Tests.Data.Core.Support;
 
 namespace Koan.Tests.Data.Core.Specs.Lexical;

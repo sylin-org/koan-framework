@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Koan.Data.Core.Model;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Jobs.Tests;

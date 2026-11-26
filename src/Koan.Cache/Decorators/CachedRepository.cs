@@ -16,6 +16,7 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core;
 using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Transactions;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.Cache.Decorators;
@@ -87,7 +88,11 @@ internal sealed class CachedRepository<TEntity, TKey> :
     private async ValueTask FlushEntity(CancellationToken ct)
     {
         if (_entityPolicy.Strategy is CacheStrategy.NoCache) return;
-        if (RetireAfterCommit(token => _cacheClient.FlushTags([_entityTag], typeof(TEntity), token).AsTask())) return;
+        if (EntityContext.UncommittedScope is { } scope)
+        {
+            CacheCommitRetirement.For(scope).EnqueueTag(_cacheClient, typeof(TEntity), _entityTag);
+            return;
+        }
         await _cacheClient.FlushTags([_entityTag], typeof(TEntity), ct);
     }
 
@@ -98,13 +103,6 @@ internal sealed class CachedRepository<TEntity, TKey> :
     /// flow is right to read the committed value the entry holds.
     /// </summary>
     private static bool Uncommitted => EntityContext.UncommittedScope is not null;
-
-    private static bool RetireAfterCommit(Func<CancellationToken, Task> retire)
-    {
-        if (EntityContext.UncommittedScope is not { } scope) return false;
-        scope.AfterCommit(retire);
-        return true;
-    }
 
     private async Task<T> FlushingAfter<T>(Func<Task<T>> operation, CancellationToken ct)
     {
@@ -289,9 +287,8 @@ internal sealed class CachedRepository<TEntity, TKey> :
         CacheKey? key = _entityPolicy.Strategy != CacheStrategy.NoCache && TryBuildEntityKey(null, model.Id, out var captured)
             ? captured : (CacheKey?)null;
         var replaced = await conditional.ConditionalReplaceAsync(model, guard, ct);
-        if (replaced && key is { } committedKey &&
-            !RetireAfterCommit(token => _cacheClient.Remove(committedKey, typeof(TEntity), token).AsTask()))
-            await _cacheClient.Remove(committedKey, typeof(TEntity), ct);
+        if (replaced && key is { } committedKey)
+            await RemoveKey(committedKey, ct);
         return replaced;
     }
 
@@ -447,7 +444,17 @@ internal sealed class CachedRepository<TEntity, TKey> :
             return;
         }
 
-        if (RetireAfterCommit(token => _cacheClient.Remove(key, typeof(TEntity), token).AsTask())) return;
+        await RemoveKey(key, ct);
+    }
+
+    private async ValueTask RemoveKey(CacheKey key, CancellationToken ct)
+    {
+        if (EntityContext.UncommittedScope is { } scope)
+        {
+            CacheCommitRetirement.For(scope).EnqueueKey(_cacheClient, typeof(TEntity), key);
+            return;
+        }
+
         await _cacheClient.Remove(key, typeof(TEntity), ct);
     }
 
@@ -578,6 +585,82 @@ internal sealed class CachedRepository<TEntity, TKey> :
             _mutations.Clear();
 
             return result;
+        }
+    }
+}
+
+/// <summary>
+/// Coalesces all key removals and entity-tag flushes across all writes in one transaction into a single post-commit batch flush.
+/// Nothing is flushed or seeded if the transaction rolls back or throws mid-commit.
+/// </summary>
+internal sealed class CacheCommitRetirement
+{
+    private static readonly object ResourceKey = new();
+
+    private readonly object _gate = new();
+    private readonly Dictionary<(CacheClient Client, Type Subject), HashSet<CacheKey>> _keys = new();
+    private readonly Dictionary<(CacheClient Client, Type Subject), HashSet<string>> _tags = new();
+
+    private CacheCommitRetirement() { }
+
+    public static CacheCommitRetirement For(ITransactionCoordinator scope)
+        => scope.GetOrAddCommitResource(ResourceKey, static coordinator =>
+        {
+            var retirement = new CacheCommitRetirement();
+            coordinator.AfterCommit(retirement.Flush);
+            return retirement;
+        });
+
+    public void EnqueueKey(CacheClient client, Type subject, CacheKey key)
+    {
+        lock (_gate)
+        {
+            if (!_keys.TryGetValue((client, subject), out var set))
+            {
+                _keys[(client, subject)] = set = new HashSet<CacheKey>();
+            }
+            set.Add(key);
+        }
+    }
+
+    public void EnqueueTag(CacheClient client, Type subject, string tag)
+    {
+        lock (_gate)
+        {
+            if (!_tags.TryGetValue((client, subject), out var set))
+            {
+                _tags[(client, subject)] = set = new HashSet<string>(StringComparer.Ordinal);
+            }
+            set.Add(tag);
+        }
+    }
+
+    private async Task Flush(CancellationToken ct)
+    {
+        List<((CacheClient Client, Type Subject) Target, CacheKey[] Keys)> keys;
+        List<((CacheClient Client, Type Subject) Target, string[] Tags)> tags;
+        lock (_gate)
+        {
+            keys = _keys.Select(static kv => (kv.Key, kv.Value.ToArray())).ToList();
+            tags = _tags.Select(static kv => (kv.Key, kv.Value.ToArray())).ToList();
+            _keys.Clear();
+            _tags.Clear();
+        }
+
+        var flushedTargets = new HashSet<(CacheClient Client, Type Subject)>();
+        foreach (var (target, targetTags) in tags)
+        {
+            await target.Client.FlushTags(targetTags, target.Subject, ct).ConfigureAwait(false);
+            flushedTargets.Add(target);
+        }
+
+        foreach (var (target, targetKeys) in keys)
+        {
+            if (flushedTargets.Contains(target)) continue;
+            foreach (var key in targetKeys)
+            {
+                await target.Client.Remove(key, target.Subject, ct).ConfigureAwait(false);
+            }
         }
     }
 }

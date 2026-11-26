@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Media;
 using Koan.Media.Web.Routing;
 using Koan.Storage.Model;

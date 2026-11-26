@@ -215,10 +215,10 @@ internal sealed class CanonRuntime : ICanonRuntime
         return NotifyOutcome(new CanonizationResult<T>(canonical, outcome, resultMetadata, events, reprojectionTriggered, effectiveOptions.SkipDistribution));
     }
 
-    private static CanonizationResult<T> NotifyOutcome<T>(CanonizationResult<T> result)
+    private CanonizationResult<T> NotifyOutcome<T>(CanonizationResult<T> result)
         where T : CanonEntity, new()
     {
-        CanonGatewayHolder<T>.Instance.RaiseOutcome(result);
+        CanonGatewayRegistry.Resolve(_services).Get<T>().RaiseOutcome(result);
         return result;
     }
 

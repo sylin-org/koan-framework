@@ -590,6 +590,180 @@ public static class EntityRelationshipNavigationExtensions
         ArgumentNullException.ThrowIfNull(entity);
         return EntityShape.For(entity.GetType()).LoadChildrenUntyped<TChild>(entity, referenceProperty, policy, ct);
     }
+
+    /// <summary>
+    /// Batch-loads the parent entities of type <typeparamref name="TParent"/> for a collection of entities
+    /// using a single <c>Filter.In(...)</c> query.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<TEntity, TParent?>> LoadParents<TEntity, TParent>(
+        this IEnumerable<TEntity> entities,
+        string? propertyName = null,
+        CancellationToken ct = default)
+        where TEntity : class, IEntity
+        where TParent : class, IEntity
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        var list = entities as IReadOnlyList<TEntity> ?? entities.ToList();
+        var result = new Dictionary<TEntity, TParent?>(list.Count);
+        if (list.Count == 0) return result;
+
+        var shape = EntityShape<TEntity>.Current;
+        var parentShape = EntityShape<TParent>.Current;
+
+        Func<object, object?> getKey;
+        Func<System.Collections.IEnumerable, CancellationToken, Task<IReadOnlyDictionary<object, object>>> loadByKeys;
+
+        if (!string.IsNullOrWhiteSpace(propertyName))
+        {
+            var edge = shape.ParentEdges.FirstOrDefault(e => string.Equals(e.PropertyName, propertyName, StringComparison.Ordinal));
+            if (edge is not null && edge.ParentType != typeof(TParent))
+            {
+                throw new InvalidOperationException(
+                    $"Parent property '{typeof(TEntity).Name}.{propertyName}' targets '{edge.ParentType.Name}', not '{typeof(TParent).Name}'.");
+            }
+            getKey = edge?.GetKeyBoxed ?? shape.GetPropertyGetter(propertyName);
+            loadByKeys = edge?.LoadByKeysAsync ?? ((keys, token) => parentShape.LoadByKeysUntyped(keys, token));
+        }
+        else
+        {
+            var matching = shape.ParentEdges.Where(e => e.ParentType == typeof(TParent)).ToList();
+            if (matching.Count == 0)
+                throw new InvalidOperationException($"{typeof(TEntity).Name} has no parent relationship to {typeof(TParent).Name}");
+            if (matching.Count > 1)
+                throw new InvalidOperationException($"{typeof(TEntity).Name} has multiple parent relationships to {typeof(TParent).Name}. Use LoadParents<TEntity, TParent>(propertyName) instead");
+            getKey = matching[0].GetKeyBoxed;
+            loadByKeys = matching[0].LoadByKeysAsync;
+        }
+
+        var keys = new List<object>(list.Count);
+        var rowKeys = new object?[list.Count];
+        for (var i = 0; i < list.Count; i++)
+        {
+            var entity = list[i] ?? throw new ArgumentNullException(nameof(entities), "Entity collection cannot contain null.");
+            var rawKey = getKey(entity);
+            if (rawKey is not null)
+            {
+                var coerced = parentShape.CoerceKeyObject(rawKey);
+                rowKeys[i] = coerced;
+                keys.Add(coerced);
+            }
+        }
+
+        var parents = keys.Count == 0
+            ? new Dictionary<object, object>()
+            : await loadByKeys(keys, ct).ConfigureAwait(false);
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            var key = rowKeys[i];
+            result[list[i]] = key is not null && parents.TryGetValue(key, out var parent)
+                ? (TParent)parent
+                : null;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Batch-loads the child entities of type <typeparamref name="TChild"/> for a collection of parent entities
+    /// using a single <c>Filter.In(...)</c> query per edge.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<TEntity, IReadOnlyList<TChild>>> LoadChildren<TEntity, TChild>(
+        this IEnumerable<TEntity> parents,
+        string? referenceProperty = null,
+        CancellationToken ct = default)
+        where TEntity : class, IEntity
+        where TChild : class, IEntity
+    {
+        ArgumentNullException.ThrowIfNull(parents);
+        var parentList = parents as IReadOnlyList<TEntity> ?? parents.ToList();
+        var result = new Dictionary<TEntity, IReadOnlyList<TChild>>(parentList.Count);
+        if (parentList.Count == 0) return result;
+
+        var parentShape = EntityShape<TEntity>.Current;
+        var childShape = EntityShape<TChild>.Current;
+
+        var edges = new List<(string PropertyName, Func<object, object?> GetKeyBoxed)>();
+        if (!string.IsNullOrWhiteSpace(referenceProperty))
+        {
+            var edge = childShape.ParentEdges.FirstOrDefault(e =>
+                e.ParentType == typeof(TEntity) && string.Equals(e.PropertyName, referenceProperty, StringComparison.Ordinal));
+            edges.Add(edge is not null
+                ? (edge.PropertyName, edge.GetKeyBoxed)
+                : (referenceProperty, childShape.GetPropertyGetter(referenceProperty)));
+        }
+        else
+        {
+            foreach (var edge in childShape.ParentEdges)
+            {
+                if (edge.ParentType == typeof(TEntity))
+                    edges.Add((edge.PropertyName, edge.GetKeyBoxed));
+            }
+        }
+
+        if (edges.Count == 0)
+        {
+            foreach (var parent in parentList)
+            {
+                if (parent is null) throw new ArgumentNullException(nameof(parents), "Parent entity collection cannot contain null.");
+                result[parent] = Array.Empty<TChild>();
+            }
+            return result;
+        }
+
+        var parentIds = new List<object?>(parentList.Count);
+        var seenIds = new HashSet<object>();
+        var parentIdPerRow = new object?[parentList.Count];
+        for (var i = 0; i < parentList.Count; i++)
+        {
+            var parent = parentList[i] ?? throw new ArgumentNullException(nameof(parents), "Parent entity collection cannot contain null.");
+            var id = parentShape.GetIdBoxed(parent);
+            parentIdPerRow[i] = id;
+            if (id is not null && seenIds.Add(id))
+            {
+                parentIds.Add(id);
+            }
+        }
+
+        if (parentIds.Count == 0)
+        {
+            foreach (var parent in parentList)
+                result[parent] = Array.Empty<TChild>();
+            return result;
+        }
+
+        var buckets = new Dictionary<object, List<TChild>>(parentIds.Count);
+        foreach (var id in seenIds)
+            buckets[id] = new List<TChild>();
+
+        foreach (var (propName, getChildKey) in edges)
+        {
+            var query = QueryDefinition.All.Where(
+                Koan.Data.Abstractions.Filtering.Filter.In(propName, parentIds));
+            var children = await childShape.Ops.All(query, ct).ConfigureAwait(false);
+            foreach (var child in children)
+            {
+                var fk = getChildKey(child);
+                if (fk is null) continue;
+                var coerced = parentShape.CoerceKeyObject(fk);
+                if (buckets.TryGetValue(coerced, out var bucket))
+                {
+                    if (edges.Count == 1 || !bucket.Contains(child))
+                        bucket.Add(child);
+                }
+            }
+        }
+
+        for (var i = 0; i < parentList.Count; i++)
+        {
+            var id = parentIdPerRow[i];
+            result[parentList[i]] = id is not null && buckets.TryGetValue(id, out var bucket)
+                ? bucket.ToArray()
+                : Array.Empty<TChild>();
+        }
+
+        return result;
+    }
 }
 
 public static class EntityInstanceModelExtensions

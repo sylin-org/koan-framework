@@ -9,14 +9,17 @@ namespace Koan.Data.Analytics.Runtime;
 /// data, replace the engine's rows, stamp the refresh state. The single door used by the refresh loop,
 /// the trigger endpoint, and backfill-on-read — one code path, so one behavior.
 /// </summary>
-public sealed class AnalyticsProjectionRefresher(IOptions<AnalyticsOptions> options)
+public sealed class AnalyticsProjectionRefresher(
+    IOptions<AnalyticsOptions> options,
+    AnalyticsCatalogRegistry? catalog = null)
 {
     public async Task<ProjectionRefreshReceipt> RefreshAsync(string name, CancellationToken cancellationToken = default, string trigger = "programmatic")
     {
-        if (!AnalyticsCatalog.TryGet(name, out var question))
+        var registry = catalog ?? AnalyticsCatalog.CurrentRegistry;
+        if (!registry.TryGet(name, out var question))
             throw new KeyNotFoundException(
                 $"No analytics question named '{name}' is declared. Declared: " +
-                (AnalyticsCatalog.Names() is { Count: > 0 } names ? string.Join(", ", names) : "(none)") + ".");
+                (registry.Names() is { Count: > 0 } names ? string.Join(", ", names) : "(none)") + ".");
         if (question.Projection is null)
             throw new NotSupportedException(
                 $"Question '{name}' is an on-demand question; only materialized questions (declared with " +

@@ -16,7 +16,8 @@ namespace Koan.Data.Analytics.Runtime;
 internal sealed class AnalyticsProjectionRefreshLoop(
     IServiceProvider services,
     IOptions<AnalyticsOptions> options,
-    ILogger<AnalyticsProjectionRefreshLoop> logger) : BackgroundService
+    ILogger<AnalyticsProjectionRefreshLoop> logger,
+    AnalyticsCatalogRegistry? catalog = null) : BackgroundService
 {
     private readonly Dictionary<string, DateTimeOffset> _lastSweep = new(StringComparer.Ordinal);
     private readonly TimeSpan _tick = TimeSpan.FromSeconds(1);
@@ -47,7 +48,8 @@ internal sealed class AnalyticsProjectionRefreshLoop(
 
     private async Task Sweep(CancellationToken ct)
     {
-        foreach (var question in AnalyticsCatalog.All())
+        var questions = (catalog ?? services.GetService<AnalyticsCatalogRegistry>() ?? AnalyticsCatalog.CurrentRegistry).All();
+        foreach (var question in questions)
         {
             if (question.Projection?.Interval is not { } interval) continue;
             var last = await LastRefreshAsync(question, ct).ConfigureAwait(false)

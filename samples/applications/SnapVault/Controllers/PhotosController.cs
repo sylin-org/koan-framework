@@ -1,5 +1,6 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Koan.Storage.Model;
 using Koan.Web.Attributes;

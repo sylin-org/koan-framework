@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Koan.Storage.Model;
 using Koan.Tenancy;

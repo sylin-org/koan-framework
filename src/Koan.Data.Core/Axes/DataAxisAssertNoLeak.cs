@@ -108,13 +108,14 @@ public static partial class DataAxis
             var carriers = AppHost.Current?.GetService<KoanContextCarrierRegistry>();
             if (carriers is not null)
             {
-                IReadOnlyDictionary<string, string>? bag;
-                using (withContext(contextA)) bag = carriers.Capture();
-                if (bag is { Count: > 0 })
+                var bagBefore = carriers.Capture();
+                IReadOnlyDictionary<string, string>? bagInside;
+                using (withContext(contextA)) bagInside = carriers.Capture();
+                if (bagInside is { Count: > 0 } && !DictionariesEqual(bagBefore, bagInside))
                 {
                     try
                     {
-                        using (carriers.Restore(bag, ContextIngressTrust.HostTrusted)) // app-owned proof ingress
+                        using (carriers.Restore(bagInside, ContextIngressTrust.HostTrusted)) // app-owned proof ingress
                             AssertSameIds<TEntity, TKey>("async-hop", await Data<TEntity, TKey>.All(ct), a1, a2);
                     }
                     catch (DataAxisLeakDetectedException) { throw; }
@@ -173,6 +174,18 @@ public static partial class DataAxis
             try { using (withContext(contextA)) await Data<TEntity, TKey>.DeleteAll(CancellationToken.None); } catch { /* best effort */ }
             try { using (withContext(contextB)) await Data<TEntity, TKey>.DeleteAll(CancellationToken.None); } catch { /* best effort */ }
         }
+    }
+
+    private static bool DictionariesEqual(IReadOnlyDictionary<string, string>? left, IReadOnlyDictionary<string, string> right)
+    {
+        if (left is null) return right.Count == 0;
+        if (left.Count != right.Count) return false;
+        foreach (var (key, value) in left)
+        {
+            if (!right.TryGetValue(key, out var other) || !string.Equals(value, other, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
     }
 
     private static void AssertSameIds<TEntity, TKey>(string check, IReadOnlyList<TEntity> rows, params TKey[] expected)

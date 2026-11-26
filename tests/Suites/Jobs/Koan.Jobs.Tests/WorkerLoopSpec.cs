@@ -1,4 +1,5 @@
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Jobs.Semantics;

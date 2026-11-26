@@ -3,6 +3,7 @@ using Koan.Core.Composition;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Lexical;
+using Koan.Data.Core.Model;
 using Koan.Tests.Data.Core.Support;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

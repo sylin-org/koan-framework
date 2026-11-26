@@ -1,3 +1,4 @@
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Koan.Jobs.Semantics;
 using Koan.Jobs.TestKit;

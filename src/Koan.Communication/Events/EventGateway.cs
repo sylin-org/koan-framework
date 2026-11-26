@@ -1,5 +1,9 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using Koan.Core.Composition;
+using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Communication;
 
@@ -37,15 +41,15 @@ public readonly struct EventGateway<TModel>
 }
 
 /// <summary>
-/// Process-global per-Entity-kind registry of gateway-registered event handlers. Consumed by
-/// <c>CommunicationHandlerCatalog</c> at composition time to produce lambda bindings that enter
-/// the same binding pipeline as discovered handler classes.
+/// Host-scoped catalog of gateway-registered event handlers. Consumed by
+/// <c>CommunicationHandlerCatalog</c> at host build/resolution time to produce lambda bindings
+/// that enter the same binding pipeline as discovered handler classes.
 /// </summary>
-internal static class EventSubscriptionRegistry
+internal sealed class EventSubscriptionCatalog
 {
-    private static readonly ConcurrentDictionary<(Type Model, Type Event), List<object>> Handlers = new();
+    private readonly ConcurrentDictionary<(Type Model, Type Event), List<object>> _handlers = new();
 
-    public static void Add<TModel, TEvent>(
+    public void Add<TModel, TEvent>(
         Func<TModel, EventOccurrence<TEvent>, CancellationToken, Task> handler,
         Func<TModel, EventOccurrence<TEvent>, bool>? where)
         where TModel : class, IEntity
@@ -53,32 +57,115 @@ internal static class EventSubscriptionRegistry
     {
         ArgumentNullException.ThrowIfNull(handler);
         var key = (typeof(TModel), typeof(TEvent));
-        var list = Handlers.GetOrAdd(key, static _ => new List<object>());
+        var list = _handlers.GetOrAdd(key, static _ => new List<object>());
         lock (list)
         {
             list.Add((handler, where));
         }
     }
 
-    public static IReadOnlyList<(Func<TModel, EventOccurrence<TEvent>, CancellationToken, Task>, Func<TModel, EventOccurrence<TEvent>, bool>?)>
+    public IReadOnlyList<(Func<TModel, EventOccurrence<TEvent>, CancellationToken, Task>, Func<TModel, EventOccurrence<TEvent>, bool>?)>
         Get<TModel, TEvent>()
         where TModel : class, IEntity
         where TEvent : class
     {
-        if (!Handlers.TryGetValue((typeof(TModel), typeof(TEvent)), out var list)) return [];
+        if (!_handlers.TryGetValue((typeof(TModel), typeof(TEvent)), out var list)) return [];
         lock (list)
         {
-            return list.Select(h => ((Func<TModel, EventOccurrence<TEvent>, CancellationToken, Task>, Func<TModel, EventOccurrence<TEvent>, bool>?))h).ToArray();
+            return list.Select(static h => ((Func<TModel, EventOccurrence<TEvent>, CancellationToken, Task>, Func<TModel, EventOccurrence<TEvent>, bool>?))h).ToArray();
         }
     }
 
-    public static IEnumerable<(Type Model, Type Event)> Registrations =>
-        Handlers.Keys.Select(k => (k.Model, k.Event));
+    public IEnumerable<(Type Model, Type Event)> Registrations =>
+        _handlers.Keys.Select(static k => (k.Model, k.Event)).ToArray();
 
-    public static void Reset<TModel>()
+    public void Reset<TModel>()
     {
-        foreach (var key in Handlers.Keys.Where(k => k.Model == typeof(TModel)).ToList())
-            Handlers.TryRemove(key, out _);
+        foreach (var key in _handlers.Keys.Where(static k => k.Model == typeof(TModel)).ToList())
+            _handlers.TryRemove(key, out _);
+    }
+
+    public static EventSubscriptionCatalog CreateSeededFrom(EventSubscriptionCatalog source)
+    {
+        var catalog = new EventSubscriptionCatalog();
+        foreach (var entry in source._handlers)
+        {
+            lock (entry.Value)
+            {
+                if (entry.Value.Count > 0)
+                {
+                    catalog._handlers[entry.Key] = [.. entry.Value];
+                }
+            }
+        }
+        return catalog;
+    }
+}
+
+internal static class EventSubscriptionRegistry
+{
+    private static readonly EventSubscriptionCatalog FallbackCatalog = new();
+
+    public static void EnsureAttached(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        _ = Attach(services);
+    }
+
+    public static EventSubscriptionCatalog Current()
+    {
+        if (KoanCompositionScope.TryGetServices(out var services))
+            return Attach(services);
+        if (TryGetService(AppHost.Current, out var hostCatalog))
+            return hostCatalog;
+        return FallbackCatalog;
+    }
+
+    public static void Add<TModel, TEvent>(
+        Func<TModel, EventOccurrence<TEvent>, CancellationToken, Task> handler,
+        Func<TModel, EventOccurrence<TEvent>, bool>? where)
+        where TModel : class, IEntity
+        where TEvent : class
+        => Current().Add(handler, where);
+
+    public static IReadOnlyList<(Func<TModel, EventOccurrence<TEvent>, CancellationToken, Task>, Func<TModel, EventOccurrence<TEvent>, bool>?)>
+        Get<TModel, TEvent>()
+        where TModel : class, IEntity
+        where TEvent : class
+        => Current().Get<TModel, TEvent>();
+
+    public static IEnumerable<(Type Model, Type Event)> Registrations => Current().Registrations;
+
+    public static void Reset<TModel>() => Current().Reset<TModel>();
+
+    private static EventSubscriptionCatalog Attach(IServiceCollection services)
+    {
+        var catalog = FindAttached(services);
+        if (catalog is not null) return catalog;
+        catalog = EventSubscriptionCatalog.CreateSeededFrom(FallbackCatalog);
+        services.AddSingleton(catalog);
+        return catalog;
+    }
+
+    private static EventSubscriptionCatalog? FindAttached(IServiceCollection services)
+        => services.Where(static descriptor => descriptor.ServiceType == typeof(EventSubscriptionCatalog))
+            .Select(static descriptor => descriptor.ImplementationInstance)
+            .OfType<EventSubscriptionCatalog>()
+            .LastOrDefault();
+
+    private static bool TryGetService(IServiceProvider? services, [NotNullWhen(true)] out EventSubscriptionCatalog? catalog)
+    {
+        catalog = null;
+        if (services is null) return false;
+        try
+        {
+            catalog = services.GetService(typeof(EventSubscriptionCatalog)) as EventSubscriptionCatalog;
+            return catalog is not null;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
     }
 }
 

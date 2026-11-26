@@ -1,6 +1,16 @@
 using System;
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using Koan.Core.Composition;
+using Koan.Core.Hosting.App;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Canon;
+
+internal interface ICanonEntityGateway
+{
+    ICanonEntityGateway Clone();
+}
 
 /// <summary>
 /// Type-scoped canon surface for a <see cref="CanonEntity"/>: reached as
@@ -8,7 +18,7 @@ namespace Koan.Canon;
 /// external complement to the model's own <see cref="CanonEntity.OnIntake"/> override.
 /// Rules run after the model's override, in registration order, before user Validation contributors.
 /// </summary>
-public sealed class CanonEntityGateway<TModel>
+public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
     where TModel : CanonEntity, new()
 {
     private readonly object _gate = new();
@@ -204,6 +214,104 @@ public sealed class CanonEntityGateway<TModel>
             _committedHandlers = [];
             _parkedHandlers = [];
             _failedHandlers = [];
+        }
+    }
+
+    internal CanonEntityGateway<TModel> Clone()
+    {
+        lock (_gate)
+        {
+            return new CanonEntityGateway<TModel>
+            {
+                _intakeRules = [.. _intakeRules],
+                _businessRules = [.. _businessRules],
+                _committedHandlers = [.. _committedHandlers],
+                _parkedHandlers = [.. _parkedHandlers],
+                _failedHandlers = [.. _failedHandlers]
+            };
+        }
+    }
+
+    ICanonEntityGateway ICanonEntityGateway.Clone() => Clone();
+}
+
+internal sealed class CanonGatewayCatalog
+{
+    private readonly ConcurrentDictionary<Type, object> _gateways = new();
+
+    public CanonEntityGateway<TModel> Get<TModel>()
+        where TModel : CanonEntity, new()
+        => (CanonEntityGateway<TModel>)_gateways.GetOrAdd(typeof(TModel), static _ => new CanonEntityGateway<TModel>());
+
+    public static CanonGatewayCatalog CreateSeededFrom(CanonGatewayCatalog source)
+    {
+        var catalog = new CanonGatewayCatalog();
+        foreach (var entry in source._gateways)
+        {
+            if (entry.Value is ICanonEntityGateway gateway)
+            {
+                catalog._gateways[entry.Key] = gateway.Clone();
+            }
+        }
+        return catalog;
+    }
+
+    public void Reset() => _gateways.Clear();
+}
+
+internal static class CanonGatewayRegistry
+{
+    private static readonly CanonGatewayCatalog FallbackCatalog = new();
+
+    public static void EnsureAttached(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        _ = Attach(services);
+    }
+
+    public static CanonGatewayCatalog Resolve(IServiceProvider? services)
+    {
+        if (TryGetService(services, out var catalog))
+            return catalog;
+        return Current();
+    }
+
+    public static CanonGatewayCatalog Current()
+    {
+        if (KoanCompositionScope.TryGetServices(out var services))
+            return Attach(services);
+        if (TryGetService(AppHost.Current, out var hostCatalog))
+            return hostCatalog;
+        return FallbackCatalog;
+    }
+
+    private static CanonGatewayCatalog Attach(IServiceCollection services)
+    {
+        var catalog = FindAttached(services);
+        if (catalog is not null) return catalog;
+        catalog = CanonGatewayCatalog.CreateSeededFrom(FallbackCatalog);
+        services.AddSingleton(catalog);
+        return catalog;
+    }
+
+    private static CanonGatewayCatalog? FindAttached(IServiceCollection services)
+        => services.Where(static descriptor => descriptor.ServiceType == typeof(CanonGatewayCatalog))
+            .Select(static descriptor => descriptor.ImplementationInstance)
+            .OfType<CanonGatewayCatalog>()
+            .LastOrDefault();
+
+    private static bool TryGetService(IServiceProvider? services, [NotNullWhen(true)] out CanonGatewayCatalog? catalog)
+    {
+        catalog = null;
+        if (services is null) return false;
+        try
+        {
+            catalog = services.GetService(typeof(CanonGatewayCatalog)) as CanonGatewayCatalog;
+            return catalog is not null;
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            return false;
         }
     }
 }

@@ -139,6 +139,8 @@ public sealed class DataService : IDataService
         var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity>>();
         var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
+        var changeSinks = _sp.GetServices<Pipeline.IEntityChangeSink>().ToArray();
+        var isProviderGeneratedId = _sp.GetService<IDataMappingPlans>()?.Find(source, typeof(TEntity))?.Identity.IsGenerated == true;
         var facade = new EntityInterceptorPipeline<TEntity, TKey>(
             decorated,
             guards,
@@ -150,7 +152,9 @@ public sealed class DataService : IDataService
             _sp.GetRequiredService<DataOperationHorizon>(),
             binding,
             () => AdapterResolver.ResolveDecisionForEntity<TEntity>(
-                _sp, _sp.GetRequiredService<DataSourceRegistry>()).Binding);
+                _sp, _sp.GetRequiredService<DataSourceRegistry>()).Binding,
+            changeSinks,
+            isProviderGeneratedId);
 
         // Repository construction is the activation boundary: inspection and route description remain pure, while
         // any runtime path that actually asks for a repository makes that provider/source visible to readiness.

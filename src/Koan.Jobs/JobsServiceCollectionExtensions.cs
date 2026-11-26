@@ -23,6 +23,8 @@ public static class JobsServiceCollectionExtensions
         if (configure is not null) services.Configure(configure);
 
         services.TryAddSingleton(TimeProvider.System);
+        JobScheduleRegistry.EnsureAttached(services);
+        JobEventRegistry.EnsureAttached(services);
         services.TryAddSingleton<JobCompletions>();
         // Capability election. No durable adapter → in-memory only (Local tier). Durable adapter present →
         // RoutingJobLedger so [JobPersistence(InMemory)] types stay volatile while Auto/DataStore types persist.

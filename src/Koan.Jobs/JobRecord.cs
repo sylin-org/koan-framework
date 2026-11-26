@@ -166,6 +166,9 @@ public sealed class JobRecord : Entity, IAmbientExempt
     /// <summary>True when the job is in a terminal state.</summary>
     public bool IsTerminal => Status is JobStatus.Completed or JobStatus.Failed or JobStatus.Cancelled or JobStatus.Dead;
 
+    /// <summary>True when transitioning from the current status to <paramref name="to"/> is legal.</summary>
+    public bool CanTransitionTo(JobStatus to) => JobStateMachine.CanTransition(Status, to);
+
     /// <summary>Deep copy. The in-memory ledger stores/returns clones so it converges with the durable tier
     /// (which round-trips through the store), keeping the single-writer-via-Update contract identical.</summary>
     public JobRecord Clone()

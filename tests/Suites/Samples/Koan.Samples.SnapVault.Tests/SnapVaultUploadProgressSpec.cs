@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Koan.Tenancy;
 using Koan.Web.Sse;

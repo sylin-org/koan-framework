@@ -32,7 +32,7 @@ public sealed class TaskGraphGoldenPathSpec(TaskGraphFixture fixture) : IClassFi
         var scalarRoot = scalarJson.RootElement;
         scalarRoot.GetProperty("entity").GetProperty("id").GetString().Should().Be("todo-proposal");
         scalarRoot.GetProperty("parents").EnumerateObject().Should().HaveCount(2);
-        scalarRoot.GetProperty("children").GetProperty("todoItem").GetProperty("todoId")
+        scalarRoot.GetProperty("children").GetProperty("TodoItem").GetProperty("TodoId")
             .GetArrayLength().Should().Be(2);
 
         var set = await ReadJson(await client.GetAsync("/api/todos/relationships/set?limit=3"));

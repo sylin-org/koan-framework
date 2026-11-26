@@ -20,6 +20,56 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             ? _writePlan
             : StorageWritePlan.For(entity.GetType());
 
+    private void ValidateModel(TEntity entity)
+    {
+        if (Transfers.TransferFidelityScope.IsExact) return;
+        var shape = _isEntityFamily && entity.GetType() != typeof(TEntity)
+            ? EntityShape.For(entity.GetType())
+            : EntityShape<TEntity>.Current;
+        shape.ValidationPlan.Validate(entity, skipIdRules: _isProviderGeneratedId);
+    }
+
+    private VersionTokenSpec? VersionTokenFor(TEntity entity)
+        => Transfers.TransferFidelityScope.IsExact
+            ? null
+            : (_isEntityFamily && entity.GetType() != typeof(TEntity)
+                ? EntityShape.For(entity.GetType()).VersionToken
+                : EntityShape<TEntity>.Current.VersionToken);
+
+    private bool StreamsChangesFor(TEntity? entity)
+        => entity is not null && _isEntityFamily && entity.GetType() != typeof(TEntity)
+            ? EntityShape.For(entity.GetType()).StreamsChanges
+            : _streamsChanges;
+
+    private ValueTask NotifyChanged(
+        EntityChangeKind kind,
+        object key,
+        TEntity? entity,
+        DataScopeBinding scope,
+        CancellationToken ct)
+    {
+        if (_changeSinks.Length == 0 || Transfers.TransferFidelityScope.IsExact || !StreamsChangesFor(entity))
+            return ValueTask.CompletedTask;
+
+        var entityType = entity?.GetType() ?? typeof(TEntity);
+        var change = new EntityChange(entityType, key, entity, kind, scope.Bindings);
+        if (EntityContext.UncommittedScope is { } uncommitted)
+        {
+            uncommitted.AfterCommit(token => DispatchChangeAsync(change, token));
+            return ValueTask.CompletedTask;
+        }
+
+        return new ValueTask(DispatchChangeAsync(change, ct));
+    }
+
+    private async Task DispatchChangeAsync(EntityChange change, CancellationToken ct)
+    {
+        for (var i = 0; i < _changeSinks.Length; i++)
+        {
+            await _changeSinks[i].OnChanged(change, ct).ConfigureAwait(false);
+        }
+    }
+
     private StorageFieldTransformPlan.Compiled FieldTransformFor(TEntity entity)
         => !_isEntityFamily || entity.GetType() == typeof(TEntity)
             ? _fieldTransform

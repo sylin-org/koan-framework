@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Observability.Health;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Jobs;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;

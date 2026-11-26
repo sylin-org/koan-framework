@@ -128,7 +128,7 @@ internal sealed class InMemoryJobLedger : IJobLedger
 
             claimed.Attempt++;
             claimed.ReleaseCoalesceSlot();   // a claimed job no longer takes submissions (JOBS-0006 trailing edge)
-            Transition(claimed, JobStatus.Running, now, $"claimed by {owner}");
+            JobStateMachine.Transition(claimed, JobStatus.Running, now, $"claimed by {owner}");
             claimed.Owner = owner;
             claimed.LeaseUntil = leaseUntil;
             // PMC-056: the claim consumes the reservation cookie (if this hand held one).
@@ -144,10 +144,12 @@ internal sealed class InMemoryJobLedger : IJobLedger
     /// <summary>A compare on the revision the caller read: false, and nothing written, when the row changed since.</summary>
     public Task<bool> Update(JobRecord record, CancellationToken ct)
     {
+        JobStateMachine.DemandTransitionsValid(record);
         lock (_gate)
         {
             if (!_records.TryGetValue(record.Id, out var stored) || stored.Revision != record.Revision)
                 return Task.FromResult(false);
+            JobStateMachine.DemandLedgerUpdate(stored.Status, record.Status);
             Store(record);
             return Task.FromResult(true);
         }
@@ -494,12 +496,6 @@ internal sealed class InMemoryJobLedger : IJobLedger
         => r.ReservedFor is null
            || string.Equals(r.ReservedFor, owner, StringComparison.Ordinal)
            || (r.ReservedUntil is { } until && until < now);
-
-    private static void Transition(JobRecord r, JobStatus to, DateTimeOffset at, string? note)
-    {
-        r.Transitions.Add(new JobTransition { At = at, From = r.Status, To = to, Note = note });
-        r.Status = to;
-    }
 
     /// <summary>The claim order: visible first, then submitted first, then by id so no two rows tie.</summary>
     private sealed class ClaimOrder : IComparer<JobRecord>

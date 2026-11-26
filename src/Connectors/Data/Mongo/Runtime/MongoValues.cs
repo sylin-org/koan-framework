@@ -39,7 +39,10 @@ internal static class MongoValues
             JsonValueKind.Null or JsonValueKind.Undefined => BsonNull.Value,
             JsonValueKind.True => BsonBoolean.True,
             JsonValueKind.False => BsonBoolean.False,
-            JsonValueKind.String => new BsonString(val.GetValue<string>()),
+            JsonValueKind.String => new BsonString(
+                val.TryGetValue<string>(out var s) ? s
+                : val.TryGetValue<Uri>(out var u) ? u.OriginalString
+                : val.ToString()),
             JsonValueKind.Number => val.TryGetValue<int>(out var i32) ? new BsonInt32(i32)
                 : val.TryGetValue<long>(out var i64) ? new BsonInt64(i64)
                 : val.TryGetValue<decimal>(out var dec) ? new BsonDecimal128(dec)
@@ -197,7 +200,7 @@ internal static class MongoValues
     }
 
     private static object Decimal(Decimal128 value) =>
-        decimal.TryParse(value.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
+        decimal.TryParse(value.ToString(), NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : value.ToString();
 }

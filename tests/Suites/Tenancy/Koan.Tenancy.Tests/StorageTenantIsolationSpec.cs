@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core.Capabilities;
 using Koan.Core.Scope;
+using Koan.Data.Core.Model;
 using Koan.Media;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Abstractions.Capabilities;

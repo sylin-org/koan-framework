@@ -25,10 +25,17 @@
   <ItemGroup>
     <ProjectReference Include="../../../../src/Koan.Cache/Koan.Cache.csproj" />
     <ProjectReference Include="../../../../src/Koan.Cache.Abstractions/Koan.Cache.Abstractions.csproj" />
+    <ProjectReference Include="../../../../src/Koan.Canon/Koan.Canon.csproj" />
     <ProjectReference Include="../../../../src/Koan.Communication/Koan.Communication.csproj" />
     <ProjectReference Include="../../../../src/Koan.Core/Koan.Core.csproj" />
+    <ProjectReference Include="../../../../src/Koan.Data.AI/Koan.Data.AI.csproj" />
+    <ProjectReference Include="../../../../src/Koan.Data.Analytics/Koan.Data.Analytics.csproj" />
+    <ProjectReference Include="../../../../src/Connectors/Data/InMemory/Koan.Data.Connector.InMemory.csproj" />
     <ProjectReference Include="../../../../src/Koan.Data.Core/Koan.Data.Core.csproj" />
     <ProjectReference Include="../../../../src/Koan.Data.SoftDelete/Koan.Data.SoftDelete.csproj" />
+    <ProjectReference Include="../../../../src/Koan.Identity/Koan.Identity.csproj" />
     <ProjectReference Include="../../../../src/Koan.Jobs/Koan.Jobs.csproj" />
+    <ProjectReference Include="../../../../src/Koan.Media.Core/Koan.Media.Core.csproj" />
+    <ProjectReference Include="../../../../src/Koan.Storage/Koan.Storage.csproj" />
   </ItemGroup>
 </Project>
