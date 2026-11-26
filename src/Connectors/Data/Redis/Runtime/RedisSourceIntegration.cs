@@ -1,7 +1,8 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
-using Newtonsoft.Json.Linq;
 using StackExchange.Redis;
 
 namespace Koan.Data.Connector.Redis.Runtime;
@@ -25,13 +26,15 @@ internal sealed class RedisSourceIntegration(RedisRoute route) : IDataSourceInte
     {
         var result = await Execute(plan, parameters, ct).ConfigureAwait(false);
         var rows = Array(result);
-        var documents = new List<JObject>(Math.Min(rows.Length, plan.Limits.MaxRecords + 1));
+        var documents = new List<JsonObject>(Math.Min(rows.Length, plan.Limits.MaxRecords + 1));
         foreach (var row in rows.Take(plan.Limits.MaxRecords + 1))
         {
             var text = Scalar(row);
             if (System.Text.Encoding.UTF8.GetByteCount(text) > plan.Limits.MaxValueBytes)
                 throw new InvalidDataException($"Redis Function '{plan.Name}' returned a row larger than MaxValueBytes.");
-            documents.Add(JObject.Parse(text));
+            var document = JsonNode.Parse(text) as JsonObject
+                ?? throw new JsonException("Redis Function returned a non-object record.");
+            documents.Add(document);
         }
         return RedisNeutralReader.Bounded(documents, plan.Limits.MaxRecords);
     }

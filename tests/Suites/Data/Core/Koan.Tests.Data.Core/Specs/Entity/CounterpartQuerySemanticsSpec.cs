@@ -156,7 +156,7 @@ public sealed class CounterpartQuerySemanticsSpec
         ];
         foreach (var carrier in carriers)
         {
-            Newtonsoft.Json.JsonConvert.SerializeObject(carrier).Should().NotContain("ReadEvidence");
+            Koan.Core.Json.JsonExtensions.ToJson(carrier).Should().NotContain("ReadEvidence");
             System.Text.Json.JsonSerializer.Serialize(carrier, carrier.GetType()).Should().NotContain("ReadEvidence");
         }
     }

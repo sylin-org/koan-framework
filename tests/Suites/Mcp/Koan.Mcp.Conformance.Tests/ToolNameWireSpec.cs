@@ -1,10 +1,11 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Koan.Core.Json;
 using Koan.Mcp.Hosting;
 using Koan.Mcp.TestKit;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -22,7 +23,7 @@ public sealed partial class ToolNameWireSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Every_listed_tool_has_a_name_Claude_accepts_and_the_one_rule()
     {
-        var names = (await _fx.ListToolsAsync()).Select(tool => tool["name"]!.Value<string>()!).ToArray();
+        var names = (await _fx.ListToolsAsync()).Select(tool => tool!["name"]!.GetValue<string>()).ToArray();
 
         names.Should().NotBeEmpty();
         names.Should().AllSatisfy(name =>
@@ -41,7 +42,7 @@ public sealed partial class ToolNameWireSpec : IClassFixture<ConformanceFixture>
     {
         using var scope = _fx.Services.CreateScope();
         var response = await scope.ServiceProvider.GetRequiredService<McpServer>().CreateHandler().ListTools(TestContext.Current.CancellationToken);
-        var wire = JObject.Parse(JsonConvert.SerializeObject(response));
+        var wire = JsonSerializer.SerializeToNode(response, KoanJson.WireOptions)!.AsObject();
 
         wire.ContainsKey("next").Should().BeFalse("the specification has no such field");
         wire.ContainsKey("nextCursor").Should().BeFalse("nothing follows this page");
@@ -50,7 +51,7 @@ public sealed partial class ToolNameWireSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task A_results_metadata_is_the_specifications_field()
     {
-        var call = await _fx.CallToolAsync("gadget_new", new JObject());
+        var call = await _fx.CallToolAsync("gadget_new", new JsonObject());
 
         call["_meta"].Should().NotBeNull();
         call["meta"].Should().BeNull("the specification has no such field");

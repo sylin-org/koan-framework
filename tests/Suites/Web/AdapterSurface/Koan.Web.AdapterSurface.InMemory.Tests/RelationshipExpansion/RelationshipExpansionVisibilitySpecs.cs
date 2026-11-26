@@ -1,10 +1,11 @@
 using System.Net;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Core.Hosting.App;
 using Koan.Core.Diagnostics;
 using Koan.Data.Core;
-using Newtonsoft.Json.Linq;
 using Xunit;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -64,8 +65,8 @@ public sealed class RelationshipExpansionVisibilitySpecs : IClassFixture<InMemor
     public async Task Direct_child_query_agrees_with_expansion_under_the_same_grant()
     {
         // The expansion's row set must equal a direct query of the child type under the same grant.
-        var works = JArray.Parse(await GetString("/api/an-works")); // anonymous collection
-        var titles = works.Select(w => w["title"]?.Value<string>() ?? w["Title"]?.Value<string>()).ToList();
+        var works = JsonNode.Parse(await GetString("/api/an-works"))!.AsArray(); // anonymous collection
+        var titles = works.Select(w => w?["title"]?.GetValue<string>() ?? w?["Title"]?.GetValue<string>()).ToList();
 
         titles.Should().NotContain("reviewed-draft-1").And.NotContain("reviewed-draft-2",
             "a direct anonymous query hides Drafts — the expansion must hide exactly the same rows");
@@ -77,7 +78,7 @@ public sealed class RelationshipExpansionVisibilitySpecs : IClassFixture<InMemor
     [Fact]
     public async Task Anonymous_sees_open_edge_and_walled_edge_discloses_nothing()
     {
-        var graph = JObject.Parse(await GetString("/api/an-makers/m1?with=all")); // anonymous
+        var graph = JsonNode.Parse(await GetString("/api/an-makers/m1?with=all"))!.AsObject(); // anonymous
         var workEdges = WorkEdges(graph);
 
         EdgeKeys(workEdges).Should().Contain(k => Same(k, "AuthorId"),
@@ -91,7 +92,7 @@ public sealed class RelationshipExpansionVisibilitySpecs : IClassFixture<InMemor
     [Fact]
     public async Task A_grant_opening_reviewer_visibility_reveals_the_walled_edge()
     {
-        var graph = JObject.Parse(await GetString("/api/an-makers/m1?with=all", ("X-Test-Grant", "drafts")));
+        var graph = JsonNode.Parse(await GetString("/api/an-makers/m1?with=all", ("X-Test-Grant", "drafts")))!.AsObject();
         var workEdges = WorkEdges(graph);
 
         EdgeKeys(workEdges).Should().Contain(k => Same(k, "ReviewerId"),
@@ -110,12 +111,12 @@ public sealed class RelationshipExpansionVisibilitySpecs : IClassFixture<InMemor
         raw.Should().Contain("work-secret-author", "the work itself is visible");
         raw.Should().NotContain("secret-maker", "the walled author parent must be omitted");
 
-        var graph = JObject.Parse(raw);
-        var parents = Prop(graph, "parents") as JObject;
+        var graph = JsonNode.Parse(raw)!.AsObject();
+        var parents = Prop(graph, "parents") as JsonObject;
         // AuthorId points at the walled secret maker -> the key must be absent (not present-with-object).
-        if (parents is not null && Prop(parents, "AuthorId") is JToken author && author.Type != JTokenType.Null)
+        if (parents is not null && Prop(parents, "AuthorId") is JsonNode author && author.GetValueKind() != JsonValueKind.Null)
         {
-            author.Type.Should().Be(JTokenType.Null, "a walled parent is never materialized into the graph");
+            author.GetValueKind().Should().Be(JsonValueKind.Null, "a walled parent is never materialized into the graph");
         }
     }
 
@@ -181,20 +182,20 @@ public sealed class RelationshipExpansionVisibilitySpecs : IClassFixture<InMemor
         return await response.Content.ReadAsStringAsync();
     }
 
-    private static JObject? WorkEdges(JObject graph)
+    private static JsonObject? WorkEdges(JsonObject graph)
     {
-        var children = Prop(graph, "children") as JObject;
-        return children is null ? null : Prop(children, "Work") as JObject;
+        var children = Prop(graph, "children") as JsonObject;
+        return children is null ? null : Prop(children, "Work") as JsonObject;
     }
 
-    private static IEnumerable<string> EdgeKeys(JObject? workEdges)
-        => workEdges?.Properties().Select(p => p.Name) ?? Enumerable.Empty<string>();
+    private static IEnumerable<string> EdgeKeys(JsonObject? workEdges)
+        => workEdges?.Select(p => p.Key) ?? Enumerable.Empty<string>();
 
-    private static JArray EdgeRows(JObject? workEdges, string referenceProperty)
-        => (workEdges is null ? null : Prop(workEdges, referenceProperty) as JArray) ?? new JArray();
+    private static JsonArray EdgeRows(JsonObject? workEdges, string referenceProperty)
+        => (workEdges is null ? null : Prop(workEdges, referenceProperty) as JsonArray) ?? new JsonArray();
 
-    private static JToken? Prop(JObject o, string name)
-        => o.Properties().FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))?.Value;
+    private static JsonNode? Prop(JsonObject o, string name)
+        => o.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
 
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 

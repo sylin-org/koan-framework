@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -14,7 +15,6 @@ using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
 using Koan.Core.Adapters;
 using Microsoft.Extensions.Logging.Abstractions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Tests.AI.Unit.Specs.Adapters;
@@ -34,16 +34,16 @@ public class LMStudioAdapterSpec
 
             if (path == "/v1/chat/completions")
             {
-                var response = new JObject
+                var response = new JsonObject
                 {
                     ["id"] = "chat-1",
                     ["model"] = "phi3:mini",
-                    ["choices"] = new JArray
+                    ["choices"] = new JsonArray
                     {
-                        new JObject
+                        new JsonObject
                         {
                             ["index"] = 0,
-                            ["message"] = new JObject
+                            ["message"] = new JsonObject
                             {
                                 ["role"] = "assistant",
                                 ["content"] = "Done"
@@ -53,7 +53,7 @@ public class LMStudioAdapterSpec
                     }
                 };
 
-                return JsonResponse(response.ToString());
+                return JsonResponse(response.ToJsonString());
             }
 
             throw new InvalidOperationException($"Unexpected request path '{path}'");
@@ -83,10 +83,10 @@ public class LMStudioAdapterSpec
         var chatRequest = handler.Requests.Single(r => r.Uri.AbsolutePath == "/v1/chat/completions");
         chatRequest.Authorization.Should().Be("Bearer secret");
 
-        var payload = JObject.Parse(chatRequest.Body!);
-        payload.Value<string>("model").Should().Be("phi3:mini");
-        payload.Value<bool>("stream").Should().BeFalse();
-        payload["messages"]!.Should().HaveCount(1);
+        var payload = JsonNode.Parse(chatRequest.Body!)!.AsObject();
+        payload["model"]!.GetValue<string>().Should().Be("phi3:mini");
+        payload["stream"]!.GetValue<bool>().Should().BeFalse();
+        payload["messages"]!.AsArray().Should().HaveCount(1);
     }
 
     [Fact]
@@ -149,25 +149,25 @@ public class LMStudioAdapterSpec
 
             if (path == "/v1/embeddings")
             {
-                var response = new JObject
+                var response = new JsonObject
                 {
                     ["model"] = "nomic-embed",
-                    ["data"] = new JArray
+                    ["data"] = new JsonArray
                     {
-                        new JObject
+                        new JsonObject
                         {
                             ["index"] = 0,
-                            ["embedding"] = new JArray(1.0, 0.0, 0.5)
+                            ["embedding"] = new JsonArray(1.0, 0.0, 0.5)
                         },
-                        new JObject
+                        new JsonObject
                         {
                             ["index"] = 1,
-                            ["embedding"] = new JArray(0.1, 0.2, 0.3)
+                            ["embedding"] = new JsonArray(0.1, 0.2, 0.3)
                         }
                     }
                 };
 
-                return JsonResponse(response.ToString());
+                return JsonResponse(response.ToJsonString());
             }
 
             throw new InvalidOperationException($"Unexpected request path '{path}'");
@@ -187,8 +187,8 @@ public class LMStudioAdapterSpec
         response.Dimension.Should().Be(3);
 
         var embedRequest = handler.Requests.Single(r => r.Uri.AbsolutePath == "/v1/embeddings");
-        var payload = JObject.Parse(embedRequest.Body!);
-        payload["input"]!.Should().HaveCount(2);
+        var payload = JsonNode.Parse(embedRequest.Body!)!.AsObject();
+        payload["input"]!.AsArray().Should().HaveCount(2);
     }
 
     [Fact]

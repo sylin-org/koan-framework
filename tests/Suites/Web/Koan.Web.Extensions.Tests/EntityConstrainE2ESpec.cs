@@ -3,9 +3,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.Extensions.Tests;
@@ -48,8 +48,8 @@ public sealed class EntityConstrainE2ESpec
         await Create(bob, "b-memo");
 
         var aliceRows = await Arr(await Send(HttpMethod.Get, "/api/memo", alice));
-        aliceRows.Select(x => Owner((JObject)x)).Should().OnlyContain(o => o == alice);
-        aliceRows.Select(x => Text((JObject)x)).Should().Contain("a-memo").And.NotContain("b-memo");
+        aliceRows.Select(x => Owner(x!.AsObject())).Should().OnlyContain(o => o == alice);
+        aliceRows.Select(x => Text(x!.AsObject())).Should().Contain("a-memo").And.NotContain("b-memo");
     }
 
     [Fact]
@@ -173,9 +173,9 @@ public sealed class EntityConstrainE2ESpec
         return _fx.Client.SendAsync(req);
     }
 
-    private static async Task<JObject> Obj(HttpResponseMessage res) => JObject.Parse(await res.Content.ReadAsStringAsync());
-    private static async Task<JArray> Arr(HttpResponseMessage res) => JArray.Parse(await res.Content.ReadAsStringAsync());
-    private static string? Owner(JObject o) => (string?)(o["ownerId"] ?? o["OwnerId"]);
-    private static string Text(JObject o) => (string?)(o["text"] ?? o["Text"]) ?? "";
-    private static string Id(JObject o) => (string)(o["id"] ?? o["Id"])!;
+    private static async Task<JsonObject> Obj(HttpResponseMessage res) => JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsObject();
+    private static async Task<JsonArray> Arr(HttpResponseMessage res) => JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsArray();
+    private static string? Owner(JsonObject o) => (o["ownerId"] ?? o["OwnerId"])?.GetValue<string>();
+    private static string Text(JsonObject o) => (o["text"] ?? o["Text"])?.GetValue<string>() ?? "";
+    private static string Id(JsonObject o) => (o["id"] ?? o["Id"])!.GetValue<string>();
 }

@@ -1,5 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Couchbase;
 using Couchbase.Core.IO.Authentication.Authenticators;
+using Couchbase.Core.IO.Serializers;
 using Couchbase.KeyValue;
 using Couchbase.Management.Collections;
 using Couchbase.Query;
@@ -7,7 +10,6 @@ using Koan.Core;
 using Koan.Data.Abstractions.Sources;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Couchbase.Tests.Specs;
 
@@ -20,11 +22,11 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
         RequireBackingStore();
         var scope = Name("legacy");
         const string collection = "customers";
-        await Seed(scope, collection, "7", new JObject
+        await Seed(scope, collection, "7", new JsonObject
         {
             ["CUSTOMER_NO"] = 7L,
             ["DISPLAY_NM"] = "Ada Lovelace",
-            ["PROFILE"] = new JObject { ["Language"] = "en" },
+            ["PROFILE"] = new JsonObject { ["Language"] = "en" },
             ["LEGACY_ONLY"] = "preserve-me"
         }, queryable: true);
 
@@ -59,9 +61,9 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
         }
 
         var stored = await Read(scope, collection, "7");
-        stored["DISPLAY_NM"]!.Value<string>().Should().Be("Augusta Ada King");
-        stored["PROFILE"]!["Language"]!.Value<string>().Should().Be("fr");
-        stored["LEGACY_ONLY"]!.Value<string>().Should().Be("preserve-me");
+        stored["DISPLAY_NM"]!.GetValue<string>().Should().Be("Augusta Ada King");
+        stored["PROFILE"]!["Language"]!.GetValue<string>().Should().Be("fr");
+        stored["LEGACY_ONLY"]!.GetValue<string>().Should().Be("preserve-me");
     }
 
     [Fact]
@@ -69,10 +71,10 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
     {
         RequireBackingStore();
         var scope = Name("paths");
-        await Seed(scope, "customers", "9", new JObject
+        await Seed(scope, "customers", "9", new JsonObject
         {
             ["CUSTOMER_NO"] = 9L,
-            ["NAME_DATA"] = new JObject
+            ["NAME_DATA"] = new JsonObject
             {
                 ["full"] = "Grace Hopper",
                 ["first"] = "Grace",
@@ -80,7 +82,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
             }
         });
         var siteId = new CustomerSiteId(42, 3);
-        await Seed(scope, "sites", Newtonsoft.Json.JsonConvert.SerializeObject(siteId), new JObject
+        await Seed(scope, "sites", JsonSerializer.Serialize(siteId), new JsonObject
         {
             ["CUSTOMER_NO"] = 42L,
             ["SITE_NO"] = 3,
@@ -117,9 +119,9 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
         }
 
         var stored = await Read(scope, "customers", "9");
-        stored["NAME_DATA"]!["full"]!.Value<string>().Should().Be("Rear Admiral Grace Hopper");
-        stored["NAME_DATA"]!["first"]!.Value<string>().Should().Be("Grace");
-        stored["NAME_DATA"]!["legacy"]!.Value<string>().Should().Be("preserve-me");
+        stored["NAME_DATA"]!["full"]!.GetValue<string>().Should().Be("Rear Admiral Grace Hopper");
+        stored["NAME_DATA"]!["first"]!.GetValue<string>().Should().Be("Grace");
+        stored["NAME_DATA"]!["legacy"]!.GetValue<string>().Should().Be("preserve-me");
     }
 
     [Fact]
@@ -127,7 +129,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
     {
         RequireBackingStore();
         var scope = Name("readonly");
-        await Seed(scope, "customers", "11", new JObject
+        await Seed(scope, "customers", "11", new JsonObject
         {
             ["CUSTOMER_NO"] = 11L,
             ["DISPLAY_NM"] = "Source owned"
@@ -150,7 +152,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
                 .Should().ThrowAsync<DataSourcePolicyException>();
         }
 
-        (await Read(scope, "customers", "11"))["DISPLAY_NM"]!.Value<string>()
+        (await Read(scope, "customers", "11"))["DISPLAY_NM"]!.GetValue<string>()
             .Should().Be("Source owned");
     }
 
@@ -239,7 +241,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
         [$"Koan:Data:Sources:{source}:Access"] = access.ToString()
     };
 
-    private async Task Seed(string scopeName, string collectionName, string key, JObject document, bool queryable = false)
+    private async Task Seed(string scopeName, string collectionName, string key, JsonObject document, bool queryable = false)
     {
         using var cluster = await Connect();
         var bucket = await cluster.BucketAsync(Fixture.Bucket);
@@ -254,21 +256,22 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
         await CreatePrimaryIndex(cluster, scopeName, collectionName);
     }
 
-    private async Task<JObject> Read(string scopeName, string collectionName, string key)
+    private async Task<JsonObject> Read(string scopeName, string collectionName, string key)
     {
         using var cluster = await Connect();
         var bucket = await cluster.BucketAsync(Fixture.Bucket);
         var scope = await bucket.ScopeAsync(scopeName);
         var collection = await scope.CollectionAsync(collectionName);
         using var result = await collection.GetAsync(key);
-        return result.ContentAs<JObject>()
+        return result.ContentAs<JsonObject>()
             ?? throw new InvalidDataException("Couchbase returned an empty test document.");
     }
 
     private async Task<ICluster> Connect()
     {
         var options = new ClusterOptions { ConnectionString = Fixture.ConnectionString }
-            .WithAuthenticator(new PasswordAuthenticator(Fixture.AdminUser, Fixture.AdminPassword));
+            .WithAuthenticator(new PasswordAuthenticator(Fixture.AdminUser, Fixture.AdminPassword))
+            .WithSerializer(SystemTextJsonSerializer.Create());
         return await Cluster.ConnectAsync(options);
     }
 
@@ -278,7 +281,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
         {
             try
             {
-                var result = await cluster.QueryAsync<dynamic>(
+                var result = await cluster.QueryAsync<JsonElement>(
                     $"CREATE PRIMARY INDEX IF NOT EXISTS ON {Qualified(scope, collection)} USING GSI",
                     new QueryOptions().Readonly(false).Timeout(TimeSpan.FromSeconds(10)));
                 await foreach (var _ in result.Rows) { }

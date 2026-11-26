@@ -1,12 +1,12 @@
 using System;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Mcp.Execution;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -55,7 +55,7 @@ public sealed class RawQueryRefusalSpec : IClassFixture<ConformanceFixture>
 
         using var scope = _fx.Services.CreateScope();
         var translation = await new RequestTranslator().Translate(scope.ServiceProvider, registration, tool,
-            new JObject { ["q"] = "1=1) UNION SELECT 1 --" }, CancellationToken.None);
+            new JsonObject { ["q"] = "1=1) UNION SELECT 1 --" }, CancellationToken.None);
 
         var (allowRawQuery, context) = translation.Request switch
         {
@@ -77,14 +77,14 @@ public sealed class RawQueryRefusalSpec : IClassFixture<ConformanceFixture>
 
         foreach (var payload in ProviderQueryPayloads)
         {
-            var call = await _fx.CallToolAsync(tool, new JObject { ["q"] = payload });
+            var call = await _fx.CallToolAsync(tool, new JsonObject { ["q"] = payload });
 
             McpHarnessFixtureBase.IsShortCircuited(call).Should().BeTrue($"q={payload}: {call}");
-            call["_meta"]!["diagnostics"]!["shortCircuitStatusCode"]!.Value<int>().Should().Be(400);
+            call["_meta"]!["diagnostics"]!["shortCircuitStatusCode"]!.GetValue<int>().Should().Be(400);
             var refusal = call["_meta"]!["shortCircuit"]!["payload"]!;
-            refusal["code"]!.Value<string>().Should().Be("web.read.freeTextUnsupported");
-            refusal["message"]!.Value<string>().Should().Contain("filter", "the refusal names the fix");
-            call.ToString().Should().NotContain("does not support raw",
+            refusal["code"]!.GetValue<string>().Should().Be("web.read.freeTextUnsupported");
+            refusal["message"]!.GetValue<string>().Should().Contain("filter", "the refusal names the fix");
+            call.ToJsonString().Should().NotContain("does not support raw",
                 "the adapter's own refusal would mean the text reached the raw-query path");
         }
     }
@@ -94,7 +94,7 @@ public sealed class RawQueryRefusalSpec : IClassFixture<ConformanceFixture>
     {
         var tool = _fx.ResolveToolName("gadget", EntityEndpointOperationKind.Collection);
 
-        var call = await _fx.CallToolAsync(tool, new JObject { ["q"] = "  " });
+        var call = await _fx.CallToolAsync(tool, new JsonObject { ["q"] = "  " });
 
         McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToString());
         McpHarnessFixtureBase.IsShortCircuited(call).Should().BeFalse(call.ToString());

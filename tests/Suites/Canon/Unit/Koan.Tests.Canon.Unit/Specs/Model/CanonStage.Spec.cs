@@ -69,7 +69,7 @@ public sealed class CanonStageSpec
     /// <summary>
     /// PMC-061: the constructor owns the "Stage created" seed, and hydration is store-authoritative — the
     /// stored document is the complete history, so re-materializing must REPLACE the in-memory list, never
-    /// add stored transitions on top of the constructor's seed. Before the fix, Newtonsoft's default
+    /// add stored transitions on top of the constructor's seed. Before the fix, the legacy serializer's default
     /// Auto handling duplicated the seed on every save/reload cycle (3–5 per receipt in the blind run).
     /// </summary>
     [Fact]

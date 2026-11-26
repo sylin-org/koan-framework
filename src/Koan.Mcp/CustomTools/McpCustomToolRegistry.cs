@@ -4,15 +4,16 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Security.Claims;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading;
 using Koan.Core.Hosting.Bootstrap;
+using Koan.Mcp.Options;
 using Koan.Web.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
-using Koan.Mcp.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.CustomTools;
 
@@ -28,13 +29,13 @@ public sealed class McpCustomToolRegistry
     private readonly IActionDescriptorCollectionProvider? _actions;
     private readonly IOptions<McpServerOptions>? _options;
     private readonly IOptions<Koan.Web.Infrastructure.PaginationSafetyBounds>? _pagination;
-    private readonly IOptions<Microsoft.AspNetCore.Mvc.MvcNewtonsoftJsonOptions>? _json;
+    private readonly IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>? _json;
     private readonly object _sync = new();
     private IReadOnlyList<McpCustomTool>? _tools;
     private IReadOnlyDictionary<string, McpCustomTool>? _index;
 
     public McpCustomToolRegistry(ILogger<McpCustomToolRegistry> logger, IActionDescriptorCollectionProvider? actions = null, IOptions<McpServerOptions>? options = null,
-        IOptions<Koan.Web.Infrastructure.PaginationSafetyBounds>? pagination = null, IOptions<Microsoft.AspNetCore.Mvc.MvcNewtonsoftJsonOptions>? json = null)
+        IOptions<Koan.Web.Infrastructure.PaginationSafetyBounds>? pagination = null, IOptions<Microsoft.AspNetCore.Mvc.JsonOptions>? json = null)
     {
         _json = json;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -130,7 +131,7 @@ public sealed class McpCustomToolRegistry
 
         var addressed = _options?.Value.ReadByAddress == true;
         if (_actions is not null) result.AddRange(RouteTools.Discover(_actions, _pagination?.Value ?? Koan.Web.Infrastructure.PaginationSafetyBounds.Default, addressed,
-            _json?.Value.SerializerSettings.ContractResolver));
+            _json?.Value.JsonSerializerOptions));
         if (addressed) result.Add(AddressReader.Tool);
 
         _logger.LogDebug("Discovered {Count} custom MCP tool(s).", result.Count);
@@ -146,8 +147,8 @@ public sealed class McpCustomToolRegistry
         var name = string.IsNullOrWhiteSpace(attribute.Name) ? ToolName.Of(method.Name) : attribute.Name!.Trim();
 
         var parameters = new List<McpCustomToolParameter>();
-        var properties = new JObject();
-        var required = new JArray();
+        var properties = new JsonObject();
+        var required = new JsonArray();
 
         foreach (var parameter in method.GetParameters())
         {
@@ -176,14 +177,14 @@ public sealed class McpCustomToolRegistry
 
         if (attribute.IsMutation)
         {
-            properties[Koan.Mcp.Execution.McpDryRun.ArgumentName] = new JObject
+            properties[Koan.Mcp.Execution.McpDryRun.ArgumentName] = new JsonObject
             {
                 ["type"] = "boolean",
                 ["description"] = Koan.Mcp.Execution.McpDryRun.SchemaDescription
             };
         }
 
-        var schema = new JObject
+        var schema = new JsonObject
         {
             ["type"] = "object",
             ["properties"] = properties
@@ -197,9 +198,9 @@ public sealed class McpCustomToolRegistry
     /// <summary>A tool from what its definition says. AN4's spec annotations are opt-in markers on the method; a route
     /// also says what its HTTP method promises. A verb on an [McpOperationalToolset]-marked Toolset is config-gated by that
     /// toolset's key (P3.2).</summary>
-    internal static McpCustomTool Assemble(string name, string? description, JObject schema, MethodInfo method, bool isMutation, string gateAction,
+    internal static McpCustomTool Assemble(string name, string? description, JsonObject schema, MethodInfo method, bool isMutation, string gateAction,
         bool? readOnly = null, bool? destructive = null, bool? idempotent = null, bool? openWorld = null, RouteTool? route = null, IReadOnlyList<McpCustomToolParameter>? parameters = null,
-        bool reads = false, JObject? output = null) => new()
+        bool reads = false, JsonObject? output = null) => new()
     {
         Name = name,
         Description = description,
@@ -235,24 +236,30 @@ public sealed class McpCustomToolRegistry
     }
 
     /// <summary>An enum member as the application's JSON writes it, and so as a client sends it: the value its
-    /// <see cref="System.Runtime.Serialization.EnumMemberAttribute"/> states, otherwise its name.</summary>
+    /// <see cref="JsonStringEnumMemberNameAttribute"/> or <see cref="System.Runtime.Serialization.EnumMemberAttribute"/> states,
+    /// otherwise its name.</summary>
     internal static string WireName(Type enumType, string name)
-        => enumType.GetField(name)?.GetCustomAttribute<System.Runtime.Serialization.EnumMemberAttribute>()?.Value is { Length: > 0 } stated
-            ? stated
-            : name;
+    {
+        var field = enumType.GetField(name);
+        if (field?.GetCustomAttribute<JsonStringEnumMemberNameAttribute>(inherit: false) is { Name.Length: > 0 } stj)
+            return stj.Name;
+        if (field?.GetCustomAttribute<System.Runtime.Serialization.EnumMemberAttribute>(inherit: false) is { Value.Length: > 0 } stated)
+            return stated.Value;
+        return name;
+    }
 
-    internal static JObject BuildParameterSchema(Type type)
+    internal static JsonObject BuildParameterSchema(Type type)
     {
         var t = Nullable.GetUnderlyingType(type) ?? type;
 
-        if (t == typeof(string)) return new JObject { ["type"] = "string" };
-        if (t == typeof(bool)) return new JObject { ["type"] = "boolean" };
+        if (t == typeof(string)) return new JsonObject { ["type"] = "string" };
+        if (t == typeof(bool)) return new JsonObject { ["type"] = "boolean" };
         if (t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte))
-            return new JObject { ["type"] = "integer" };
+            return new JsonObject { ["type"] = "integer" };
         if (t == typeof(float) || t == typeof(double) || t == typeof(decimal))
-            return new JObject { ["type"] = "number" };
-        if (t.IsEnum) return new JObject { ["type"] = "string", ["enum"] = new JArray(Enum.GetNames(t).Select(name => WireName(t, name))) };
-        if (t != typeof(string) && typeof(IEnumerable).IsAssignableFrom(t)) return new JObject { ["type"] = "array" };
-        return new JObject { ["type"] = "object" };
+            return new JsonObject { ["type"] = "number" };
+        if (t.IsEnum) return new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(Enum.GetNames(t).Select(name => (JsonNode?)WireName(t, name)).ToArray()) };
+        if (t != typeof(string) && typeof(IEnumerable).IsAssignableFrom(t)) return new JsonObject { ["type"] = "array" };
+        return new JsonObject { ["type"] = "object" };
     }
 }

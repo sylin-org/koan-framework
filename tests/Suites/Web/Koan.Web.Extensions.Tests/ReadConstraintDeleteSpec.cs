@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.Extensions.Tests;
@@ -39,7 +39,7 @@ public sealed class ReadConstraintDeleteSpec
 
         var res = await Send(HttpMethod.Delete, "/api/journal/bulk", alice, $"[\"{a}\",\"{b}\"]");
         res.IsSuccessStatusCode.Should().BeTrue();
-        (JObject.Parse(await res.Content.ReadAsStringAsync()))["deleted"]!.Value<int>().Should().Be(1);
+        JsonNode.Parse(await res.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>().Should().Be(1);
         (await Send(HttpMethod.Get, $"/api/journal/{b}", bob)).StatusCode.Should().Be(HttpStatusCode.OK, "bob's smuggled id is untouched");
     }
 
@@ -60,8 +60,8 @@ public sealed class ReadConstraintDeleteSpec
     {
         var res = await Send(HttpMethod.Post, "/api/journal", user, $"{{\"text\":\"{text}\"}}");
         res.IsSuccessStatusCode.Should().BeTrue($"create for {user} should succeed");
-        var o = JObject.Parse(await res.Content.ReadAsStringAsync());
-        return (string)(o["id"] ?? o["Id"])!;
+        var o = JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsObject();
+        return (o["id"] ?? o["Id"])!.GetValue<string>();
     }
 
     private Task<HttpResponseMessage> Send(HttpMethod method, string path, string user, string? json = null)
@@ -72,5 +72,5 @@ public sealed class ReadConstraintDeleteSpec
         return _fx.Client.SendAsync(req);
     }
 
-    private static async Task<JArray> Arr(HttpResponseMessage res) => JArray.Parse(await res.Content.ReadAsStringAsync());
+    private static async Task<JsonArray> Arr(HttpResponseMessage res) => JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsArray();
 }

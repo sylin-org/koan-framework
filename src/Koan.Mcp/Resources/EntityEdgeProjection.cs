@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Nodes;
 using Koan.Data.Core.Relationships;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Resources;
 
@@ -20,12 +20,12 @@ internal static class EntityEdgeProjection
 {
     /// <summary>The navigable edges of <paramref name="entityType"/>, restricted to targets in
     /// <paramref name="visibleByType"/> (the grant-visible MCP entity types → their display names).</summary>
-    public static JArray For(
+    public static JsonArray For(
         Type entityType,
         IRelationshipMetadata metadata,
         IReadOnlyDictionary<Type, string> visibleByType)
     {
-        var edges = new JArray();
+        var edges = new JsonArray();
 
         // Parent edges (to-one): a [Parent] foreign key on this entity resolves to the parent type.
         foreach (var (propertyName, parentType) in metadata.GetParentRelationships(entityType))
@@ -44,8 +44,8 @@ internal static class EntityEdgeProjection
         return edges;
     }
 
-    private static JObject Edge(string name, string kind, string target, string via, string cardinality)
-        => new JObject
+    private static JsonObject Edge(string name, string kind, string target, string via, string cardinality)
+        => new JsonObject
         {
             ["name"] = name,
             ["kind"] = kind,

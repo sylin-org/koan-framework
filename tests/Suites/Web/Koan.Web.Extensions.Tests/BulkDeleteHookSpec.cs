@@ -2,9 +2,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.Extensions.Tests;
@@ -61,7 +61,7 @@ public sealed class BulkDeleteHookSpec
 
         var res = await Send(HttpMethod.Delete, "/api/locker/bulk", $"[\"{a}\",\"{b}\"]");
         res.IsSuccessStatusCode.Should().BeTrue(await res.Content.ReadAsStringAsync());
-        JObject.Parse(await res.Content.ReadAsStringAsync())["deleted"]!.Value<int>().Should().Be(2);
+        JsonNode.Parse(await res.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>().Should().Be(2);
 
         LockerDeleteHook.After.Count(tag => tag is "after-a" or "after-b").Should().Be(2);
     }
@@ -70,8 +70,8 @@ public sealed class BulkDeleteHookSpec
     {
         var res = await Send(HttpMethod.Post, "/api/locker", $"{{\"tag\":\"{tag}\",\"locked\":{(locked ? "true" : "false")}}}");
         res.IsSuccessStatusCode.Should().BeTrue(await res.Content.ReadAsStringAsync());
-        var o = JObject.Parse(await res.Content.ReadAsStringAsync());
-        return (string)(o["id"] ?? o["Id"])!;
+        var o = JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsObject();
+        return (o["id"] ?? o["Id"])!.GetValue<string>();
     }
 
     private async Task<bool> Exists(string id)

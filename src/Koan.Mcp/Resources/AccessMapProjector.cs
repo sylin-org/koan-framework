@@ -1,9 +1,9 @@
 using System;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Koan.Core;
 using Koan.Mcp.CustomTools;
 using Koan.Web.Authorization;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Resources;
 
@@ -33,22 +33,22 @@ public sealed class AccessMapProjector
         _gateCache = gateCache;
     }
 
-    public JObject Project()
+    public JsonObject Project()
     {
         var app = KoanEnv.CurrentSnapshot.Application;
 
-        var entities = new JArray();
+        var entities = new JsonArray();
         foreach (var registration in _registry.Registrations.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase))
         {
             var gate = _gateCache.GetOrCompile(registration.EntityType);
-            var access = new JObject();
+            var access = new JsonObject();
             foreach (var action in Actions)
             {
                 var actionGate = gate.For(action);
                 access[action] = actionGate.IsOpen ? "anonymous" : Normalize(AccessGateEvaluator.Describe(actionGate));
             }
 
-            entities.Add(new JObject
+            entities.Add(new JsonObject
             {
                 ["name"] = registration.DisplayName,
                 ["description"] = registration.Attribute.Description,
@@ -57,10 +57,10 @@ public sealed class AccessMapProjector
             });
         }
 
-        var customTools = new JArray();
+        var customTools = new JsonArray();
         foreach (var tool in _customTools.Tools.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase))
         {
-            customTools.Add(new JObject
+            customTools.Add(new JsonObject
             {
                 ["name"] = tool.Name,
                 ["description"] = tool.Description,
@@ -69,9 +69,9 @@ public sealed class AccessMapProjector
             });
         }
 
-        return new JObject
+        return new JsonObject
         {
-            ["identity"] = new JObject
+            ["identity"] = new JsonObject
             {
                 ["name"] = app.Name,
                 ["code"] = app.Code,

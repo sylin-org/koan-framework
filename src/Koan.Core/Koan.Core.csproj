@@ -18,7 +18,6 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Console" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
     <!-- OTel SDK extracted to the Koan.Observability package (ARCH-0088, Reference=Intent). -->
-    <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
   <!-- P1.1: ship the composition-lockfile target as a transitive build asset. Applications normally
        reference a Koan bundle rather than Core directly; buildTransitive preserves Reference = Intent

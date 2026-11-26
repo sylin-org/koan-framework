@@ -14,8 +14,6 @@
          referencer, so this floor propagates to every MCP consumer. Remove once StreamJsonRpc's own
          MessagePack floor is 2.5.301 or higher. -->
     <PackageReference Include="MessagePack" />
-    <PackageReference Include="Newtonsoft.Json" />
-    <PackageReference Include="Microsoft.AspNetCore.JsonPatch" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Koan.Core\Koan.Core.csproj" />

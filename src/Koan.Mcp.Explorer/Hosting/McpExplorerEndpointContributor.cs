@@ -1,9 +1,11 @@
-using Koan.Core;
 using System;
 using System.Linq;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
+using Koan.Core;
 using Koan.Mcp.Execution;
 using Koan.Mcp.Options;
 using Koan.Mcp.Resources;
@@ -15,8 +17,6 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Explorer.Hosting;
 
@@ -29,6 +29,11 @@ namespace Koan.Mcp.Explorer.Hosting;
 /// </summary>
 internal sealed class McpExplorerEndpointContributor : IKoanEndpointContributor
 {
+    private static readonly JsonSerializerOptions CompactJson = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
     // Map after the MCP edge for determinism. No path collision exists (bare {baseRoute} + /map.json + /explorer/*
     // vs the edge's /sse, /rpc, /capabilities, /health) — Order is documentation, not a dependency.
     public int Order => 100;
@@ -61,7 +66,7 @@ internal sealed class McpExplorerEndpointContributor : IKoanEndpointContributor
         context.Response.Headers["Cache-Control"] = "no-store";
         context.Response.Headers["Vary"] = "Accept";
         context.Response.ContentType = "application/json; charset=utf-8";
-        await context.Response.WriteAsync(surface.ToString(Formatting.None));
+        await context.Response.WriteAsync(surface.ToJsonString(CompactJson));
     }
 
     // GET {baseRoute}/access-map.json — WEB-0072 D5: the PRIVILEGED god-view (every requirement, walls included).
@@ -81,7 +86,7 @@ internal sealed class McpExplorerEndpointContributor : IKoanEndpointContributor
         var map = projector.Project();
         context.Response.Headers["Cache-Control"] = "no-store";
         context.Response.ContentType = "application/json; charset=utf-8";
-        await context.Response.WriteAsync(map.ToString(Formatting.None));
+        await context.Response.WriteAsync(map.ToJsonString(CompactJson));
     }
 
     private static async Task ServeAsset(HttpContext context)
@@ -104,7 +109,7 @@ internal sealed class McpExplorerEndpointContributor : IKoanEndpointContributor
     {
         if (context.User?.Identity?.IsAuthenticated != true)
         {
-            await WriteJson(context, StatusCodes.Status401Unauthorized, new JObject
+            await WriteJson(context, StatusCodes.Status401Unauthorized, new JsonObject
             {
                 ["error"] = "authentication_required",
                 ["message"] = "Sign in to invoke a tool.",
@@ -124,7 +129,7 @@ internal sealed class McpExplorerEndpointContributor : IKoanEndpointContributor
 
         if (request is null || string.IsNullOrWhiteSpace(request.Name))
         {
-            await WriteJson(context, StatusCodes.Status400BadRequest, new JObject
+            await WriteJson(context, StatusCodes.Status400BadRequest, new JsonObject
             {
                 ["error"] = "invalid_request",
                 ["message"] = "A tool 'name' is required.",
@@ -132,17 +137,17 @@ internal sealed class McpExplorerEndpointContributor : IKoanEndpointContributor
             return;
         }
 
-        JObject? args = null;
+        JsonObject? args = null;
         if (request.Arguments is JsonElement el && el.ValueKind == JsonValueKind.Object)
         {
-            args = JObject.Parse(el.GetRawText());
+            args = JsonObject.Create(el);
         }
 
         // SEC-0014: try-it runs only what the caller's MCP client could call.
         var exposure = McpExposure.Resolve(context.RequestServices.GetRequiredService<IOptions<McpServerOptions>>().Value);
         if (!McpExposure.ExposesTools(exposure))
         {
-            await WriteJson(context, StatusCodes.Status403Forbidden, new JObject
+            await WriteJson(context, StatusCodes.Status403Forbidden, new JsonObject
             {
                 ["error"] = McpErrorCodes.ExposureMode,
                 ["message"] = $"Tools are not exposed under exposure mode '{exposure}'.",
@@ -158,23 +163,23 @@ internal sealed class McpExplorerEndpointContributor : IKoanEndpointContributor
         var executor = context.RequestServices.GetRequiredService<EndpointToolExecutor>();
         var result = await executor.Execute(request.Name!, args, context.RequestAborted, caller);
 
-        await WriteJson(context, StatusCodes.Status200OK, new JObject
+        await WriteJson(context, StatusCodes.Status200OK, new JsonObject
         {
             ["success"] = result.Success,
             ["payload"] = result.Payload?.DeepClone(),
             ["shortCircuit"] = result.ShortCircuit?.DeepClone(),
-            ["warnings"] = new JArray(result.Warnings),
+            ["warnings"] = new JsonArray(result.Warnings.Select(w => (JsonNode?)w).ToArray()),
             ["errorCode"] = result.ErrorCode,
             ["errorMessage"] = result.ErrorMessage,
         });
     }
 
-    private static Task WriteJson(HttpContext context, int statusCode, JObject body)
+    private static Task WriteJson(HttpContext context, int statusCode, JsonObject body)
     {
         context.Response.StatusCode = statusCode;
         context.Response.Headers["Cache-Control"] = "no-store";
         context.Response.ContentType = "application/json; charset=utf-8";
-        return context.Response.WriteAsync(body.ToString(Formatting.None));
+        return context.Response.WriteAsync(body.ToJsonString(CompactJson));
     }
 
     private sealed class ExecuteRequest

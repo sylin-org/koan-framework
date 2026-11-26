@@ -1,8 +1,9 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.CouchDb.Runtime;
 
@@ -16,65 +17,62 @@ internal sealed class CouchDbQueryCompiler<TEntity, TKey>(string identityName)
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    public JObject Selector(Filter filter) => Visit(filter);
+    public JsonObject Selector(Filter filter) => Visit(filter);
 
-    private static JToken Token(object? value) => value switch
+    private static JsonNode? Token(object? value) => value switch
     {
-        null => JValue.CreateNull(),
-        JToken token => token,
-        _ => JToken.FromObject(ComparableScalarEncoding.EncodeComparand(value)!, Newtonsoft.Json.JsonSerializer.Create(new Newtonsoft.Json.JsonSerializerSettings
-        {
-            DateParseHandling = Newtonsoft.Json.DateParseHandling.None
-        }))
+        null => null,
+        JsonNode node => node.DeepClone(),
+        _ => JsonSerializer.SerializeToNode(ComparableScalarEncoding.EncodeComparand(value))
     };
 
-    private JObject Visit(Filter filter) => filter switch
+    private JsonObject Visit(Filter filter) => filter switch
     {
         AllOf all => all.Operands.Count == 0
             ? [] // an empty conjunction matches everything
-            : new JObject { ["$and"] = new JArray(all.Operands.Select(Visit)) },
+            : new JsonObject { ["$and"] = new JsonArray(all.Operands.Select(Visit).ToArray()) },
         AnyOf any => any.Operands.Count == 0
             ? Impossible()
-            : new JObject { ["$or"] = new JArray(any.Operands.Select(Visit)) },
-        Not not => new JObject { ["$not"] = Visit(not.Operand) },
+            : new JsonObject { ["$or"] = new JsonArray(any.Operands.Select(Visit).ToArray()) },
+        Not not => new JsonObject { ["$not"] = Visit(not.Operand) },
         FieldFilter field => Field(field),
         _ => throw new NotSupportedException(
             $"Filter node '{filter.GetType().Name}' is not translatable to a Mango selector.")
     };
 
     /// <summary>A selector no document can match, spelled without inventing an operator.</summary>
-    private static JObject Impossible() => new()
+    private static JsonObject Impossible() => new()
     {
-        ["$and"] = new JArray(
-            new JObject { [Constants_Identity()] = new JObject { ["$gt"] = null } },
-            new JObject { [Constants_Identity()] = new JObject { ["$lt"] = null } })
+        ["$and"] = new JsonArray(
+            new JsonObject { [Constants_Identity()] = new JsonObject { ["$gt"] = null } },
+            new JsonObject { [Constants_Identity()] = new JsonObject { ["$lt"] = null } })
     };
 
     private static string Constants_Identity() => Infrastructure.Constants.Storage.Identity;
 
-    private JObject Field(FieldFilter f)
+    private JsonObject Field(FieldFilter f)
     {
         var resolved = FieldPathResolver.Resolve(typeof(TEntity), f.Field);
         // JSON filters bind member names case-insensitively, but the document stores one spelling:
         // compile from the canonical resolved path, exactly as the relational translator does.
         var name = FieldName(resolved.CanonicalPath ?? f.Field, resolved, identityName);
-        var comparison = new JObject();
+        var comparison = new JsonObject();
 
         if (resolved.TargetsCollection)
         {
             switch (f.Operator)
             {
                 case FilterOperator.Has:
-                    comparison["$all"] = new JArray(Values(f, resolved, single: true).Select(Token));
+                    comparison["$all"] = new JsonArray(Values(f, resolved, single: true).Select(Token).ToArray());
                     break;
                 case FilterOperator.HasAny:
-                    comparison["$in"] = new JArray(Values(f, resolved).Select(Token));
+                    comparison["$in"] = new JsonArray(Values(f, resolved).Select(Token).ToArray());
                     break;
                 case FilterOperator.HasAll:
-                    comparison["$all"] = new JArray(Values(f, resolved).Select(Token));
+                    comparison["$all"] = new JsonArray(Values(f, resolved).Select(Token).ToArray());
                     break;
                 case FilterOperator.HasNone:
-                    comparison["$not"] = new JObject { ["$in"] = new JArray(Values(f, resolved).Select(Token)) };
+                    comparison["$not"] = new JsonObject { ["$in"] = new JsonArray(Values(f, resolved).Select(Token).ToArray()) };
                     break;
                 case FilterOperator.Size:
                     comparison["$size"] = Token(ScalarValue(f.Value, typeof(int)));
@@ -84,7 +82,7 @@ internal sealed class CouchDbQueryCompiler<TEntity, TKey>(string identityName)
                         $"Operator '{f.Operator}' is not declared for collection field '{f.Field}' on CouchDB; " +
                         "the adapter's FilterSupport excludes it and the coordinator should not have sent it.");
             }
-            return new JObject { [name] = comparison };
+            return new JsonObject { [name] = comparison };
         }
 
         switch (f.Operator)
@@ -92,8 +90,8 @@ internal sealed class CouchDbQueryCompiler<TEntity, TKey>(string identityName)
             case FilterOperator.Eq:
             {
                 var raw = ScalarValue(f.Value, resolved.ComparableType);
-                if (raw is null) comparison["$eq"] = JValue.CreateNull();
-                else return new JObject { [name] = Token(raw) };
+                if (raw is null) comparison["$eq"] = null;
+                else return new JsonObject { [name] = Token(raw) };
                 break;
             }
             case FilterOperator.Ne:
@@ -107,8 +105,8 @@ internal sealed class CouchDbQueryCompiler<TEntity, TKey>(string identityName)
             case FilterOperator.Gte: comparison["$gte"] = Token(ScalarValue(f.Value, resolved.ComparableType)); break;
             case FilterOperator.Lt: comparison["$lt"] = Token(ScalarValue(f.Value, resolved.ComparableType)); break;
             case FilterOperator.Lte: comparison["$lte"] = Token(ScalarValue(f.Value, resolved.ComparableType)); break;
-            case FilterOperator.In: comparison["$in"] = new JArray(Values(f, resolved).Select(Token)); break;
-            case FilterOperator.Nin: comparison["$nin"] = new JArray(Values(f, resolved).Select(Token)); break;
+            case FilterOperator.In: comparison["$in"] = new JsonArray(Values(f, resolved).Select(Token).ToArray()); break;
+            case FilterOperator.Nin: comparison["$nin"] = new JsonArray(Values(f, resolved).Select(Token).ToArray()); break;
             case FilterOperator.Exists:
                 // The floor reads "exists" as a non-null value, and this store writes nulls as JSON
                 // nulls — a bare $exists would count them, so non-null is part of the selector.
@@ -124,7 +122,7 @@ internal sealed class CouchDbQueryCompiler<TEntity, TKey>(string identityName)
                     $"Operator '{f.Operator}' is not declared for scalar field '{f.Field}' on CouchDB; " +
                     "the adapter's FilterSupport excludes it and the coordinator should not have sent it.");
         }
-        return new JObject { [name] = comparison };
+        return new JsonObject { [name] = comparison };
     }
 
     private static string LikeBody(FieldFilter f) => f.Value switch
@@ -177,7 +175,5 @@ internal sealed class CouchDbQueryCompiler<TEntity, TKey>(string identityName)
     };
 
     internal static string Camel(string value) =>
-        string.IsNullOrEmpty(value) || char.IsLower(value[0])
-            ? value
-            : char.ToLowerInvariant(value[0]) + value[1..];
+        string.IsNullOrEmpty(value) ? value : JsonNamingPolicy.CamelCase.ConvertName(value);
 }

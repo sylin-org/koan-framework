@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -5,14 +7,12 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Web.Filters;
 
 /// <summary>
 /// How a declared entity write is refused (WEB-0088). A body that could not bind is Koan's one refusal, as every other refusal of the write
-/// is: a JSON body as the operation refuses what it cannot be (<see cref="EntityOperation.Unfit(JToken?, JsonSerializer)"/>), one that is not
+/// is: a JSON body as the operation refuses what it cannot be (<see cref="EntityOperation.Unfit(JsonNode?, JsonSerializerOptions)"/>), one that is not
 /// an object or a value that cannot be the member it names, with that field named; a form with each field it could not take named. And a write
 /// that came as a form answers its <see cref="Problem"/> with what the form sent as <see cref="Problem.Sent"/>, so the page that renders the
 /// refusal shows the form again as it was filled.
@@ -63,18 +63,18 @@ internal sealed class RefusedWrite : IAsyncAlwaysRunResultFilter
             using var reader = new StreamReader(request.Body, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
             var raw = await reader.ReadToEndAsync(http.RequestAborted).ConfigureAwait(false);
             request.Body.Position = 0;
-            JToken? body = null;
+            JsonNode? body = null;
             try
             {
-                if (!string.IsNullOrWhiteSpace(raw)) body = JToken.Parse(raw);
+                if (!string.IsNullOrWhiteSpace(raw)) body = JsonNode.Parse(raw);
             }
             catch (JsonException)
             {
                 // Not JSON at all is not one object.
             }
 
-            var serializer = JsonSerializer.Create(http.RequestServices.GetRequiredService<IOptions<MvcNewtonsoftJsonOptions>>().Value.SerializerSettings);
-            if (EntityOperation.Of(action.MethodInfo, action.ControllerTypeInfo).Unfit(body, serializer) is { } reason)
+            var options = http.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions;
+            if (EntityOperation.Of(action.MethodInfo, action.ControllerTypeInfo).Unfit(body, options) is { } reason)
                 return (Answers.Refused(http, reason) as ObjectResult)?.Value as Problem;
         }
 

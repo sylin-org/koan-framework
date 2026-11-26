@@ -2,8 +2,11 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Core;
+using Koan.Mcp.Execution;
 using Koan.Mcp.Options;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
@@ -13,8 +16,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Hosting;
 
@@ -88,8 +89,8 @@ public sealed class StreamableHttpTransport
         }
 
         // 2025-06-18 removed batching: the body is a single JSON-RPC message.
-        var payload = await ReadJsonBody(context);
-        if (payload is null)
+        var (parsed, payload) = await ReadJsonBody(context);
+        if (!parsed)
         {
             await Refuse(context, StatusCodes.Status400BadRequest, ParseError, "The body is not valid JSON.");
             return;
@@ -117,7 +118,7 @@ public sealed class StreamableHttpTransport
         var response = await _dispatcher.DispatchAsync(envelope, RequestPrincipal(context), _server.CreateHandler(), context.RequestAborted);
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = "application/json";
-        await context.Response.WriteAsync(response?.ToString(Formatting.None) ?? string.Empty, context.RequestAborted);
+        await context.Response.WriteAsync(response is null ? string.Empty : McpJson.ToCompactJson(response), context.RequestAborted);
     }
 
     // ---- GET {baseRoute} : the console (browser), and otherwise no stream ------------------------------------------
@@ -261,23 +262,25 @@ public sealed class StreamableHttpTransport
         return false;
     }
 
-    private async Task<JToken?> ReadJsonBody(HttpContext context)
+    private async Task<(bool Parsed, JsonNode? Node)> ReadJsonBody(HttpContext context)
     {
         try
         {
-            using var reader = new StreamReader(context.Request.Body);
-            using var jsonReader = new JsonTextReader(reader) { DateParseHandling = DateParseHandling.None };
-            return await JToken.ReadFromAsync(jsonReader, context.RequestAborted);
+            using var doc = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+            var node = doc.RootElement.ValueKind == JsonValueKind.Null
+                ? null
+                : JsonNode.Parse(doc.RootElement.GetRawText());
+            return (true, node);
         }
-        catch (JsonReaderException ex)
+        catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Invalid JSON submitted to the MCP Streamable HTTP endpoint.");
-            return null;
+            return (false, null);
         }
         catch (IOException ex)
         {
             _logger.LogWarning(ex, "I/O failure reading the MCP Streamable HTTP POST body.");
-            return null;
+            return (false, null);
         }
     }
 
@@ -297,6 +300,6 @@ public sealed class StreamableHttpTransport
         context.Response.StatusCode = status;
         context.Response.ContentType = "application/json";
         var error = McpRpcDispatcher.CreateError(null, code, message, Koan.Mcp.CustomTools.ToolAnswers.Json(new Problem(status, message)));
-        return context.Response.WriteAsync(error.ToString(Formatting.None), context.RequestAborted);
+        return context.Response.WriteAsync(McpJson.ToCompactJson(error), context.RequestAborted);
     }
 }

@@ -1,10 +1,11 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Json.Tests.Specs.Persistence;
 
@@ -26,7 +27,7 @@ public sealed class JsonIndividualFilesSpec
             var secondPath = Path.Combine(root, "second-draft", "article.json");
             File.Exists(firstPath).Should().BeTrue();
             File.Exists(secondPath).Should().BeTrue();
-            JToken.Parse(await File.ReadAllTextAsync(firstPath)).Type.Should().Be(JTokenType.Object);
+            JsonNode.Parse(await File.ReadAllTextAsync(firstPath))!.GetValueKind().Should().Be(JsonValueKind.Object);
 
             var mediaPath = Path.Combine(root, "first-draft", "media", "keep.txt");
             Directory.CreateDirectory(Path.GetDirectoryName(mediaPath)!);
@@ -34,9 +35,9 @@ public sealed class JsonIndividualFilesSpec
 
             // Individual mode has no warm record snapshot: a Git checkout or another local file editor is visible on
             // the next read in this same host.
-            var external = JObject.Parse(await File.ReadAllTextAsync(firstPath));
+            var external = JsonNode.Parse(await File.ReadAllTextAsync(firstPath))!.AsObject();
             external["title"] = "Externally edited";
-            await File.WriteAllTextAsync(firstPath, external.ToString(Formatting.None));
+            await File.WriteAllTextAsync(firstPath, external.ToJsonString());
             (await IndividualArticle.Get("first-draft"))!.Title.Should().Be("Externally edited");
 
             (await IndividualArticle.Remove("first-draft")).Should().BeTrue();
@@ -67,18 +68,18 @@ public sealed class JsonIndividualFilesSpec
             using var hostScope = AppHost.PushScope(host.Services);
 
             var article = (await IndividualArticle.Get("imported"))!;
-            article.Metadata["corpus"]!.Value<string>().Should().Be("legacy");
-            article.Metadata["arbitrary"]!["rank"]!.Value<int>().Should().Be(7);
+            article.Metadata["corpus"].GetString().Should().Be("legacy");
+            article.Metadata["arbitrary"].GetProperty("rank").GetInt32().Should().Be(7);
 
             article.Title = "After";
             await article.Save();
 
-            var persisted = JObject.Parse(await File.ReadAllTextAsync(path));
-            persisted["title"]!.Value<string>().Should().Be("After");
-            persisted["corpus"]!.Value<string>().Should().Be("legacy");
-            persisted["arbitrary"]!["rank"]!.Value<int>().Should().Be(7);
-            persisted.Property(nameof(IndividualArticle.Metadata), StringComparison.OrdinalIgnoreCase)
-                .Should().BeNull("JsonExtensionData remains top-level rather than adding a metadata wrapper");
+            var persisted = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+            persisted["title"]!.GetValue<string>().Should().Be("After");
+            persisted["corpus"]!.GetValue<string>().Should().Be("legacy");
+            persisted["arbitrary"]!["rank"]!.GetValue<int>().Should().Be(7);
+            persisted.Any(p => string.Equals(p.Key, nameof(IndividualArticle.Metadata), StringComparison.OrdinalIgnoreCase))
+                .Should().BeFalse("JsonExtensionData remains top-level rather than adding a metadata wrapper");
         }
         finally
         {
@@ -229,7 +230,7 @@ public sealed class JsonIndividualFilesSpec
         public string Title { get; set; } = "";
 
         [JsonExtensionData]
-        public IDictionary<string, JToken> Metadata { get; set; } =
-            new Dictionary<string, JToken>(StringComparer.Ordinal);
+        public IDictionary<string, JsonElement> Metadata { get; set; } =
+            new Dictionary<string, JsonElement>(StringComparer.Ordinal);
     }
 }

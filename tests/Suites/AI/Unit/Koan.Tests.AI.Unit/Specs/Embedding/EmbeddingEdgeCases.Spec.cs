@@ -236,7 +236,7 @@ public sealed class EmbeddingEdgeCasesSpec
     }
 
     /// <summary>
-    /// Test: FullJson exclusion drops the property at the contract level (Newtonsoft ExclusionContractResolver).
+    /// Test: FullJson exclusion drops the property at the contract level (STJ type-info modifier).
     /// </summary>
     [Fact]
     public void FullJson_exclude_removes_property_via_contract_resolver()

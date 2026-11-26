@@ -1,12 +1,13 @@
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Koan.Mcp.Execution;
 using Koan.Mcp.Hosting;
 using Koan.Web.Controllers;
 using Koan.Web.Hosting;
 using Microsoft.AspNetCore.Http;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json.Serialization;
 
 namespace Koan.Mcp.CustomTools;
 
@@ -21,14 +22,16 @@ namespace Koan.Mcp.CustomTools;
 internal static class ToolAnswers
 {
     /// <summary>A problem as the web's JSON writes one: camel-cased, with nothing it leaves out.</summary>
-    private static readonly JsonSerializer Wire = JsonSerializer.Create(new JsonSerializerSettings
+    private static readonly JsonSerializerOptions Wire = new()
     {
-        NullValueHandling = NullValueHandling.Ignore,
-        ContractResolver = new CamelCasePropertyNamesContractResolver { NamingStrategy = new CamelCaseNamingStrategy { ProcessDictionaryKeys = false } },
-    });
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DictionaryKeyPolicy = null,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     /// <summary>A problem as the wire carries it.</summary>
-    public static JObject Json(Problem problem) => JObject.FromObject(problem, Wire);
+    public static JsonObject Json(Problem problem) => (JsonObject)JsonSerializer.SerializeToNode(problem, Wire)!;
 
     /// <summary>What <paramref name="tool"/> answers for <paramref name="answer"/>. <paramref name="address"/> is where the answer came
     /// from, which <c>read</c> says.</summary>
@@ -41,7 +44,7 @@ internal static class ToolAnswers
         {
             // The route's problem where it answered one, ASP.NET's own given the kind its status means; otherwise one for its status,
             // and its body stays the text.
-            var problem = json is JObject said && (said.ContainsKey("kind") || said.ContainsKey("status"))
+            var problem = json is JsonObject said && (said.ContainsKey("kind") || said.ContainsKey("status"))
                 ? said
                 : Json(new Problem(status, status == StatusCodes.Status404NotFound ? Answers.Nothing : null));
             problem["kind"] ??= new Problem(status).Kind;
@@ -55,7 +58,7 @@ internal static class ToolAnswers
             return refused;
         }
 
-        var meta = new JObject { ["status"] = status };
+        var meta = new JsonObject { ["status"] = status };
         var location = answer.Headers.Location.ToString();
         if (location.Length > 0) meta["location"] = location;
         if (address is not null) meta["address"] = address;
@@ -65,44 +68,59 @@ internal static class ToolAnswers
         return new McpRpcHandler.CallToolResult
         {
             Content = [new McpRpcHandler.McpContent { Type = "text", Text = !empty ? text : location.Length > 0 ? $"Answered {status}: go on to {location}." : $"Answered {status}." }],
-            StructuredContent = empty && location.Length > 0 ? new JObject { ["status"] = status, ["location"] = location } : json as JObject,
+            StructuredContent = empty && location.Length > 0 ? new JsonObject { ["status"] = status, ["location"] = location } : json as JsonObject,
             Meta = meta,
         };
     }
 
     /// <summary>A refusal the edge makes itself.</summary>
     public static McpRpcHandler.CallToolResult Refused(string tool, Problem problem, bool writes)
-        => Refused(tool, Json(problem), Say(problem.Status, Json(problem)) ?? problem.Title, writes);
+    {
+        var problemJson = Json(problem);
+        return Refused(tool, problemJson, Say(problem.Status, problemJson) ?? problem.Title, writes);
+    }
 
     /// <summary>A refusal naming the argument it refuses, as a route names the field a value could not bind to.</summary>
     public static McpRpcHandler.CallToolResult Invalid(string tool, string field, string sentence, bool writes)
         => Refused(tool, new Problem(StatusCodes.Status400BadRequest, Errors: new Dictionary<string, string[]> { [field] = [sentence] }), writes);
 
     /// <summary>A refused call of <paramref name="tool"/> carrying <paramref name="problem"/>, with <paramref name="text"/> to read.</summary>
-    public static McpRpcHandler.CallToolResult Refused(string tool, JObject problem, string text, bool writes)
+    public static McpRpcHandler.CallToolResult Refused(string tool, JsonObject problem, string text, bool writes)
     {
-        var status = problem["status"]?.Value<int>() ?? StatusCodes.Status500InternalServerError;
-        var meta = new JObject { ["errorCode"] = problem["kind"]?.Value<string>() ?? new Problem(status).Kind, ["status"] = status, ["tool"] = tool, ["problem"] = problem };
+        var status = McpJson.TryGetInt32(problem["status"], out var s) ? s : StatusCodes.Status500InternalServerError;
+        var kind = McpJson.AsString(problem["kind"]) ?? new Problem(status).Kind;
+        var meta = new JsonObject
+        {
+            ["errorCode"] = kind,
+            ["status"] = status,
+            ["tool"] = tool,
+            ["problem"] = problem.DeepClone()
+        };
         // A refusal writes nothing, and what never ran did nothing; any other failure may have done it, so it says nothing.
         if (writes && (status < StatusCodes.Status500InternalServerError || status == StatusCodes.Status503ServiceUnavailable)) meta["landed"] = false;
         return new McpRpcHandler.CallToolResult
         {
             IsError = true,
             Content = [new McpRpcHandler.McpContent { Type = "text", Text = text }],
-            StructuredContent = problem,
+            StructuredContent = problem.DeepClone(),
             Meta = meta,
         };
     }
 
     /// <summary>What a refusal says: one sentence for anything absent, each field a value could not bind to, or its detail or title.</summary>
-    internal static string? Say(int status, JObject problem)
+    internal static string? Say(int status, JsonObject problem)
     {
         if (status == StatusCodes.Status404NotFound) return Answers.Nothing;
-        if (problem["errors"] is JObject errors && errors.Count > 0)
-            return string.Join(' ', errors.Properties().Select(field => string.IsNullOrEmpty(field.Name)
-                ? string.Join(' ', field.Value.Values<string>())
-                : $"{field.Name}: {string.Join(' ', field.Value.Values<string>())}"));
-        return problem["detail"]?.Value<string>() ?? problem["title"]?.Value<string>();
+        if (problem["errors"] is JsonObject errors && errors.Count > 0)
+            return string.Join(' ', errors.Select(field =>
+            {
+                var values = field.Value is JsonArray arr
+                    ? arr.Select(McpJson.AsString).Where(v => v is not null)
+                    : [];
+                var joined = string.Join(' ', values);
+                return string.IsNullOrEmpty(field.Key) ? joined : $"{field.Key}: {joined}";
+            }));
+        return McpJson.AsString(problem["detail"]) ?? McpJson.AsString(problem["title"]);
     }
 
     /// <summary>The body as text, or what it is where it is not text: a picture's bytes read as words would be noise.</summary>
@@ -119,7 +137,7 @@ internal static class ToolAnswers
                || type.Contains("javascript", StringComparison.OrdinalIgnoreCase) || type.Contains("form-urlencoded", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static JToken? TryJson(string text)
+    private static JsonNode? TryJson(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         try { return McpJson.Parse(text); }

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading;
 using AwesomeAssertions;
 using Koan.Core;
@@ -21,8 +23,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.WellKnown.Tests;
@@ -36,7 +36,7 @@ public sealed class TypedPatchDocumentSpec
     public void Name_only_patch_preserves_additive_collections_and_private_state(bool merge)
     {
         var original = New(withTags: true);
-        var target = Apply(original, new JObject { ["name"] = "after" }, merge);
+        var target = Apply(original, new JsonObject { ["name"] = "after" }, merge);
         target.Name.Should().Be("after");
         target.Tags.Should().Equal("public", "private");
         target.Retained.Should().Be("domain-state");
@@ -52,7 +52,7 @@ public sealed class TypedPatchDocumentSpec
     [InlineData(true, "Detail")]
     public void Nested_alias_patch_preserves_omitted_siblings(bool merge, string detail)
     {
-        var target = Apply(New(), new JObject { [detail] = new JObject { ["display_name"] = "after" } }, merge);
+        var target = Apply(New(), new JsonObject { [detail] = new JsonObject { ["display_name"] = "after" } }, merge);
         target.Detail!.Name.Should().Be("after");
         target.Detail.Sibling.Should().Be("persisted-sibling");
         target.Detail.Stored.Should().Be("stored-note");
@@ -63,7 +63,7 @@ public sealed class TypedPatchDocumentSpec
     [InlineData(true)]
     public void Existing_private_setter_input_is_ignored_without_changing_stored_state(bool merge)
     {
-        var target = Apply(New(), new JObject { ["retained"] = "forged" }, merge);
+        var target = Apply(New(), new JsonObject { ["retained"] = "forged" }, merge);
         target.Retained.Should().Be("domain-state");
     }
 
@@ -74,9 +74,9 @@ public sealed class TypedPatchDocumentSpec
     {
         var target = New();
         target.Detail = null;
-        var patched = Apply(target, new JObject
+        var patched = Apply(target, new JsonObject
         {
-            ["detail"] = new JObject { ["display_name"] = "allowed", ["stored"] = "forged" },
+            ["detail"] = new JsonObject { ["display_name"] = "allowed", ["stored"] = "forged" },
         }, merge);
         patched.Detail!.Name.Should().Be("allowed");
         patched.Detail.Stored.Should().Be("stored-note");
@@ -89,13 +89,13 @@ public sealed class TypedPatchDocumentSpec
     {
         var target = New();
         target.Registry = new Dictionary<string, PatchDocumentBadge>();
-        var patched = Apply(target, new JObject
+        var patched = Apply(target, new JsonObject
         {
-            ["registry"] = new JObject
+            ["registry"] = new JsonObject
             {
-                ["first"] = new JObject { ["label"] = "L", ["guarded"] = "forged" },
+                ["first"] = new JsonObject { ["label"] = "L", ["guarded"] = "forged" },
             },
-            ["badges"] = new JArray(new JObject { ["label"] = "B", ["guarded"] = "forged" }),
+            ["badges"] = new JsonArray(new JsonObject { ["label"] = "B", ["guarded"] = "forged" }),
         }, merge);
         patched.Registry!["first"].Label.Should().Be("L");
         patched.Registry["first"].Guarded.Should().Be("stored-guard");
@@ -110,9 +110,9 @@ public sealed class TypedPatchDocumentSpec
     {
         var target = New();
         target.Node = new PatchFamilyAlpha { Trunk = "trunk", AlphaOnly = "alpha" };
-        var patched = Apply(target, new JObject
+        var patched = Apply(target, new JsonObject
         {
-            ["node"] = new JObject { ["trunk"] = "patched", ["alphaOnly"] = "patched-alpha" },
+            ["node"] = new JsonObject { ["trunk"] = "patched", ["alphaOnly"] = "patched-alpha" },
         }, merge);
         patched.Node.Should().BeOfType<PatchFamilyAlpha>();
         ((PatchFamilyAlpha)patched.Node!).Trunk.Should().Be("patched");
@@ -125,7 +125,7 @@ public sealed class TypedPatchDocumentSpec
         var target = New();
         target.Detail = null;
         var apply = () => new PartialJsonApplicator<PatchDocumentEntity>(
-            new JObject { ["detail"] = new JObject { ["display_name"] = null } },
+            new JsonObject { ["detail"] = new JsonObject { ["display_name"] = null } },
             PartialJsonNullPolicy.Reject).ApplyToCopy(target);
         apply.Should().Throw<InvalidOperationException>();
         target.Detail.Should().BeNull();
@@ -138,8 +138,8 @@ public sealed class TypedPatchDocumentSpec
     {
         var target = New();
         var patched = merge
-            ? Apply(target, new JObject { ["note"] = null, ["seeded"] = null, ["detail"] = new JObject { ["sibling"] = null } }, true)
-            : Apply(target, new JObject { ["note"] = null, ["detail"] = new JObject { ["sibling"] = null } }, false);
+            ? Apply(target, new JsonObject { ["note"] = null, ["seeded"] = null, ["detail"] = new JsonObject { ["sibling"] = null } }, true)
+            : Apply(target, new JsonObject { ["note"] = null, ["detail"] = new JsonObject { ["sibling"] = null } }, false);
         patched.Note.Should().BeNull();
         patched.Detail!.Sibling.Should().BeNull();
         // Merge SetDefault yields the CLR default; partial SetNull on a non-nullable member is a
@@ -155,9 +155,9 @@ public sealed class TypedPatchDocumentSpec
         {
             ["first"] = new() { Label = "L" },
         };
-        var patched = Apply(target, new JObject
+        var patched = Apply(target, new JsonObject
         {
-            ["registry"] = new JObject { ["first"] = null },
+            ["registry"] = new JsonObject { ["first"] = null },
         }, true);
         patched.Registry.Should().BeEmpty();
     }
@@ -168,7 +168,7 @@ public sealed class TypedPatchDocumentSpec
     public void Duplicate_cased_patch_members_refuse_ambiguity(bool merge)
     {
         var target = New();
-        var apply = () => Apply(target, JObject.Parse("""{ "name": "first", "NAME": "second" }"""), merge);
+        var apply = () => Apply(target, JsonNode.Parse("""{ "name": "first", "NAME": "second" }""")!.AsObject(), merge);
         apply.Should().Throw<InvalidOperationException>();
         target.Name.Should().Be("before");
     }
@@ -185,20 +185,20 @@ public sealed class TypedPatchDocumentSpec
             ["FIRST"] = new() { Label = "upper" },
         };
 
-        var patched = Apply(target, new JObject { ["name"] = "after" }, merge);
+        var patched = Apply(target, new JsonObject { ["name"] = "after" }, merge);
         patched.Registry!.Keys.Should().BeEquivalentTo(new[] { "first", "FIRST" }, "name-only patch must not recase stored keys");
         patched.Registry["first"].Label.Should().Be("lower");
         patched.Registry["FIRST"].Label.Should().Be("upper");
 
-        patched = Apply(patched, new JObject
+        patched = Apply(patched, new JsonObject
         {
-            ["registry"] = new JObject { ["FIRST"] = new JObject { ["label"] = "changed" } },
+            ["registry"] = new JsonObject { ["FIRST"] = new JsonObject { ["label"] = "changed" } },
         }, merge);
         patched.Registry!.Keys.Should().BeEquivalentTo("first", "FIRST");
         patched.Registry["FIRST"].Label.Should().Be("changed", "a targeted key touches only that exact key");
         patched.Registry["first"].Label.Should().Be("lower");
 
-        patched = Apply(patched, new JObject { ["quantity"] = 5 }, merge);
+        patched = Apply(patched, new JsonObject { ["quantity"] = 5 }, merge);
         patched.Registry!.Keys.Should().BeEquivalentTo(new[] { "first", "FIRST" }, "a later unrelated patch retains both keys");
         patched.Registry["FIRST"].Label.Should().Be("changed");
         patched.Registry["first"].Label.Should().Be("lower");
@@ -212,7 +212,7 @@ public sealed class TypedPatchDocumentSpec
     {
         var target = New();
         var apply = () => new PartialJsonApplicator<PatchDocumentEntity>(
-            new JObject { ["optional"] = JValue.CreateNull() }, policy).ApplyToCopy(target);
+            new JsonObject { ["optional"] = null }, policy).ApplyToCopy(target);
         if (policy == PartialJsonNullPolicy.Reject) apply.Should().Throw<InvalidOperationException>();
         else target = apply();
         target.Optional.Should().Be(policy == PartialJsonNullPolicy.SetNull ? null : 7);
@@ -225,7 +225,7 @@ public sealed class TypedPatchDocumentSpec
     {
         var target = New();
         var apply = () => new MergePatchApplicator<PatchDocumentEntity>(
-            new JObject { ["quantity"] = JValue.CreateNull() }, policy).ApplyToCopy(target);
+            new JsonObject { ["quantity"] = null }, policy).ApplyToCopy(target);
         if (policy == MergePatchNullPolicy.Reject) apply.Should().Throw<InvalidOperationException>();
         else target = apply();
         target.Quantity.Should().Be(policy == MergePatchNullPolicy.SetDefault ? 0 : 9);
@@ -237,7 +237,7 @@ public sealed class TypedPatchDocumentSpec
     public void Failed_conversion_leaves_the_original_target_unchanged(bool merge)
     {
         var target = New();
-        var apply = () => Apply(target, new JObject { ["name"] = "after", ["quantity"] = "not-an-integer" }, merge);
+        var apply = () => Apply(target, new JsonObject { ["name"] = "after", ["quantity"] = "not-an-integer" }, merge);
         apply.Should().Throw<Exception>();
         target.Name.Should().Be("before");
         target.Quantity.Should().Be(9);
@@ -251,7 +251,7 @@ public sealed class TypedPatchDocumentSpec
     public void Identity_and_family_discriminator_refuse_before_save(bool merge, string member)
     {
         var target = New();
-        var apply = () => Apply(target, new JObject { [member] = "forged" }, merge);
+        var apply = () => Apply(target, new JsonObject { [member] = "forged" }, merge);
         apply.Should().Throw<InvalidOperationException>();
         target.Name.Should().Be("before");
     }
@@ -261,7 +261,7 @@ public sealed class TypedPatchDocumentSpec
     {
         var target = new PatchAliasKeyEntity { Name = "before" };
         var apply = () => new MergePatchApplicator<PatchAliasKeyEntity>(
-            new JObject { ["key"] = "forged" }, MergePatchNullPolicy.SetDefault).ApplyToCopy(target);
+            new JsonObject { ["key"] = "forged" }, MergePatchNullPolicy.SetDefault).ApplyToCopy(target);
         apply.Should().Throw<InvalidOperationException>();
         target.Name.Should().Be("before");
     }
@@ -279,7 +279,7 @@ public sealed class TypedPatchDocumentSpec
             {
                 Context = new EntityRequestContext(scope.ServiceProvider, new QueryOptions(), default, user: new ClaimsPrincipal()),
                 Id = original.Id,
-                Patch = new JObject { ["name"] = "rehearsed" },
+                Patch = new JsonObject { ["name"] = "rehearsed" },
                 Kind = EntityPatchKind.PartialJson,
                 DryRun = true,
             });
@@ -365,7 +365,7 @@ public sealed class TypedPatchDocumentSpec
         }
     }
 
-    private static PatchDocumentEntity Apply(PatchDocumentEntity target, JObject patch, bool merge)
+    private static PatchDocumentEntity Apply(PatchDocumentEntity target, JsonObject patch, bool merge)
         => merge
             ? new MergePatchApplicator<PatchDocumentEntity>(patch, MergePatchNullPolicy.SetDefault).ApplyToCopy(target)
             : new PartialJsonApplicator<PatchDocumentEntity>(patch, PartialJsonNullPolicy.SetNull).ApplyToCopy(target);
@@ -430,7 +430,7 @@ public sealed class PatchDocumentEntity : Entity
 public enum PatchDocumentState { Unknown, Ready }
 public sealed class PatchDocumentDetail
 {
-    [JsonProperty("display_name")]
+    [JsonPropertyName("display_name")]
     public string Name { get; set; } = "";
     public string Sibling { get; set; } = "default-sibling";
     public string Stored { get; private set; } = "stored-note";
@@ -461,7 +461,7 @@ public sealed class PatchFamilyAlpha : PatchFamilyRoot
 [Access(read: Access.Anyone, write: Access.Anyone, remove: Access.Anyone)]
 public sealed class PatchAliasKeyEntity : Entity
 {
-    [JsonProperty("key")]
+    [JsonPropertyName("key")]
     public new string Id { get => base.Id; set => base.Id = value; }
     public string Name { get; set; } = "";
 }

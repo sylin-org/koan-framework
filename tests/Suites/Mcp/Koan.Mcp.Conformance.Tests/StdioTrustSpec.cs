@@ -1,10 +1,10 @@
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Mcp.Options;
 using Koan.Mcp.Resources;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -32,14 +32,14 @@ public sealed class StdioTrustSpec : IClassFixture<StdioTrustFixture>
     public async Task A_scope_gated_entity_is_neither_listed_nor_in_the_catalog()
     {
         var vaultRead = _fx.ResolveToolName("vault", EntityEndpointOperationKind.Collection);
-        var call = await _fx.CallToolAsync(vaultRead, new JObject());
+        var call = await _fx.CallToolAsync(vaultRead, new JsonObject());
         McpHarnessFixtureBase.IsError(call).Should().BeTrue("the anonymous STDIO caller lacks the scope: {0}", call);
 
-        var names = (await _fx.ListToolsAsync()).Select(t => t["name"]!.Value<string>()).ToArray();
+        var names = (await _fx.ListToolsAsync()).Select(t => t!["name"]!.GetValue<string>()).ToArray();
         names.Should().NotContain(vaultRead, "tools/list must not advertise what every STDIO call is denied");
 
-        var catalog = JObject.Parse((await _fx.ReadResourceAsync(EntityCatalogResourceProvider.ResourceUri))!["text"]!.Value<string>()!);
-        ((JArray)catalog["entities"]!).OfType<JObject>().Select(e => e["name"]!.Value<string>()).Should().NotContain("vault");
+        var catalog = JsonNode.Parse((await _fx.ReadResourceAsync(EntityCatalogResourceProvider.ResourceUri))!["text"]!.GetValue<string>())!.AsObject();
+        catalog["entities"]!.AsArray().OfType<JsonObject>().Select(e => e["name"]!.GetValue<string>()).Should().NotContain("vault");
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class StdioTrustSpec : IClassFixture<StdioTrustFixture>
     {
         var lockboxRead = _fx.ResolveToolName("lockbox", EntityEndpointOperationKind.Collection);
 
-        (await _fx.ListToolsAsync()).Select(t => t["name"]!.Value<string>()).Should().Contain(lockboxRead);
-        McpHarnessFixtureBase.IsError(await _fx.CallToolAsync(lockboxRead, new JObject())).Should().BeFalse();
+        (await _fx.ListToolsAsync()).Select(t => t!["name"]!.GetValue<string>()).Should().Contain(lockboxRead);
+        McpHarnessFixtureBase.IsError(await _fx.CallToolAsync(lockboxRead, new JsonObject())).Should().BeFalse();
     }
 }

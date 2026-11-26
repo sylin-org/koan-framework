@@ -1,7 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -48,9 +49,9 @@ public sealed class WireShapeConformanceSpec : IClassFixture<ConformanceFixture>
         var tool = await _fx.GetWireToolAsync(toolName);
 
         tool!.ContainsKey("output_schema").Should().BeFalse("the slot, if present, uses the spec name outputSchema");
-        if (tool.TryGetValue("outputSchema", out var output))
+        if (tool.TryGetPropertyValue("outputSchema", out var output))
         {
-            output.Type.Should().Be(JTokenType.Object, "an emitted outputSchema is a JSON Schema object, never null");
+            output!.GetValueKind().Should().Be(JsonValueKind.Object, "an emitted outputSchema is a JSON Schema object, never null");
         }
     }
 
@@ -59,7 +60,7 @@ public sealed class WireShapeConformanceSpec : IClassFixture<ConformanceFixture>
     {
         var toolName = _fx.ResolveToolName("gadget", EntityEndpointOperationKind.GetNew);
         var call = await _fx.CallToolAsync(toolName, null);
-        var payload = JObject.Parse(McpHarnessFixtureBase.ContentText(call) ?? "{}");
+        var payload = JsonNode.Parse(McpHarnessFixtureBase.ContentText(call) ?? "{}")!.AsObject();
 
         payload.ContainsKey("name").Should().BeTrue();
         payload.ContainsKey("quantity").Should().BeTrue();
@@ -70,30 +71,30 @@ public sealed class WireShapeConformanceSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Custom_tool_inputs_and_results_share_the_application_contract()
     {
-        var call = await _fx.CallToolAsync("gadget_shape", new JObject
+        var call = await _fx.CallToolAsync("gadget_shape", new JsonObject
         {
-            ["request"] = new JObject
+            ["request"] = new JsonObject
             {
                 ["displayName"] = "Desk lamp",
                 ["itemCount"] = 3
             }
         });
-        var payload = JObject.Parse(McpHarnessFixtureBase.ContentText(call) ?? "{}");
+        var payload = JsonNode.Parse(McpHarnessFixtureBase.ContentText(call) ?? "{}")!.AsObject();
 
-        payload["displayName"]?.Value<string>().Should().Be("Desk lamp");
-        payload["itemCount"]?.Value<int>().Should().Be(3);
+        payload["displayName"]?.GetValue<string>().Should().Be("Desk lamp");
+        payload["itemCount"]?.GetValue<int>().Should().Be(3);
         payload.ContainsKey("DisplayName").Should().BeFalse();
         payload.ContainsKey("InternalNote").Should().BeFalse();
         payload.ContainsKey("internalNote").Should().BeFalse("[McpIgnore(Output)] applies to custom results too");
     }
 
-    private static void AssertSpecShape(JObject tool)
+    private static void AssertSpecShape(JsonObject tool)
     {
         tool.ContainsKey("inputSchema").Should().BeTrue("the MCP spec names it inputSchema (camelCase)");
-        tool["inputSchema"]!.Type.Should().Be(JTokenType.Object, "inputSchema is a JSON Schema object");
+        tool["inputSchema"]!.GetValueKind().Should().Be(JsonValueKind.Object, "inputSchema is a JSON Schema object");
         tool.ContainsKey("input_schema").Should().BeFalse("the non-spec snake_case name must be gone");
 
         tool.ContainsKey("annotations").Should().BeTrue("the MCP spec carries hints in a dedicated annotations object");
-        tool["annotations"]!.Type.Should().Be(JTokenType.Object, "annotations is an object (ToolAnnotations)");
+        tool["annotations"]!.GetValueKind().Should().Be(JsonValueKind.Object, "annotations is an object (ToolAnnotations)");
     }
 }

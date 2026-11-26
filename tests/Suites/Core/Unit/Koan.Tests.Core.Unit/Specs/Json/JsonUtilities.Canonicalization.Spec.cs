@@ -1,5 +1,5 @@
+using System.Text.Json.Nodes;
 using Koan.Core.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Tests.Core.Unit.Specs.Json;
 
@@ -13,10 +13,10 @@ public sealed class JsonUtilitiesCanonicalizationSpec
         json.Should().Contain("name");
         json.Should().NotContain("skip");
 
-        var back = json.FromJson<JObject>();
+        var back = json.FromJson<JsonObject>();
         back.Should().NotBeNull();
 
-        json.TryFromJson(out JObject? parsed).Should().BeTrue();
+        json.TryFromJson(out JsonObject? parsed).Should().BeTrue();
         parsed.Should().NotBeNull();
 
         var bad = "{";
@@ -29,44 +29,44 @@ public sealed class JsonUtilitiesCanonicalizationSpec
     {
         var strong = "{\"arr\":[1,2],\"name\":\"a\",\"obj\":{\"x\":1}}";
         var weak = "{\"arr\":[9,8,7],\"name\":\"b\",\"obj\":{\"x\":2,\"y\":3}}";
-        var merged = JsonMerge.Merge(ArrayMergeStrategy.Union, strong, weak);
-        var arr = (JArray)merged["arr"]!;
-        arr.Select(v => (int)v).Should().Equal(1, 2, 7);
-        ((string?)merged["name"]).Should().Be("a");
-        ((int)merged["obj"]!["x"]!).Should().Be(1);
-        ((int)merged["obj"]!["y"]!).Should().Be(3);
+        var merged = (JsonObject)JsonMerge.Merge(ArrayMergeStrategy.Union, strong, weak)!;
+        var arr = (JsonArray)merged["arr"]!;
+        arr.Select(v => v!.GetValue<int>()).Should().Equal(1, 2, 7);
+        merged["name"]?.GetValue<string>().Should().Be("a");
+        merged["obj"]!["x"]!.GetValue<int>().Should().Be(1);
+        merged["obj"]!["y"]!.GetValue<int>().Should().Be(3);
     }
 
     [Fact]
     public void Merge_replace_keeps_primary_array()
     {
-        var merged = JsonMerge.Merge(ArrayMergeStrategy.Replace, "{\"a\":[1,2]}", "{\"a\":[9]}");
-        var arr = (JArray)merged["a"]!;
-        arr.Select(v => (int)v).Should().Equal(1, 2);
+        var merged = (JsonObject)JsonMerge.Merge(ArrayMergeStrategy.Replace, "{\"a\":[1,2]}", "{\"a\":[9]}")!;
+        var arr = (JsonArray)merged["a"]!;
+        arr.Select(v => v!.GetValue<int>()).Should().Equal(1, 2);
     }
 
     [Fact]
     public void Merge_concat_combines_arrays()
     {
-        var merged = JsonMerge.Merge(ArrayMergeStrategy.Concat, "{\"a\":[1,2]}", "{\"a\":[9]}");
-        var arr = (JArray)merged["a"]!;
-        arr.Select(v => (int)v).Should().Equal(1, 2, 9);
+        var merged = (JsonObject)JsonMerge.Merge(ArrayMergeStrategy.Concat, "{\"a\":[1,2]}", "{\"a\":[9]}")!;
+        var arr = (JsonArray)merged["a"]!;
+        arr.Select(v => v!.GetValue<int>()).Should().Equal(1, 2, 9);
     }
 
     [Fact]
     public void Flatten_and_expand_round_trip()
     {
-        var token = JToken.Parse("""
+        var token = JsonNode.Parse("""
         {
             "a": { "b.c": 1 },
             "list": [ { "x": 1 }, 2 ]
         }
-        """);
+        """)!;
         var flat = JsonPathMapper.Flatten(token);
         flat.Keys.Should().Contain("a.b\\u002ec");
-        var back = JsonPathMapper.Expand(flat);
-        back.ToString(Newtonsoft.Json.Formatting.None)
-            .Should().Be(token.ToString(Newtonsoft.Json.Formatting.None));
+        var back = JsonPathMapper.Expand(flat)!;
+        back.ToJsonString()
+            .Should().Be(token.ToJsonString());
     }
 
     [Fact]
@@ -83,15 +83,15 @@ public sealed class JsonUtilitiesCanonicalizationSpec
     {
         var strong = "{\"items\":[{\"id\":\"a\",\"v\":1},{\"id\":\"b\",\"v\":2}]}";
         var weak = "{\"items\":[{\"id\":\"b\",\"v\":9,\"extra\":1},{\"id\":\"c\",\"v\":3}]}";
-        var merged = JsonMerge.Merge(new JsonMerge.JsonMergeOptions
+        var merged = (JsonObject)JsonMerge.Merge(new JsonMerge.JsonMergeOptions
         {
             ArrayStrategy = ArrayMergeStrategy.Union,
             ArrayObjectKey = "id"
-        }, strong, weak);
+        }, strong, weak)!;
 
-        var arr = (JArray)merged["items"]!;
-        arr.Select(o => (string)o!["id"]!).Should().Equal("a", "b", "c");
-        ((int)arr[1]!["v"]!).Should().Be(2);
-        ((int)arr[1]!["extra"]!).Should().Be(1);
+        var arr = (JsonArray)merged["items"]!;
+        arr.Select(o => o!["id"]!.GetValue<string>()).Should().Equal("a", "b", "c");
+        arr[1]!["v"]!.GetValue<int>().Should().Be(2);
+        arr[1]!["extra"]!.GetValue<int>().Should().Be(1);
     }
 }

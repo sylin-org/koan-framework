@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json.Nodes;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
@@ -12,7 +13,6 @@ using Koan.Web.Endpoints;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -29,20 +29,20 @@ public sealed class ScopedInsertSafetySpec : IClassFixture<ScopedInsertFixture>
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, "bob")], "test"));
         var tool = _fixture.ResolveToolName("scoped-insert-note", EntityEndpointOperationKind.Upsert);
-        var request = new JObject
+        var request = new JsonObject
         {
-            ["model"] = new JObject { ["id"] = original.Id, ["text"] = "Caller replacement" },
+            ["model"] = new JsonObject { ["id"] = original.Id, ["text"] = "Caller replacement" },
             ["dry_run"] = true
         };
         var preview = await _fixture.CallToolAsAsync(tool, request, principal);
-        preview.ToString().Should().NotContain("Private original").And.NotContain("alice");
-        preview["_meta"]?["diagnostics"]?["dryRun"]?.Value<bool>().Should().BeTrue();
+        preview.ToJsonString().Should().NotContain("Private original").And.NotContain("alice");
+        preview["_meta"]?["diagnostics"]?["dryRun"]?.GetValue<bool>().Should().BeTrue();
         _fixture.Completed.Should().Be(0);
         request.Remove("dry_run");
         var rejected = await _fixture.CallToolAsAsync(tool, request, principal);
         McpHarnessFixtureBase.IsShortCircuited(rejected).Should().BeTrue();
         rejected["_meta"]?["diagnostics"]?["delta"].Should().BeNull();
-        rejected.ToString().Should().NotContain("Private original").And.NotContain("alice");
+        rejected.ToJsonString().Should().NotContain("Private original").And.NotContain("alice");
         _fixture.Completed.Should().Be(0);
         _fixture.FilterEnabled = false;
         try

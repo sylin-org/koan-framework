@@ -1,8 +1,5 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using Microsoft.AspNetCore.JsonPatch;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Data.Abstractions.Instructions;
 
 namespace Koan.Web.PatchOps;
@@ -16,28 +13,53 @@ namespace Koan.Web.PatchOps;
 public static class PatchNormalizer
 {
     /// <summary>
-    /// Normalizes a JSON Patch document (RFC 6902) to PatchPayload.
+    /// Parses an RFC 6902 JSON Patch array payload into a list of <see cref="PatchOp"/> records.
     /// </summary>
-    /// <typeparam name="TEntity">The entity type being patched</typeparam>
-    /// <typeparam name="TKey">The entity key type</typeparam>
-    /// <param name="id">The entity identifier</param>
-    /// <param name="doc">The JSON Patch document</param>
-    /// <param name="options">Patch options for null handling</param>
-    /// <returns>Normalized PatchPayload</returns>
-    public static PatchPayload<TKey> NormalizeJsonPatch<TEntity, TKey>(
+    public static IReadOnlyList<PatchOp> ParseJsonPatch(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return Array.Empty<PatchOp>();
+
+        var node = JsonNode.Parse(raw);
+        if (node is not JsonArray arr)
+            throw new JsonException("RFC 6902 JSON Patch document must be a JSON array of operations.");
+
+        var ops = new List<PatchOp>(arr.Count);
+        foreach (var item in arr)
+        {
+            if (item is not JsonObject obj)
+                throw new JsonException("Each RFC 6902 JSON Patch operation must be a JSON object.");
+
+            if (!TryGetRequiredString(obj, "op", out var op))
+                throw new JsonException("RFC 6902 JSON Patch operation requires a non-empty string 'op'.");
+
+            if (!TryGetString(obj, "path", out var path) || path is null)
+                throw new JsonException("RFC 6902 JSON Patch operation requires a string 'path'.");
+
+            string? from = null;
+            if (obj.TryGetPropertyValue("from", out var fromNode) && fromNode is not null)
+            {
+                if (fromNode is not JsonValue fromVal || !fromVal.TryGetValue<string>(out from))
+                    throw new JsonException("RFC 6902 JSON Patch operation 'from' must be a string.");
+            }
+
+            obj.TryGetPropertyValue("value", out var valueNode);
+            ops.Add(new PatchOp(op, path, from, valueNode?.DeepClone()));
+        }
+
+        return ops;
+    }
+
+    /// <summary>
+    /// Normalizes a JSON Patch operation list (RFC 6902) to PatchPayload.
+    /// </summary>
+    public static PatchPayload<TKey> NormalizeJsonPatch<TKey>(
         TKey id,
-        JsonPatchDocument<TEntity> doc,
+        IReadOnlyList<PatchOp> ops,
         PatchOptions options)
-        where TEntity : class
         where TKey : notnull
     {
-        var ops = doc.Operations.Select(o => new PatchOp(
-            o.op,
-            o.path,
-            o.from,
-            o.value is null ? null : JToken.FromObject(o.value))
-        ).ToList();
-
+        ArgumentNullException.ThrowIfNull(ops);
         return new PatchPayload<TKey>(id, null, null, "json-patch", ops, options);
     }
 
@@ -45,14 +67,9 @@ public static class PatchNormalizer
     /// Normalizes a Merge Patch document (RFC 7396) to PatchPayload.
     /// Merge semantics: null values mean "remove field".
     /// </summary>
-    /// <typeparam name="TKey">The entity key type</typeparam>
-    /// <param name="id">The entity identifier</param>
-    /// <param name="body">The merge patch JSON object</param>
-    /// <param name="options">Patch options for null handling</param>
-    /// <returns>Normalized PatchPayload</returns>
     public static PatchPayload<TKey> NormalizeMergePatch<TKey>(
         TKey id,
-        JToken body,
+        JsonNode? body,
         PatchOptions options)
         where TKey : notnull
     {
@@ -63,26 +80,18 @@ public static class PatchNormalizer
     /// Normalizes a partial JSON document to PatchPayload.
     /// Partial semantics: null values mean "set to null".
     /// </summary>
-    /// <typeparam name="TKey">The entity key type</typeparam>
-    /// <param name="id">The entity identifier</param>
-    /// <param name="body">The partial JSON object</param>
-    /// <param name="options">Patch options for null handling</param>
-    /// <returns>Normalized PatchPayload</returns>
     public static PatchPayload<TKey> NormalizePartialJson<TKey>(
         TKey id,
-        JToken body,
+        JsonNode? body,
         PatchOptions options)
         where TKey : notnull
     {
         return NormalizeObjectToOps(id, body, "partial-json", mergeSemantics: false, options);
     }
 
-    /// <summary>
-    /// Internal helper: converts a JSON object to a list of patch operations.
-    /// </summary>
     private static PatchPayload<TKey> NormalizeObjectToOps<TKey>(
         TKey id,
-        JToken body,
+        JsonNode? body,
         string kindHint,
         bool mergeSemantics,
         PatchOptions options)
@@ -90,23 +99,23 @@ public static class PatchNormalizer
     {
         var ops = new List<PatchOp>();
 
-        void Walk(JToken token, string basePath)
+        void Walk(JsonNode? token, string basePath)
         {
-            if (token is JObject obj)
+            if (token is JsonObject obj)
             {
-                foreach (var p in obj.Properties())
+                foreach (var p in obj)
                 {
-                    var path = basePath + "/" + p.Name;
-                    if (p.Value.Type == JTokenType.Object)
+                    var path = basePath + "/" + p.Key;
+                    if (p.Value is JsonObject)
                     {
                         Walk(p.Value, path);
                     }
-                    else if (p.Value.Type == JTokenType.Null)
+                    else if (p.Value is null || p.Value.GetValueKind() == JsonValueKind.Null)
                     {
                         if (mergeSemantics)
                             ops.Add(new PatchOp("remove", path, null, null));
                         else
-                            ops.Add(new PatchOp("replace", path, null, JValue.CreateNull()));
+                            ops.Add(new PatchOp("replace", path, null, null));
                     }
                     else
                     {
@@ -116,8 +125,8 @@ public static class PatchNormalizer
             }
             else
             {
-                // Primitives/arrays at root -> replace entire document path
-                ops.Add(new PatchOp("replace", basePath, null, token.DeepClone()));
+                // Primitives/arrays/null at root -> replace entire document path
+                ops.Add(new PatchOp("replace", basePath, null, token?.DeepClone()));
             }
         }
 
@@ -127,5 +136,35 @@ public static class PatchNormalizer
         ops = ops.Select(o => o with { Path = o.Path.StartsWith('/') ? o.Path : "/" + o.Path.TrimStart('/') }).ToList();
 
         return new PatchPayload<TKey>(id, null, null, kindHint, ops, options);
+    }
+
+    private static bool TryGetRequiredString(JsonObject obj, string key, out string value)
+    {
+        if (TryGetString(obj, key, out var s) && !string.IsNullOrWhiteSpace(s))
+        {
+            value = s;
+            return true;
+        }
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryGetString(JsonObject obj, string key, out string? value)
+    {
+        foreach (var kv in obj)
+        {
+            if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                if (kv.Value is JsonValue jv && jv.TryGetValue<string>(out var s))
+                {
+                    value = s;
+                    return true;
+                }
+                value = null;
+                return false;
+            }
+        }
+        value = null;
+        return false;
     }
 }

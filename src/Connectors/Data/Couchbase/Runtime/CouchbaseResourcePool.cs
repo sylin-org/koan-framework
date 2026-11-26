@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Couchbase;
 using Couchbase.Core.IO.Authentication.Authenticators;
+using Couchbase.Core.IO.Serializers;
 using Couchbase.Diagnostics;
 using Couchbase.KeyValue;
 using Koan.Data.Connector.Couchbase.Infrastructure;
@@ -65,7 +67,11 @@ internal sealed class CouchbaseResourcePool : IAsyncDisposable, IDisposable
         TimeSpan bootstrapTimeout,
         TimeSpan pollInterval)
     {
-        var options = new ClusterOptions { ConnectionString = key.ConnectionString };
+        var options = new ClusterOptions
+        {
+            ConnectionString = key.ConnectionString,
+            Serializer = SystemTextJsonSerializer.Create(new JsonSerializerOptions())
+        };
         if (!string.IsNullOrWhiteSpace(key.Username))
             options.WithAuthenticator(new PasswordAuthenticator(key.Username, key.Password ?? ""));
         var cluster = await global::Couchbase.Cluster.ConnectAsync(options).ConfigureAwait(false);

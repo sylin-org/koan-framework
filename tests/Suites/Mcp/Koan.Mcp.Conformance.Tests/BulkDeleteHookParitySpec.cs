@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
@@ -9,7 +10,6 @@ using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -72,16 +72,16 @@ public sealed class BulkDeleteHookParitySpec : IClassFixture<CrateFixture>
     {
         var locked = await Create("mcp-locked", locked: true);
 
-        var many = await _fx.CallToolAsync(Tool(EntityEndpointOperationKind.DeleteMany), new JObject { ["ids"] = new JArray(locked) });
-        var byQuery = await _fx.CallToolAsync(Tool(EntityEndpointOperationKind.DeleteByQuery), new JObject { ["query"] = "{\"tag\":\"mcp-locked\"}" });
-        var all = await _fx.CallToolAsync(Tool(EntityEndpointOperationKind.DeleteAll), new JObject());
+        var many = await _fx.CallToolAsync(Tool(EntityEndpointOperationKind.DeleteMany), new JsonObject { ["ids"] = new JsonArray(locked) });
+        var byQuery = await _fx.CallToolAsync(Tool(EntityEndpointOperationKind.DeleteByQuery), new JsonObject { ["query"] = "{\"tag\":\"mcp-locked\"}" });
+        var all = await _fx.CallToolAsync(Tool(EntityEndpointOperationKind.DeleteAll), new JsonObject());
 
         foreach (var call in new[] { many, byQuery, all })
         {
-            McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToString());
-            call["_meta"]!["diagnostics"]!["shortCircuitStatusCode"]!.Value<int>().Should().Be(409);
+            McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
+            call["_meta"]!["diagnostics"]!["shortCircuitStatusCode"]!.GetValue<int>().Should().Be(409);
         }
-        var still = await _fx.CallToolAsync(Tool(EntityEndpointOperationKind.GetById), new JObject { ["id"] = locked });
+        var still = await _fx.CallToolAsync(Tool(EntityEndpointOperationKind.GetById), new JsonObject { ["id"] = locked });
         McpHarnessFixtureBase.IsError(still).Should().BeFalse("the locked crate survives: {0}", still);
     }
 
@@ -91,9 +91,9 @@ public sealed class BulkDeleteHookParitySpec : IClassFixture<CrateFixture>
         var row = await Create("mcp-dry-run");
 
         var call = await _fx.CallToolAsync(Tool(EntityEndpointOperationKind.DeleteMany),
-            new JObject { ["ids"] = new JArray(row), ["dry_run"] = true });
+            new JsonObject { ["ids"] = new JsonArray(row), ["dry_run"] = true });
 
-        McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToString());
+        McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToJsonString());
         CrateDeleteHook.Before.Should().Contain("mcp-dry-run");
         CrateDeleteHook.After.Should().NotContain("mcp-dry-run");
     }
@@ -101,8 +101,8 @@ public sealed class BulkDeleteHookParitySpec : IClassFixture<CrateFixture>
     private async Task<string> Create(string tag, bool locked = false)
     {
         var call = await _fx.CallToolAsync(Tool(EntityEndpointOperationKind.Upsert),
-            new JObject { ["model"] = new JObject { ["tag"] = tag, ["locked"] = locked } });
-        McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToString());
-        return JObject.Parse(McpHarnessFixtureBase.ContentText(call)!)["id"]!.Value<string>()!;
+            new JsonObject { ["model"] = new JsonObject { ["tag"] = tag, ["locked"] = locked } });
+        McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToJsonString());
+        return JsonNode.Parse(McpHarnessFixtureBase.ContentText(call)!)!["id"]!.GetValue<string>();
     }
 }

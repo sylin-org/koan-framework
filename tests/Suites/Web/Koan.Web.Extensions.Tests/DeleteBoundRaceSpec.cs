@@ -5,6 +5,7 @@ using System.Linq.Expressions;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -17,7 +18,6 @@ using Koan.Data.Core.Decorators;
 using Koan.Data.Core.Model;
 using Koan.Web.Authorization;
 using Koan.Web.Extensions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.Extensions.Tests;
@@ -51,7 +51,7 @@ public sealed class DeleteBoundRaceSpec(RestEntityWebFactory fx)
         DossierRace.Arm(id, bob);
         var res = await Send(HttpMethod.Delete, "/api/dossier/bulk", alice, $"[\"{id}\"]");
         res.IsSuccessStatusCode.Should().BeTrue();
-        JObject.Parse(await res.Content.ReadAsStringAsync())["deleted"]!.Value<int>().Should().Be(0);
+        JsonNode.Parse(await res.Content.ReadAsStringAsync())!["deleted"]!.GetValue<int>().Should().Be(0);
         DossierRace.Fired.Should().BeTrue("the owner change must land between the check and the delete");
         (await Send(HttpMethod.Get, $"/api/dossier/{id}", bob)).StatusCode.Should().Be(HttpStatusCode.OK, "bob's row survives");
     }
@@ -60,8 +60,8 @@ public sealed class DeleteBoundRaceSpec(RestEntityWebFactory fx)
     {
         var res = await Send(HttpMethod.Post, "/api/dossier", user, $"{{\"text\":\"{text}\"}}");
         res.IsSuccessStatusCode.Should().BeTrue($"create for {user} should succeed");
-        var o = JObject.Parse(await res.Content.ReadAsStringAsync());
-        return (string)(o["id"] ?? o["Id"])!;
+        var o = JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsObject();
+        return (o["id"] ?? o["Id"])!.GetValue<string>();
     }
 
     private Task<HttpResponseMessage> Send(HttpMethod method, string path, string user, string? json = null)

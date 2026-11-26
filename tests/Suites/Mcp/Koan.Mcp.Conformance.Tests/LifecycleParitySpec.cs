@@ -1,7 +1,7 @@
+using System.Text.Json.Nodes;
 using Koan.Data.Core;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -20,9 +20,9 @@ public sealed class LifecycleParitySpec : IClassFixture<ConformanceFixture>
         var id = $"lifecycle-{Guid.CreateVersion7():n}";
         var upsert = _fixture.ResolveToolName("gadget", EntityEndpointOperationKind.Upsert);
 
-        await _fixture.CallToolAsync(upsert, new JObject
+        await _fixture.CallToolAsync(upsert, new JsonObject
         {
-            ["model"] = new JObject
+            ["model"] = new JsonObject
             {
                 ["id"] = id,
                 ["name"] = "  agent intent  ",

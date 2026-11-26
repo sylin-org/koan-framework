@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Koan.Data.Core;
 using Koan.Identity.Audit;
@@ -12,7 +13,6 @@ using Koan.Tenancy;
 using Koan.Web.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Newtonsoft.Json;
 using Xunit;
 
 namespace Koan.Identity.Tests;
@@ -135,7 +135,7 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
             .Succeeded.Should().BeFalse("an owner-local failure is explicit and retryable");
         incomplete.Owners.Single(owner => owner.Owner == IdentityErasureConstants.AuditOwner)
             .Succeeded.Should().BeTrue("later privacy cleanup still runs after an earlier owner fails");
-        JsonConvert.SerializeObject(incomplete).Should().NotContain(identityId).And.NotContain(marker);
+        JsonSerializer.Serialize(incomplete).Should().NotContain(identityId).And.NotContain(marker);
 
         (await Identity.Get(identityId)).Should().BeNull("access-closing core work completed before the failure");
         (await TestIdentityErasureRow.Query(row => row.IdentityId == identityId)).Should().ContainSingle(
@@ -147,7 +147,7 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
 
         complete.Complete.Should().BeTrue();
         complete.HasValidHash().Should().BeTrue();
-        JsonConvert.SerializeObject(complete).Should().NotContain(identityId).And.NotContain(marker);
+        JsonSerializer.Serialize(complete).Should().NotContain(identityId).And.NotContain(marker);
         (await TestIdentityErasureRow.Query(row => row.IdentityId == identityId)).Should().BeEmpty();
         (await Membership.Query(row => row.IdentityId == identityId)).Should().BeEmpty();
         (await roles.Overwrites("erase-delight-resource")).Items.Should().BeEmpty("a person's overwrites are core-owned person rows");
@@ -219,7 +219,7 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
 
     private static async Task AssertAuditContainsNeither(string identityId, string marker)
     {
-        var auditText = JsonConvert.SerializeObject(await AuditEvent.All());
+        var auditText = JsonSerializer.Serialize(await AuditEvent.All());
         auditText.Should().NotContain(identityId).And.NotContain(marker);
     }
 }

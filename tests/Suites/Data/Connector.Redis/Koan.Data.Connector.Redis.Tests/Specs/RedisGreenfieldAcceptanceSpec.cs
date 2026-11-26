@@ -1,8 +1,8 @@
+using System.Text.Json.Nodes;
 using Koan.Core;
 using Koan.Data.Abstractions.Sources;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using StackExchange.Redis;
 using KoanData = Koan.Data.Core.Data;
 
@@ -31,19 +31,19 @@ public sealed class RedisGreenfieldAcceptanceSpec(RedisFixture fixture, ITestOut
 
             var db = host.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase(Fixture.Database);
             var key = FindKey(host.Services.GetRequiredService<IConnectionMultiplexer>(), id);
-            var stored = JObject.Parse((await db.StringGetAsync(key))!);
+            var stored = JsonNode.Parse((string)(await db.StringGetAsync(key))!)!.AsObject();
             stored["LEGACY_ONLY"] = "preserve-me";
-            await db.StringSetAsync(key, stored.ToString(Newtonsoft.Json.Formatting.None));
+            await db.StringSetAsync(key, stored.ToJsonString());
 
             var customer = await LegacyCustomer.Get(id);
             customer!.DisplayName = "Augusta Ada King";
             customer.Profile.Language = "fr";
             await customer.Save();
 
-            stored = JObject.Parse((await db.StringGetAsync(key))!);
-            stored["DISPLAY_NM"]!.Value<string>().Should().Be("Augusta Ada King");
-            stored["PROFILE"]!["Language"]!.Value<string>().Should().Be("fr");
-            stored["LEGACY_ONLY"]!.Value<string>().Should().Be("preserve-me");
+            stored = JsonNode.Parse((string)(await db.StringGetAsync(key))!)!.AsObject();
+            stored["DISPLAY_NM"]!.GetValue<string>().Should().Be("Augusta Ada King");
+            stored["PROFILE"]!["Language"]!.GetValue<string>().Should().Be("fr");
+            stored["LEGACY_ONLY"]!.GetValue<string>().Should().Be("preserve-me");
 
             await FluentActions.Invoking(() => LegacyCustomer.All())
                 .Should().ThrowAsync<Exception>()

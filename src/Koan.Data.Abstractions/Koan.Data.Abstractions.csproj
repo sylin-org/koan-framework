@@ -7,9 +7,6 @@
     <PackageTags>$(CommonPackageTags);data;contracts;repository;entity;query;capabilities</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" />
-  </ItemGroup>
-  <ItemGroup>
     <!-- ARCH-0084: the unified capability primitive (Capability/CapabilitySet) lives in
          Koan.Core.Capabilities; the data token catalog (DataCaps) references it. Acyclic —
          Koan.Core's closure (Orchestration.Abstractions + MS packages) does not include this. -->

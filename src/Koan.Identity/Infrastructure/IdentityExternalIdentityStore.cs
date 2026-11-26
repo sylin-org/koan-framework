@@ -1,5 +1,5 @@
 using System.Security.Claims;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
 using Koan.Identity.Impersonation;
 using Koan.Identity.Management;
 using Koan.Web.Auth.Domain;
@@ -69,11 +69,15 @@ internal sealed class IdentityExternalIdentityStore : IExternalIdentityStore
         {
             try
             {
-                var o = JObject.Parse(identity.ClaimsJson);
-                name = (string?)o["name"] ?? (string?)o["username"];
-                picture = (string?)o["picture"] ?? (string?)o["avatar"];
-                email = (string?)o["email"];
-                emailVerified = (bool?)o["email_verified"] ?? false;
+                using var doc = JsonDocument.Parse(identity.ClaimsJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    var root = doc.RootElement;
+                    name = GetOptionalString(root, "name") ?? GetOptionalString(root, "username");
+                    picture = GetOptionalString(root, "picture") ?? GetOptionalString(root, "avatar");
+                    email = GetOptionalString(root, "email");
+                    emailVerified = GetOptionalBool(root, "email_verified");
+                }
             }
             catch
             {
@@ -81,5 +85,24 @@ internal sealed class IdentityExternalIdentityStore : IExternalIdentityStore
             }
         }
         return new IdentityClaims(SubjectOf(identity), name, picture, email, emailVerified, identity.Provider, identity.ClaimsJson);
+    }
+
+    private static string? GetOptionalString(JsonElement obj, string propertyName)
+        => obj.TryGetProperty(propertyName, out var prop) && prop.ValueKind == JsonValueKind.String
+            ? prop.GetString()
+            : null;
+
+    private static bool GetOptionalBool(JsonElement obj, string propertyName)
+    {
+        if (!obj.TryGetProperty(propertyName, out var prop))
+            return false;
+
+        return prop.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.String => bool.TryParse(prop.GetString(), out var parsed) && parsed,
+            _ => false,
+        };
     }
 }

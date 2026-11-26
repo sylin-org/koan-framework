@@ -4,7 +4,6 @@ using System.Text;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Core.Polymorphism;
-using Newtonsoft.Json;
 
 namespace Koan.Data.Core.Transfers;
 
@@ -163,7 +162,7 @@ public sealed class MoveTransferBuilder<TEntity, TKey>
 
     private static string Fingerprint(TEntity entity)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            EntityJsonSerialization.SerializeDocumentToken(entity).ToString(Formatting.None))));
+            EntityJsonSerialization.SerializeDocument(entity))));
 
     private sealed record MovedRow(TKey Id, string Fingerprint);
 }

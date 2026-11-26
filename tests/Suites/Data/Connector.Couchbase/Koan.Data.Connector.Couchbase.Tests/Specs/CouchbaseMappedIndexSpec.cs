@@ -1,8 +1,10 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Couchbase;
 using Couchbase.Core.IO.Authentication.Authenticators;
+using Couchbase.Core.IO.Serializers;
 using Couchbase.Query;
 using Koan.Data.Abstractions.Annotations;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Couchbase.Tests.Specs;
 
@@ -29,7 +31,8 @@ public sealed class CouchbaseMappedIndexSpec(CouchbaseFixture fixture, ITestOutp
         }
 
         var options = new ClusterOptions { ConnectionString = Fixture.ConnectionString }
-            .WithAuthenticator(new PasswordAuthenticator(Fixture.AdminUser, Fixture.AdminPassword));
+            .WithAuthenticator(new PasswordAuthenticator(Fixture.AdminUser, Fixture.AdminPassword))
+            .WithSerializer(SystemTextJsonSerializer.Create());
         using var cluster = await Cluster.ConnectAsync(options);
 
         var declared = await Rows(cluster, """
@@ -39,8 +42,8 @@ public sealed class CouchbaseMappedIndexSpec(CouchbaseFixture fixture, ITestOutp
             """);
         declared.Should().ContainSingle("the declared index must exist, not merely be planned");
 
-        var located = JObject.Parse(declared[0]);
-        var keyspace = $"`{located["bucket"]}`.`{located["scope"]}`.`{located["keyspace"]}`";
+        var located = JsonNode.Parse(declared[0])!.AsObject();
+        var keyspace = $"`{located["bucket"]!.GetValue<string>()}`.`{located["scope"]!.GetValue<string>()}`.`{located["keyspace"]!.GetValue<string>()}`";
 
         // The claim is that the query service can serve the read from this index rather than scanning the
         // primary one. EXPLAIN names the index it chose.
@@ -53,10 +56,10 @@ public sealed class CouchbaseMappedIndexSpec(CouchbaseFixture fixture, ITestOutp
     private static async Task<List<string>> Rows(ICluster cluster, string statement)
     {
         var rows = new List<string>();
-        var result = await cluster.QueryAsync<dynamic>(
+        var result = await cluster.QueryAsync<JsonElement>(
             statement,
             new QueryOptions().Readonly(true).Timeout(TimeSpan.FromSeconds(30)));
-        await foreach (var row in result.Rows) rows.Add(row?.ToString() ?? string.Empty);
+        await foreach (var row in result.Rows) rows.Add(row.GetRawText());
         return rows;
     }
 

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Mcp.Hosting;
 using Koan.Web.Attributes;
@@ -5,7 +6,6 @@ using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -71,49 +71,49 @@ public sealed class ReadingFixture : ForumFixture
 /// route tool takes its address in place of its route values; and <c>initialize</c> tells what the application's provider composes.</summary>
 public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<ReadingFixture>
 {
-    private static JObject Address(string address) => new() { ["address"] = address };
+    private static JsonObject Address(string address) => new() { ["address"] = address };
 
     [Fact]
     public async Task With_no_address_it_reads_the_front_page_as_the_caller()
     {
-        var result = await host.Call("read", new JObject(), "sam");
+        var result = await host.Call("read", new JsonObject(), "sam");
 
-        result["isError"]?.Value<bool>().Should().NotBe(true, result.ToString());
-        result["structuredContent"]!["front"]!.Value<bool>().Should().BeTrue();
-        result["structuredContent"]!["reader"]!.Value<string>().Should().Be("sam");
-        result["_meta"]!["address"]!.Value<string>().Should().Be(host.BaseUrl + "/");
+        result["isError"]?.GetValue<bool>().Should().NotBe(true, result.ToJsonString());
+        result["structuredContent"]!["front"]!.GetValue<bool>().Should().BeTrue();
+        result["structuredContent"]!["reader"]!.GetValue<string>().Should().Be("sam");
+        result["_meta"]!["address"]!.GetValue<string>().Should().Be(host.BaseUrl + "/");
     }
 
     [Fact]
     public async Task An_address_is_read_as_whoever_calls_whether_absolute_or_a_path()
     {
         var absolute = await host.Call("read", Address(host.BaseUrl + "/reading/places/open"), "mara");
-        absolute["structuredContent"]!["reader"]!.Value<string>().Should().Be("mara", absolute.ToString());
-        absolute["structuredContent"]!["place"]!.Value<string>().Should().Be("open");
+        absolute["structuredContent"]!["reader"]!.GetValue<string>().Should().Be("mara", absolute.ToJsonString());
+        absolute["structuredContent"]!["place"]!.GetValue<string>().Should().Be("open");
 
         var visitor = await host.Call("read", Address("/reading/places/open#top"), null);
-        visitor["structuredContent"]!["place"]!.Value<string>().Should().Be("open", visitor.ToString());
+        visitor["structuredContent"]!["place"]!.GetValue<string>().Should().Be("open", visitor.ToJsonString());
         visitor["structuredContent"]!["reader"].Should().BeNull("a caller with no credential is a visitor there as on the page");
 
         var tool = await host.Call("read", Address("/fidelity/names/ada"), "sam");
-        tool["structuredContent"]!["name"]!.Value<string>().Should().Be("ada", "a route that is a tool is an address too");
+        tool["structuredContent"]!["name"]!.GetValue<string>().Should().Be("ada", "a route that is a tool is an address too");
     }
 
     [Fact]
     public async Task A_redirect_within_the_application_is_followed_once_and_one_away_is_answered_as_it_is()
     {
         var followed = await host.Call("read", Address("/reading/old/open"), "sam");
-        followed["structuredContent"]!["place"]!.Value<string>().Should().Be("open", followed.ToString());
-        followed["_meta"]!["address"]!.Value<string>().Should().Be(host.BaseUrl + "/reading/places/open");
+        followed["structuredContent"]!["place"]!.GetValue<string>().Should().Be("open", followed.ToJsonString());
+        followed["_meta"]!["address"]!.GetValue<string>().Should().Be(host.BaseUrl + "/reading/places/open");
 
         var twice = await host.Call("read", Address("/reading/twice"), "sam");
-        twice["_meta"]!["status"]!.Value<int>().Should().Be(301, twice.ToString());
-        twice["_meta"]!["location"]!.Value<string>().Should().EndWith("/reading/places/open");
+        twice["_meta"]!["status"]!.GetValue<int>().Should().Be(301, twice.ToJsonString());
+        twice["_meta"]!["location"]!.GetValue<string>().Should().EndWith("/reading/places/open");
 
         var away = await host.Call("read", Address("/reading/away"), "sam");
-        away["isError"]?.Value<bool>().Should().NotBe(true);
-        away["_meta"]!["status"]!.Value<int>().Should().Be(302, away.ToString());
-        away["_meta"]!["location"]!.Value<string>().Should().Be("https://elsewhere.example/x");
+        away["isError"]?.GetValue<bool>().Should().NotBe(true);
+        away["_meta"]!["status"]!.GetValue<int>().Should().Be(302, away.ToJsonString());
+        away["_meta"]!["location"]!.GetValue<string>().Should().Be("https://elsewhere.example/x");
     }
 
     [Theory]
@@ -123,10 +123,10 @@ public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<Readi
     {
         var result = await host.Call("read", Address(address), "sam");
 
-        result["isError"]!.Value<bool>().Should().BeTrue(result.ToString());
-        result["_meta"]!["errorCode"]!.Value<string>().Should().Be("invalid");
-        result["_meta"]!["problem"]!["errors"]!["address"]![0]!.Value<string>().Should().Contain("elsewhere.example");
-        result["structuredContent"]!["status"]!.Value<int>().Should().Be(400);
+        result["isError"]!.GetValue<bool>().Should().BeTrue(result.ToJsonString());
+        result["_meta"]!["errorCode"]!.GetValue<string>().Should().Be("invalid");
+        result["_meta"]!["problem"]!["errors"]!["address"]![0]!.GetValue<string>().Should().Contain("elsewhere.example");
+        result["structuredContent"]!["status"]!.GetValue<int>().Should().Be(400);
     }
 
     [Fact]
@@ -134,11 +134,11 @@ public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<Readi
     {
         var result = await host.Call("read", Address("/reading/challenge"), null);
 
-        result["isError"]!.Value<bool>().Should().BeTrue(result.ToString());
-        result["_meta"]!["status"]!.Value<int>().Should().Be(401);
-        result["_meta"]!["challenge"]!.Value<string>().Should().Be("Proof realm=\"forum\"");
-        result["content"]![0]!["text"]!.Value<string>().Should().EndWith("WWW-Authenticate: Proof realm=\"forum\"", "a host that shows only the text shows the next step");
-        result["_meta"]!["problem"]!["kind"]!.Value<string>().Should().Be("gated");
+        result["isError"]!.GetValue<bool>().Should().BeTrue(result.ToJsonString());
+        result["_meta"]!["status"]!.GetValue<int>().Should().Be(401);
+        result["_meta"]!["challenge"]!.GetValue<string>().Should().Be("Proof realm=\"forum\"");
+        result["content"]![0]!["text"]!.GetValue<string>().Should().EndWith("WWW-Authenticate: Proof realm=\"forum\"", "a host that shows only the text shows the next step");
+        result["_meta"]!["problem"]!["kind"]!.GetValue<string>().Should().Be("gated");
         result["_meta"]!["landed"].Should().BeNull("a read writes nothing, so it says nothing of what landed");
     }
 
@@ -146,54 +146,54 @@ public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<Readi
     public async Task An_address_that_names_nothing_answers_absent_and_a_dot_segment_is_resolved()
     {
         var nothing = await host.Call("read", Address("/reading/nowhere/at/all"), "sam");
-        nothing["_meta"]!["status"]!.Value<int>().Should().Be(404, nothing.ToString());
-        nothing["_meta"]!["problem"]!["kind"]!.Value<string>().Should().Be("absent");
+        nothing["_meta"]!["status"]!.GetValue<int>().Should().Be(404, nothing.ToJsonString());
+        nothing["_meta"]!["problem"]!["kind"]!.GetValue<string>().Should().Be("absent");
 
         var resolved = await host.Call("read", Address("/reading/elsewhere/../places/open"), "sam");
-        resolved["structuredContent"]!["place"]!.Value<string>().Should().Be("open", resolved.ToString());
+        resolved["structuredContent"]!["place"]!.GetValue<string>().Should().Be("open", resolved.ToJsonString());
     }
 
     [Fact]
     public async Task A_route_tool_takes_an_address_in_place_of_its_values_and_its_query()
     {
-        var reply = (await host.Tools("sam")).Single(tool => tool["name"]!.Value<string>() == "reply");
+        var reply = (await host.Tools("sam")).Single(tool => tool["name"]!.GetValue<string>() == "reply");
         // The address names place and topic at once, so it is the one field that names them, and the route needs it.
-        reply["inputSchema"]!["properties"]!["address"]!["description"]!.Value<string>().Should()
+        reply["inputSchema"]!["properties"]!["address"]!["description"]!.GetValue<string>().Should()
             .Be("The address of what this acts on, /places/{place}/topics/{topic}, as a reading gives it: an absolute URL of this place, or its path.");
-        reply["inputSchema"]!["required"]!.Values<string>().Should().Equal(["address"]);
-        ((JObject)reply["inputSchema"]!["properties"]!).Properties().Select(p => p.Name).Should().NotContain(["place", "topic"]);
-        reply["inputSchema"]!["properties"]!["tone"]!["enum"]!.Values<string>().Should().Equal(["quiet", "Loud"], "a choice is listed as its JSON writes it");
+        reply["inputSchema"]!["required"]!.AsArray().Select(x => x!.GetValue<string>()).Should().Equal(["address"]);
+        reply["inputSchema"]!["properties"]!.AsObject().Select(p => p.Key).Should().NotContain(["place", "topic"]);
+        reply["inputSchema"]!["properties"]!["tone"]!["enum"]!.AsArray().Select(x => x!.GetValue<string>()).Should().Equal(["quiet", "Loud"], "a choice is listed as its JSON writes it");
 
-        var written = await host.Call("reply", new JObject { ["address"] = host.BaseUrl + "/places/open/topics/t-open", ["body"] = "Named by its address." }, "sam");
-        written["isError"]?.Value<bool>().Should().NotBe(true, written.ToString());
-        written["_meta"]!["status"]!.Value<int>().Should().Be(201);
-        written["_meta"]!["landed"]!.Value<bool>().Should().BeTrue();
+        var written = await host.Call("reply", new JsonObject { ["address"] = host.BaseUrl + "/places/open/topics/t-open", ["body"] = "Named by its address." }, "sam");
+        written["isError"]?.GetValue<bool>().Should().NotBe(true, written.ToJsonString());
+        written["_meta"]!["status"]!.GetValue<int>().Should().Be(201);
+        written["_meta"]!["landed"]!.GetValue<bool>().Should().BeTrue();
 
-        var byName = await host.Call("reply", new JObject { ["place"] = "open", ["topic"] = "t-open", ["body"] = "Named by its parts." }, "sam");
-        byName["_meta"]!["status"]!.Value<int>().Should().Be(201, "a value sent by its route name is still read");
+        var byName = await host.Call("reply", new JsonObject { ["place"] = "open", ["topic"] = "t-open", ["body"] = "Named by its parts." }, "sam");
+        byName["_meta"]!["status"]!.GetValue<int>().Should().Be(201, "a value sent by its route name is still read");
 
-        var census = await host.Call("places_census_get", new JObject { ["address"] = "/places/open/census?limit=3" }, "sam");
-        census["structuredContent"]!["limit"]!.Value<int>().Should().Be(3, census.ToString());
+        var census = await host.Call("places_census_get", new JsonObject { ["address"] = "/places/open/census?limit=3" }, "sam");
+        census["structuredContent"]!["limit"]!.GetValue<int>().Should().Be(3, census.ToJsonString());
 
-        var disagrees = await host.Call("reply", new JObject { ["address"] = "/places/open/topics/t-open", ["place"] = "walled", ["body"] = "Which?" }, "sam");
-        disagrees["_meta"]!["problem"]!["errors"]!["place"].Should().NotBeNull(disagrees.ToString());
+        var disagrees = await host.Call("reply", new JsonObject { ["address"] = "/places/open/topics/t-open", ["place"] = "walled", ["body"] = "Which?" }, "sam");
+        disagrees["_meta"]!["problem"]!["errors"]!["place"].Should().NotBeNull(disagrees.ToJsonString());
 
-        var unrelated = await host.Call("reply", new JObject { ["address"] = "/reading/places/open", ["body"] = "Where?" }, "sam");
-        unrelated["_meta"]!["problem"]!["errors"]!["address"].Should().NotBeNull(unrelated.ToString());
-        unrelated["_meta"]!["landed"]!.Value<bool>().Should().BeFalse();
+        var unrelated = await host.Call("reply", new JsonObject { ["address"] = "/reading/places/open", ["body"] = "Where?" }, "sam");
+        unrelated["_meta"]!["problem"]!["errors"]!["address"].Should().NotBeNull(unrelated.ToJsonString());
+        unrelated["_meta"]!["landed"]!.GetValue<bool>().Should().BeFalse();
     }
 
     [Fact]
     public async Task A_write_that_never_ran_says_when_to_send_again_and_that_nothing_landed()
     {
-        var result = await host.Call("busy_post", new JObject(), "sam");
+        var result = await host.Call("busy_post", new JsonObject(), "sam");
 
-        result["_meta"]!["status"]!.Value<int>().Should().Be(503, result.ToString());
-        result["_meta"]!["retryAfter"]!.Value<string>().Should().Be("7");
-        result["_meta"]!["landed"]!.Value<bool>().Should().BeFalse();
+        result["_meta"]!["status"]!.GetValue<int>().Should().Be(503, result.ToJsonString());
+        result["_meta"]!["retryAfter"]!.GetValue<string>().Should().Be("7");
+        result["_meta"]!["landed"]!.GetValue<bool>().Should().BeFalse();
 
-        var unknown = await host.Call("timeout_post", new JObject(), "sam");
-        unknown["isError"]!.Value<bool>().Should().BeTrue(unknown.ToString());
+        var unknown = await host.Call("timeout_post", new JsonObject(), "sam");
+        unknown["isError"]!.GetValue<bool>().Should().BeTrue(unknown.ToJsonString());
         unknown["_meta"]!["landed"].Should().BeNull("a failure past the start may have done it");
     }
 
@@ -202,21 +202,21 @@ public sealed class ReadByAddressSpec(ReadingFixture host) : IClassFixture<Readi
     {
         foreach (var caller in new[] { null, "sam" })
         {
-            var read = (await host.Tools(caller)).Single(tool => tool["name"]!.Value<string>() == "read");
-            read["annotations"]!["readOnlyHint"]!.Value<bool>().Should().BeTrue();
-            read["annotations"]!["openWorldHint"]!.Value<bool>().Should().BeFalse();
-            read["inputSchema"]!["properties"]!["address"]!["type"]!.Value<string>().Should().Be("string");
+            var read = (await host.Tools(caller)).Single(tool => tool["name"]!.GetValue<string>() == "read");
+            read["annotations"]!["readOnlyHint"]!.GetValue<bool>().Should().BeTrue();
+            read["annotations"]!["openWorldHint"]!.GetValue<bool>().Should().BeFalse();
+            read["inputSchema"]!["properties"]!["address"]!["type"]!.GetValue<string>().Should().Be("string");
         }
     }
 
     [Fact]
     public async Task Initialize_tells_what_the_provider_composes()
     {
-        var initialized = await host.Rpc("initialize", new JObject { ["protocolVersion"] = "2025-06-18" }, null);
-        initialized["instructions"]!.Value<string>().Should().Be(ReadingFixture.Told);
+        var initialized = await host.Rpc("initialize", new JsonObject { ["protocolVersion"] = "2025-06-18" }, null);
+        initialized["instructions"]!.GetValue<string>().Should().Be(ReadingFixture.Told);
         // Its name is the one the provider gives, and its version the application's own, never the framework's.
-        initialized["serverInfo"]!["name"]!.Value<string>().Should().Be(ReadingFixture.Named);
-        initialized["serverInfo"]!["version"]!.Value<string>().Should()
+        initialized["serverInfo"]!["name"]!.GetValue<string>().Should().Be(ReadingFixture.Named);
+        initialized["serverInfo"]!["version"]!.GetValue<string>().Should()
             .NotBe(typeof(McpRpcHandler).Assembly.GetName().Version!.ToString()).And.NotBeNullOrEmpty();
     }
 }

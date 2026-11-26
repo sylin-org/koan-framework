@@ -1,5 +1,8 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
@@ -9,8 +12,6 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 if (args.Length != 1)
 {
@@ -62,7 +63,7 @@ try
     using (var fetched = await client.GetAsync($"/api/articles/{id}"))
     {
         fetched.EnsureSuccessStatusCode();
-        var body = JObject.Parse(await fetched.Content.ReadAsStringAsync());
+        var body = JsonNode.Parse(await fetched.Content.ReadAsStringAsync())!.AsObject();
         Require(Value(body, "title") == "Created through HTTP", "HTTP read returned the wrong article.");
     }
 
@@ -71,38 +72,38 @@ try
     throughStatics.Title = "Saved through Entity statics";
     await throughStatics.Save();
 
-    var external = JObject.Parse(await File.ReadAllTextAsync(articlePath));
+    var external = JsonNode.Parse(await File.ReadAllTextAsync(articlePath))!.AsObject();
     external["corpus"] = "imported";
-    external["arbitrary"] = new JObject { ["rank"] = 7 };
-    await File.WriteAllTextAsync(articlePath, external.ToString(Formatting.None));
+    external["arbitrary"] = new JsonObject { ["rank"] = 7 };
+    await File.WriteAllTextAsync(articlePath, external.ToJsonString());
 
     var externallyEdited = await Article.Get(id)
         ?? throw new InvalidOperationException("Entity<T>.Get did not observe the external file edit.");
-    Require(externallyEdited.Metadata["corpus"]?.Value<string>() == "imported",
+    Require(externallyEdited.Metadata["corpus"].GetString() == "imported",
         "JsonExtensionData did not materialize an unknown scalar field.");
-    Require(externallyEdited.Metadata["arbitrary"]?["rank"]?.Value<int>() == 7,
+    Require(externallyEdited.Metadata["arbitrary"].GetProperty("rank").GetInt32() == 7,
         "JsonExtensionData did not materialize an unknown object field.");
     externallyEdited.Title = "Unknown fields preserved";
     await externallyEdited.Save();
 
-    var persisted = JObject.Parse(await File.ReadAllTextAsync(articlePath));
+    var persisted = JsonNode.Parse(await File.ReadAllTextAsync(articlePath))!.AsObject();
     Require(Value(persisted, "corpus") == "imported", "Entity save discarded an unknown scalar field.");
-    Require(persisted.GetValue("arbitrary", StringComparison.OrdinalIgnoreCase)?["rank"]?.Value<int>() == 7,
+    Require(Property(persisted, "arbitrary")?["rank"]?.GetValue<int>() == 7,
         "Entity save discarded an unknown object field.");
-    Require(persisted.GetValue(nameof(Article.Metadata), StringComparison.OrdinalIgnoreCase) is null,
+    Require(Property(persisted, nameof(Article.Metadata)) is null,
         "JsonExtensionData was persisted as a wrapper property.");
 
     persisted["title"] = "Updated through HTTP";
     using (var updated = await client.PostAsync(
         "/api/articles",
-        new StringContent(persisted.ToString(Formatting.None), Encoding.UTF8, "application/json")))
+        new StringContent(persisted.ToJsonString(), Encoding.UTF8, "application/json")))
     {
         updated.EnsureSuccessStatusCode();
     }
     using (var fetched = await client.GetAsync($"/api/articles/{id}"))
     {
         fetched.EnsureSuccessStatusCode();
-        var body = JObject.Parse(await fetched.Content.ReadAsStringAsync());
+        var body = JsonNode.Parse(await fetched.Content.ReadAsStringAsync())!.AsObject();
         Require(Value(body, "title") == "Updated through HTTP", "HTTP update was not persisted.");
         Require(Value(body, "corpus") == "imported", "HTTP update discarded extension data.");
     }
@@ -124,8 +125,18 @@ finally
     await app.StopAsync();
 }
 
-static string? Value(JObject value, string property) =>
-    value.GetValue(property, StringComparison.OrdinalIgnoreCase)?.Value<string>();
+static JsonNode? Property(JsonObject obj, string property)
+{
+    foreach (var kvp in obj)
+    {
+        if (string.Equals(kvp.Key, property, StringComparison.OrdinalIgnoreCase))
+            return kvp.Value;
+    }
+    return null;
+}
+
+static string? Value(JsonObject value, string property) =>
+    Property(value, property)?.GetValue<string>();
 
 static void Require(bool condition, string message)
 {
@@ -137,8 +148,8 @@ public sealed class Article : Entity
     public string Title { get; set; } = "";
 
     [JsonExtensionData]
-    public IDictionary<string, JToken> Metadata { get; set; } =
-        new Dictionary<string, JToken>(StringComparer.Ordinal);
+    public IDictionary<string, JsonElement> Metadata { get; set; } =
+        new Dictionary<string, JsonElement>(StringComparer.Ordinal);
 }
 
 [Route("api/articles")]

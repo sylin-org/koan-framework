@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Koan.Core.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Core.Selection;
@@ -34,6 +36,15 @@ namespace Koan.Data.AI.Migration;
 /// </remarks>
 public static class EmbeddingMigrator
 {
+    private static readonly JsonSerializerOptions ExportOptions = CreateExportOptions();
+
+    private static JsonSerializerOptions CreateExportOptions()
+    {
+        var options = KoanJson.CreateWireOptions();
+        options.WriteIndented = true;
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
     /// <summary>
     /// Re-embeds all entities of a given type with a new model/provider.
     /// Useful for switching from local Ollama to cloud OpenAI, or upgrading embedding models.
@@ -176,8 +187,8 @@ public static class EmbeddingMigrator
 
         logger?.LogInformation("Loaded {Count} embedding states", statesList.Count);
 
-        // Export to JSON via Newtonsoft (framework canon; System.Text.Json's reflection serializer is AOT-disabled)
-        var json = Newtonsoft.Json.JsonConvert.SerializeObject(statesList, Newtonsoft.Json.Formatting.Indented);
+        // Export to JSON via System.Text.Json
+        var json = JsonSerializer.Serialize(statesList, ExportOptions);
 
         await File.WriteAllTextAsync(outputPath, json, ct);
 

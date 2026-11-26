@@ -1,11 +1,11 @@
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Mcp.Options;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
 using Koan.Web.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -29,9 +29,9 @@ public sealed class PagingFixture : McpHarnessFixtureBase
     {
         if (_seeded) return;
         _seeded = true;
-        var models = new JArray(Enumerable.Range(1, Rows).Select(i => new JObject { ["name"] = $"n{i:00}" }));
-        var seeded = await CallToolAsync(ResolveToolName("leaf", EntityEndpointOperationKind.UpsertMany), new JObject { ["models"] = models });
-        if (IsError(seeded)) throw new System.InvalidOperationException(seeded.ToString());
+        var models = new JsonArray(Enumerable.Range(1, Rows).Select(i => (JsonNode)new JsonObject { ["name"] = $"n{i:00}" }).ToArray());
+        var seeded = await CallToolAsync(ResolveToolName("leaf", EntityEndpointOperationKind.UpsertMany), new JsonObject { ["models"] = models });
+        if (IsError(seeded)) throw new System.InvalidOperationException(seeded.ToJsonString());
     }
 }
 
@@ -47,42 +47,42 @@ public sealed class McpPagingSpec : IClassFixture<PagingFixture>
 
     private string Tool(EntityEndpointOperationKind operation) => _fx.ResolveToolName("leaf", operation);
 
-    private async Task<JToken> Call(string tool, JObject args)
+    private async Task<JsonNode> Call(string tool, JsonObject args)
     {
         await _fx.EnsureSeeded();
         return await _fx.CallToolAsync(tool, args);
     }
 
-    private static string[] Names(JToken call)
-        => JArray.Parse(McpHarnessFixtureBase.ContentText(call)!).Select(row => row["name"]!.Value<string>()!).ToArray();
+    private static string[] Names(JsonNode call)
+        => JsonNode.Parse(McpHarnessFixtureBase.ContentText(call)!)!.AsArray().Select(row => row!["name"]!.GetValue<string>()).ToArray();
 
     [Fact]
     public async Task The_collection_serves_the_requested_page()
     {
         var call = await Call(Tool(EntityEndpointOperationKind.Collection),
-            new JObject { ["page"] = 2, ["pageSize"] = 3, ["sort"] = "name" });
+            new JsonObject { ["page"] = 2, ["pageSize"] = 3, ["sort"] = "name" });
 
-        McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToString());
+        McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToJsonString());
         Names(call).Should().Equal("n04", "n05", "n06");
-        call["_meta"]!["headers"]!["X-Page"]!.Value<string>().Should().Be("2");
+        call["_meta"]!["headers"]!["X-Page"]!.GetValue<string>().Should().Be("2");
     }
 
     [Fact]
     public async Task A_page_size_above_the_configured_maximum_is_clamped()
     {
-        var collection = await Call(Tool(EntityEndpointOperationKind.Collection), new JObject { ["page"] = 1, ["pageSize"] = 100 });
-        var query = await Call(Tool(EntityEndpointOperationKind.Query), new JObject { ["pageSize"] = 100000000 });
+        var collection = await Call(Tool(EntityEndpointOperationKind.Collection), new JsonObject { ["page"] = 1, ["pageSize"] = 100 });
+        var query = await Call(Tool(EntityEndpointOperationKind.Query), new JsonObject { ["pageSize"] = 100000000 });
 
-        Names(collection).Should().HaveCount(5, collection.ToString());
-        Names(query).Should().HaveCount(5, query.ToString());
+        Names(collection).Should().HaveCount(5, collection.ToJsonString());
+        Names(query).Should().HaveCount(5, query.ToJsonString());
     }
 
     [Fact]
     public async Task An_unpaged_collection_over_the_safety_limit_is_refused()
     {
-        var call = await Call(Tool(EntityEndpointOperationKind.Collection), new JObject());
+        var call = await Call(Tool(EntityEndpointOperationKind.Collection), new JsonObject());
 
-        McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToString());
-        call["_meta"]!["diagnostics"]!["shortCircuitStatusCode"]!.Value<int>().Should().Be(413);
+        McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
+        call["_meta"]!["diagnostics"]!["shortCircuitStatusCode"]!.GetValue<int>().Should().Be(413);
     }
 }

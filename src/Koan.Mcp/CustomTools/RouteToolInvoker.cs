@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Mcp.Execution;
 using Koan.Mcp.Hosting;
 using Koan.Web.Controllers;
@@ -10,8 +12,6 @@ using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.CustomTools;
 
@@ -24,30 +24,34 @@ namespace Koan.Mcp.CustomTools;
 /// </summary>
 internal sealed class RouteToolInvoker(KoanWebPipeline pipeline, KoanWebBaseUrl baseUrl, IHttpContextAccessor accessor, ILogger<RouteToolInvoker> logger)
 {
-    public async Task<McpRpcHandler.CallToolResult> Invoke(McpCustomTool tool, JObject? arguments, ClaimsPrincipal? user, CancellationToken ct)
+    public async Task<McpRpcHandler.CallToolResult> Invoke(McpCustomTool tool, JsonObject? arguments, ClaimsPrincipal? user, CancellationToken ct)
     {
         var route = tool.Route ?? throw new ArgumentException($"{tool.Name} has no route.", nameof(tool));
         var writes = !HttpMethods.IsGet(route.HttpMethod) && !HttpMethods.IsHead(route.HttpMethod);
-        var fields = (JObject?)arguments?.DeepClone() ?? new JObject();
-        fields.Remove(McpDryRun.ArgumentName);
-        var types = tool.InputSchema["properties"] as JObject;
+        var fields = arguments?.DeepClone() as JsonObject ?? new JsonObject();
+        McpJson.RemoveCaseInsensitive(fields, McpDryRun.ArgumentName);
+        var types = tool.InputSchema["properties"] as JsonObject;
 
         // An address names the route's values, and its query the query's; a value named beside it is its own, and must agree.
         Dictionary<string, string>? named = null;
         Dictionary<string, Microsoft.Extensions.Primitives.StringValues>? asked = null;
-        if (route.TakesAddress && fields.TryGetValue(AddressReader.Field, StringComparison.OrdinalIgnoreCase, out var given) && given.Type != JTokenType.Null)
+        if (route.TakesAddress
+            && McpJson.TryGetProperty(fields, AddressReader.Field, out var givenKey, out var given)
+            && given is not null
+            && given.GetValueKind() != JsonValueKind.Null)
         {
-            fields.Remove(((JProperty)given.Parent!).Name);
-            if (given.Type != JTokenType.String) return ToolAnswers.Invalid(tool.Name, AddressReader.Field, "An address is a string.", writes);
-            if (!Addresses.TryLocal(given.Value<string>()!, accessor.HttpContext, baseUrl, out var local, out var refusal))
+            fields.Remove(givenKey);
+            if (!McpJson.TryGetStrictString(given, out var addressText) || addressText is null)
+                return ToolAnswers.Invalid(tool.Name, AddressReader.Field, "An address is a string.", writes);
+            if (!Addresses.TryLocal(addressText, accessor.HttpContext, baseUrl, out var local, out var refusal))
                 return ToolAnswers.Invalid(tool.Name, AddressReader.Field, refusal, writes);
             var split = local.IndexOf('?');
             named = Match(route.Pattern, split < 0 ? local : local[..split]);
             if (named is null)
-                return ToolAnswers.Invalid(tool.Name, AddressReader.Field, $"'{given.Value<string>()}' names nothing {tool.Name} acts on, which is an address such as /{route.Pattern.RawText?.TrimStart('/')}.", writes);
+                return ToolAnswers.Invalid(tool.Name, AddressReader.Field, $"'{addressText}' names nothing {tool.Name} acts on, which is an address such as /{route.Pattern.RawText?.TrimStart('/')}.", writes);
             if (split >= 0) asked = QueryHelpers.ParseQuery(local[split..]);
             foreach (var (name, value) in named)
-                if (fields.TryGetValue(name, StringComparison.OrdinalIgnoreCase, out var also) && Text(also) is { } stated && stated != value)
+                if (McpJson.TryGetProperty(fields, name, out _, out var also) && Text(also) is { } stated && stated != value)
                     return ToolAnswers.Invalid(tool.Name, name, $"The address names {value}, and this says {stated}.", writes);
         }
 
@@ -83,18 +87,25 @@ internal sealed class RouteToolInvoker(KoanWebPipeline pipeline, KoanWebBaseUrl 
         var query = new QueryBuilder();
         foreach (var name in route.QueryFields)
         {
-            if (fields.TryGetValue(name, StringComparison.OrdinalIgnoreCase, out var token))
+            if (McpJson.TryGetProperty(fields, name, out var tokenKey, out var token))
             {
                 if (Wrong(fields, name, types) is { } wrong) return ToolAnswers.Invalid(tool.Name, name, wrong, writes);
-                foreach (var item in token is JArray many ? many : (IEnumerable<JToken>)[token]) query.Add(name, Text(item) ?? "");
-                fields.Remove(((JProperty)token.Parent!).Name);
+                if (token is JsonArray many)
+                {
+                    foreach (var item in many) query.Add(name, Text(item) ?? "");
+                }
+                else
+                {
+                    query.Add(name, Text(token) ?? "");
+                }
+                fields.Remove(tokenKey);
             }
             else if (asked?.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)) is { Key: not null } pair)
                 foreach (var item in pair.Value) query.Add(name, item ?? "");
         }
 
-        JToken? content = route.BodyField is { } whole ? fields.GetValue(whole, StringComparison.OrdinalIgnoreCase) : fields;
-        var body = content is null ? [] : Encoding.UTF8.GetBytes(content.ToString(Formatting.None));
+        JsonNode? content = route.BodyField is { } whole ? McpJson.TryGet(fields, whole) : fields;
+        var body = content is null ? [] : Encoding.UTF8.GetBytes(McpJson.ToCompactJson(content));
         if (route.Action.EndpointMetadata.OfType<IRequestSizeLimitMetadata>().LastOrDefault()?.MaxRequestBodySize is { } limit && body.Length > limit)
             return ToolAnswers.Refused(tool.Name, new Problem(StatusCodes.Status413PayloadTooLarge, $"The arguments are larger than the {limit} bytes this takes."), writes);
 
@@ -155,33 +166,50 @@ internal sealed class RouteToolInvoker(KoanWebPipeline pipeline, KoanWebBaseUrl 
     }
 
     /// <summary>What a value for the path or the query is refused for, where it is not the type its schema says the route takes.</summary>
-    private static string? Wrong(JObject fields, string name, JObject? types)
+    private static string? Wrong(JsonObject fields, string name, JsonObject? types)
     {
-        if (!fields.TryGetValue(name, StringComparison.OrdinalIgnoreCase, out var token) || token.Type == JTokenType.Null) return null;
-        return types?[((JProperty)token.Parent!).Name]?["type"]?.Value<string>() switch
+        if (!McpJson.TryGetProperty(fields, name, out var actualName, out var token)
+            || token is null
+            || token.GetValueKind() == JsonValueKind.Null)
         {
-            "string" when token.Type != JTokenType.String => "A string is expected here.",
-            "integer" when token.Type != JTokenType.Integer => "A whole number is expected here.",
-            "number" when token.Type is not (JTokenType.Integer or JTokenType.Float) => "A number is expected here.",
-            "boolean" when token.Type != JTokenType.Boolean => "True or false is expected here.",
+            return null;
+        }
+
+        var expectedType = (McpJson.TryGet(types, actualName) as JsonObject)?["type"];
+        var kind = token.GetValueKind();
+        return McpJson.AsString(expectedType) switch
+        {
+            "string" when kind != JsonValueKind.String => "A string is expected here.",
+            "integer" when kind != JsonValueKind.Number || token is not JsonValue jv || !IsWholeNumber(jv) => "A whole number is expected here.",
+            "number" when kind != JsonValueKind.Number => "A number is expected here.",
+            "boolean" when kind is not (JsonValueKind.True or JsonValueKind.False) => "True or false is expected here.",
             "array" => null,
-            _ when token.Type is JTokenType.Object or JTokenType.Array => "One value is expected here.",
+            _ when kind is JsonValueKind.Object or JsonValueKind.Array => "One value is expected here.",
             _ => null,
         };
     }
 
-    private static string? Take(JObject fields, string name)
+    private static bool IsWholeNumber(JsonValue jv)
+        => jv.TryGetValue<long>(out _) || jv.TryGetValue<ulong>(out _)
+           || (jv.TryGetValue<decimal>(out var dec) && dec == decimal.Truncate(dec));
+
+    private static string? Take(JsonObject fields, string name)
     {
-        if (!fields.TryGetValue(name, StringComparison.OrdinalIgnoreCase, out var token)) return null;
-        fields.Remove(((JProperty)token.Parent!).Name);
+        if (!McpJson.TryGetProperty(fields, name, out var actualKey, out var token)) return null;
+        fields.Remove(actualKey);
         return Text(token) is { Length: > 0 } text ? text : null;
     }
 
-    private static string? Text(JToken token) => token.Type switch
+    private static string? Text(JsonNode? token)
     {
-        JTokenType.Null => null,
-        JTokenType.Boolean => token.Value<bool>() ? "true" : "false",
-        JTokenType.String or JTokenType.Integer or JTokenType.Float => token.ToString(),
-        _ => token.ToString(Formatting.None),
-    };
+        if (token is null) return null;
+        return token.GetValueKind() switch
+        {
+            JsonValueKind.Null => null,
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            JsonValueKind.String => token.GetValue<string>(),
+            _ => McpJson.ToCompactJson(token),
+        };
+    }
 }

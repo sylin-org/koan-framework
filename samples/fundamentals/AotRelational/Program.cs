@@ -11,7 +11,7 @@ namespace AotRelational;
 /// </summary>
 internal static class Program
 {
-    // Newtonsoft reaches the entity late-bound, so ILC must be told to keep it (nativeaot-howto.md §2).
+    // Reflection-based JSON/relational materialization reaches the entity late-bound, so ILC must be told to keep it (nativeaot-howto.md §2).
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Note))]
     internal static async Task<int> Main()
     {

@@ -1,9 +1,9 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Koan.Data.Core;
 using Koan.Jobs;
 using Koan.Web.Sse;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
 using SnapVault.Models;
 
 namespace SnapVault.Progress;
@@ -34,10 +34,10 @@ public static class UploadProgressProjection
     public static readonly TimeSpan MaxStreamDuration = TimeSpan.FromMinutes(30);
 
     // Field names the browser reads (camelCase); nulls dropped so an absent Error/Stage doesn't appear on the wire.
-    private static readonly JsonSerializerSettings Wire = new()
+    private static readonly JsonSerializerOptions Wire = new()
     {
-        ContractResolver = new CamelCasePropertyNamesContractResolver(),
-        NullValueHandling = NullValueHandling.Ignore,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
     /// <summary>One tick: the current per-photo progress for a batch and, once all jobs are terminal, the completion.</summary>
@@ -129,7 +129,7 @@ public static class UploadProgressProjection
             {
                 // Diff on the STABLE work-item id (unique per file even pre-photo-id) so two identically-named
                 // uploads never share a slot and suppress each other's frames.
-                var json = JsonConvert.SerializeObject(ev, Wire);
+                var json = JsonSerializer.Serialize(ev, Wire);
                 if (lastByItem.TryGetValue(ev.WorkItemId, out var prev) && prev == json) continue;   // unchanged → don't resend
                 lastByItem[ev.WorkItemId] = json;
                 yield return new SseEnvelope("PhotoProgress", json);
@@ -137,7 +137,7 @@ public static class UploadProgressProjection
 
             if (snap.IsComplete)
             {
-                yield return new SseEnvelope("JobCompleted", JsonConvert.SerializeObject(snap.Completion, Wire));
+                yield return new SseEnvelope("JobCompleted", JsonSerializer.Serialize(snap.Completion, Wire));
                 yield break;
             }
 

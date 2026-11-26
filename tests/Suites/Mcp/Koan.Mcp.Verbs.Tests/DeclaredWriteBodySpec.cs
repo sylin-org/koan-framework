@@ -1,6 +1,6 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Data.Core;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -21,7 +21,7 @@ public sealed class DeclaredWriteBodySpec(ForumFixture forum) : IClassFixture<Fo
     {
         var within = await forum.Form("/sign-letters", new Dictionary<string, string> { ["text"] = "Open" }, Mara);
         within.Status.Should().Be(200, within.Text);
-        JObject.Parse(within.Text)["letters"]!.Value<int>().Should().Be(4);
+        JsonNode.Parse(within.Text)!["letters"]!.GetValue<int>().Should().Be(4);
 
         var over = await forum.Form("/sign-letters", new Dictionary<string, string> { ["text"] = TooMany }, Mara);
         over.Status.Should().Be(413, "the route's [RequestSizeLimit] holds though a declared controller is in the host");
@@ -64,8 +64,8 @@ public sealed class DeclaredWriteBodySpec(ForumFixture forum) : IClassFixture<Fo
 
         foreach (var answer in new[]
                  {
-                     await forum.Route(HttpMethod.Post, "/signs", new JArray(), Mara),
-                     await forum.Route(HttpMethod.Patch, $"/signs/{id}", new JArray(), Mara),
+                     await forum.Route(HttpMethod.Post, "/signs", new JsonArray(), Mara),
+                     await forum.Route(HttpMethod.Patch, $"/signs/{id}", new JsonArray(), Mara),
                  })
         {
             answer.Status.Should().Be(400, answer.ToString());
@@ -75,16 +75,16 @@ public sealed class DeclaredWriteBodySpec(ForumFixture forum) : IClassFixture<Fo
 
         foreach (var (field, route, tool) in new[]
                  {
-                     ("shape", await forum.Route(HttpMethod.Post, "/signs", new JObject { ["text"] = lost, ["shape"] = "Triangle" }, Mara),
-                         await forum.Tool("put_up_sign", new JObject { ["text"] = lost, ["shape"] = "Triangle" }, Mara)),
-                     ("frame", await forum.Route(HttpMethod.Post, "/signs", new JObject { ["text"] = lost, ["frame"] = "Triangle" }, Mara),
-                         await forum.Tool("put_up_sign", new JObject { ["text"] = lost, ["frame"] = "Triangle" }, Mara)),
-                     ("shape", await forum.Route(HttpMethod.Patch, $"/signs/{id}", new JObject { ["shape"] = "Triangle" }, Mara),
-                         await forum.Tool("reshape_sign", new JObject { ["sign"] = id, ["shape"] = "Triangle" }, Mara)),
-                     ("lines", await forum.Route(HttpMethod.Post, "/signs", new JObject { ["text"] = lost, ["lines"] = 1.5 }, Mara),
-                         await forum.Tool("put_up_sign", new JObject { ["text"] = lost, ["lines"] = 1.5 }, Mara)),
-                     ("lines", await forum.Route(HttpMethod.Patch, $"/signs/{id}", new JObject { ["lines"] = 1.5 }, Mara),
-                         await forum.Tool("reshape_sign", new JObject { ["sign"] = id, ["lines"] = 1.5 }, Mara)),
+                     ("shape", await forum.Route(HttpMethod.Post, "/signs", new JsonObject { ["text"] = lost, ["shape"] = "Triangle" }, Mara),
+                         await forum.Tool("put_up_sign", new JsonObject { ["text"] = lost, ["shape"] = "Triangle" }, Mara)),
+                     ("frame", await forum.Route(HttpMethod.Post, "/signs", new JsonObject { ["text"] = lost, ["frame"] = "Triangle" }, Mara),
+                         await forum.Tool("put_up_sign", new JsonObject { ["text"] = lost, ["frame"] = "Triangle" }, Mara)),
+                     ("shape", await forum.Route(HttpMethod.Patch, $"/signs/{id}", new JsonObject { ["shape"] = "Triangle" }, Mara),
+                         await forum.Tool("reshape_sign", new JsonObject { ["sign"] = id, ["shape"] = "Triangle" }, Mara)),
+                     ("lines", await forum.Route(HttpMethod.Post, "/signs", new JsonObject { ["text"] = lost, ["lines"] = 1.5 }, Mara),
+                         await forum.Tool("put_up_sign", new JsonObject { ["text"] = lost, ["lines"] = 1.5 }, Mara)),
+                     ("lines", await forum.Route(HttpMethod.Patch, $"/signs/{id}", new JsonObject { ["lines"] = 1.5 }, Mara),
+                         await forum.Tool("reshape_sign", new JsonObject { ["sign"] = id, ["lines"] = 1.5 }, Mara)),
                  })
         {
             route.Status.Should().Be(400, route.ToString());
@@ -103,9 +103,9 @@ public sealed class DeclaredWriteBodySpec(ForumFixture forum) : IClassFixture<Fo
 
     private async Task<string> PutUp(string text)
     {
-        var made = await forum.Route(HttpMethod.Post, "/signs", new JObject { ["text"] = text, ["shape"] = "Round" }, Mara);
+        var made = await forum.Route(HttpMethod.Post, "/signs", new JsonObject { ["text"] = text, ["shape"] = "Round" }, Mara);
         made.Status.Should().Be(201, made.ToString());
-        return JObject.Parse(made.Text)["id"]!.Value<string>()!;
+        return JsonNode.Parse(made.Text)!["id"]!.GetValue<string>();
     }
 
     private async Task<string?> Text(string id)

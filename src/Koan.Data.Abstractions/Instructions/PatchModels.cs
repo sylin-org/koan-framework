@@ -1,4 +1,4 @@
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 
 namespace Koan.Data.Abstractions.Instructions;
 
@@ -38,6 +38,6 @@ public enum ArrayBehavior { Replace }
 public sealed record PatchOp(
     string Op,
     string Path,
-    string? From,
-    JToken? Value
+    string? From = null,
+    JsonNode? Value = null
 );

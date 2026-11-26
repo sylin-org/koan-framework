@@ -16,10 +16,7 @@ public sealed class StreamJsonRpcTransportDispatcher : IMcpTransportDispatcher
     public static readonly JsonSerializerOptions WireSerializerOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        // MCP payloads are Newtonsoft trees; this transport frames them with System.Text.Json.
-        // Without the bridge, arguments cannot be read and schemas serialize as nested empty arrays.
-        Converters = { new JTokenJsonConverterFactory() }
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     private readonly ILogger<StreamJsonRpcTransportDispatcher> _logger;

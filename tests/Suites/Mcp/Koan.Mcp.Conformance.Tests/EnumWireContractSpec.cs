@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
@@ -6,7 +8,6 @@ using Koan.Web.Authorization;
 using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -20,9 +21,9 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
     {
         var row = await Seed();
         var call = await Call(query ? EntityEndpointOperationKind.Query : EntityEndpointOperationKind.GetById,
-            query ? Selection(row.Id) : new JObject { ["id"] = row.Id });
+            query ? Selection(row.Id) : new JsonObject { ["id"] = row.Id });
         var body = Body(call);
-        var model = query ? body.Single() : body;
+        var model = query ? body.AsArray().Single()! : body;
         Named(model["state"], "Green");
         Named(model["detail"]!["state"], "Blue");
         model["detail"]!["secret"].Should().BeNull();
@@ -35,8 +36,8 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
         var row = await Seed();
         var args = Selection(row.Id);
         args["view"] = "summary";
-        var model = Body(await Call(EntityEndpointOperationKind.Query, args)).Single();
-        model["projected"]!.Value<bool>().Should().BeTrue();
+        var model = Body(await Call(EntityEndpointOperationKind.Query, args)).AsArray().Single()!;
+        model["projected"]!.GetValue<bool>().Should().BeTrue();
         Named(model["state"], "Green");
     }
 
@@ -49,11 +50,11 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
         var row = await Seed(parent.Id);
         var args = Selection(row.Id);
         args["with"] = "all";
-        var graph = Body(await Call(EntityEndpointOperationKind.Collection, args, admin)).Single();
+        var graph = Body(await Call(EntityEndpointOperationKind.Collection, args, admin)).AsArray().Single()!;
         graph["entity"].Should().NotBeNull("collection with=all must return the native relationship graph: {0}", graph);
         Named(graph["entity"]!["state"], "Green");
-        var related = ((JObject)graph["parents"]!).Properties().Single().Value;
-        related["id"]!.Value<string>().Should().Be(parent.Id);
+        var related = graph["parents"]!.AsObject().Single().Value!;
+        related["id"]!.GetValue<string>().Should().Be(parent.Id);
         Named(related["detail"]!["state"], "Blue");
         if (admin) Named(related["detail"]!["secret"], "Red");
         else related["detail"]!["secret"].Should().BeNull();
@@ -80,14 +81,14 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
     {
         var id = "enum-wire-" + Guid.NewGuid().ToString("N");
         var call = await fixture.CallToolAsync(fixture.ResolveToolName("widget", EntityEndpointOperationKind.Upsert),
-            new JObject
+            new JsonObject
             {
-                ["model"] = new JObject { ["id"] = id, ["title"] = "enum", ["color"] = "Green" },
+                ["model"] = new JsonObject { ["id"] = id, ["title"] = "enum", ["color"] = "Green" },
                 ["dry_run"] = dryRun
             });
         Named(Body(call)["color"], "Green");
-        var change = call["_meta"]!["diagnostics"]!["delta"]!["changes"]!
-            .Single(value => value["field"]!.Value<string>() == "color");
+        var change = call["_meta"]!["diagnostics"]!["delta"]!["changes"]!.AsArray()
+            .Single(value => value!["field"]!.GetValue<string>() == "color")!;
         Named(change["to"], "Green");
         (await Widget.Get(id) is not null).Should().Be(!dryRun);
     }
@@ -96,7 +97,7 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
     public async Task Legacy_numeric_input_remains_accepted_but_output_is_named()
     {
         var body = Body(await fixture.CallToolAsync("enum_wire_echo",
-            new JObject { ["value"] = new JObject { ["state"] = 1 } }));
+            new JsonObject { ["value"] = new JsonObject { ["state"] = 1 } }));
         Named(body["state"], "Green");
     }
 
@@ -107,21 +108,21 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
         McpHarnessFixtureBase.IsError(call).Should().BeTrue();
     }
 
-    private Task<JToken> Call(EntityEndpointOperationKind operation, JObject args, bool admin = false)
+    private Task<JsonNode> Call(EntityEndpointOperationKind operation, JsonObject args, bool admin = false)
         => fixture.CallToolAsAsync(fixture.ResolveToolName("enum-wire-record", operation), args, User(admin));
     private static System.Security.Claims.ClaimsPrincipal User(bool admin)
         => admin ? McpHarnessFixtureBase.Principal(null, "admin") : new();
-    private static JObject Selection(string id) => new() { ["filter"] = new JObject { ["Id"] = id }.ToString() };
-    private static JToken Body(JToken call)
+    private static JsonObject Selection(string id) => new() { ["filter"] = new JsonObject { ["Id"] = id }.ToJsonString() };
+    private static JsonNode Body(JsonNode call)
     {
-        McpHarnessFixtureBase.IsError(call).Should().BeFalse("{0}", call.ToString());
-        return JToken.Parse(McpHarnessFixtureBase.ContentText(call)!);
+        McpHarnessFixtureBase.IsError(call).Should().BeFalse("{0}", call.ToJsonString());
+        return JsonNode.Parse(McpHarnessFixtureBase.ContentText(call)!)!;
     }
-    private static void Named(JToken? value, string expected)
+    private static void Named(JsonNode? value, string expected)
     {
         value.Should().NotBeNull();
-        value!.Type.Should().Be(JTokenType.String);
-        value.Value<string>().Should().Be(expected);
+        value!.GetValueKind().Should().Be(JsonValueKind.String);
+        value.GetValue<string>().Should().Be(expected);
     }
     private static Task<EnumWireRecord> Seed(string? parent = null)
         => new EnumWireRecord { State = WidgetColor.Green, ParentId = parent }.Save();

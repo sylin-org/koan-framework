@@ -2,6 +2,7 @@ using Koan.Media.Core.Pipeline;
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Koan.AI;
 using Koan.Core;
@@ -13,7 +14,6 @@ using Koan.Media;
 using Koan.Media.Core.Extensions;
 using Koan.Tenancy;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
 using SnapVault.Media;
 using SnapVault.Models;
 using SnapVault.Progress;
@@ -288,25 +288,17 @@ public sealed class PhotoProcessingService
         }
     }
 
-    /// <summary>Robust JSON parsing using JObject navigation (INV-1: fact keys normalized to lowercase).</summary>
+    /// <summary>Robust JSON parsing using JsonDocument navigation (INV-1: fact keys normalized to lowercase).</summary>
     private AiAnalysis? ParseAiResponse(string response)
     {
         if (string.IsNullOrWhiteSpace(response)) return null;
 
         var jsonText = response;
-        var json = TryParseJson(jsonText);
+        using var doc = TryParseJson(jsonText)
+            ?? TryParseJson(Regex.Replace(response, @"```(?:json)?\s*|\s*```", "", RegexOptions.IgnoreCase | RegexOptions.Multiline).Trim())
+            ?? (ExtractJsonByBalancedBraces(jsonText) is { Length: > 0 } extracted ? TryParseJson(extracted) : null);
 
-        if (json == null)
-        {
-            jsonText = Regex.Replace(response, @"```(?:json)?\s*|\s*```", "", RegexOptions.IgnoreCase | RegexOptions.Multiline).Trim();
-            json = TryParseJson(jsonText);
-        }
-        if (json == null)
-        {
-            jsonText = ExtractJsonByBalancedBraces(jsonText);
-            if (!string.IsNullOrEmpty(jsonText)) json = TryParseJson(jsonText);
-        }
-        if (json == null)
+        if (doc == null || doc.RootElement.ValueKind != JsonValueKind.Object)
         {
             _logger.LogWarning("All JSON parsing strategies failed. Response preview: {Preview}",
                 response.Length > 200 ? response.Substring(0, 200) + "..." : response);
@@ -315,11 +307,12 @@ public sealed class PhotoProcessingService
 
         try
         {
+            var root = doc.RootElement;
             var analysis = new AiAnalysis();
 
-            if (json["tags"] is JArray tagsArray)
+            if (root.TryGetProperty("tags", out var tagsElement) && tagsElement.ValueKind == JsonValueKind.Array)
             {
-                var tags = tagsArray.ToObject<List<string>>() ?? new List<string>();
+                var tags = JsonSerializer.Deserialize<List<string?>>(tagsElement) ?? new List<string?>();
                 analysis.Tags = tags
                     .Select(t => t?.Trim())
                     .Where(t => !string.IsNullOrWhiteSpace(t))
@@ -328,20 +321,20 @@ public sealed class PhotoProcessingService
                     .ToList();
             }
 
-            if (json["summary"]?.Type == JTokenType.String)
-                analysis.Summary = json["summary"]?.ToString() ?? "";
+            if (root.TryGetProperty("summary", out var summaryElement) && summaryElement.ValueKind == JsonValueKind.String)
+                analysis.Summary = summaryElement.GetString() ?? "";
 
-            if (json["facts"] is JObject factsObject)
+            if (root.TryGetProperty("facts", out var factsElement) && factsElement.ValueKind == JsonValueKind.Object)
             {
                 analysis.Facts = new Dictionary<string, string>();
-                foreach (var property in factsObject.Properties())
+                foreach (var property in factsElement.EnumerateObject())
                 {
                     var value = property.Value;
                     var normalizedKey = property.Name.ToLowerInvariant();   // INV-1
 
-                    if (value.Type == JTokenType.Array)
+                    if (value.ValueKind == JsonValueKind.Array)
                     {
-                        var arrayValues = value.ToObject<List<string>>() ?? new List<string>();
+                        var arrayValues = JsonSerializer.Deserialize<List<string?>>(value) ?? new List<string?>();
                         var uniqueValues = arrayValues
                             .Select(v => v?.Trim())
                             .Where(v => !string.IsNullOrWhiteSpace(v))
@@ -349,9 +342,9 @@ public sealed class PhotoProcessingService
                             .ToList();
                         analysis.Facts[normalizedKey] = string.Join(", ", uniqueValues);
                     }
-                    else if (value.Type == JTokenType.String)
+                    else if (value.ValueKind == JsonValueKind.String)
                     {
-                        analysis.Facts[normalizedKey] = value.ToString();
+                        analysis.Facts[normalizedKey] = value.GetString() ?? "";
                         _logger.LogWarning("Fact '{FactName}' was string instead of array - model didn't follow prompt", normalizedKey);
                     }
                     else
@@ -366,14 +359,14 @@ public sealed class PhotoProcessingService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to navigate JObject structure");
+            _logger.LogWarning(ex, "Failed to navigate JSON document structure");
             return null;
         }
     }
 
-    private JObject? TryParseJson(string text)
+    private static JsonDocument? TryParseJson(string text)
     {
-        try { return JObject.Parse(text); }
+        try { return JsonDocument.Parse(text); }
         catch { return null; }
     }
 

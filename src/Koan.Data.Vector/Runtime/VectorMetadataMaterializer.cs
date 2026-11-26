@@ -78,7 +78,7 @@ internal sealed class VectorMetadataMaterializer
         JsonValueKind.True => true,
         JsonValueKind.False => false,
         JsonValueKind.String => json.TryGetDateTimeOffset(out var date) ? date : json.GetString(),
-        JsonValueKind.Number => json.TryGetInt64(out var integer) ? integer : json.GetDouble(),
+        JsonValueKind.Number => json.TryGetInt64(out var integer) ? (object)integer : json.GetDouble(),
         JsonValueKind.Array => new DataArray(json.EnumerateArray().Select(item => NormalizeJson(item, depth + 1))),
         JsonValueKind.Object => new DataObject(json.EnumerateObject().Select(item =>
             Property(item.Name, NormalizeJson(item.Value, depth + 1)))),

@@ -1,7 +1,7 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Data.Core;
 using Koan.Data.Core.Commands;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -26,9 +26,9 @@ public sealed class BusyStoreSpec(BusyForumFixture forum) : IClassFixture<BusyFo
     public async Task A_write_that_never_ran_behind_a_busy_store_answers_503_with_retry_after_on_both_doors_and_writes_nothing()
     {
         var ct = TestContext.Current.CancellationToken;
-        var made = await forum.Route(HttpMethod.Post, "/signs", new JObject { ["text"] = "Before" }, Mara);
+        var made = await forum.Route(HttpMethod.Post, "/signs", new JsonObject { ["text"] = "Before" }, Mara);
         made.Status.Should().Be(201, made.ToString());
-        var id = JObject.Parse(made.Text)["id"]!.Value<string>()!;
+        var id = JsonNode.Parse(made.Text)!["id"]!.GetValue<string>();
         var byRoute = Guid.CreateVersion7().ToString("N");
         var byTool = Guid.CreateVersion7().ToString("N");
 
@@ -39,16 +39,16 @@ public sealed class BusyStoreSpec(BusyForumFixture forum) : IClassFixture<BusyFo
         await running.Task.WaitAsync(Bound, ct);
 
         Answer[] answers;
-        JToken called;
+        JsonNode called;
         try
         {
             answers =
             [
-                await forum.Route(HttpMethod.Post, "/signs", new JObject { ["id"] = byRoute, ["text"] = "Never" }, Mara),
-                await forum.Route(HttpMethod.Patch, $"/signs/{id}", new JObject { ["text"] = "Never" }, Mara),
-                await forum.Tool("reshape_sign", new JObject { ["sign"] = id, ["text"] = "Never" }, Mara),
+                await forum.Route(HttpMethod.Post, "/signs", new JsonObject { ["id"] = byRoute, ["text"] = "Never" }, Mara),
+                await forum.Route(HttpMethod.Patch, $"/signs/{id}", new JsonObject { ["text"] = "Never" }, Mara),
+                await forum.Tool("reshape_sign", new JsonObject { ["sign"] = id, ["text"] = "Never" }, Mara),
             ];
-            called = await forum.Call("put_up_sign", new JObject { ["id"] = byTool, ["text"] = "Never" }, Mara);
+            called = await forum.Call("put_up_sign", new JsonObject { ["id"] = byTool, ["text"] = "Never" }, Mara);
         }
         finally
         {
@@ -64,10 +64,10 @@ public sealed class BusyStoreSpec(BusyForumFixture forum) : IClassFixture<BusyFo
             answer.Text.Should().Contain("safe to send again");
         }
 
-        var meta = (JObject)called["_meta"]!;
-        meta["status"]!.Value<int>().Should().Be(503, called.ToString());
-        meta["retryAfter"]!.Value<string>().Should().Be("1");
-        meta["landed"]!.Value<bool>().Should().BeFalse();
+        var meta = called["_meta"]!.AsObject();
+        meta["status"]!.GetValue<int>().Should().Be(503, called.ToJsonString());
+        meta["retryAfter"]!.GetValue<string>().Should().Be("1");
+        meta["landed"]!.GetValue<bool>().Should().BeFalse();
 
         using (forum.App())
         {
@@ -76,7 +76,7 @@ public sealed class BusyStoreSpec(BusyForumFixture forum) : IClassFixture<BusyFo
             (await Sign.Get(id, ct))!.Text.Should().Be("Before");
         }
 
-        var again = await forum.Route(HttpMethod.Post, "/signs", new JObject { ["id"] = byRoute, ["text"] = "Sent again" }, Mara);
+        var again = await forum.Route(HttpMethod.Post, "/signs", new JsonObject { ["id"] = byRoute, ["text"] = "Sent again" }, Mara);
         again.Status.Should().Be(201, again.ToString());
     }
 }

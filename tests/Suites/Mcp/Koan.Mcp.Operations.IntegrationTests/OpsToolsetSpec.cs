@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -9,7 +10,6 @@ using Koan.Jobs;
 using Koan.Mcp.TestKit;
 using Koan.Web.Authorization;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Operations.IntegrationTests;
@@ -30,7 +30,7 @@ public sealed class OpsEnabledSpec : IClassFixture<OpsEnabledFixture>
     public async Task Ops_tools_are_listed_when_the_toolsets_are_enabled()
     {
         var tools = await _fx.ListToolsAsync();
-        var names = tools.Select(t => t["name"]?.Value<string>()).ToList();
+        var names = tools.Select(t => t!["name"]?.GetValue<string>()).ToList();
         names.Should().Contain("koan_jobs_trigger");
         names.Should().Contain("koan_cache_flush");
         names.Should().Contain("koan_cache_flush_all");
@@ -40,7 +40,7 @@ public sealed class OpsEnabledSpec : IClassFixture<OpsEnabledFixture>
     public async Task Trigger_without_a_grant_fails_loud_naming_the_ops_grant()
     {
         var result = await _fx.CallToolAsAsync("koan_jobs_trigger",
-            new JObject { ["workType"] = typeof(ImportJob).FullName, ["action"] = "import" },
+            new JsonObject { ["workType"] = typeof(ImportJob).FullName, ["action"] = "import" },
             Agent("ungranted-agent"));
 
         McpHarnessFixtureBase.IsError(result).Should().BeTrue();
@@ -54,7 +54,7 @@ public sealed class OpsEnabledSpec : IClassFixture<OpsEnabledFixture>
         var workType = typeof(ImportJob).FullName!;
 
         var result = await _fx.CallToolAsAsync("koan_jobs_trigger",
-            new JObject { ["workType"] = workType, ["action"] = "import" }, Agent("jobs-agent"));
+            new JsonObject { ["workType"] = workType, ["action"] = "import" }, Agent("jobs-agent"));
 
         McpHarnessFixtureBase.IsError(result).Should().BeFalse(McpHarnessFixtureBase.ContentText(result));
         McpHarnessFixtureBase.ContentText(result).Should().Contain("jobId");
@@ -75,7 +75,7 @@ public sealed class OpsEnabledSpec : IClassFixture<OpsEnabledFixture>
     {
         await new AgentGrant { Subject = "cache-agent", Resource = "@ops:cache" }.Save();
 
-        var result = await _fx.CallToolAsAsync("koan_cache_flush_all", new JObject(), Agent("cache-agent"));
+        var result = await _fx.CallToolAsAsync("koan_cache_flush_all", new JsonObject(), Agent("cache-agent"));
 
         McpHarnessFixtureBase.IsError(result).Should().BeFalse(McpHarnessFixtureBase.ContentText(result));
         McpHarnessFixtureBase.ContentText(result).Should().Contain("DRY RUN");
@@ -92,7 +92,7 @@ public sealed class OpsDisabledSpec : IClassFixture<OpsDisabledFixture>
     public async Task Ops_tools_are_absent_when_the_toolsets_are_disabled()
     {
         var tools = await _fx.ListToolsAsync();
-        var names = tools.Select(t => t["name"]?.Value<string>()).ToList();
+        var names = tools.Select(t => t!["name"]?.GetValue<string>()).ToList();
         names.Should().NotContain("koan_jobs_trigger");
         names.Should().NotContain("koan_cache_flush");
         names.Should().NotContain("koan_cache_flush_all");

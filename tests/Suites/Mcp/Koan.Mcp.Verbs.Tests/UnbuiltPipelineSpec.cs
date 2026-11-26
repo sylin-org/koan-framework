@@ -1,10 +1,10 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Web.Hosting;
 using Microsoft.AspNetCore.Hosting.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -25,16 +25,16 @@ public sealed class UnbuiltPipelineSpec(UnbuiltPipelineFixture host) : IClassFix
     [Fact]
     public async Task A_tool_call_carries_the_503_problem_in_its_structured_content_and_meta()
     {
-        var result = await host.Call("request_read", new JObject { ["q"] = "x" }, "bob");
+        var result = await host.Call("request_read", new JsonObject { ["q"] = "x" }, "bob");
 
-        result["isError"]!.Value<bool>().Should().BeTrue(result.ToString());
-        result["content"]![0]!["text"]!.Value<string>().Should().Be("This process serves no requests.");
+        result["isError"]!.GetValue<bool>().Should().BeTrue(result.ToJsonString());
+        result["content"]![0]!["text"]!.GetValue<string>().Should().Be("This process serves no requests.");
         foreach (var problem in new[] { result["structuredContent"], result["_meta"]!["problem"] })
         {
-            problem!["status"]!.Value<int>().Should().Be(503, result.ToString());
-            problem["kind"]!.Value<string>().Should().Be("failed");
-            problem["detail"]!.Value<string>().Should().Be("This process serves no requests.");
+            problem!["status"]!.GetValue<int>().Should().Be(503, result.ToJsonString());
+            problem["kind"]!.GetValue<string>().Should().Be("failed");
+            problem["detail"]!.GetValue<string>().Should().Be("This process serves no requests.");
         }
-        result["_meta"]!["errorCode"]!.Value<string>().Should().Be("failed");
+        result["_meta"]!["errorCode"]!.GetValue<string>().Should().Be("failed");
     }
 }

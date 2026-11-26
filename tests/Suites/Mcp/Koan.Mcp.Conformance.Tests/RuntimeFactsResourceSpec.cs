@@ -1,7 +1,7 @@
+using System.Text.Json.Nodes;
 using Koan.Core.Diagnostics;
 using Koan.Mcp.Resources;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -15,13 +15,13 @@ public sealed class RuntimeFactsResourceSpec : IClassFixture<ConformanceFixture>
     public async Task Runtime_facts_are_listed_and_project_the_exact_host_envelope()
     {
         var resources = await _fixture.ListResourcesAsync();
-        resources.OfType<JObject>().Select(resource => resource["uri"]?.Value<string>())
+        resources.OfType<JsonObject>().Select(resource => resource["uri"]?.GetValue<string>())
             .Should().Contain(RuntimeFactsResourceProvider.ResourceUri);
 
         var contents = await _fixture.ReadResourceAsync(RuntimeFactsResourceProvider.ResourceUri);
         contents.Should().NotBeNull();
 
-        var actual = contents!["text"]!.Value<string>();
+        var actual = contents!["text"]!.GetValue<string>();
         var expected = KoanFactJson.Serialize(
             _fixture.Services.GetRequiredService<IKoanRuntimeFacts>().Current);
         actual.Should().Be(expected);
@@ -49,7 +49,7 @@ public sealed class RuntimeFactsGatingSpec : IClassFixture<StagingHostFixture>
     public async Task Runtime_facts_are_neither_listed_nor_readable_outside_development()
     {
         var resources = await _fixture.ListResourcesAsync();
-        resources.OfType<JObject>().Select(resource => resource["uri"]?.Value<string>())
+        resources.OfType<JsonObject>().Select(resource => resource["uri"]?.GetValue<string>())
             .Should().NotContain(RuntimeFactsResourceProvider.ResourceUri);
 
         (await _fixture.ReadResourceAsync(RuntimeFactsResourceProvider.ResourceUri)).Should().BeNull();

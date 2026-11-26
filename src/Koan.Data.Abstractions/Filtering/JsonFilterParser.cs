@@ -1,4 +1,4 @@
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
 
 namespace Koan.Data.Abstractions.Filtering;
 
@@ -35,11 +35,16 @@ public static class JsonFilterParser
     {
         if (string.IsNullOrWhiteSpace(json)) return MatchAll;
 
-        JObject doc;
-        try { doc = JObject.Parse(Normalize(json!)); }
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(Normalize(json!)); }
         catch (Exception ex) { throw new FilterParseException($"Invalid filter JSON: {ex.Message}", ex); }
 
-        return ParseObject(entityType, doc, (options ?? new FilterParseOptions()).IgnoreCase);
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                throw new FilterParseException("Filter JSON must be an object.");
+            return ParseObject(entityType, doc.RootElement, (options ?? new FilterParseOptions()).IgnoreCase);
+        }
     }
 
     private static string Normalize(string input)
@@ -52,21 +57,21 @@ public static class JsonFilterParser
         return s;
     }
 
-    private static Filter ParseObject(Type entityType, JObject obj, bool ignoreCase)
+    private static Filter ParseObject(Type entityType, JsonElement obj, bool ignoreCase)
     {
         ignoreCase = MergeOptions(obj, ignoreCase);
 
-        if (obj.TryGetValue("$and", out var andTok) && andTok is JArray andArr)
-            return new AllOf(andArr.Select(c => ParseObject(entityType, AsObject(c, "$and"), ignoreCase)).ToList());
-        if (obj.TryGetValue("$or", out var orTok) && orTok is JArray orArr)
-            return new AnyOf(orArr.Select(c => ParseObject(entityType, AsObject(c, "$or"), ignoreCase)).ToList());
-        if (obj.TryGetValue("$nor", out var norTok) && norTok is JArray norArr)
-            return new Not(new AnyOf(norArr.Select(c => ParseObject(entityType, AsObject(c, "$nor"), ignoreCase)).ToList()));
-        if (obj.TryGetValue("$not", out var notTok) && notTok is JObject notObj)
-            return new Not(ParseObject(entityType, notObj, ignoreCase));
+        if (obj.TryGetProperty("$and", out var andTok) && andTok.ValueKind == JsonValueKind.Array)
+            return new AllOf(andTok.EnumerateArray().Select(c => ParseObject(entityType, AsObject(c, "$and"), ignoreCase)).ToList());
+        if (obj.TryGetProperty("$or", out var orTok) && orTok.ValueKind == JsonValueKind.Array)
+            return new AnyOf(orTok.EnumerateArray().Select(c => ParseObject(entityType, AsObject(c, "$or"), ignoreCase)).ToList());
+        if (obj.TryGetProperty("$nor", out var norTok) && norTok.ValueKind == JsonValueKind.Array)
+            return new Not(new AnyOf(norTok.EnumerateArray().Select(c => ParseObject(entityType, AsObject(c, "$nor"), ignoreCase)).ToList()));
+        if (obj.TryGetProperty("$not", out var notTok) && notTok.ValueKind == JsonValueKind.Object)
+            return new Not(ParseObject(entityType, notTok, ignoreCase));
 
         var clauses = new List<Filter>();
-        foreach (var prop in obj.Properties())
+        foreach (var prop in obj.EnumerateObject())
         {
             if (prop.Name.StartsWith('$')) continue; // operators incl. $options handled above/inline
             var path = FieldPath.Of(prop.Name.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
@@ -82,18 +87,18 @@ public static class JsonFilterParser
         };
     }
 
-    private static Filter ParseComparison(FieldPath path, ResolvedField field, JToken token, bool ignoreCase)
+    private static Filter ParseComparison(FieldPath path, ResolvedField field, JsonElement token, bool ignoreCase)
     {
         var ic = ignoreCase && field.ComparableType == typeof(string);
 
-        if (token.Type != JTokenType.Object)
+        if (token.ValueKind != JsonValueKind.Object)
         {
             if (field.TargetsCollection)
                 return Leaf(path, FilterOperator.Has, Scalar(token), ic);
 
-            if (field.ComparableType == typeof(string) && token.Type == JTokenType.String)
+            if (field.ComparableType == typeof(string) && token.ValueKind == JsonValueKind.String)
             {
-                var (pattern, op) = ClassifyWildcard(token.Value<string>() ?? string.Empty);
+                var (pattern, op) = ClassifyWildcard(token.GetString() ?? string.Empty);
                 return Leaf(path, op, FilterValue.Of(pattern), ic);
             }
 
@@ -101,7 +106,7 @@ public static class JsonFilterParser
         }
 
         var clauses = new List<Filter>();
-        foreach (var prop in ((JObject)token).Properties())
+        foreach (var prop in token.EnumerateObject())
         {
             if (prop.Name == "$options") continue;
             clauses.Add(ParseOperator(path, field, prop.Name, prop.Value, ic));
@@ -114,7 +119,7 @@ public static class JsonFilterParser
         };
     }
 
-    private static Filter ParseOperator(FieldPath path, ResolvedField field, string op, JToken value, bool ic)
+    private static Filter ParseOperator(FieldPath path, ResolvedField field, string op, JsonElement value, bool ic)
     {
         var coll = field.TargetsCollection;
         switch (op)
@@ -134,14 +139,14 @@ public static class JsonFilterParser
                 if (!coll) throw new FilterParseException($"'$size' requires a collection field ('{path}').");
                 return Leaf(path, FilterOperator.Size, Scalar(value), ic);
             case "$exists":
-                return Leaf(path, FilterOperator.Exists, FilterValue.Of(value.Type == JTokenType.Boolean ? value.Value<bool>() : true), ic);
+                return Leaf(path, FilterOperator.Exists, FilterValue.Of(value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : true), ic);
             case "$between":
-                if (value is not JArray ba || ba.Count != 2)
+                if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2)
                     throw new FilterParseException($"'$between' requires a 2-element array ('{path}').");
                 return new AllOf(new Filter[]
                 {
-                    Leaf(path, FilterOperator.Gte, Scalar(ba[0]), ic),
-                    Leaf(path, FilterOperator.Lte, Scalar(ba[1]), ic)
+                    Leaf(path, FilterOperator.Gte, Scalar(value[0]), ic),
+                    Leaf(path, FilterOperator.Lte, Scalar(value[1]), ic)
                 });
             case "$contains":
                 return coll ? Leaf(path, FilterOperator.Has, Scalar(value), ic) : Leaf(path, FilterOperator.Contains, Scalar(value), ic);
@@ -157,11 +162,11 @@ public static class JsonFilterParser
         }
     }
 
-    private static bool MergeOptions(JObject obj, bool parent)
+    private static bool MergeOptions(JsonElement obj, bool parent)
     {
-        if (obj.TryGetValue("$options", out var o) && o is JObject opts
-            && opts.TryGetValue("ignoreCase", out var ic) && ic.Type == JTokenType.Boolean)
-            return ic.Value<bool>();
+        if (obj.TryGetProperty("$options", out var opts) && opts.ValueKind == JsonValueKind.Object
+            && opts.TryGetProperty("ignoreCase", out var ic) && ic.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            return ic.GetBoolean();
         return parent;
     }
 
@@ -177,23 +182,23 @@ public static class JsonFilterParser
 
     private static FieldFilter Leaf(FieldPath path, FilterOperator op, FilterValue value, bool ic) => new(path, op, value, ic);
 
-    private static FilterValue Scalar(JToken t) => FilterValue.Of(JsonToClr(t));
+    private static FilterValue Scalar(JsonElement t) => FilterValue.Of(JsonToClr(t));
 
-    private static FilterValue SetVal(JToken t, string op)
-        => t is JArray a ? FilterValue.Many(a.Select(JsonToClr).ToList()) : throw new FilterParseException($"'{op}' requires an array.");
+    private static FilterValue SetVal(JsonElement t, string op)
+        => t.ValueKind == JsonValueKind.Array
+            ? FilterValue.Many(t.EnumerateArray().Select(JsonToClr).ToList())
+            : throw new FilterParseException($"'{op}' requires an array.");
 
-    private static JObject AsObject(JToken t, string op)
-        => t as JObject ?? throw new FilterParseException($"'{op}' operands must be objects.");
+    private static JsonElement AsObject(JsonElement t, string op)
+        => t.ValueKind == JsonValueKind.Object ? t : throw new FilterParseException($"'{op}' operands must be objects.");
 
-    private static object? JsonToClr(JToken t) => t.Type switch
+    private static object? JsonToClr(JsonElement e) => e.ValueKind switch
     {
-        JTokenType.Integer => t.Value<long>(),
-        JTokenType.Float => t.Value<double>(),
-        JTokenType.Boolean => t.Value<bool>(),
-        JTokenType.Date => t.Value<DateTime>(),
-        JTokenType.Guid => t.Value<Guid>(),
-        JTokenType.Null => null,
-        JTokenType.String => t.Value<string>(),
-        _ => t.ToString()
+        JsonValueKind.Number => e.TryGetInt64(out var l) ? (object)l : e.GetDouble(),
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.Null or JsonValueKind.Undefined => null,
+        JsonValueKind.String => e.GetString(),
+        _ => e.GetRawText()
     };
 }

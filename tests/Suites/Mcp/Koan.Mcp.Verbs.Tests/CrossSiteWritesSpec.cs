@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -30,7 +30,7 @@ public sealed class CrossSiteWritesSpec(ForumFixture host) : IClassFixture<Forum
         using var request = new HttpRequestMessage(method, path);
         if (method != HttpMethod.Get)
         {
-            request.Content = new StringContent(new JObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "tools/list" }.ToString(), Encoding.UTF8, contentType);
+            request.Content = new StringContent(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "tools/list" }.ToJsonString(), Encoding.UTF8, contentType);
             request.Headers.Accept.ParseAdd("application/json");
             request.Headers.Accept.ParseAdd("text/event-stream");
         }

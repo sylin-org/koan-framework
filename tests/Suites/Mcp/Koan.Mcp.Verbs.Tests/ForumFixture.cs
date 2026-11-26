@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.Json.Nodes;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
@@ -24,8 +25,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -188,11 +187,11 @@ public class ForumFixture : IAsyncLifetime
     public IDisposable App() => AppHost.PushScope(Services);
 
     /// <summary>The text of an answer the door's client reads with no parse of its own.</summary>
-    public async Task<string> RawBody(string name, JObject arguments, string? user)
+    public async Task<string> RawBody(string name, JsonObject arguments, string? user)
     {
         using var client = Client(user);
         var ct = TestContext.Current.CancellationToken;
-        using var response = await client.SendAsync(Envelope("tools/call", new JObject { ["name"] = name, ["arguments"] = arguments }), ct);
+        using var response = await client.SendAsync(Envelope("tools/call", new JsonObject { ["name"] = name, ["arguments"] = arguments }), ct);
         return await response.Content.ReadAsStringAsync(ct);
     }
 
@@ -208,11 +207,11 @@ public class ForumFixture : IAsyncLifetime
     public Dictionary<string, string> Sent { get; } = new();
 
     /// <summary>A real request to the route.</summary>
-    public async Task<Answer> Route(HttpMethod method, string path, JToken? json, string? user)
+    public async Task<Answer> Route(HttpMethod method, string path, JsonNode? json, string? user)
     {
         using var client = Client(user);
         using var request = new HttpRequestMessage(method, path);
-        if (json is not null) request.Content = new StringContent(json.ToString(Formatting.None), Encoding.UTF8, "application/json");
+        if (json is not null) request.Content = new StringContent(json.ToJsonString(), Encoding.UTF8, "application/json");
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
         var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         return Read((int)response.StatusCode, text) with { Location = response.Headers.Location?.ToString(), RetryAfter = response.Headers.RetryAfter?.ToString() };
@@ -230,48 +229,48 @@ public class ForumFixture : IAsyncLifetime
     {
         if (status < 400) return new Answer(status, null, text, false);
         if (text.Length == 0) return new Answer(status, null, "", true);
-        var problem = JObject.Parse(text);
-        var said = problem["errors"] is JObject errors
-            ? string.Join(' ', errors.Properties().Select(field => $"{field.Name}: {string.Join(' ', field.Value.Values<string>())}"))
-            : problem["detail"]?.Value<string>() ?? problem["title"]!.Value<string>()!;
-        return new Answer(status, problem["kind"]?.Value<string>(), said, true, null, problem["word"]?.Value<string>());
+        var problem = JsonNode.Parse(text)!.AsObject();
+        var said = problem["errors"] is JsonObject errors
+            ? string.Join(' ', errors.Select(field => $"{field.Key}: {string.Join(' ', field.Value!.AsArray().Select(v => v!.GetValue<string>()))}"))
+            : problem["detail"]?.GetValue<string>() ?? problem["title"]!.GetValue<string>();
+        return new Answer(status, problem["kind"]?.GetValue<string>(), said, true, null, problem["word"]?.GetValue<string>());
     }
 
     /// <summary>A real <c>tools/call</c> over Streamable HTTP, a request of its own.</summary>
-    public async Task<Answer> Tool(string name, JObject arguments, string? user)
+    public async Task<Answer> Tool(string name, JsonObject arguments, string? user)
     {
         var result = await Call(name, arguments, user);
-        var text = result["content"]![0]!["text"]!.Value<string>()!;
-        var meta = result["_meta"] as JObject ?? new JObject();
-        return new Answer(meta["status"]?.Value<int>() ?? 0, meta["errorCode"]?.Value<string>(), text, result["isError"]?.Value<bool>() == true, meta["location"]?.Value<string>(),
-            result["structuredContent"]?["word"]?.Value<string>(), meta["retryAfter"]?.Value<string>());
+        var text = result["content"]![0]!["text"]!.GetValue<string>();
+        var meta = result["_meta"] as JsonObject ?? new JsonObject();
+        return new Answer(meta["status"]?.GetValue<int>() ?? 0, meta["errorCode"]?.GetValue<string>(), text, result["isError"]?.GetValue<bool>() == true, meta["location"]?.GetValue<string>(),
+            result["structuredContent"]?["word"]?.GetValue<string>(), meta["retryAfter"]?.GetValue<string>());
     }
 
     /// <summary>The whole result of a real <c>tools/call</c>.</summary>
-    public Task<JToken> Call(string name, JObject arguments, string? user)
-        => Rpc("tools/call", new JObject { ["name"] = name, ["arguments"] = arguments }, user);
+    public Task<JsonNode> Call(string name, JsonObject arguments, string? user)
+        => Rpc("tools/call", new JsonObject { ["name"] = name, ["arguments"] = arguments }, user);
 
     /// <summary>A real <c>tools/list</c>.</summary>
-    public async Task<JObject[]> Tools(string? user)
-        => ((JArray)(await Rpc("tools/list", new JObject(), user))["tools"]!).OfType<JObject>().ToArray();
+    public async Task<JsonObject[]> Tools(string? user)
+        => (await Rpc("tools/list", new JsonObject(), user))["tools"]!.AsArray().OfType<JsonObject>().ToArray();
 
     /// <summary>A real JSON-RPC request, answering its result.</summary>
-    public async Task<JToken> Rpc(string method, JObject parameters, string? user)
+    public async Task<JsonNode> Rpc(string method, JsonObject parameters, string? user)
     {
         using var client = Client(user);
         var ct = TestContext.Current.CancellationToken;
         using var response = await client.SendAsync(Envelope(method, parameters), ct);
         var body = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"{method} answered {response.StatusCode}: {body} {response.Headers.WwwAuthenticate} on {client.BaseAddress}");
-        var reply = JObject.Parse(body);
+        var reply = JsonNode.Parse(body)!.AsObject();
         return reply["result"] ?? throw new InvalidOperationException($"{method} answered {body}");
     }
 
-    private static HttpRequestMessage Envelope(string method, JObject parameters)
+    private static HttpRequestMessage Envelope(string method, JsonObject parameters)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
-            Content = new StringContent(new JObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = method, ["params"] = parameters }.ToString(Formatting.None), Encoding.UTF8, "application/json"),
+            Content = new StringContent(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = method, ["params"] = parameters }.ToJsonString(), Encoding.UTF8, "application/json"),
         };
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Accept.ParseAdd("text/event-stream");

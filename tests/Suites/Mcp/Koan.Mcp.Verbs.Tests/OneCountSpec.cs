@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Threading.RateLimiting;
 using AwesomeAssertions;
 using Koan.Web.Options;
@@ -5,7 +6,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -36,7 +36,7 @@ public sealed class OneCountSpec
         await host.InitializeAsync();
 
         var route = await host.Route(HttpMethod.Get, "/fidelity/whoami", null, "sam");
-        var tool = await host.Tool("whoami_get", new JObject(), "sam").WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        var tool = await host.Tool("whoami_get", new JsonObject(), "sam").WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
 
         route.Status.Should().Be(200, route.ToString());
         tool.Status.Should().Be(200, tool.ToString());

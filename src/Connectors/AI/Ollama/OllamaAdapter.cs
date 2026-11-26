@@ -4,11 +4,11 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
@@ -19,6 +19,12 @@ namespace Koan.AI.Connector.Ollama;
 
 internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInspector, IDisposable
 {
+    private static readonly JsonSerializerOptions WireJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
     private readonly HttpClient _http;
     private readonly ILogger<OllamaAdapter> _logger;
     private readonly OllamaOptions _options;
@@ -131,7 +137,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             body["format"] = request.Options.ResponseFormat;
         }
 
-        var payload = JsonConvert.SerializeObject(body, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
+        var payload = JsonSerializer.Serialize(body, WireJsonOptions);
         using var resp = await http.PostAsync(Infrastructure.Constants.Adapter.GeneratePath, new StringContent(payload, Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode)
@@ -142,7 +148,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
 
         resp.EnsureSuccessStatusCode();
         var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var doc = JsonConvert.DeserializeObject<OllamaGenerateResponse>(json)
+        var doc = JsonSerializer.Deserialize<OllamaGenerateResponse>(json, WireJsonOptions)
                   ?? throw new InvalidOperationException("Empty response from Ollama.");
 
         return new AiChatResponse
@@ -180,7 +186,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             body["format"] = request.Options.ResponseFormat;
         }
 
-        var payload = JsonConvert.SerializeObject(body, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
+        var payload = JsonSerializer.Serialize(body, WireJsonOptions);
         using var resp = await http.PostAsync(
             Infrastructure.Constants.Adapter.ChatPath,
             new StringContent(payload, Encoding.UTF8, "application/json"),
@@ -197,7 +203,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         }
 
         var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var doc = JsonConvert.DeserializeObject<OllamaChatResponse>(json)
+        var doc = JsonSerializer.Deserialize<OllamaChatResponse>(json, WireJsonOptions)
                   ?? throw new InvalidOperationException("Empty response from Ollama.");
         var message = doc.message;
 
@@ -247,12 +253,13 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             }
         }).ToList();
 
-    private static JToken ParseSchemaObject(string? schema)
+    private static JsonElement ParseSchemaObject(string? schema)
     {
         // The schema string comes from framework-generated JSON; an empty schema means the tool
         // takes no arguments. Malformed JSON throws here on purpose - it is a defect in the
         // definition source and must surface at the boundary that produced it.
-        return string.IsNullOrWhiteSpace(schema) ? new JObject() : JToken.Parse(schema);
+        using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(schema) ? "{}" : schema);
+        return doc.RootElement.Clone();
     }
 
     private static AiToolCall MapNativeToolCall(OllamaToolCall call)
@@ -261,9 +268,9 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         var argumentsJson = function?.arguments switch
         {
             null => "{}",
-            JObject obj => obj.ToString(Newtonsoft.Json.Formatting.None),
-            JToken token when token.Type == JTokenType.String => token.Value<string>() ?? "{}",
-            JToken token => token.ToString(Newtonsoft.Json.Formatting.None)
+            { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } => "{}",
+            { ValueKind: JsonValueKind.String } str => str.GetString() ?? "{}",
+            { } element => element.GetRawText()
         };
 
         return new AiToolCall
@@ -310,7 +317,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             streamBody["format"] = request.Options.ResponseFormat;
         }
 
-        var body = JsonConvert.SerializeObject(streamBody, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
+        var body = JsonSerializer.Serialize(streamBody, WireJsonOptions);
         using var httpReq = new HttpRequestMessage(HttpMethod.Post, "/api/generate")
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
@@ -345,7 +352,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         foreach (var input in request.Input)
         {
             var body = new { model, prompt = input };
-            var payload = JsonConvert.SerializeObject(body);
+            var payload = JsonSerializer.Serialize(body, WireJsonOptions);
 
             using var resp = await http.PostAsync("/api/embeddings", new StringContent(payload, Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
@@ -356,7 +363,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
 
             resp.EnsureSuccessStatusCode();
             var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var doc = JsonConvert.DeserializeObject<OllamaEmbeddingsResponse>(json)
+            var doc = JsonSerializer.Deserialize<OllamaEmbeddingsResponse>(json, WireJsonOptions)
                       ?? throw new InvalidOperationException("Empty response from Ollama.");
 
             vectors.Add(doc.embedding ?? []);
@@ -453,7 +460,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         }
 
         var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        return JsonConvert.DeserializeObject<OllamaTagsResponse>(json);
+        return JsonSerializer.Deserialize<OllamaTagsResponse>(json, WireJsonOptions);
     }
 
     private static IReadOnlyList<string> MapModelNames(OllamaTagsResponse? response)
@@ -488,7 +495,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             }
 
             var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var value = JsonConvert.DeserializeObject<T>(json);
+            var value = JsonSerializer.Deserialize<T>(json, WireJsonOptions);
             return value is null
                 ? new InspectionProbe<T>(false, null, $"{facet} inspection returned no result.")
                 : new InspectionProbe<T>(true, value, null);
@@ -649,7 +656,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
                     }
                     else
                     {
-                        textBuilder.Append(JsonConvert.SerializeObject(part.Data));
+                        textBuilder.Append(JsonSerializer.Serialize(part.Data, part.Data.GetType(), WireJsonOptions));
                     }
                 }
             }
@@ -671,30 +678,25 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             return new Dictionary<string, object?>();
         }
 
-        var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["temperature"] = o.Temperature,
-            ["top_p"] = o.TopP,
-            ["num_predict"] = o.MaxOutputTokens,
-            ["stop"] = o.Stop,
-            ["seed"] = o.Seed
-        };
+        var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        if (o.Temperature is { } temperature) dict["temperature"] = temperature;
+        if (o.TopP is { } topP) dict["top_p"] = topP;
+        if (o.MaxOutputTokens is { } maxTokens) dict["num_predict"] = maxTokens;
+        if (o.Stop is not null) dict["stop"] = o.Stop;
+        if (o.Seed is { } seed) dict["seed"] = seed;
 
         if (o.VendorOptions is { Count: > 0 })
         {
             foreach (var kv in o.VendorOptions)
             {
                 var normKey = NormalizeOllamaOptionKey(kv.Key);
-                dict[normKey] = kv.Value.Type switch
+                if (kv.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
                 {
-                    JTokenType.String => kv.Value.Value<string>(),
-                    JTokenType.Integer => kv.Value.Value<long>(),
-                    JTokenType.Float => kv.Value.Value<double>(),
-                    JTokenType.Boolean => kv.Value.Value<bool>(),
-                    JTokenType.Array => kv.Value,
-                    JTokenType.Object => kv.Value,
-                    _ => null
-                };
+                    dict.Remove(normKey);
+                    continue;
+                }
+
+                dict[normKey] = kv.Value;
             }
         }
 
@@ -760,7 +762,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             T? obj;
             try
             {
-                obj = JsonConvert.DeserializeObject<T>(line);
+                obj = JsonSerializer.Deserialize<T>(line, WireJsonOptions);
             }
             catch
             {
@@ -804,7 +806,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         public string? name { get; set; }
 
         /// <summary>Object form on current servers; string form on some older versions.</summary>
-        public JToken? arguments { get; set; }
+        public JsonElement? arguments { get; set; }
     }
 
     private sealed class OllamaEmbeddingsResponse

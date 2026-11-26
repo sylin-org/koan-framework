@@ -1,5 +1,5 @@
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Koan.AI.Contracts.Models;
 
@@ -33,5 +33,5 @@ public record AiPromptOptions
     /// Example (Ollama): { "mirostat": 2, "repeat_penalty": 1.1 }.
     /// </summary>
     [JsonExtensionData]
-    public IDictionary<string, JToken>? VendorOptions { get; init; }
+    public IDictionary<string, JsonElement>? VendorOptions { get; init; }
 }

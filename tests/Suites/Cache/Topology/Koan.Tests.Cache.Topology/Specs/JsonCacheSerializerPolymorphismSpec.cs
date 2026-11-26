@@ -1,9 +1,9 @@
+using System.Text.Json.Nodes;
 using Koan.Cache.Abstractions.Primitives;
 using Koan.Cache.Serialization;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Polymorphism;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Tests.Cache.Topology.Specs;
 
@@ -24,12 +24,12 @@ public sealed class JsonCacheSerializerPolymorphismSpec
             new CacheEntryOptions(),
             CancellationToken.None);
 
-        var payload = JObject.Parse(
-            cached.ToText() ?? throw new InvalidDataException("JSON cache payload was empty."));
-        payload.Value<string>(EntityFamilyStorage.TypeField)
+        var payload = JsonNode.Parse(
+            cached.ToText() ?? throw new InvalidDataException("JSON cache payload was empty."))!.AsObject();
+        payload[EntityFamilyStorage.TypeField]?.GetValue<string>()
             .Should().Be(EntityTypeCatalog.TypeId(typeof(CacheAnime)));
-        payload.GetValue(nameof(CacheAnime.Episodes), StringComparison.OrdinalIgnoreCase)!
-            .Value<int>().Should().Be(26);
+        payload.First(p => string.Equals(p.Key, nameof(CacheAnime.Episodes), StringComparison.OrdinalIgnoreCase)).Value!
+            .GetValue<int>().Should().Be(26);
 
         var restored = await serializer.DeserializeAsync<CacheMedia>(
             cached,

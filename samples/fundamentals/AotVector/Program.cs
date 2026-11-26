@@ -15,7 +15,7 @@ namespace AotVector;
 /// </summary>
 internal static class Program
 {
-    // Newtonsoft reaches the metadata materializer late-bound; keep the metadata shape intact (ILC
+    // Reflection-based JSON materialization reaches the entity late-bound; keep the metadata shape intact (ILC
     // also trims anonymous-type properties, so metadata crosses as a dictionary, not an anonymous object).
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(ProbeVectorDocument))]
     internal static async Task<int> Main()

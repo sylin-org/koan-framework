@@ -1,10 +1,10 @@
 using System;
 using System.Linq;
 using System.Net;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Streamable.IntegrationTests;
@@ -28,8 +28,8 @@ public sealed class SelfDescriptionGatingSpec : IClassFixture<StreamableHttpFixt
         var res = await client.GetAsync("/mcp/capabilities", Quick);
         res.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var names = ((JArray)JObject.Parse(await res.Content.ReadAsStringAsync(Quick))["tools"]!)
-            .Select(t => t["name"]!.Value<string>()).ToArray();
+        var names = JsonNode.Parse(await res.Content.ReadAsStringAsync(Quick))!["tools"]!.AsArray()
+            .Select(t => t!["name"]!.GetValue<string>()).ToArray();
         names.Should().Contain("gizmo_collection");
         names.Should().NotContain(n => n!.StartsWith("strongroom."), "an anonymous caller can call no strongroom verb");
     }

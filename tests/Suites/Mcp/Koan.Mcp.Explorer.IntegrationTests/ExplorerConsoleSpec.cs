@@ -3,13 +3,13 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Mcp;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Explorer.IntegrationTests;
@@ -75,37 +75,37 @@ public sealed class ExplorerConsoleSpec : IClassFixture<ExplorerFixture>
     public async Task MapJson_anonymous_shows_verb_door_and_hides_walls()
     {
         var map = await GetJson("/mcp/map.json");
-        var entities = (JArray)map["entities"]!;
+        var entities = map["entities"]!.AsArray();
 
         // Verb: the public entity is visible with callable tools.
         var trinket = Entity(entities, "trinket");
         trinket.Should().NotBeNull();
-        ((JArray)trinket!["tools"]!).Count.Should().BeGreaterThan(0);
+        trinket!["tools"]!.AsArray().Count.Should().BeGreaterThan(0);
 
         // Door: the scope-gated [Door] entity is present, with disclosed doors and NO callable tools.
         var docvault = Entity(entities, "docvault");
         docvault.Should().NotBeNull();
-        ((JArray)docvault!["tools"]!).Count.Should().Be(0);
-        var doors = (JArray?)docvault["doors"];
+        docvault!["tools"]!.AsArray().Count.Should().Be(0);
+        var doors = docvault["doors"] as JsonArray;
         doors.Should().NotBeNull();
         doors!.Count.Should().BeGreaterThan(0);
-        doors.Select(d => (string?)d["needs"]).Should().Contain(n => n != null && n.Contains("docs:read"));
+        doors.Select(d => d!["needs"]?.GetValue<string>()).Should().Contain(n => n != null && n.Contains("docs:read"));
 
         // Wall: the role-gated entity leaves no trace.
         Entity(entities, "adminlog").Should().BeNull();
 
         // Identity block is present, and the LLM-facing instructions are surfaced (declare-once from config).
-        ((string?)map["identity"]!["name"]).Should().NotBeNullOrEmpty();
-        ((string?)map["instructions"]).Should().Be(ExplorerFixture.TestInstructions);
+        map["identity"]!["name"]?.GetValue<string>().Should().NotBeNullOrEmpty();
+        map["instructions"]?.GetValue<string>().Should().Be(ExplorerFixture.TestInstructions);
     }
 
     [Fact]
     public async Task MapJson_with_the_scope_turns_the_door_into_verbs()
     {
         var map = await GetJson("/mcp/map.json", auth: "scope=docs:read");
-        var docvault = Entity((JArray)map["entities"]!, "docvault")!;
-        ((JArray)docvault["tools"]!).Count.Should().BeGreaterThan(0);
-        var doors = (JArray?)docvault["doors"];
+        var docvault = Entity(map["entities"]!.AsArray(), "docvault")!;
+        docvault["tools"]!.AsArray().Count.Should().BeGreaterThan(0);
+        var doors = docvault["doors"] as JsonArray;
         (doors is null || doors.Count == 0).Should().BeTrue();
     }
 
@@ -113,19 +113,19 @@ public sealed class ExplorerConsoleSpec : IClassFixture<ExplorerFixture>
     public async Task MapJson_with_admin_role_reveals_the_wall()
     {
         var anon = await GetJson("/mcp/map.json");
-        Entity((JArray)anon["entities"]!, "adminlog").Should().BeNull();
+        Entity(anon["entities"]!.AsArray(), "adminlog").Should().BeNull();
 
         var admin = await GetJson("/mcp/map.json", auth: "role=admin");
-        Entity((JArray)admin["entities"]!, "adminlog").Should().NotBeNull();
+        Entity(admin["entities"]!.AsArray(), "adminlog").Should().NotBeNull();
     }
 
     [Fact]
     public async Task Custom_tool_parameter_descriptions_flow_to_the_schema()
     {
         var map = await GetJson("/mcp/map.json");
-        var custom = (JArray)map["customTools"]!;
-        var echo = custom.OfType<JObject>().First(t => string.Equals((string?)t["name"], "echo_note", StringComparison.OrdinalIgnoreCase));
-        ((string?)echo["inputSchema"]!["properties"]!["note"]!["description"]).Should().Be("The note to echo back.");
+        var custom = map["customTools"]!.AsArray();
+        var echo = custom.OfType<JsonObject>().First(t => string.Equals(t["name"]?.GetValue<string>(), "echo_note", StringComparison.OrdinalIgnoreCase));
+        echo["inputSchema"]!["properties"]!["note"]!["description"]?.GetValue<string>().Should().Be("The note to echo back.");
     }
 
     // === D4: in-process try-it ===
@@ -142,8 +142,8 @@ public sealed class ExplorerConsoleSpec : IClassFixture<ExplorerFixture>
     {
         var res = await PostCall(ToolName("trinket", EntityEndpointOperationKind.Collection), auth: "role=user");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = JObject.Parse(await res.Content.ReadAsStringAsync(Ct));
-        body["success"]!.Value<bool>().Should().BeTrue(body.ToString());
+        var body = JsonNode.Parse(await res.Content.ReadAsStringAsync(Ct))!.AsObject();
+        body["success"]!.GetValue<bool>().Should().BeTrue(body.ToJsonString());
     }
 
     [Fact]
@@ -153,10 +153,10 @@ public sealed class ExplorerConsoleSpec : IClassFixture<ExplorerFixture>
         // internal network, so the connection's tier (remote) is what the origin:local gate sees.
         var res = await PostCall(ToolName("localnote", EntityEndpointOperationKind.Collection), auth: "role=user;origin=local");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = JObject.Parse(await res.Content.ReadAsStringAsync(Ct));
+        var body = JsonNode.Parse(await res.Content.ReadAsStringAsync(Ct))!.AsObject();
 
-        body["success"]!.Value<bool>().Should().BeFalse(body.ToString());
-        body["errorCode"]!.Value<string>().Should().Be("forbidden");
+        body["success"]!.GetValue<bool>().Should().BeFalse(body.ToJsonString());
+        body["errorCode"]!.GetValue<string>().Should().Be("forbidden");
     }
 
     [Fact]
@@ -165,17 +165,17 @@ public sealed class ExplorerConsoleSpec : IClassFixture<ExplorerFixture>
         // Authenticated but WITHOUT docs:read — the [Access] gate denies the scoped entity.
         var res = await PostCall(ToolName("docvault", EntityEndpointOperationKind.Collection), auth: "role=user");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = JObject.Parse(await res.Content.ReadAsStringAsync(Ct));
+        var body = JsonNode.Parse(await res.Content.ReadAsStringAsync(Ct))!.AsObject();
 
-        var shortCircuited = body["shortCircuit"]!.Type != JTokenType.Null;
-        var failed = body["success"]!.Value<bool>() == false;
+        var shortCircuited = body["shortCircuit"] is not null;
+        var failed = body["success"]!.GetValue<bool>() == false;
         (shortCircuited || failed).Should().BeTrue("a denied call must not read as a successful, unconstrained result");
     }
 
     // === helpers ===
 
-    private static JObject? Entity(JArray entities, string name)
-        => entities.OfType<JObject>().FirstOrDefault(e => string.Equals((string?)e["name"], name, StringComparison.OrdinalIgnoreCase));
+    private static JsonObject? Entity(JsonArray entities, string name)
+        => entities.OfType<JsonObject>().FirstOrDefault(e => string.Equals(e["name"]?.GetValue<string>(), name, StringComparison.OrdinalIgnoreCase));
 
     private string ToolName(string entity, EntityEndpointOperationKind operation)
     {
@@ -192,19 +192,19 @@ public sealed class ExplorerConsoleSpec : IClassFixture<ExplorerFixture>
         return _client.SendAsync(req, Ct);
     }
 
-    private async Task<JObject> GetJson(string path, string? auth = null)
+    private async Task<JsonObject> GetJson(string path, string? auth = null)
     {
         var res = await Get(path, accept: "application/json", auth: auth);
         res.EnsureSuccessStatusCode();
-        return JObject.Parse(await res.Content.ReadAsStringAsync(Ct));
+        return JsonNode.Parse(await res.Content.ReadAsStringAsync(Ct))!.AsObject();
     }
 
     private Task<HttpResponseMessage> PostCall(string name, string? auth)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, "/mcp/explorer/call");
         if (auth is not null) req.Headers.TryAddWithoutValidation(TestAuthHandler.HeaderName, auth);
-        var body = new JObject { ["name"] = name, ["arguments"] = new JObject() };
-        req.Content = new StringContent(body.ToString(), Encoding.UTF8, "application/json");
+        var body = new JsonObject { ["name"] = name, ["arguments"] = new JsonObject() };
+        req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         return _client.SendAsync(req, Ct);
     }
 }

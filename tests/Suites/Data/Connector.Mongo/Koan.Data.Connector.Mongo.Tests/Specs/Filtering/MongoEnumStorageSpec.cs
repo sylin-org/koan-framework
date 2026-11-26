@@ -1,7 +1,7 @@
+using System.Text.Json.Nodes;
 using Koan.Data.Abstractions.Naming;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Mongo.Tests.Specs.Filtering;
 
@@ -56,14 +56,14 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
         {
             Cover = new Uri("https://example.test/cover%20image.png?q=one%20two"),
             Gallery = [new Uri("relative/image.png", UriKind.Relative)],
-            Tokens = new JObject
+            Tokens = new JsonObject
             {
-                ["uri"] = new JValue(new Uri("https://example.test/image.png")),
-                ["date"] = new JValue(stamp),
-                ["duration"] = new JValue(TimeSpan.FromSeconds(12)),
-                ["amount"] = new JValue(12.34m),
-                ["bytes"] = new JValue(new byte[] { 1, 2, 3 }),
-                ["guid"] = new JValue(Guid.Parse("a11d611e-2725-424f-b5b1-4551ab2f5eda"))
+                ["uri"] = JsonValue.Create(new Uri("https://example.test/image.png")),
+                ["date"] = JsonValue.Create(stamp),
+                ["duration"] = JsonValue.Create(TimeSpan.FromSeconds(12)),
+                ["amount"] = JsonValue.Create(12.34m),
+                ["bytes"] = JsonValue.Create(new byte[] { 1, 2, 3 }),
+                ["guid"] = JsonValue.Create(Guid.Parse("a11d611e-2725-424f-b5b1-4551ab2f5eda"))
             }
         }.Save();
         var raw = await collection.Find(new BsonDocument("_id", saved.Id)).SingleAsync();
@@ -83,7 +83,7 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
     {
         public Uri Cover { get; set; } = new("https://example.test");
         public List<Uri> Gallery { get; set; } = [];
-        public JObject Tokens { get; set; } = new();
+        public JsonObject Tokens { get; set; } = new();
     }
 
     [Fact]

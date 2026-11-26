@@ -58,7 +58,7 @@ public static class FilterConvergence
     };
 
     // One case per corner of the operator x member-shape matrix. The enum case is the prime suspect for
-    // relational drift (Newtonsoft serialises enums as numbers by default); the collection cases are the
+    // relational drift (default serializers encode enums as numbers unless governed); the collection cases are the
     // ones that caught the json_each correlation bug.
     public static IEnumerable<(string Name, string Json)> Cases() => new[]
     {

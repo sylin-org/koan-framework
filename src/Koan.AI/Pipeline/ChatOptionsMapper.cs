@@ -1,5 +1,7 @@
 ﻿using System.Collections.Generic;
+using System.Text.Json;
 using Koan.AI.Contracts.Models;
+using Koan.Core.Json;
 using Microsoft.Extensions.AI;
 
 namespace Koan.AI.Pipeline;
@@ -194,10 +196,10 @@ internal static class ChatOptionsMapper
         var profile = TryGetAdditional<string>(options, ProfileKey);
         var think = TryGetAdditional<bool?>(options, ThinkKey);
 
-        IDictionary<string, Newtonsoft.Json.Linq.JToken>? vendor = null;
+        IDictionary<string, JsonElement>? vendor = null;
         if (options.AdditionalProperties is { Count: > 0 })
         {
-            vendor = new Dictionary<string, Newtonsoft.Json.Linq.JToken>();
+            vendor = new Dictionary<string, JsonElement>();
             foreach (var pair in options.AdditionalProperties)
             {
                 if (pair.Key is ProfileKey or ThinkKey or RouteSourceKey or LegacyRouteAdapterKey or RoutePolicyKey or RouteStickyKey or ContextTagsKey or ContextGroundingKey)
@@ -205,9 +207,13 @@ internal static class ChatOptionsMapper
                     continue;
                 }
 
-                if (pair.Value is not null)
+                if (pair.Value is JsonElement element)
                 {
-                    vendor[pair.Key] = Newtonsoft.Json.Linq.JToken.FromObject(pair.Value);
+                    vendor[pair.Key] = element.Clone();
+                }
+                else if (pair.Value is not null)
+                {
+                    vendor[pair.Key] = JsonSerializer.SerializeToElement(pair.Value, pair.Value.GetType(), KoanJson.WireOptions);
                 }
             }
 

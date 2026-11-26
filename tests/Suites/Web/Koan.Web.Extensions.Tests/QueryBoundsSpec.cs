@@ -2,9 +2,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.Extensions.Tests;
@@ -34,15 +34,15 @@ public sealed class QueryBoundsSpec
 
         var res = await _fx.Client.PostAsync("/api/pebble/query", new StringContent(body, Encoding.UTF8, "application/json"));
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        JArray.Parse(await res.Content.ReadAsStringAsync()).Should().HaveCount(expected, body);
+        JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsArray().Should().HaveCount(expected, body);
     }
 
     private async Task Seed()
     {
-        var existing = JArray.Parse(await (await _fx.Client.GetAsync("/api/pebble?pageSize=1")).Content.ReadAsStringAsync());
+        var existing = JsonNode.Parse(await (await _fx.Client.GetAsync("/api/pebble?pageSize=1")).Content.ReadAsStringAsync())!.AsArray();
         if (existing.Count > 0) return;
-        var rows = new JArray(Enumerable.Range(0, Rows).Select(i => new JObject { ["name"] = $"p{i:000}" }));
-        var seeded = await _fx.Client.PostAsync("/api/pebble/bulk", new StringContent(rows.ToString(), Encoding.UTF8, "application/json"));
+        var rows = new JsonArray(Enumerable.Range(0, Rows).Select(i => (JsonNode)new JsonObject { ["name"] = $"p{i:000}" }).ToArray());
+        var seeded = await _fx.Client.PostAsync("/api/pebble/bulk", new StringContent(rows.ToJsonString(), Encoding.UTF8, "application/json"));
         seeded.IsSuccessStatusCode.Should().BeTrue(await seeded.Content.ReadAsStringAsync());
     }
 }

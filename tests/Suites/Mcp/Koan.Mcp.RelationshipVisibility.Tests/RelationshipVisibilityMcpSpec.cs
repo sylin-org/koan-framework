@@ -1,9 +1,9 @@
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Mcp.TestKit;
 using Koan.Web.Endpoints;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.RelationshipVisibility.Tests;
 
@@ -39,7 +39,7 @@ public sealed class RelationshipVisibilityMcpSpec : IClassFixture<RelationshipVi
     public async Task Mcp_get_by_id_with_all_omits_walled_child_rows()
     {
         var tool = _fx.ResolveToolName("maker", EntityEndpointOperationKind.GetById);
-        var result = await _fx.CallToolAsync(tool, new JObject { ["id"] = "m1", ["with"] = "all" });
+        var result = await _fx.CallToolAsync(tool, new JsonObject { ["id"] = "m1", ["with"] = "all" });
 
         McpHarnessFixtureBase.IsError(result).Should().BeFalse();
         var text = McpHarnessFixtureBase.ContentText(result);
@@ -55,7 +55,7 @@ public sealed class RelationshipVisibilityMcpSpec : IClassFixture<RelationshipVi
     public async Task Mcp_get_by_id_with_all_omits_walled_parent()
     {
         var tool = _fx.ResolveToolName("work", EntityEndpointOperationKind.GetById);
-        var result = await _fx.CallToolAsync(tool, new JObject { ["id"] = "ws", ["with"] = "all" });
+        var result = await _fx.CallToolAsync(tool, new JsonObject { ["id"] = "ws", ["with"] = "all" });
 
         McpHarnessFixtureBase.IsError(result).Should().BeFalse();
         var text = McpHarnessFixtureBase.ContentText(result);

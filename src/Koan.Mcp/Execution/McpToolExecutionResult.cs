@@ -1,6 +1,5 @@
-using System;
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 
 namespace Koan.Mcp.Execution;
 
@@ -8,14 +7,14 @@ public sealed class McpToolExecutionResult
 {
     private McpToolExecutionResult(
         bool success,
-        JToken? payload,
-        JToken? shortCircuit,
+        JsonNode? payload,
+        JsonNode? shortCircuit,
         IReadOnlyDictionary<string, string> headers,
         IReadOnlyList<string> warnings,
-        JObject diagnostics,
+        JsonObject diagnostics,
         string? errorCode,
         string? errorMessage,
-        JObject? problem = null)
+        JsonObject? problem = null)
     {
         Success = success;
         Problem = problem;
@@ -30,29 +29,29 @@ public sealed class McpToolExecutionResult
 
     public bool Success { get; }
 
-    public JToken? Payload { get; }
+    public JsonNode? Payload { get; }
 
-    public JToken? ShortCircuit { get; }
+    public JsonNode? ShortCircuit { get; }
 
     public IReadOnlyDictionary<string, string> Headers { get; }
 
     public IReadOnlyList<string> Warnings { get; }
 
-    public JObject Diagnostics { get; }
+    public JsonObject Diagnostics { get; }
 
     public string? ErrorCode { get; }
 
     public string? ErrorMessage { get; }
 
     /// <summary>The refusal's own problem document, where the endpoint answered one, carried as the edge carries every refusal's.</summary>
-    public JObject? Problem { get; }
+    public JsonObject? Problem { get; }
 
     public static McpToolExecutionResult SuccessResult(
-        JToken? payload,
-        JToken? shortCircuit,
+        JsonNode? payload,
+        JsonNode? shortCircuit,
         IReadOnlyDictionary<string, string> headers,
         IReadOnlyList<string> warnings,
-        JObject diagnostics)
+        JsonObject diagnostics)
     {
         return new McpToolExecutionResult(
             true,
@@ -68,7 +67,7 @@ public sealed class McpToolExecutionResult
     public static McpToolExecutionResult Failure(
         string errorCode,
         string errorMessage,
-        JObject? diagnostics = null)
+        JsonObject? diagnostics = null)
     {
         return new McpToolExecutionResult(
             false,
@@ -76,7 +75,7 @@ public sealed class McpToolExecutionResult
             null,
             new Dictionary<string, string>(),
             [],
-            diagnostics ?? new JObject(),
+            diagnostics ?? new JsonObject(),
             errorCode,
             errorMessage);
     }
@@ -88,11 +87,11 @@ public sealed class McpToolExecutionResult
     public static McpToolExecutionResult Refused(
         string errorCode,
         string errorMessage,
-        JToken? shortCircuit,
+        JsonNode? shortCircuit,
         IReadOnlyDictionary<string, string> headers,
         IReadOnlyList<string> warnings,
-        JObject diagnostics,
-        JObject? problem = null)
+        JsonObject diagnostics,
+        JsonObject? problem = null)
     {
         return new McpToolExecutionResult(
             false,

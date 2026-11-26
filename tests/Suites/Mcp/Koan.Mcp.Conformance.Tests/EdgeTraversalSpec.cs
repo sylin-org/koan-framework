@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Data.Core.Relationships;
 using Koan.Mcp;
@@ -7,7 +8,6 @@ using Koan.Mcp.Options;
 using Koan.Mcp.Resources;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -26,50 +26,50 @@ public sealed class EdgeTraversalSpec : IClassFixture<EdgeFixture>
     public EdgeTraversalSpec(EdgeFixture fx) => _fx = fx;
 
     // The catalog as a caller holding articles:read sees it: both ends of the edges are reachable.
-    private Task<JObject> CatalogEntity(string name)
+    private Task<JsonObject> CatalogEntity(string name)
     {
         var handler = _fx.Services.GetRequiredService<Koan.Mcp.Hosting.McpServer>().CreateHandler();
         var read = handler.ReadResourceFor(EntityCatalogResourceProvider.ResourceUri, Koan.Mcp.TestKit.McpHarnessFixtureBase.Principal("articles:read"));
-        var doc = JObject.Parse(read.Contents.Single().Text);
-        return Task.FromResult(((JArray)doc["entities"]!).OfType<JObject>().First(e => e["name"]?.Value<string>() == name));
+        var doc = JsonNode.Parse(read.Contents.Single().Text)!.AsObject();
+        return Task.FromResult(doc["entities"]!.AsArray().OfType<JsonObject>().First(e => e["name"]?.GetValue<string>() == name));
     }
 
-    private static JArray Edges(JObject entity) => (entity["edges"] as JArray) ?? new JArray();
+    private static JsonArray Edges(JsonObject entity) => (entity["edges"] as JsonArray) ?? new JsonArray();
 
     [Fact]
     public async Task The_catalog_lists_child_edges_to_a_visible_target()
     {
         var author = await CatalogEntity("author");
-        var childEdges = Edges(author).OfType<JObject>()
-            .Where(e => e["kind"]?.Value<string>() == "child" && e["target"]?.Value<string>() == "article").ToList();
+        var childEdges = Edges(author).OfType<JsonObject>()
+            .Where(e => e["kind"]?.GetValue<string>() == "child" && e["target"]?.GetValue<string>() == "article").ToList();
 
-        childEdges.Select(e => e["via"]?.Value<string>())
+        childEdges.Select(e => e["via"]?.GetValue<string>())
             .Should().Contain("AuthorId").And.Contain("EditorId", "both same-target edges are navigable (no collapse)");
-        childEdges.Should().OnlyContain(e => e["cardinality"]!.Value<string>() == "many", "a child edge is to-many");
+        childEdges.Should().OnlyContain(e => e["cardinality"]!.GetValue<string>() == "many", "a child edge is to-many");
     }
 
     [Fact]
     public async Task The_catalog_lists_parent_edges()
     {
         var article = await CatalogEntity("article"); // the scoped caller sees the scoped child
-        var parentEdges = Edges(article).OfType<JObject>()
-            .Where(e => e["kind"]?.Value<string>() == "parent" && e["target"]?.Value<string>() == "author").ToList();
+        var parentEdges = Edges(article).OfType<JsonObject>()
+            .Where(e => e["kind"]?.GetValue<string>() == "parent" && e["target"]?.GetValue<string>() == "author").ToList();
 
-        parentEdges.Select(e => e["via"]?.Value<string>())
+        parentEdges.Select(e => e["via"]?.GetValue<string>())
             .Should().Contain("AuthorId").And.Contain("EditorId");
-        parentEdges.Should().OnlyContain(e => e["cardinality"]!.Value<string>() == "one", "a parent edge is to-one");
+        parentEdges.Should().OnlyContain(e => e["cardinality"]!.GetValue<string>() == "one", "a parent edge is to-one");
     }
 
     [Fact]
     public async Task An_edge_carries_the_navigation_recipe()
     {
         var author = await CatalogEntity("author");
-        var edge = Edges(author).OfType<JObject>()
-            .First(e => e["kind"]?.Value<string>() == "child" && e["via"]?.Value<string>() == "AuthorId");
+        var edge = Edges(author).OfType<JsonObject>()
+            .First(e => e["kind"]?.GetValue<string>() == "child" && e["via"]?.GetValue<string>() == "AuthorId");
 
-        edge["target"]?.Value<string>().Should().Be("article", "the recipe names the target entity tool to query");
-        edge["via"]?.Value<string>().Should().Be("AuthorId", "the recipe names the field to filter on");
-        edge["name"]?.Value<string>().Should().NotBeNullOrEmpty("the edge has a stable handle");
+        edge["target"]?.GetValue<string>().Should().Be("article", "the recipe names the target entity tool to query");
+        edge["via"]?.GetValue<string>().Should().Be("AuthorId", "the recipe names the field to filter on");
+        edge["name"]?.GetValue<string>().Should().NotBeNullOrEmpty("the edge has a stable handle");
     }
 
     [Fact]
@@ -83,14 +83,14 @@ public sealed class EdgeTraversalSpec : IClassFixture<EdgeFixture>
             _fx.Services.GetRequiredService<IServiceScopeFactory>());
 
         var anonymous = new ClaimsPrincipal(new ClaimsIdentity());
-        var doc = JObject.Parse(provider.Read(EntityCatalogResourceProvider.ResourceUri, anonymous)!.Text);
-        var entities = (JArray)doc["entities"]!;
+        var doc = JsonNode.Parse(provider.Read(EntityCatalogResourceProvider.ResourceUri, anonymous)!.Text)!.AsObject();
+        var entities = doc["entities"]!.AsArray();
 
-        entities.OfType<JObject>().Select(e => e["name"]?.Value<string>())
+        entities.OfType<JsonObject>().Select(e => e["name"]?.GetValue<string>())
             .Should().NotContain("article", "a scoped entity is walled for an unscoped caller");
 
-        var author = entities.OfType<JObject>().First(e => e["name"]?.Value<string>() == "author");
-        Edges(author).OfType<JObject>().Should().NotContain(e => e["target"]!.Value<string>() == "article",
+        var author = entities.OfType<JsonObject>().First(e => e["name"]?.GetValue<string>() == "author");
+        Edges(author).OfType<JsonObject>().Should().NotContain(e => e["target"]!.GetValue<string>() == "article",
             "an edge to a walled target is absent — the field name would otherwise leak the target's existence");
     }
 }

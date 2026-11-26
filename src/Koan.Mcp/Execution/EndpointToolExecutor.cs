@@ -1,14 +1,13 @@
 using System;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json;
-using JsonException = Newtonsoft.Json.JsonException;
 
 namespace Koan.Mcp.Execution;
 
@@ -37,7 +36,7 @@ public sealed class EndpointToolExecutor
     // SEC-0004 Phase 3.3: the caller's principal threads through to EntityRequestContext.User so the data-layer
     // gate / constrain / projection see the real MCP caller. Default null = anonymous (the STDIO default, and the
     // safe fallback for any caller that does not supply one).
-    public async Task<McpToolExecutionResult> Execute(string toolName, JObject? arguments, CancellationToken cancellationToken, ClaimsPrincipal? user = null)
+    public async Task<McpToolExecutionResult> Execute(string toolName, JsonObject? arguments, CancellationToken cancellationToken, ClaimsPrincipal? user = null)
     {
         if (!_registry.TryGetTool(toolName, out var registration, out var tool))
         {
@@ -71,7 +70,7 @@ public sealed class EndpointToolExecutor
             var issues = Schema.SchemaValidator.Validate(tool.InputSchema, arguments);
             if (issues.Count > 0)
             {
-                var diag = new JObject
+                var diag = new JsonObject
                 {
                     ["tool"] = toolName,
                     ["reason"] = "validation",
@@ -98,7 +97,7 @@ public sealed class EndpointToolExecutor
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "Invalid JSON payload for tool {Tool}.", toolName);
-            var diagnostics = new JObject
+            var diagnostics = new JsonObject
             {
                 ["tool"] = toolName,
                 ["reason"] = "invalid_payload"
@@ -112,7 +111,7 @@ public sealed class EndpointToolExecutor
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unhandled error while executing MCP tool {Tool}.", toolName);
-            var diagnostics = new JObject
+            var diagnostics = new JsonObject
             {
                 ["tool"] = toolName,
                 ["reason"] = "execution_error"

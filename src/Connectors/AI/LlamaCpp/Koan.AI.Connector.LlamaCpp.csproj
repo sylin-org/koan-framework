@@ -14,6 +14,5 @@
   <ItemGroup>
     <!-- IHttpClientFactory. Declared explicitly per ARCH-0088 (see LMStudio connector). -->
     <PackageReference Include="Microsoft.Extensions.Http" />
-    <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
 </Project>

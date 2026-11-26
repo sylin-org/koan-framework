@@ -4,9 +4,10 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.Extensions.Tests;
@@ -33,8 +34,8 @@ public sealed class EntityProjectionE2ESpec
         var tag = Tag();
         await CreateSprocket("plain-alice", tag);
 
-        var body = JToken.Parse(await (await Send(HttpMethod.Get, SprocketPath(tag), "plain-alice")).Content.ReadAsStringAsync());
-        body.Type.Should().Be(JTokenType.Array, "the projection sidecar is opt-in — the default response is unchanged");
+        var body = JsonNode.Parse(await (await Send(HttpMethod.Get, SprocketPath(tag), "plain-alice")).Content.ReadAsStringAsync())!;
+        body.GetValueKind().Should().Be(JsonValueKind.Array, "the projection sidecar is opt-in — the default response is unchanged");
     }
 
     [Fact]
@@ -43,8 +44,8 @@ public sealed class EntityProjectionE2ESpec
         var tag = Tag();
         await CreateSprocket("env-alice", tag);
 
-        var body = JToken.Parse(await (await Send(HttpMethod.Get, SprocketPath(tag, access: true), "env-alice")).Content.ReadAsStringAsync());
-        body.Type.Should().Be(JTokenType.Object);
+        var body = JsonNode.Parse(await (await Send(HttpMethod.Get, SprocketPath(tag, access: true), "env-alice")).Content.ReadAsStringAsync())!;
+        body.GetValueKind().Should().Be(JsonValueKind.Object);
         body["items"].Should().NotBeNull("the bare array moves under `items`");
         body["access"].Should().NotBeNull("the per-row manifest rides alongside under `access`");
     }
@@ -59,8 +60,8 @@ public sealed class EntityProjectionE2ESpec
         var bobId = await CreateSprocket(bob, tag);
 
         // alice lists the (public-read) collection with the projection on
-        var body = JToken.Parse(await (await Send(HttpMethod.Get, SprocketPath(tag, access: true), alice)).Content.ReadAsStringAsync());
-        var access = (JObject)body["access"]!;
+        var body = JsonNode.Parse(await (await Send(HttpMethod.Get, SprocketPath(tag, access: true), alice)).Content.ReadAsStringAsync())!;
+        var access = body["access"]!.AsObject();
 
         Can(access, aliceId).Should().BeEquivalentTo(new[] { "read", "write", "remove" }, "alice owns this row");
         Can(access, bobId).Should().BeEquivalentTo(new[] { "read" }, "alice can see bob's public row but not mutate it");
@@ -129,15 +130,15 @@ public sealed class EntityProjectionE2ESpec
         var tag = Tag();
         await CreateOrder(tag, "ord-admin");
 
-        var asAdmin = JToken.Parse(await (await SendRoles(HttpMethod.Get, OrderPath(tag, access: true), roles: "admin")).Content.ReadAsStringAsync());
-        var adminAccess = (JObject)asAdmin["access"]!;
-        adminAccess.Properties().Select(p => p.Name).Should().NotBeEmpty();
-        adminAccess.Properties().Should().OnlyContain(p => ((JArray)p.Value["can"]!).Values<string>().Contains("fulfill"),
+        var asAdmin = JsonNode.Parse(await (await SendRoles(HttpMethod.Get, OrderPath(tag, access: true), roles: "admin")).Content.ReadAsStringAsync())!;
+        var adminAccess = asAdmin["access"]!.AsObject();
+        adminAccess.Select(p => p.Key).Should().NotBeEmpty();
+        adminAccess.Should().OnlyContain(p => p.Value!["can"]!.AsArray().Select(x => x!.GetValue<string>()).Contains("fulfill"),
             "an admin sees the custom fulfill verb on every order");
 
-        var asClerk = JToken.Parse(await (await SendRoles(HttpMethod.Get, OrderPath(tag, access: true), roles: "clerk")).Content.ReadAsStringAsync());
-        var clerkAccess = (JObject)asClerk["access"]!;
-        clerkAccess.Properties().Should().OnlyContain(p => !((JArray)p.Value["can"]!).Values<string>().Contains("fulfill"),
+        var asClerk = JsonNode.Parse(await (await SendRoles(HttpMethod.Get, OrderPath(tag, access: true), roles: "clerk")).Content.ReadAsStringAsync())!;
+        var clerkAccess = asClerk["access"]!.AsObject();
+        clerkAccess.Should().OnlyContain(p => !p.Value!["can"]!.AsArray().Select(x => x!.GetValue<string>()).Contains("fulfill"),
             "a non-admin never sees the custom fulfill verb");
     }
 
@@ -160,14 +161,14 @@ public sealed class EntityProjectionE2ESpec
     {
         var res = await Send(HttpMethod.Post, "/api/sprocket", user, $"{{\"spec\":\"{tag}\"}}");
         res.IsSuccessStatusCode.Should().BeTrue($"create for {user} should succeed");
-        return Id(JObject.Parse(await res.Content.ReadAsStringAsync()));
+        return Id(JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsObject());
     }
 
     private async Task<string> CreateOrder(string tag, string user)
     {
         var res = await Send(HttpMethod.Post, "/api/order", user, $"{{\"item\":\"{tag}\"}}");
         res.IsSuccessStatusCode.Should().BeTrue("create order should succeed");
-        return Id(JObject.Parse(await res.Content.ReadAsStringAsync()));
+        return Id(JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsObject());
     }
 
     private Task<HttpResponseMessage> Send(HttpMethod method, string path, string user, string? json = null)
@@ -192,11 +193,11 @@ public sealed class EntityProjectionE2ESpec
         return _fx.Client.SendAsync(req);
     }
 
-    private static string[] Can(JObject access, string id)
-        => ((JArray)access[id]!["can"]!).Values<string>().ToArray()!;
+    private static string[] Can(JsonObject access, string id)
+        => access[id]!["can"]!.AsArray().Select(x => x!.GetValue<string>()).ToArray();
 
     private static string Header(HttpResponseMessage res)
         => res.Headers.TryGetValues("Koan-Access", out var v) ? string.Join(", ", v) : "<absent>";
 
-    private static string Id(JObject o) => (string)(o["id"] ?? o["Id"])!;
+    private static string Id(JsonObject o) => (o["id"] ?? o["Id"])!.GetValue<string>();
 }

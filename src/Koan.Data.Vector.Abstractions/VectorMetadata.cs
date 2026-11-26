@@ -147,7 +147,7 @@ public static class VectorMetadata
         JsonValueKind.Object => ReadObject(element),
         JsonValueKind.Array => new DataArray(element.EnumerateArray().Select(Read)),
         JsonValueKind.String => element.TryGetDateTimeOffset(out var date) ? date : element.GetString(),
-        JsonValueKind.Number => element.TryGetInt64(out var integer) ? integer : element.GetDouble(),
+        JsonValueKind.Number => element.TryGetInt64(out var integer) ? (object)integer : element.GetDouble(),
         JsonValueKind.True => true,
         JsonValueKind.False => false,
         JsonValueKind.Null => null,

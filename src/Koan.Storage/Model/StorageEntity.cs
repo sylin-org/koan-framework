@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Koan.Core;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -7,7 +8,6 @@ using Koan.Storage.Abstractions;
 using Koan.Storage.Extensions;
 using Koan.Storage.Keys;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
 
 namespace Koan.Storage.Model;
 
@@ -233,7 +233,7 @@ public static class StorageEntityExtensions
             return StorageEntity.Hydrate<TEntity>(obj, name);
         }
 
-        public static async Task<TEntity> Create<TDoc>(string name, TDoc value, JsonSerializerSettings? options = null, string contentType = "application/json; charset=utf-8", CancellationToken ct = default)
+        public static async Task<TEntity> Create<TDoc>(string name, TDoc value, JsonSerializerOptions? options = null, string contentType = "application/json; charset=utf-8", CancellationToken ct = default)
         {
             using var _scope = StorageScope.For(typeof(TEntity));
             var (profile, container) = StorageEntity.ResolveBinding(typeof(TEntity));

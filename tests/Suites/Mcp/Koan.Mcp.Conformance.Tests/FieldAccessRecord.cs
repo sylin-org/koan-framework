@@ -1,6 +1,6 @@
+using System.Text.Json.Serialization;
 using Koan.Data.Core.Model;
 using Koan.Web.Authorization;
-using Newtonsoft.Json;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -11,7 +11,7 @@ public sealed class FieldAccessRecord : Entity
     public string Title { get; set; } = "";
 
     [Access(read: "is:admin", write: "is:admin")]
-    [JsonProperty("claim_ids")]
+    [JsonPropertyName("claim_ids")]
     public List<string> Claimants { get; set; } = [];
 
     [McpIgnore]
@@ -27,7 +27,7 @@ public sealed class FieldAccessRecord : Entity
         public string Label { get; set; } = "";
 
         [Access(read: "is:admin", write: "is:admin")]
-        [JsonProperty("operator_code")]
+        [JsonPropertyName("operator_code")]
         public string OperatorCode { get; set; } = "";
     }
 }

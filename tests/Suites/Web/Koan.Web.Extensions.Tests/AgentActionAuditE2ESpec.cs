@@ -1,11 +1,11 @@
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Data.Core;
 using Koan.Web.Authorization;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Web.Extensions.Tests;
@@ -48,7 +48,7 @@ public sealed class AgentActionAuditE2ESpec
     {
         const string agent = "audit-deleter";
         var created = await Send(HttpMethod.Post, "/api/audited", agent, "{\"note\":\"y\"}");
-        var id = JObject.Parse(await created.Content.ReadAsStringAsync())["id"]!.Value<string>();
+        var id = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
 
         await Send(HttpMethod.Delete, $"/api/audited/{id}", agent);
 

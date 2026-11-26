@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -8,7 +9,6 @@ using Koan.Jobs;
 using Koan.Tenancy;
 using Koan.Web.Sse;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using SnapVault.Models;
 using SnapVault.Progress;
 using Xunit;
@@ -108,10 +108,10 @@ public sealed class SnapVaultUploadProgressSpec
         frames[^1].EventName.Should().Be("JobCompleted");
 
         // The wire is camelCase — the exact field names the browser reads (incl. the stable workItemId key).
-        var progress = JObject.Parse(frames.First(f => f.EventName == "PhotoProgress").Data);
-        progress.Properties().Select(p => p.Name).Should().Contain(new[] { "jobId", "workItemId", "fileName", "status", "stage" });
-        var completion = JObject.Parse(frames.Single(f => f.EventName == "JobCompleted").Data);
-        completion.Properties().Select(p => p.Name).Should().Contain(new[] { "successCount", "failureCount", "totalPhotos" });
+        var progress = JsonNode.Parse(frames.First(f => f.EventName == "PhotoProgress").Data)!.AsObject();
+        progress.Select(p => p.Key).Should().Contain(new[] { "jobId", "workItemId", "fileName", "status", "stage" });
+        var completion = JsonNode.Parse(frames.Single(f => f.EventName == "JobCompleted").Data)!.AsObject();
+        completion.Select(p => p.Key).Should().Contain(new[] { "successCount", "failureCount", "totalPhotos" });
     }
 
     [Fact(DisplayName = "an unknown batch closes the stream immediately (completion, no photo frames) instead of spinning")]

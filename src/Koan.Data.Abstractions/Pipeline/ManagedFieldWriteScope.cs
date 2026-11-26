@@ -7,7 +7,7 @@ namespace Koan.Data.Abstractions.Pipeline;
 /// resolver reads <see cref="Current"/> (never live ambient) to inject the managed keys into the persisted
 /// record. The scope is restored on dispose (set-around-inner-call).
 ///
-/// <para>AsyncLocal is copy-on-write per async context and Newtonsoft serialization is synchronous between
+/// <para>AsyncLocal is copy-on-write per async context and System.Text.Json serialization is synchronous between
 /// <see cref="Enter"/> and the inner write, so concurrent operations never bleed snapshots.</para>
 /// </summary>
 public static class ManagedFieldWriteScope

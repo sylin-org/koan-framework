@@ -3,15 +3,15 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json.Nodes;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Mcp.CustomTools;
+using Koan.Mcp.Execution;
 using Koan.Mcp.Options;
 using Koan.Web.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Resources;
 
@@ -80,46 +80,46 @@ public sealed class SelfResourceProvider : IMcpResourceProvider
         }
 
         var app = KoanEnv.CurrentSnapshot.Application;
-        using var visibility = Koan.Mcp.Execution.McpVerbVisibility.For(_scopes, _gateCache, user);
+        using var visibility = McpVerbVisibility.For(_scopes, _gateCache, user);
         var visible = EntityProjection.Visible(_registry, _gateCache, visibility, user).GetAwaiter().GetResult();
         var visibleCustomTools = CustomToolProjection.Visible(_customTools, _options.Value, visibility).GetAwaiter().GetResult();
 
-        var entities = new JArray(visible.Select(v => new JObject
+        var entities = new JsonArray(visible.Select(v => (JsonNode?)new JsonObject
         {
             ["name"] = v.Registration.DisplayName,
             ["description"] = v.Registration.Attribute.Description,
-            ["verbs"] = new JArray(v.Verbs.Select(tool => new JObject
+            ["verbs"] = new JsonArray(v.Verbs.Select(tool => (JsonNode?)new JsonObject
             {
                 ["name"] = tool.Name,
                 ["operation"] = tool.Operation.ToString(),
                 ["isMutation"] = tool.IsMutation
-            }))
-        }));
+            }).ToArray())
+        }).ToArray());
 
-        var customTools = new JArray(visibleCustomTools.Select(tool => new JObject
+        var customTools = new JsonArray(visibleCustomTools.Select(tool => (JsonNode?)new JsonObject
         {
             ["name"] = tool.Name,
             ["description"] = tool.Description,
             ["isMutation"] = tool.IsMutation
-        }));
+        }).ToArray());
 
-        var document = new JObject
+        var document = new JsonObject
         {
             ["prose"] = BuildProse(app, visible, visibleCustomTools),
-            ["identity"] = new JObject
+            ["identity"] = new JsonObject
             {
                 ["name"] = app.Name,
                 ["code"] = app.Code,
                 ["description"] = app.Description,
                 ["contactEmail"] = app.ContactEmail,
                 ["supportUrl"] = app.SupportUrl,
-                ["tags"] = new JArray(app.Tags)
+                ["tags"] = new JsonArray(app.Tags.Select(t => (JsonNode?)t).ToArray())
             },
             ["entities"] = entities,
             ["customTools"] = customTools
         };
 
-        return new McpResourceContents(ResourceUri, "application/json", document.ToString(Formatting.None));
+        return new McpResourceContents(ResourceUri, "application/json", McpJson.ToCompactJson(document));
     }
 
     private static string BuildProse(

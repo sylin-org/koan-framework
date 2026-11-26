@@ -1,13 +1,19 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
-using Koan.Web.Hooks;
+using Koan.Core.Json;
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
+using Koan.Data.Core.Polymorphism;
+using Koan.Web.Hooks;
 
 namespace Koan.Web.Authorization;
 
@@ -15,20 +21,34 @@ namespace Koan.Web.Authorization;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class FieldAccess
 {
-    private static readonly DefaultContractResolver MetadataResolver = new CamelCasePropertyNamesContractResolver();
+    private static readonly JsonSerializerOptions MetadataOptions = CreateMetadataOptions();
     private static readonly ConcurrentDictionary<Type, Metadata> MetadataCache = new();
+    private static readonly ConditionalWeakTable<JsonSerializerOptions, ConcurrentDictionary<string, JsonSerializerOptions>> GuardedCache = new();
+
     private readonly Type _root;
     private ClaimsPrincipal _subject = new();
     private readonly Dictionary<(Type Type, PropertyInfo Member), (bool Read, bool Write)> _decisions = new();
     private readonly HashSet<Type> _types = [];
     private readonly Func<MemberInfo, bool>? _excludeInput;
     private readonly Func<MemberInfo, bool>? _excludeOutput;
+    private readonly ConcurrentDictionary<JsonSerializerOptions, JsonSerializerOptions> _instanceCache = new();
 
     private FieldAccess(Type root, Func<MemberInfo, bool>? excludeInput, Func<MemberInfo, bool>? excludeOutput)
     {
         _root = root;
         _excludeInput = excludeInput;
         _excludeOutput = excludeOutput;
+    }
+
+    private static JsonSerializerOptions CreateMetadataOptions()
+    {
+        var options = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        };
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
     }
 
     /// <summary>Whether the prepared typed contract contains conditional properties.</summary>
@@ -39,9 +59,20 @@ public sealed class FieldAccess
     public bool RequiresGuardedSerialization => HasRestrictions || _types.Any(IsUnresolved);
 
     private static bool IsUnresolved(Type type)
-        => type == typeof(object) || MetadataResolver.ResolveContract(type) is JsonDynamicContract or JsonISerializableContract
-            || !type.IsValueType && !type.IsSealed && MetadataResolver.ResolveContract(type) is JsonObjectContract
-            || type.IsInterface && MetadataResolver.ResolveContract(type) is not JsonArrayContract and not JsonDictionaryContract;
+    {
+        if (type == typeof(object)) return true;
+        if (typeof(System.Dynamic.IDynamicMetaObjectProvider).IsAssignableFrom(type)) return true;
+        if (typeof(System.Runtime.Serialization.ISerializable).IsAssignableFrom(type)) return true;
+
+        var typeInfo = MetadataOptions.GetTypeInfo(type);
+        if (!type.IsValueType && !type.IsSealed && typeInfo.Kind == JsonTypeInfoKind.Object)
+            return true;
+
+        if (type.IsInterface && typeInfo.Kind is not JsonTypeInfoKind.Enumerable and not JsonTypeInfoKind.Dictionary)
+            return true;
+
+        return false;
+    }
 
     /// <summary>Refuse conditional typed contracts in a context-free serializer that cannot bind authority.</summary>
     public static void RequireUnconditional(Type rootType)
@@ -211,28 +242,44 @@ public sealed class FieldAccess
         foreach (var part in parts.Where(part => part.Length != 0))
         {
             current = Nullable.GetUnderlyingType(current) ?? current;
-            var contract = MetadataResolver.ResolveContract(current);
-            if (contract is JsonArrayContract array)
+            var typeInfo = MetadataOptions.GetTypeInfo(current);
+            if (typeInfo.Kind == JsonTypeInfoKind.Enumerable)
             {
-                current = array.CollectionItemType ?? typeof(object);
+                current = typeInfo.ElementType ?? ResolveEnumerableItemType(current) ?? typeof(object);
                 if (part == "-" || int.TryParse(part, out _)) continue;
-                contract = MetadataResolver.ResolveContract(current);
+                typeInfo = MetadataOptions.GetTypeInfo(current);
             }
-            if (contract is JsonDictionaryContract dictionary)
+            if (typeInfo.Kind == JsonTypeInfoKind.Dictionary)
             {
-                current = dictionary.DictionaryValueType ?? typeof(object);
+                current = typeInfo.ElementType ?? typeof(object);
                 continue;
             }
-            if (contract is not JsonObjectContract obj)
+            if (typeInfo.Kind != JsonTypeInfoKind.Object)
                 throw new NotSupportedException("Caller field access requires a concrete typed member path.");
-            var property = obj.Properties.GetClosestMatchProperty(part)
-                ?? obj.Properties.FirstOrDefault(property => string.Equals(property.UnderlyingName, part, StringComparison.OrdinalIgnoreCase));
-            if (property is null || property.Ignored)
+            var property = FindProperty(typeInfo, part);
+            if (property is null)
                 throw new InvalidOperationException($"Unknown caller field '{part}'.");
             if (Member(property) is { } member && !(write ? CanWrite(member, current) : CanRead(member, current))) Denied(member, write ? "write" : "read");
-            current = property.PropertyType ?? typeof(object);
+            current = property.PropertyType;
         }
         DemandDescendants(current, write, []);
+    }
+
+    private static JsonPropertyInfo? FindProperty(JsonTypeInfo typeInfo, string part)
+    {
+        JsonPropertyInfo? wireInsensitive = null;
+        JsonPropertyInfo? clrInsensitive = null;
+        foreach (var property in typeInfo.Properties)
+        {
+            if (property.IsExtensionData) continue;
+            if (string.Equals(property.Name, part, StringComparison.Ordinal))
+                return property;
+            if (wireInsensitive is null && string.Equals(property.Name, part, StringComparison.OrdinalIgnoreCase))
+                wireInsensitive = property;
+            if (clrInsensitive is null && Member(property) is { } member && string.Equals(member.Name, part, StringComparison.OrdinalIgnoreCase))
+                clrInsensitive = property;
+        }
+        return wireInsensitive ?? clrInsensitive;
     }
 
     private void DemandDescendants(Type type, bool write, HashSet<Type> visited)
@@ -248,38 +295,152 @@ public sealed class FieldAccess
     private static void Denied(MemberInfo member, string operation)
         => throw new UnauthorizedAccessException($"Caller cannot {operation} field '{member.Name}'.");
 
-    /// <summary>Copy serializer settings and apply this operation's decisions plus optional stricter protocol exclusions.</summary>
-    public JsonSerializerSettings CreateSerializerSettings(JsonSerializerSettings template)
+    /// <summary>Copy serializer options and apply this operation's decisions plus optional stricter protocol exclusions.</summary>
+    public JsonSerializerOptions CreateSerializerOptions(JsonSerializerOptions template)
     {
-        if (!UsesStandardResolver(template.ContractResolver))
+        ArgumentNullException.ThrowIfNull(template);
+
+        if (!UsesStandardResolver(template.TypeInfoResolver))
         {
             if (RequiresGuardedSerialization)
-                throw new NotSupportedException("Conditional field access requires the standard Newtonsoft contract resolver. Remove the custom resolver for this typed response.");
-            return new JsonSerializerSettings(template);
+                throw new NotSupportedException("Conditional field access requires the standard System.Text.Json type info resolver. Remove the custom resolver for this typed response.");
+            return template;
         }
+
         foreach (var type in _types)
         {
             if (!ContainsRestriction(type, [])) continue;
-            var contract = MetadataResolver.ResolveContract(type);
-            if (contract.Converter is not null || contract is JsonContainerContract { ItemConverter: not null }
-                || template.Converters.Any(converter => converter.CanConvert(type) && !IsNativeProblemConverter(converter)))
+            var typeInfo = MetadataOptions.GetTypeInfo(type);
+            if (HasCustomTypeConverter(template, type))
                 throw new NotSupportedException($"A custom converter for {type.Name} bypasses conditional field access. Return a typed response using the standard object contract.");
-            if (contract is JsonObjectContract obj && obj.Properties.Any(property => (property.Converter is not null || property.ItemConverter is not null)
-                && (Member(property) is { } member && member.GetCustomAttribute<AccessAttribute>(true) is not null
-                    || property.PropertyType is { } child && ContainsRestriction(child, []))))
-                throw new NotSupportedException($"A custom property converter on {type.Name} bypasses conditional field access.");
+
+            if (typeInfo.Kind == JsonTypeInfoKind.Object)
+            {
+                foreach (var property in typeInfo.Properties)
+                {
+                    if (property.IsExtensionData) continue;
+                    var member = Member(property);
+                    if (HasCustomPropertyConverter(member)
+                        && (member?.GetCustomAttribute<AccessAttribute>(true) is not null
+                            || ContainsRestriction(property.PropertyType, [])))
+                    {
+                        throw new NotSupportedException($"A custom property converter on {type.Name} bypasses conditional field access.");
+                    }
+                }
+            }
         }
-        var settings = new JsonSerializerSettings(template)
+
+        if (!RequiresGuardedSerialization)
+            return template;
+
+        if (_excludeInput is null && _excludeOutput is null)
         {
-            ContractResolver = new FieldAccessContractResolver(this, template.ContractResolver as DefaultContractResolver)
-        };
-        return settings;
+            var map = GuardedCache.GetOrCreateValue(template);
+            return map.GetOrAdd(DecisionSignature(), static (_, state) => state.Self.BuildGuardedOptions(state.Template), (Self: this, Template: template));
+        }
+
+        return _instanceCache.GetOrAdd(template, static (tpl, self) => self.BuildGuardedOptions(tpl), this);
     }
 
-    internal static bool UsesStandardResolver(IContractResolver? resolver)
-        => resolver is null || resolver.GetType() == typeof(DefaultContractResolver)
-            || resolver.GetType() == typeof(CamelCasePropertyNamesContractResolver)
-            || resolver.GetType() == typeof(Koan.Core.Json.KoanJsonContractResolver);
+    private JsonSerializerOptions BuildGuardedOptions(JsonSerializerOptions template)
+    {
+        var options = new JsonSerializerOptions(template);
+        var baseResolver = options.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver();
+        options.TypeInfoResolver = baseResolver.WithAddedModifier(ApplyContract);
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
+
+    private void ApplyContract(JsonTypeInfo typeInfo)
+    {
+        if (typeInfo.Kind != JsonTypeInfoKind.Object) return;
+
+        if (typeof(System.Dynamic.IDynamicMetaObjectProvider).IsAssignableFrom(typeInfo.Type)
+            || typeof(System.Runtime.Serialization.ISerializable).IsAssignableFrom(typeInfo.Type))
+        {
+            throw new NotSupportedException(
+                $"Conditional members on {typeInfo.Type.Name} require a standard System.Text.Json object contract; custom serialization cannot bypass their gates.");
+        }
+
+        KoanJsonModifiers.ApplyBase(typeInfo);
+
+        foreach (var property in typeInfo.Properties)
+        {
+            if (property.IsExtensionData) continue;
+            if (Member(property) is not { } member) continue;
+
+            var read = CanRead(member, typeInfo.Type);
+            var write = CanWrite(member, typeInfo.Type);
+
+            if (!read)
+            {
+                property.ShouldSerialize = static (_, _) => false;
+            }
+
+            if (!write)
+            {
+                var wireName = property.Name;
+                property.Set = (_, _) => throw new JsonException($"Caller cannot write field '{wireName}'.");
+            }
+        }
+    }
+
+    private string DecisionSignature()
+    {
+        var sb = new StringBuilder(_root.AssemblyQualifiedName ?? _root.FullName ?? _root.Name);
+        if (_decisions.Count == 0) return sb.ToString();
+
+        var ordered = _decisions
+            .OrderBy(static kv => kv.Key.Type.FullName, StringComparer.Ordinal)
+            .ThenBy(static kv => kv.Key.Member.Name, StringComparer.Ordinal);
+        foreach (var (key, value) in ordered)
+        {
+            sb.Append('|')
+              .Append(key.Type.FullName)
+              .Append('.')
+              .Append(key.Member.Name)
+              .Append(':')
+              .Append(value.Read ? '1' : '0')
+              .Append(value.Write ? '1' : '0');
+        }
+        return sb.ToString();
+    }
+
+    internal static bool UsesStandardResolver(IJsonTypeInfoResolver? resolver)
+        => resolver is null || resolver.GetType() == typeof(DefaultJsonTypeInfoResolver);
+
+    internal static void CopyOptions(JsonSerializerOptions source, JsonSerializerOptions destination)
+    {
+        destination.AllowOutOfOrderMetadataProperties = source.AllowOutOfOrderMetadataProperties;
+        destination.AllowTrailingCommas = source.AllowTrailingCommas;
+        destination.DefaultBufferSize = source.DefaultBufferSize;
+        destination.DefaultIgnoreCondition = source.DefaultIgnoreCondition;
+        destination.DictionaryKeyPolicy = source.DictionaryKeyPolicy;
+        destination.Encoder = source.Encoder;
+        destination.IgnoreReadOnlyFields = source.IgnoreReadOnlyFields;
+        destination.IgnoreReadOnlyProperties = source.IgnoreReadOnlyProperties;
+        destination.IncludeFields = source.IncludeFields;
+        destination.IndentCharacter = source.IndentCharacter;
+        destination.IndentSize = source.IndentSize;
+        destination.MaxDepth = source.MaxDepth;
+        destination.NewLine = source.NewLine;
+        destination.NumberHandling = source.NumberHandling;
+        destination.PreferredObjectCreationHandling = source.PreferredObjectCreationHandling;
+        destination.PropertyNameCaseInsensitive = source.PropertyNameCaseInsensitive;
+        destination.PropertyNamingPolicy = source.PropertyNamingPolicy;
+        destination.ReadCommentHandling = source.ReadCommentHandling;
+        destination.ReferenceHandler = source.ReferenceHandler;
+        destination.RespectNullableAnnotations = source.RespectNullableAnnotations;
+        destination.RespectRequiredConstructorParameters = source.RespectRequiredConstructorParameters;
+        destination.TypeInfoResolver = source.TypeInfoResolver;
+        destination.UnknownTypeHandling = source.UnknownTypeHandling;
+        destination.UnmappedMemberHandling = source.UnmappedMemberHandling;
+        destination.WriteIndented = source.WriteIndented;
+
+        destination.Converters.Clear();
+        foreach (var converter in source.Converters)
+            destination.Converters.Add(converter);
+    }
 
     private bool ContainsRestriction(Type type, HashSet<Type> visited)
     {
@@ -291,38 +452,126 @@ public sealed class FieldAccess
             || metadata.Children.Any(child => ContainsRestriction(child, visited));
     }
 
-    // These sealed MVC converters serialize their annotated wrapper through the supplied serializer,
-    // including each extension value. The operation resolver still guards every retained CLR value.
-    private static bool IsNativeProblemConverter(JsonConverter converter)
-        => converter is Microsoft.AspNetCore.Mvc.NewtonsoftJson.ProblemDetailsConverter
-            or Microsoft.AspNetCore.Mvc.NewtonsoftJson.ValidationProblemDetailsConverter;
-
-    internal static MemberInfo? Member(JsonProperty property)
+    private static bool HasCustomTypeConverter(JsonSerializerOptions template, Type type)
     {
+        if (template.Converters.Any(converter => converter.CanConvert(type) && !IsAllowedConverter(converter)))
+            return true;
+
+        if (type.GetCustomAttribute<JsonConverterAttribute>(inherit: true) is { } attr
+            && !IsAllowedProblemConverterType(attr.ConverterType))
+            return true;
+
+        return false;
+    }
+
+    private static bool HasCustomPropertyConverter(MemberInfo? member)
+        => member?.GetCustomAttribute<JsonConverterAttribute>(inherit: true) is { } attr
+           && !IsAllowedProblemConverterType(attr.ConverterType);
+
+    // Built-in Koan/enum/additive converters and ASP.NET Core ProblemDetails converters delegate
+    // retained object values back through the active JsonSerializerOptions / TypeInfoResolver.
+    private static bool IsAllowedConverter(JsonConverter converter)
+    {
+        if (converter is KoanEnumJsonConverterFactory or EntityPolymorphicConverterFactory or JsonStringEnumConverter)
+            return true;
+        if (converter.GetType() == EnumStorageEncoding.ConverterFactory.GetType())
+            return true;
+        var fullName = converter.GetType().FullName ?? "";
+        if (fullName.StartsWith("Koan.Core.Json.", StringComparison.Ordinal))
+            return true;
+        return IsAllowedProblemConverterType(converter.GetType());
+    }
+
+    private static bool IsAllowedProblemConverterType(Type? converterType)
+    {
+        var fullName = converterType?.FullName;
+        return fullName is not null
+               && fullName.StartsWith("Microsoft.AspNetCore.", StringComparison.Ordinal)
+               && fullName.EndsWith("ProblemDetailsJsonConverter", StringComparison.Ordinal);
+    }
+
+    internal static MemberInfo? Member(JsonPropertyInfo property)
+    {
+        if (property.AttributeProvider is MemberInfo member)
+            return member;
         var type = property.DeclaringType;
-        var name = property.UnderlyingName ?? property.PropertyName!;
-        return (MemberInfo?)type?.GetProperty(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? type?.GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        return (MemberInfo?)type?.GetProperty(property.Name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.IgnoreCase)
+            ?? type?.GetField(property.Name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.IgnoreCase);
+    }
+
+    private static Type? ResolveEnumerableItemType(Type type)
+    {
+        foreach (var iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+                return iface.GetGenericArguments()[0];
+        }
+        return null;
     }
 
     private static Metadata Describe(Type type) => MetadataCache.GetOrAdd(type, static type =>
     {
         if (type == typeof(object)) return new([], []);
-        var contract = MetadataResolver.ResolveContract(type);
-        if (contract is not JsonObjectContract && type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-            .Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null))
-            throw new NotSupportedException($"Conditional members on {type.Name} require a Newtonsoft object contract; custom serialization cannot bypass their gates.");
-        return contract switch
+        if (typeof(System.Dynamic.IDynamicMetaObjectProvider).IsAssignableFrom(type)
+            || typeof(System.Runtime.Serialization.ISerializable).IsAssignableFrom(type))
         {
-            JsonArrayContract array => new([], array.CollectionItemType is { } item ? [item] : []),
-            JsonDictionaryContract dictionary => new([], dictionary.DictionaryValueType is { } value ? [value] : []),
-            JsonObjectContract obj when !type.IsInterface => new(
-                obj.Properties.Where(property => !property.Ignored || Member(property)?.GetCustomAttribute<AccessAttribute>(true) is not null).Select(Member).OfType<MemberInfo>().ToArray(),
-                obj.Properties.Where(property => !property.Ignored).Select(property => property.PropertyType).OfType<Type>().ToArray()),
-            _ => new([], [])
-        };
+            if (type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+                .Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null))
+            {
+                throw new NotSupportedException($"Conditional members on {type.Name} require a standard System.Text.Json object contract; custom serialization cannot bypass their gates.");
+            }
+            return new([], []);
+        }
+
+        var typeInfo = MetadataOptions.GetTypeInfo(type);
+        if (typeInfo.Kind != JsonTypeInfoKind.Object && type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+            .Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null))
+        {
+            throw new NotSupportedException($"Conditional members on {type.Name} require a standard System.Text.Json object contract; custom serialization cannot bypass their gates.");
+        }
+
+        switch (typeInfo.Kind)
+        {
+            case JsonTypeInfoKind.Enumerable:
+                return new([], (typeInfo.ElementType ?? ResolveEnumerableItemType(type)) is { } item ? [item] : []);
+            case JsonTypeInfoKind.Dictionary:
+                return new([], typeInfo.ElementType is { } value ? [value] : []);
+            case JsonTypeInfoKind.Object when !type.IsInterface:
+            {
+                var members = new List<MemberInfo>();
+                var seen = new HashSet<MemberInfo>();
+                var children = new HashSet<Type>();
+                foreach (var prop in typeInfo.Properties)
+                {
+                    if (prop.IsExtensionData) continue;
+                    if (Member(prop) is { } m && seen.Add(m))
+                        members.Add(m);
+                    children.Add(prop.PropertyType);
+                }
+                foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+                {
+                    if (prop.GetIndexParameters().Length != 0) continue;
+                    if (prop.GetCustomAttribute<AccessAttribute>(true) is not null && seen.Add(prop))
+                    {
+                        members.Add(prop);
+                        children.Add(prop.PropertyType);
+                    }
+                }
+                foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+                {
+                    if (field.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false)) continue;
+                    if ((field.IsPublic || field.GetCustomAttribute<AccessAttribute>(true) is not null) && seen.Add(field))
+                    {
+                        members.Add(field);
+                        children.Add(field.FieldType);
+                    }
+                }
+                return new(members.ToArray(), children.ToArray());
+            }
+            default:
+                return new([], []);
+        }
     });
 
     private sealed record Metadata(MemberInfo[] Members, Type[] Children);
-
 }

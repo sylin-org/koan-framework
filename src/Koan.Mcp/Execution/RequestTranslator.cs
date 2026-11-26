@@ -2,24 +2,20 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using Newtonsoft.Json.Linq;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Koan.Core.Json;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
-using Koan.Mcp;
-using Koan.Web.Authorization;
 using Koan.Web.Attributes;
+using Koan.Web.Authorization;
 using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
 using Koan.Web.Infrastructure;
-using Microsoft.AspNetCore.JsonPatch;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
-using JsonException = Newtonsoft.Json.JsonException;
 
 namespace Koan.Mcp.Execution;
 
@@ -29,7 +25,7 @@ public sealed class RequestTranslator
         IServiceProvider services,
         McpEntityRegistration registration,
         McpToolDefinition tool,
-        JObject? arguments,
+        JsonObject? arguments,
         CancellationToken cancellationToken,
         ClaimsPrincipal? user = null)
     {
@@ -37,7 +33,7 @@ public sealed class RequestTranslator
         if (registration is null) throw new ArgumentNullException(nameof(registration));
         if (tool is null) throw new ArgumentNullException(nameof(tool));
 
-        var args = arguments ?? new JObject();
+        var args = arguments ?? new JsonObject();
         var builder = services.GetRequiredService<EntityRequestContextBuilder>();
         var context = BuildContext(builder, registration.EntityType, args, cancellationToken, user);
         var fields = await McpJson.Prepare(registration.EntityType, context.Services, context.User, cancellationToken).ConfigureAwait(false);
@@ -96,7 +92,7 @@ public sealed class RequestTranslator
         };
     }
 
-    private static EntityCollectionRequest BuildCollectionRequest(EntityRequestContext context, JObject args)
+    private static EntityCollectionRequest BuildCollectionRequest(EntityRequestContext context, JsonObject args)
     {
         // WEB-0076: the configured bounds (Koan:Web:Pagination), as REST resolves them. A page, a page size or
         // forcePagination pages the read; the shared endpoint clamps it to the policy.
@@ -124,7 +120,7 @@ public sealed class RequestTranslator
         };
     }
 
-    private static EntityQueryRequest BuildQueryRequest(EntityRequestContext context, JObject args)
+    private static EntityQueryRequest BuildQueryRequest(EntityRequestContext context, JsonObject args)
     {
         return new EntityQueryRequest
         {
@@ -137,7 +133,7 @@ public sealed class RequestTranslator
         };
     }
 
-    private object BuildGetByIdRequest(McpEntityRegistration registration, EntityRequestContext context, JObject args)
+    private object BuildGetByIdRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args)
     {
         var requestType = typeof(EntityGetByIdRequest<>).MakeGenericType(registration.KeyType);
         var request = Activator.CreateInstance(requestType)!;
@@ -150,7 +146,7 @@ public sealed class RequestTranslator
         return request;
     }
 
-    private object BuildUpsertRequest(McpEntityRegistration registration, EntityRequestContext context, JObject args, FieldAccess fields)
+    private object BuildUpsertRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args, FieldAccess fields)
     {
         var requestType = typeof(EntityUpsertRequest<,>).MakeGenericType(registration.EntityType, registration.KeyType);
         var request = Activator.CreateInstance(requestType)!;
@@ -164,7 +160,7 @@ public sealed class RequestTranslator
         return request;
     }
 
-    private object BuildUpsertManyRequest(McpEntityRegistration registration, EntityRequestContext context, JObject args, FieldAccess fields)
+    private object BuildUpsertManyRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args, FieldAccess fields)
     {
         var requestType = typeof(EntityUpsertManyRequest<>).MakeGenericType(registration.EntityType);
         var request = Activator.CreateInstance(requestType)!;
@@ -177,7 +173,7 @@ public sealed class RequestTranslator
         return request;
     }
 
-    private object BuildDeleteRequest(McpEntityRegistration registration, EntityRequestContext context, JObject args)
+    private object BuildDeleteRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args)
     {
         var requestType = typeof(EntityDeleteRequest<>).MakeGenericType(registration.KeyType);
         var request = Activator.CreateInstance(requestType)!;
@@ -190,7 +186,7 @@ public sealed class RequestTranslator
         return request;
     }
 
-    private object BuildDeleteManyRequest(McpEntityRegistration registration, EntityRequestContext context, JObject args)
+    private object BuildDeleteManyRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args)
     {
         var requestType = typeof(EntityDeleteManyRequest<>).MakeGenericType(registration.KeyType);
         var request = Activator.CreateInstance(requestType)!;
@@ -202,7 +198,7 @@ public sealed class RequestTranslator
         return request;
     }
 
-    private static EntityDeleteByQueryRequest BuildDeleteByQueryRequest(EntityRequestContext context, JObject args)
+    private static EntityDeleteByQueryRequest BuildDeleteByQueryRequest(EntityRequestContext context, JsonObject args)
     {
         var query = ReadString(args, "query");
         if (string.IsNullOrWhiteSpace(query))
@@ -219,24 +215,37 @@ public sealed class RequestTranslator
         };
     }
 
-    private object BuildPatchRequest(McpEntityRegistration registration, EntityRequestContext context, JObject args, FieldAccess fields)
+    private object BuildPatchRequest(McpEntityRegistration registration, EntityRequestContext context, JsonObject args, FieldAccess fields)
     {
         var requestType = typeof(EntityPatchRequest<,>).MakeGenericType(registration.EntityType, registration.KeyType);
         var request = Activator.CreateInstance(requestType)!;
         SetProperty(request, nameof(EntityPatchRequest<object, object>.Context), context);
         var idNode = TryGet(args, "id") ?? throw new JsonException("Missing required 'id' parameter.");
-        SetProperty(request, nameof(EntityPatchRequest<object, object>.Id), ConvertValue(idNode, registration.KeyType));
+        var id = ConvertValue(idNode, registration.KeyType);
+        SetProperty(request, nameof(EntityPatchRequest<object, object>.Id), id);
         var patchNode = TryGet(args, "patch") ?? throw new JsonException("Missing required 'patch' payload.");
-        if (patchNode is not JArray) throw new JsonException("Expected a JSON Patch operations array.");
-        fields.DemandPatch(patchNode.ToObject<PatchOp[]>() ?? throw new JsonException("Unable to read JSON Patch operations."));
-        SetProperty(request, nameof(EntityPatchRequest<object, object>.Patch), ConvertPatchDocument(patchNode, registration.EntityType));
-        SetProperty(request, nameof(EntityPatchRequest<object, object>.Set), Partition(args));
+        if (patchNode is not JsonArray patchArray) throw new JsonException("Expected a JSON Patch operations array.");
+        var ops = patchArray.Deserialize<PatchOp[]>(KoanJson.WireOptions)
+            ?? throw new JsonException("Unable to read JSON Patch operations.");
+        if (ops.Any(op => op is null || string.IsNullOrWhiteSpace(op.Op) || op.Path is null))
+            throw new JsonException("Unable to read JSON Patch operations.");
+        fields.DemandPatch(ops);
+        var set = Partition(args);
+        SetProperty(request, nameof(EntityPatchRequest<object, object>.Patch), BuildPatchPayload(registration.KeyType, id, set, ops));
+        SetProperty(request, nameof(EntityPatchRequest<object, object>.Set), set);
         SetProperty(request, nameof(EntityPatchRequest<object, object>.Accept), ReadString(args, "accept"));
         SetProperty(request, nameof(EntityPatchRequest<object, object>.DryRun), ReadBool(args, McpDryRun.ArgumentName) ?? false);
         return request;
     }
 
-    private static EntityRequestContext BuildContext(EntityRequestContextBuilder builder, Type entityType, JObject args, CancellationToken cancellationToken, ClaimsPrincipal? user)
+    private static object BuildPatchPayload(Type keyType, object id, string? set, IReadOnlyList<PatchOp> ops)
+    {
+        var payloadType = typeof(PatchPayload<>).MakeGenericType(keyType);
+        var ctor = payloadType.GetConstructors().Single(c => c.GetParameters().Length == 6);
+        return ctor.Invoke([id, set, null, "json-patch", ops, null]);
+    }
+
+    private static EntityRequestContext BuildContext(EntityRequestContextBuilder builder, Type entityType, JsonObject args, CancellationToken cancellationToken, ClaimsPrincipal? user)
     {
         var options = new QueryOptions();
 
@@ -265,15 +274,14 @@ public sealed class RequestTranslator
             options.Sort.AddRange(Koan.Data.Core.Sorting.SortSpecParser.ParseStrict(entityType, sort));
         }
 
-        if (args.TryGetValue("extras", StringComparison.OrdinalIgnoreCase, out var extrasNode) && extrasNode is JObject extrasObj)
+        if (TryGet(args, "extras") is JsonObject extrasObj)
         {
-            foreach (var kv in extrasObj.Properties())
+            foreach (var kv in extrasObj)
             {
-                var val = kv.Value;
-                if (val.Type == JTokenType.String)
-                    options.Extras[kv.Name] = val.Value<string>() ?? "";
-                else if (val.Type != JTokenType.Null)
-                    options.Extras[kv.Name] = val.ToString(Newtonsoft.Json.Formatting.None);
+                if (McpJson.TryGetStrictString(kv.Value, out var str))
+                    options.Extras[kv.Key] = str ?? "";
+                else if (kv.Value is not null && kv.Value.GetValueKind() != JsonValueKind.Null)
+                    options.Extras[kv.Key] = McpJson.ToCompactJson(kv.Value);
             }
         }
 
@@ -297,48 +305,33 @@ public sealed class RequestTranslator
         return context;
     }
 
-    private static JToken? TryGet(JObject args, string property)
-    {
-        return args.TryGetValue(property, StringComparison.OrdinalIgnoreCase, out var node) ? node : null;
-    }
+    private static JsonNode? TryGet(JsonObject args, string property)
+        => McpJson.TryGet(args, property);
 
     /// <summary>The partition a tool call names, read as every entity tool reads it, so the partition rule judges the one the call reaches.</summary>
-    internal static string? Partition(JObject? args) => args is null ? null : ReadString(args, KoanWebConstants.Query.Set);
+    internal static string? Partition(JsonObject? args) => args is null ? null : ReadString(args, KoanWebConstants.Query.Set);
 
-    private static string? ReadString(JObject args, string property)
-    {
-        return TryGet(args, property)?.Type == JTokenType.String ? TryGet(args, property)!.Value<string>() : TryGet(args, property)?.ToString();
-    }
+    private static string? ReadString(JsonObject args, string property)
+        => McpJson.AsString(TryGet(args, property));
 
-    private static bool? ReadBool(JObject args, string property)
-    {
-        if (TryGet(args, property) is JValue v && v.Type == JTokenType.Boolean) return v.Value<bool>();
-        if (TryGet(args, property) is JValue v2 && v2.Type == JTokenType.String && bool.TryParse(v2.Value<string>(), out var b)) return b;
-        return null;
-    }
+    private static bool? ReadBool(JsonObject args, string property)
+        => McpJson.TryGetBool(TryGet(args, property), out var value) ? value : null;
 
-    private static int? ReadInt(JObject args, string property)
-    {
-        var token = TryGet(args, property);
-        if (token == null) return null;
-        if (token.Type == JTokenType.Integer) return token.Value<int>();
-        if (token.Type == JTokenType.String && int.TryParse(token.Value<string>(), out var i)) return i;
-        return null;
-    }
+    private static int? ReadInt(JsonObject args, string property)
+        => McpJson.TryGetInt32(TryGet(args, property), out var value) ? value : null;
 
-    private static IReadOnlyDictionary<string, string?> BuildQueryParameters(JObject args)
+    private static IReadOnlyDictionary<string, string?> BuildQueryParameters(JsonObject args)
     {
-        if (!args.TryGetValue("extras", StringComparison.OrdinalIgnoreCase, out var extrasNode) || extrasNode is not JObject extras)
+        if (TryGet(args, "extras") is not JsonObject extras)
         {
             return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         }
 
         var dict = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var prop in extras.Properties())
+        foreach (var prop in extras)
         {
-            var val = prop.Value;
-            if (val.Type == JTokenType.String) dict[prop.Name] = val.Value<string>();
-            else if (val.Type != JTokenType.Null) dict[prop.Name] = val.ToString(Newtonsoft.Json.Formatting.None);
+            if (McpJson.TryGetStrictString(prop.Value, out var str)) dict[prop.Key] = str;
+            else if (prop.Value is not null && prop.Value.GetValueKind() != JsonValueKind.Null) dict[prop.Key] = McpJson.ToCompactJson(prop.Value);
         }
 
         return dict;
@@ -350,54 +343,56 @@ public sealed class RequestTranslator
         property?.SetValue(target, value);
     }
 
-    private static object ConvertValue(JToken node, Type targetType)
+    private static object ConvertValue(JsonNode node, Type targetType)
     {
-        if (targetType == typeof(string)) return node.Type == JTokenType.String ? (node.Value<string>() ?? "") : node.ToString();
+        if (targetType == typeof(string))
+            return McpJson.TryGetStrictString(node, out var str) ? (str ?? "") : McpJson.ToCompactJson(node);
 
         if (targetType.IsEnum)
         {
-            var enumText = node.Type == JTokenType.String ? node.Value<string>() : node.ToString();
+            var enumText = McpJson.AsString(node);
             if (string.IsNullOrWhiteSpace(enumText))
                 throw new JsonException($"Enum value missing for target type {targetType.Name}.");
             try
             {
-                return Enum.Parse(targetType, enumText, ignoreCase: true);
+                return node.Deserialize(targetType, KoanJson.WireOptions)
+                    ?? throw new JsonException($"Unable to parse enum value '{enumText}' for {targetType.Name}.");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not JsonException)
             {
-                throw new JsonException($"Unable to parse enum value '{enumText}' for {targetType.Name}: {ex.Message}");
+                throw new JsonException($"Unable to parse enum value '{enumText}' for {targetType.Name}: {ex.Message}", ex);
             }
         }
 
         if (targetType == typeof(Guid))
         {
-            var text = node.Type == JTokenType.String ? node.Value<string>() : node.ToString();
+            var text = McpJson.AsString(node);
             if (string.IsNullOrWhiteSpace(text))
                 throw new JsonException("Guid value missing or empty.");
             if (!Guid.TryParse(text, out var g))
                 throw new JsonException($"Invalid Guid value '{text}'.");
             return g;
         }
-        try { return node.ToObject(targetType) ?? throw new JsonException($"Unable to convert value to {targetType.Name}."); }
-        catch (Exception ex) { throw new JsonException($"Unable to convert value to {targetType.Name}: {ex.Message}"); }
+        try { return node.Deserialize(targetType, KoanJson.WireOptions) ?? throw new JsonException($"Unable to convert value to {targetType.Name}."); }
+        catch (Exception ex) when (ex is not JsonException) { throw new JsonException($"Unable to convert value to {targetType.Name}: {ex.Message}", ex); }
     }
 
-    private static object ConvertEntity(JToken node, Type entityType, FieldAccess fields)
+    private static object ConvertEntity(JsonNode node, Type entityType, FieldAccess fields)
     {
-        try { return node.ToObject(entityType, McpJson.CreateApplicationSerializer(fields)) ?? throw new JsonException($"Unable to deserialize payload as {entityType.Name}."); }
-        catch (Exception ex) { throw new JsonException($"Unable to deserialize payload as {entityType.Name}: {ex.Message}"); }
+        try { return node.Deserialize(entityType, McpJson.CreateApplicationOptions(fields)) ?? throw new JsonException($"Unable to deserialize payload as {entityType.Name}."); }
+        catch (Exception ex) when (ex is not JsonException) { throw new JsonException($"Unable to deserialize payload as {entityType.Name}: {ex.Message}", ex); }
     }
 
-    private static object ConvertEntityCollection(JToken node, Type entityType, FieldAccess fields)
+    private static object ConvertEntityCollection(JsonNode node, Type entityType, FieldAccess fields)
     {
         var listType = typeof(List<>).MakeGenericType(entityType);
-        try { return node.ToObject(listType, McpJson.CreateApplicationSerializer(fields)) ?? throw new JsonException($"Unable to deserialize collection payload as {entityType.Name} list."); }
-        catch (Exception ex) { throw new JsonException($"Unable to deserialize collection payload as {entityType.Name} list: {ex.Message}"); }
+        try { return node.Deserialize(listType, McpJson.CreateApplicationOptions(fields)) ?? throw new JsonException($"Unable to deserialize collection payload as {entityType.Name} list."); }
+        catch (Exception ex) when (ex is not JsonException) { throw new JsonException($"Unable to deserialize collection payload as {entityType.Name} list: {ex.Message}", ex); }
     }
 
-    private static object ConvertKeyCollection(JToken node, Type keyType)
+    private static object ConvertKeyCollection(JsonNode node, Type keyType)
     {
-        if (node is not JArray array)
+        if (node is not JsonArray array)
         {
             throw new JsonException("Expected an array of identifiers.");
         }
@@ -415,24 +410,6 @@ public sealed class RequestTranslator
         }
 
         return list;
-    }
-
-    private static object ConvertPatchDocument(JToken node, Type entityType)
-    {
-        var json = node.ToString(Newtonsoft.Json.Formatting.None);
-        var settings = new JsonSerializerSettings
-        {
-            ContractResolver = new CamelCasePropertyNamesContractResolver()
-        };
-
-        var patchType = typeof(JsonPatchDocument<>).MakeGenericType(entityType);
-        var document = JsonConvert.DeserializeObject(json, patchType, settings);
-        if (document is null)
-        {
-            throw new JsonException("Unable to deserialize JSON Patch document.");
-        }
-
-        return document;
     }
 }
 

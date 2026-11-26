@@ -4,7 +4,6 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.JsonPatch;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 
@@ -169,7 +168,7 @@ internal sealed class EntityEndpointService<TEntity, TKey> : IEntityEndpointServ
                 JsonResult result => result.Value,
                 _ => payload
             };
-            if (value is string or Newtonsoft.Json.Linq.JToken or byte[]
+            if (value is string or System.Text.Json.Nodes.JsonNode or System.Text.Json.JsonElement or System.Text.Json.JsonDocument or byte[]
                 || value is IActionResult and not StatusCodeResult)
                 throw new NotSupportedException("Conditional entity fields require a typed output. Return the entity or a typed view instead of a raw or pre-serialized replacement.");
         });
@@ -1260,9 +1259,12 @@ internal sealed class EntityEndpointService<TEntity, TKey> : IEntityEndpointServ
         if (await Gate(context, EntityAuthorizeActions.Write).ConfigureAwait(false) is { } denied) return ModelDenied(context, denied);
         if (await AdmitFields(context, fields =>
         {
-            if (request.Patch is JsonPatchDocument<TEntity> document)
-                fields.DemandPatch(document.Operations.Select(operation => new PatchOp(operation.op, operation.path, operation.from, null)));
-            else if (request.Patch is Newtonsoft.Json.Linq.JToken)
+            if (request.Patch is IReadOnlyList<PatchOp> ops)
+                fields.DemandPatch(ops);
+            else if (request.Patch is PatchPayload<TKey> payload)
+                fields.DemandPatch(payload.Ops);
+            else if (request.Patch is System.Text.Json.Nodes.JsonNode or System.Text.Json.JsonElement or System.Text.Json.JsonDocument
+                     || (request.Patch is null && request.Kind is EntityPatchKind.MergePatch7386 or EntityPatchKind.PartialJson))
                 Admit(fields, request.Writes);
             else throw new NotSupportedException("Field access requires a supported typed patch document.");
         }) is { } fieldDenied) return new EntityModelResult<TEntity>(context, null, null, fieldDenied);
@@ -1302,12 +1304,53 @@ internal sealed class EntityEndpointService<TEntity, TKey> : IEntityEndpointServ
                 return Ended(new EntityModelResult<TEntity>(context, null, null, new NotFoundResult()));
 
             // Apply generalized patch
-            if (request.Patch is Microsoft.AspNetCore.JsonPatch.JsonPatchDocument<TEntity> jp)
+            if (request.Patch is IReadOnlyList<PatchOp> ops)
             {
-                jp.ApplyTo(working);
+                var payload = new PatchPayload<TKey>(request.Id!, request.Set, null, "json-patch", ops, request.Options);
+                try
+                {
+                    working = Koan.Data.Core.Patch.PatchOpsExecutor.ApplyToCopy(working, payload);
+                }
+                catch (Exception ex) when (ex is System.Text.Json.JsonException
+                                               or System.IO.InvalidDataException
+                                               or InvalidOperationException
+                                               or ArgumentException)
+                {
+                    return Ended(new EntityModelResult<TEntity>(context, null, null,
+                        new UnprocessableEntityObjectResult(new { error = ex.Message })));
+                }
             }
-            else if (request.Patch is Newtonsoft.Json.Linq.JToken jt)
+            else if (request.Patch is PatchPayload<TKey> explicitPayload)
             {
+                try
+                {
+                    working = Koan.Data.Core.Patch.PatchOpsExecutor.ApplyToCopy(working, explicitPayload);
+                }
+                catch (Exception ex) when (ex is System.Text.Json.JsonException
+                                               or System.IO.InvalidDataException
+                                               or InvalidOperationException
+                                               or ArgumentException)
+                {
+                    return Ended(new EntityModelResult<TEntity>(context, null, null,
+                        new UnprocessableEntityObjectResult(new { error = ex.Message })));
+                }
+            }
+            else if (request.Patch is System.Text.Json.Nodes.JsonNode or System.Text.Json.JsonElement or System.Text.Json.JsonDocument
+                     || (request.Patch is null && request.Kind is EntityPatchKind.MergePatch7386 or EntityPatchKind.PartialJson))
+            {
+                System.Text.Json.Nodes.JsonNode? jn = request.Patch switch
+                {
+                    System.Text.Json.Nodes.JsonNode node => node,
+                    System.Text.Json.JsonElement el => System.Text.Json.Nodes.JsonNode.Parse(el.GetRawText()),
+                    System.Text.Json.JsonDocument doc => System.Text.Json.Nodes.JsonNode.Parse(doc.RootElement.GetRawText()),
+                    _ => null
+                };
+                if (jn is null)
+                {
+                    return Ended(new EntityModelResult<TEntity>(context, null, null,
+                        new UnprocessableEntityObjectResult(new { error = "Patch payload must be an object." })));
+                }
+
                 var opts = context.HttpContext?.RequestServices.GetService(typeof(Microsoft.Extensions.Options.IOptions<Koan.Web.Options.KoanWebOptions>)) as Microsoft.Extensions.Options.IOptions<Koan.Web.Options.KoanWebOptions>;
                 var mergePolicy = request.Options?.MergeNulls
                                   ?? opts?.Value.MergePatchNullsForNonNullable
@@ -1322,10 +1365,10 @@ internal sealed class EntityEndpointService<TEntity, TKey> : IEntityEndpointServ
                 try
                 {
                     working = request.Kind == EntityPatchKind.MergePatch7386
-                        ? new Koan.Data.Core.Patch.MergePatchApplicator<TEntity>(jt, mergePolicy).ApplyToCopy(working)
-                        : new Koan.Data.Core.Patch.PartialJsonApplicator<TEntity>(jt, partialPolicy).ApplyToCopy(working);
+                        ? new Koan.Data.Core.Patch.MergePatchApplicator<TEntity>(jn, mergePolicy).ApplyToCopy(working)
+                        : new Koan.Data.Core.Patch.PartialJsonApplicator<TEntity>(jn, partialPolicy).ApplyToCopy(working);
                 }
-                catch (Exception ex) when (ex is Newtonsoft.Json.JsonException
+                catch (Exception ex) when (ex is System.Text.Json.JsonException
                                                or System.IO.InvalidDataException
                                                or InvalidOperationException
                                                or ArgumentException)
@@ -1659,7 +1702,7 @@ internal sealed class EntityEndpointService<TEntity, TKey> : IEntityEndpointServ
 
     /// <summary>DATA-0170: a declared collection's answer, its rows and the <c>after</c> of the next page, null on the last.</summary>
     private sealed record ContinuedList(object Items,
-        [property: Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Include)] string? Next);
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)] string? Next);
 
     private async Task<RepositoryQueryResult> QueryCollection(QueryDefinition query, string? q, bool allowRawQuery,
         int absoluteMaxRecords, CancellationToken cancellationToken)

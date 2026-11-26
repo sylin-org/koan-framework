@@ -1,5 +1,5 @@
+using System.Text.Json;
 using Koan.Core.Json;
-using Newtonsoft.Json;
 
 namespace Koan.Tests.Core.Unit.Specs.Json;
 
@@ -11,14 +11,14 @@ public sealed class JsonUtilitiesErrorPathsSpec
     public void ToCanonicalJson_throws_when_payload_is_invalid()
     {
         Action act = () => "{\"name\":1".ToCanonicalJson();
-        act.Should().Throw<JsonReaderException>();
+        act.Should().Throw<JsonException>();
     }
 
     [Fact]
     public void FromJson_throws_when_payload_is_invalid()
     {
         Action act = () => "{".FromJson<SamplePayload>();
-        act.Should().Throw<JsonSerializationException>();
+        act.Should().Throw<JsonException>();
     }
 
     [Fact]
@@ -33,6 +33,6 @@ public sealed class JsonUtilitiesErrorPathsSpec
     public void Merge_throws_when_layers_include_invalid_payload()
     {
         Action act = () => JsonMerge.Merge(ArrayMergeStrategy.Union, "{\"name\":\"ok\"}", "{");
-        act.Should().Throw<JsonReaderException>();
+        act.Should().Throw<JsonException>();
     }
 }

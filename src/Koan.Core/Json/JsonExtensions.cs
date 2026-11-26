@@ -1,19 +1,23 @@
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Koan.Core.Json;
 
 public static class JsonExtensions
 {
-    public static string ToJson(this object? value) => JsonConvert.SerializeObject(value, JsonDefaults.Settings);
+    private static readonly JsonSerializerOptions CanonicalWriterOptions = new() { WriteIndented = false };
 
-    public static T? FromJson<T>(this string json) => JsonConvert.DeserializeObject<T>(json, JsonDefaults.Settings);
+    public static string ToJson(this object? source, JsonSerializerOptions? options = null)
+        => JsonSerializer.Serialize(source, options ?? JsonDefaults.Options);
 
-    public static bool TryFromJson<T>(this string json, out T? value)
+    public static T? FromJson<T>(this string json, JsonSerializerOptions? options = null)
+        => JsonSerializer.Deserialize<T>(json, options ?? JsonDefaults.Options);
+
+    public static bool TryFromJson<T>(this string json, out T? value, JsonSerializerOptions? options = null)
     {
         try
         {
-            value = JsonConvert.DeserializeObject<T>(json, JsonDefaults.Settings);
+            value = JsonSerializer.Deserialize<T>(json, options ?? JsonDefaults.Options);
             return true;
         }
         catch
@@ -23,14 +27,14 @@ public static class JsonExtensions
         }
     }
 
-    public static object? FromJson(this string json, Type type)
-        => JsonConvert.DeserializeObject(json, type, JsonDefaults.Settings);
+    public static object? FromJson(this string json, Type type, JsonSerializerOptions? options = null)
+        => JsonSerializer.Deserialize(json, type, options ?? JsonDefaults.Options);
 
-    public static bool TryFromJson(this string json, Type type, out object? value)
+    public static bool TryFromJson(this string json, Type type, out object? value, JsonSerializerOptions? options = null)
     {
         try
         {
-            value = JsonConvert.DeserializeObject(json, type, JsonDefaults.Settings);
+            value = JsonSerializer.Deserialize(json, type, options ?? JsonDefaults.Options);
             return true;
         }
         catch
@@ -41,44 +45,47 @@ public static class JsonExtensions
     }
 
     /// <summary>
-    /// Produce a canonical JSON string: objects have properties sorted by name, no whitespace.
-    /// Arrays keep their original order; values are recursively normalized.
+    /// Produce a canonical JSON string: objects have properties sorted by name (with non-arrays before arrays),
+    /// no whitespace. Arrays keep their original order; values are recursively normalized.
     /// </summary>
     public static string ToCanonicalJson(this string json)
     {
-        var token = JToken.Parse(json);
-        var normalized = Normalize(token);
-        return normalized.ToString(Newtonsoft.Json.Formatting.None);
+        var node = JsonNode.Parse(json);
+        return ToCanonicalJson(node);
     }
 
-    public static string ToCanonicalJson(this JToken token)
+    public static string ToCanonicalJson(this JsonNode? node)
     {
-        var normalized = Normalize(token);
-        return normalized.ToString(Newtonsoft.Json.Formatting.None);
+        var normalized = Normalize(node);
+        return normalized is null ? "null" : normalized.ToJsonString(CanonicalWriterOptions);
     }
 
-    private static JToken Normalize(JToken token)
+    private static JsonNode? Normalize(JsonNode? node)
     {
-        switch (token.Type)
+        switch (node)
         {
-            case JTokenType.Object:
-                var obj = (JObject)token;
-                var props = obj.Properties()
-                    // Normalize values first so type checks are consistent
-                    .Select(p => new JProperty(p.Name, Normalize(p.Value)))
-                    // Place array-valued properties after non-array ones; then sort by name
-                    .OrderBy(p => p.Value.Type == JTokenType.Array ? 1 : 0)
-                    .ThenBy(p => p.Name, StringComparer.Ordinal);
-                var sorted = new JObject();
-                foreach (var p in props) sorted.Add(p);
+            case null:
+                return null;
+            case JsonObject obj:
+            {
+                var props = obj
+                    .Select(kvp => new KeyValuePair<string, JsonNode?>(kvp.Key, Normalize(kvp.Value)))
+                    .OrderBy(kvp => kvp.Value is JsonArray ? 1 : 0)
+                    .ThenBy(kvp => kvp.Key, StringComparer.Ordinal);
+                var sorted = new JsonObject();
+                foreach (var kvp in props)
+                    sorted[kvp.Key] = kvp.Value;
                 return sorted;
-            case JTokenType.Array:
-                var arr = (JArray)token;
-                var normArr = new JArray();
-                foreach (var item in arr) normArr.Add(Normalize(item));
+            }
+            case JsonArray arr:
+            {
+                var normArr = new JsonArray();
+                foreach (var item in arr)
+                    normArr.Add(Normalize(item));
                 return normArr;
+            }
             default:
-                return ((JValue)token).DeepClone();
+                return node.DeepClone();
         }
     }
 }

@@ -2,14 +2,13 @@ using Koan.Storage.Abstractions;
 
 namespace Koan.Storage.Extensions;
 
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Koan.Storage;
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Http;
 using System.Text;
-// using System.Text.Json; // replaced by Newtonsoft.Json per framework policy
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 public static class StorageServiceHelpers
 {
@@ -31,10 +30,12 @@ public static class StorageServiceHelpers
         return svc.Create(key, bytes, contentType, profile, container, ct);
     }
 
-    public static Task<StorageObject> CreateJson<T>(this IStorageService svc, string key, T value, JsonSerializerSettings? options = null, string profile = "", string container = "", string contentType = "application/json; charset=utf-8", CancellationToken ct = default)
+    public static Task<StorageObject> CreateJson<T>(this IStorageService svc, string key, T value, JsonSerializerOptions? options = null, string profile = "", string container = "", string contentType = "application/json; charset=utf-8", CancellationToken ct = default)
     {
-        // Serialize any value (object, array, primitive) using Newtonsoft.Json for broad compatibility
-        var json = JsonConvert.SerializeObject(value, options ?? new JsonSerializerSettings());
+        // Serialize any value (object, array, primitive) using System.Text.Json
+        var json = value is null
+            ? "null"
+            : JsonSerializer.Serialize(value, typeof(T) == typeof(object) ? value.GetType() : typeof(T), options);
         return svc.CreateJson(key, json, profile, container, contentType, ct);
     }
 
@@ -53,10 +54,10 @@ public static class StorageServiceHelpers
     }
 
     // JSON helpers
-    public static Task<StorageObject> Create(this IStorageService svc, string key, JObject obj, string contentType = "application/json; charset=utf-8", string profile = "", string container = "", CancellationToken ct = default)
+    public static Task<StorageObject> Create(this IStorageService svc, string key, JsonObject obj, string contentType = "application/json; charset=utf-8", string profile = "", string container = "", CancellationToken ct = default)
     {
-        // Serialize without indentation to keep payload compact; JObject is already the shape source
-        var json = obj.ToString(Formatting.None);
+        // Serialize without indentation to keep payload compact; JsonObject is already the shape source
+        var json = obj.ToJsonString();
         return svc.CreateTextFile(key, json, contentType, profile, container, ct);
     }
 

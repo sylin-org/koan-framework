@@ -1,13 +1,16 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Couchbase.Query;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Couchbase.Runtime;
 
 internal sealed class CouchbaseSourceIntegration(CouchbaseRoute route, CouchbaseResourcePool resources)
     : IDataSourceIntegration
 {
+    private static readonly JsonElement JsonNull = JsonDocument.Parse("null").RootElement.Clone();
+
     public SourceIntegrationCapabilities Capabilities =>
         SourceIntegrationCapabilities.RegisteredRecords | SourceIntegrationCapabilities.RegisteredScalar;
 
@@ -25,11 +28,11 @@ internal sealed class CouchbaseSourceIntegration(CouchbaseRoute route, Couchbase
     {
         var binding = Require(plan);
         var target = await resources.Target(ReadRoute(plan), ct).ConfigureAwait(false);
-        var result = await target.Cluster.QueryAsync<JObject>(
+        var result = await target.Cluster.QueryAsync<JsonObject>(
                 binding.CommandText,
                 Configure(new QueryOptions(), plan, parameters))
             .ConfigureAwait(false);
-        var documents = new List<JObject>(plan.Limits.MaxRecords + 1);
+        var documents = new List<JsonObject>(plan.Limits.MaxRecords + 1);
         await foreach (var row in result.Rows.WithCancellation(ct).ConfigureAwait(false))
         {
             documents.Add(row);
@@ -45,32 +48,32 @@ internal sealed class CouchbaseSourceIntegration(CouchbaseRoute route, Couchbase
     {
         var binding = Require(plan);
         var target = await resources.Target(ReadRoute(plan), ct).ConfigureAwait(false);
-        var result = await target.Cluster.QueryAsync<JToken>(
+        var result = await target.Cluster.QueryAsync<JsonElement>(
                 binding.CommandText,
                 Configure(new QueryOptions(), plan, parameters))
             .ConfigureAwait(false);
-        var rows = new List<JToken>(2);
+        var rows = new List<JsonElement>(2);
         await foreach (var row in result.Rows.WithCancellation(ct).ConfigureAwait(false))
         {
-            rows.Add(row.DeepClone());
+            rows.Add(row.Clone());
             if (rows.Count == 2) break;
         }
         if (rows.Count == 0) return new SourceScalarResult(0, 0, null);
         var first = rows[0];
-        if (first is JObject document)
+        if (first.ValueKind == JsonValueKind.Object)
         {
-            var properties = document.Properties().ToArray();
+            var properties = first.EnumerateObject().ToArray();
             return new SourceScalarResult(
                 rows.Count,
                 properties.Length,
                 properties.Length == 1 ? CouchbaseNeutralReader.Neutral(properties[0].Value) : null,
-                properties.Length == 1 ? properties[0].Value.Type.ToString() : null);
+                properties.Length == 1 ? properties[0].Value.ValueKind.ToString() : null);
         }
         return new SourceScalarResult(
             rows.Count,
             1,
             CouchbaseNeutralReader.Neutral(first),
-            first.Type.ToString());
+            first.ValueKind.ToString());
     }
 
     private CouchbaseRoute ReadRoute(OperationPlan plan)
@@ -92,7 +95,7 @@ internal sealed class CouchbaseSourceIntegration(CouchbaseRoute route, Couchbase
             .ScanConsistency(QueryScanConsistency.RequestPlus)
             .Timeout(plan.Timeout);
         foreach (var parameter in parameters)
-            options.Parameter(parameter.Name, parameter.Value ?? JValue.CreateNull());
+            options.Parameter(parameter.Name, parameter.Value ?? JsonNull);
         return options;
     }
 

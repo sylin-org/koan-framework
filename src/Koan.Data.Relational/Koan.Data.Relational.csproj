@@ -9,8 +9,7 @@
   <ItemGroup>
     <!-- Comparable-encoding contract (DATA-0100): the shared JsonConverters that canonicalise
          DateTimeOffset/TimeSpan/DateOnly/TimeOnly on the relational write path. Relational adapters
-         persist entities as a JSON document via Newtonsoft. -->
-    <PackageReference Include="Newtonsoft.Json" />
+         persist entities as a JSON document via System.Text.Json. -->
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
   <ItemGroup>

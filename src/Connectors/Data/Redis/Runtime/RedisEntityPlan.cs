@@ -1,14 +1,14 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Data.Connector.Redis.Runtime;
 
@@ -38,20 +38,20 @@ internal sealed class RedisEntityPlan<TEntity, TKey>
     internal MappingPlan? Mapping => _mapping;
     internal string? MappedContainer => _mapping?.Container.Name;
 
-    internal JObject Create(TEntity entity)
+    internal JsonObject Create(TEntity entity)
     {
         if (_mapping is null)
         {
-            var managedDocument = JObject.Parse(EntityJsonSerialization.SerializeDocument(entity));
+            var managedDocument = EntityJsonSerialization.SerializeDocumentObject(entity);
             ManagedFieldJsonInjector.InjectManaged(managedDocument, ManagedFieldWriteScope.Effective);
             return managedDocument;
         }
-        var document = new JObject();
+        var document = new JsonObject();
         Apply(document, entity, MappingWriteOperation.Insert);
         return document;
     }
 
-    internal void Apply(JObject document, TEntity entity, MappingWriteOperation operation)
+    internal void Apply(JsonObject document, TEntity entity, MappingWriteOperation operation)
     {
         if (_mapping is null) throw new InvalidOperationException("Managed Redis entities use whole-document replacement.");
         foreach (var value in _mapping.Write(entity, operation).Values)
@@ -65,16 +65,17 @@ internal sealed class RedisEntityPlan<TEntity, TKey>
     {
         if (_mapping is null)
         {
-            var managedDocument = JObject.Parse(json);
+            var managedDocument = JsonNode.Parse(json) as JsonObject
+                ?? throw new JsonException("Redis record must be an object.");
             var managed = ManagedFieldJsonInjector.ExtractManaged(managedDocument, typeof(TEntity), _scopeFields);
             return new RedisRecord<TEntity>(
                 (TEntity)EntityJsonSerialization.Materialize(
                     managedDocument,
-                    typeof(TEntity),
-                    JsonSerializer.Create(EntityJsonSerialization.Apply(new JsonSerializerSettings()))),
+                    typeof(TEntity)),
                 managed);
         }
-        var document = JObject.Parse(json);
+        var document = JsonNode.Parse(json) as JsonObject
+            ?? throw new JsonException("Redis record must be an object.");
         var values = new List<MappedValue>(_mapping.Bindings.Count);
         foreach (var binding in _mapping.Bindings)
             if (TryGet(document, binding.PhysicalPath, out var token))
@@ -87,27 +88,27 @@ internal sealed class RedisEntityPlan<TEntity, TKey>
         if (_mapping?.Identity.IsComposite == true)
         {
             var values = _mapping.WriteIdentity(id).Values
-                .Select(static value => new JProperty(value.Path.ToString(), Json(value.Value)));
-            return new JObject(values).ToString(Formatting.None);
+                .Select(static value => KeyValuePair.Create(value.Path.ToString(), Json(value.Value)));
+            return new JsonObject(values).ToJsonString();
         }
         return id switch
         {
             string value => value,
             Guid value => value.ToString("D"),
             IFormattable value => value.ToString(null, CultureInfo.InvariantCulture) ?? "",
-            _ => JsonConvert.SerializeObject(id, Formatting.None)
+            _ => JsonSerializer.Serialize(id)
         };
     }
 
-    private static void Set(JObject root, PhysicalPath path, JToken value)
+    private static void Set(JsonObject root, PhysicalPath path, JsonNode? value)
     {
         var names = new[] { path.Name }.Concat(path.Segments).ToArray();
         var current = root;
         for (var index = 0; index < names.Length - 1; index++)
         {
-            if (current[names[index]] is not JObject child)
+            if (current[names[index]] is not JsonObject child)
             {
-                child = new JObject();
+                child = new JsonObject();
                 current[names[index]] = child;
             }
             current = child;
@@ -115,41 +116,72 @@ internal sealed class RedisEntityPlan<TEntity, TKey>
         current[names[^1]] = value;
     }
 
-    private static bool TryGet(JObject root, PhysicalPath path, out JToken value)
+    private static bool TryGet(JsonObject root, PhysicalPath path, out JsonNode? value)
     {
-        JToken? current = root[path.Name];
-        foreach (var segment in path.Segments) current = (current as JObject)?[segment];
-        value = current!;
-        return current is not null;
+        if (!root.TryGetPropertyValue(path.Name, out var current))
+        {
+            value = null;
+            return false;
+        }
+        foreach (var segment in path.Segments)
+        {
+            if (current is not JsonObject obj || !obj.TryGetPropertyValue(segment, out current))
+            {
+                value = null;
+                return false;
+            }
+        }
+        value = current;
+        return true;
     }
 
-    private static JToken Json(object? value) => value switch
+    private static JsonNode? Json(object? value) => value switch
     {
-        null => JValue.CreateNull(),
-        DataObject data => new JObject(data.Properties.Select(property => new JProperty(property.Name, Json(property.Value)))),
-        DataArray data => new JArray(data.Items.Select(Json)),
-        byte[] bytes => new JValue(Convert.ToBase64String(bytes)),
-        _ => JToken.FromObject(value)
+        null => null,
+        JsonNode node => node.DeepClone(),
+        DataObject data => new JsonObject(data.Properties.Select(property => KeyValuePair.Create(property.Name, Json(property.Value)))),
+        DataArray data => new JsonArray(data.Items.Select(Json).ToArray()),
+        byte[] bytes => JsonValue.Create(Convert.ToBase64String(bytes)),
+        _ => JsonSerializer.SerializeToNode(value, value.GetType())
     };
-
 }
 
 internal static class RedisJson
 {
-    internal static object? Neutral(JToken value) => value.Type switch
+    internal static object? Neutral(JsonNode? value) => value switch
     {
-        JTokenType.Null or JTokenType.Undefined => null,
-        JTokenType.Object => new DataObject(((JObject)value).Properties()
-            .Select(property => new DataProperty(property.Name, Neutral(property.Value)))),
-        JTokenType.Array => new DataArray(((JArray)value).Select(Neutral)),
-        _ when value is JValue scalar => scalar.Value switch
-        {
-            Uri uri => uri.ToString(),
-            char character => character.ToString(),
-            _ => scalar.Value
-        },
-        _ => throw new InvalidDataException($"Redis returned unsupported JSON token '{value.Type}'.")
+        null => null,
+        JsonObject obj => new DataObject(obj.Select(property => new DataProperty(property.Key, Neutral(property.Value)))),
+        JsonArray arr => new DataArray(arr.Select(Neutral)),
+        JsonValue scalar => Scalar(scalar),
+        _ => throw new InvalidDataException($"Redis returned unsupported JSON node '{value.GetType().Name}'.")
     };
+
+    private static object? Scalar(JsonValue scalar)
+    {
+        if (scalar.TryGetValue<JsonElement>(out var element))
+        {
+            return element.ValueKind switch
+            {
+                JsonValueKind.Null or JsonValueKind.Undefined => null,
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                JsonValueKind.Number => element.TryGetInt64(out var integer) ? (object)integer : element.GetDouble(),
+                JsonValueKind.String => element.GetString(),
+                _ => element.GetRawText()
+            };
+        }
+
+        return scalar.GetValueKind() switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Number => scalar.TryGetValue<long>(out var integer) ? (object)integer : scalar.GetValue<double>(),
+            JsonValueKind.String => scalar.GetValue<string>(),
+            _ => scalar.ToJsonString()
+        };
+    }
 }
 
 internal sealed record RedisRecord<TEntity>(TEntity Entity, IReadOnlyDictionary<string, object?>? Managed);

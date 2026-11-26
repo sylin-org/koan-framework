@@ -1,11 +1,11 @@
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Mcp.Options;
 using Koan.Mcp.Resources;
 using Koan.Mcp.TestKit;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Conformance.Tests;
 
@@ -37,31 +37,31 @@ public sealed class DoorProjectionSpec : IClassFixture<DoorEntityFixture>
         _fx.Services.GetRequiredService<Koan.Web.Authorization.IAccessGateCache>(),
         _fx.Services.GetRequiredService<IServiceScopeFactory>());
 
-    private static JObject Entity(JObject doc, string name)
-        => ((JArray)doc["entities"]!).OfType<JObject>().First(e => e["name"]?.Value<string>() == name);
+    private static JsonObject Entity(JsonObject doc, string name)
+        => doc["entities"]!.AsArray().OfType<JsonObject>().First(e => e["name"]?.GetValue<string>() == name);
 
-    private static string[] Ops(JObject entity, string key)
-        => entity[key] is JArray arr ? arr.OfType<JObject>().Select(x => x["operation"]!.Value<string>()!).ToArray() : System.Array.Empty<string>();
+    private static string[] Ops(JsonObject entity, string key)
+        => entity[key] is JsonArray arr ? arr.OfType<JsonObject>().Select(x => x["operation"]!.GetValue<string>()).ToArray() : System.Array.Empty<string>();
 
     [Fact]
     public void A_door_entity_discloses_a_denied_capability_with_its_needs()
     {
         // A concrete anonymous-remote caller (the per-grant path) lacks showcase:write.
-        var doc = JObject.Parse(Provider().Read(EntityCatalogResourceProvider.ResourceUri, new ClaimsPrincipal(new ClaimsIdentity()))!.Text);
+        var doc = JsonNode.Parse(Provider().Read(EntityCatalogResourceProvider.ResourceUri, new ClaimsPrincipal(new ClaimsIdentity()))!.Text)!.AsObject();
         var showcase = Entity(doc, "showcase");
 
         // The open read verb is callable; the gated write is a DOOR, not a wall.
         Ops(showcase, "verbs").Should().Contain("Collection", "read is open → a callable verb");
-        var doors = (JArray)showcase["doors"]!;
-        var writeDoor = doors.OfType<JObject>().First(d => d["operation"]!.Value<string>() == "Upsert");
-        writeDoor["needs"]!.Value<string>().Should().Be("requires scope:showcase:write",
+        var doors = showcase["doors"]!.AsArray();
+        var writeDoor = doors.OfType<JsonObject>().First(d => d["operation"]!.GetValue<string>() == "Upsert");
+        writeDoor["needs"]!.GetValue<string>().Should().Be("requires scope:showcase:write",
             "the door signpost is the gate's needs — derived from the same gate that enforces it");
     }
 
     [Fact]
     public void A_role_gated_verb_stays_a_silent_wall_even_with_door()
     {
-        var doc = JObject.Parse(Provider().Read(EntityCatalogResourceProvider.ResourceUri, new ClaimsPrincipal(new ClaimsIdentity()))!.Text);
+        var doc = JsonNode.Parse(Provider().Read(EntityCatalogResourceProvider.ResourceUri, new ClaimsPrincipal(new ClaimsIdentity()))!.Text)!.AsObject();
         var vaultroom = Entity(doc, "vaultroom");
 
         Ops(vaultroom, "doors").Should().NotContain("Delete", "a role/privilege-gated verb is never disclosed as a door (admin is a Wall)");
@@ -74,8 +74,8 @@ public sealed class DoorProjectionSpec : IClassFixture<DoorEntityFixture>
         // SEC-0017: the raw handler projects for the STDIO principal (anonymous, origin:local), the one its calls run
         // as, so a scope-gated write is a door there too, not a verb that every call would deny.
         var contents = await _fx.ReadResourceAsync(EntityCatalogResourceProvider.ResourceUri);
-        var doc = JObject.Parse(contents!["text"]!.Value<string>()!);
-        var doors = (JArray)Entity(doc, "showcase")["doors"]!;
-        doors.OfType<JObject>().Select(d => d["operation"]!.Value<string>()).Should().Contain("Upsert");
+        var doc = JsonNode.Parse(contents!["text"]!.GetValue<string>())!.AsObject();
+        var doors = Entity(doc, "showcase")["doors"]!.AsArray();
+        doors.OfType<JsonObject>().Select(d => d["operation"]!.GetValue<string>()).Should().Contain("Upsert");
     }
 }

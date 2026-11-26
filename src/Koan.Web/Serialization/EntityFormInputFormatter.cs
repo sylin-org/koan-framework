@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
@@ -8,7 +9,6 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json;
 
 namespace Koan.Web.Serialization;
 
@@ -33,13 +33,13 @@ internal sealed class EntityFormInputFormatter : IInputFormatter
         var http = context.HttpContext;
         var action = http.GetEndpoint()!.Metadata.GetMetadata<ControllerActionDescriptor>()!;
         var operation = EntityOperation.Of(action.MethodInfo, action.ControllerTypeInfo);
-        var settings = http.RequestServices.GetRequiredService<IOptions<MvcNewtonsoftJsonOptions>>().Value.SerializerSettings;
+        var baseOptions = http.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions;
         var effective = http.RequestServices.GetRequiredService<EntityRequestContextBuilder>().Build(new QueryOptions(), http.RequestAborted, http);
         var access = await FieldAccess.Prepare(context.ModelType, http.RequestServices, effective.User, http.RequestAborted).ConfigureAwait(false);
-        var serializer = JsonSerializer.Create(access.RequiresGuardedSerialization ? access.CreateSerializerSettings(settings) : settings);
+        var options = access.RequiresGuardedSerialization ? access.CreateSerializerOptions(baseOptions) : baseOptions;
 
         var form = await http.Request.ReadFormAsync(http.RequestAborted).ConfigureAwait(false);
-        var (words, unfit) = SentForm.Words(form, operation, serializer);
+        var (words, unfit) = SentForm.Words(form, operation, options);
         if (unfit is not null)
         {
             context.ModelState.TryAddModelError(unfit.Field ?? context.ModelName, unfit.Text);
@@ -48,7 +48,7 @@ internal sealed class EntityFormInputFormatter : IInputFormatter
 
         try
         {
-            return await InputFormatterResult.SuccessAsync(words.ToObject(context.ModelType, serializer)).ConfigureAwait(false);
+            return await InputFormatterResult.SuccessAsync(words.Deserialize(context.ModelType, options)).ConfigureAwait(false);
         }
         catch (Exception error) when (error is JsonException or UnauthorizedAccessException or NotSupportedException)
         {

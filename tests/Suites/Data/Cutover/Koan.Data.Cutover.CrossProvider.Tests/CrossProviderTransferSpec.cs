@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
@@ -7,7 +8,6 @@ using Koan.Data.Core.Model;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Transfers;
 using Koan.Testing.Integration;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Data.Cutover.CrossProvider.Tests;
@@ -108,9 +108,9 @@ public sealed class CrossProviderTransferSpec(CrossDatabaseFixture databases)
         for (var index = 0; index < actual.Length; index++)
         {
             actual[index].Should().BeEquivalentTo(expected[index], $"row {expected[index].Id} in {source ?? "Default"}");
-            JToken.DeepEquals(
-                    EntityJsonSerialization.SerializeDocumentToken(actual[index]),
-                    EntityJsonSerialization.SerializeDocumentToken(expected[index]))
+            JsonNode.DeepEquals(
+                    EntityJsonSerialization.SerializeDocumentNode(actual[index]),
+                    EntityJsonSerialization.SerializeDocumentNode(expected[index]))
                 .Should().BeTrue($"row {expected[index].Id} in {source ?? "Default"} is the same canonical document");
         }
     }

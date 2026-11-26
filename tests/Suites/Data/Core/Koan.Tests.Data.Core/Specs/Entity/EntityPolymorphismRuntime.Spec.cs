@@ -1,11 +1,12 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core.Polymorphism;
 using Koan.Tests.Shared;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Media = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia;
 using Anime = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.Anime;
 using SpecialAnime = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.SpecialAnime;
@@ -62,17 +63,17 @@ public sealed class EntityPolymorphismRuntimeSpec
         var root = Write(new Media { Kind = "Media" });
         var variant = Write(new Anime { Kind = "Anime", Episodes = 26 });
 
-        root.Value<string>(EntityFamilyStorage.TypeField)
+        root[EntityFamilyStorage.TypeField]!.GetValue<string>()
             .Should().Be(EntityTypeCatalog.TypeId(typeof(Media)));
-        variant.Value<string>(EntityFamilyStorage.TypeField)
+        variant[EntityFamilyStorage.TypeField]!.GetValue<string>()
             .Should().Be(EntityTypeCatalog.TypeId(typeof(Anime)));
-        variant.Value<int?>(nameof(Anime.Episodes)).Should().Be(26);
+        variant[nameof(Anime.Episodes)]!.GetValue<int?>().Should().Be(26);
     }
 
     [Fact]
     public void Ordinary_entity_reads_keep_the_nominal_streaming_path()
     {
-        EntityJsonConverter.Instance.CanConvert(typeof(PlainEntity)).Should().BeFalse();
+        EntityPolymorphicConverterFactory.Instance.CanConvert(typeof(PlainEntity)).Should().BeFalse();
     }
 
     [Fact]
@@ -90,7 +91,7 @@ public sealed class EntityPolymorphismRuntimeSpec
     public void Json_extension_data_cannot_claim_the_reserved_type_field()
     {
         var model = new JsonExtensionCollision();
-        model.ExtensionData[EntityFamilyStorage.TypeField] = "spoof";
+        model.ExtensionData[EntityFamilyStorage.TypeField] = JsonSerializer.SerializeToElement("spoof");
 
         var act = () => Write(model);
 
@@ -138,8 +139,8 @@ public sealed class EntityPolymorphismRuntimeSpec
 
         var resaved = Write(loadedThroughRoot);
 
-        resaved.Value<int?>(nameof(Anime.Episodes)).Should().Be(26);
-        resaved.Value<string>(EntityFamilyStorage.TypeField)
+        resaved[nameof(Anime.Episodes)]!.GetValue<int?>().Should().Be(26);
+        resaved[EntityFamilyStorage.TypeField]!.GetValue<string>()
             .Should().Be(EntityTypeCatalog.TypeId(typeof(Anime)));
     }
 
@@ -200,7 +201,7 @@ public sealed class EntityPolymorphismRuntimeSpec
     [Fact]
     public void Explicit_target_recovers_a_hintless_document_when_materialized_inside_the_scope()
     {
-        var legacy = new JObject
+        var legacy = new JsonObject
         {
             [nameof(Media.Kind)] = "Anime",
             [nameof(Anime.Episodes)] = 13
@@ -322,37 +323,36 @@ public sealed class EntityPolymorphismRuntimeSpec
         calls.Should().Equal("write:Anime", "read:Anime");
     }
 
-    private static JObject Write(object entity)
-        => JObject.FromObject(entity, CreateSerializer());
+    private static JsonObject Write(object entity)
+        => JsonSerializer.SerializeToNode(entity, CreateOptions())!.AsObject();
 
-    private static T Read<T>(JObject document)
+    private static T Read<T>(JsonObject document)
         where T : class
-        => document.ToObject<T>(CreateSerializer())
+        => document.Deserialize<T>(CreateOptions())
            ?? throw new InvalidDataException($"Could not materialize '{typeof(T).FullName}'.");
 
-    private static JsonSerializer CreateSerializer()
-        => JsonSerializer.Create(
-            EntityJsonSerialization.Apply(new JsonSerializerSettings()));
+    private static JsonSerializerOptions CreateOptions()
+        => EntityJsonSerialization.Apply(new JsonSerializerOptions());
 
     private sealed class PlainEntity : Koan.Data.Core.Model.Entity;
 
     private sealed class JsonMappedCollision : Koan.Data.Core.Model.Entity
     {
-        [JsonProperty(EntityFamilyStorage.TypeField)]
+        [JsonPropertyName(EntityFamilyStorage.TypeField)]
         public string? UserField { get; set; }
     }
 
     private sealed class JsonExtensionCollision : Koan.Data.Core.Model.Entity
     {
         [JsonExtensionData]
-        public IDictionary<string, JToken> ExtensionData { get; } =
-            new Dictionary<string, JToken>(StringComparer.Ordinal);
+        public IDictionary<string, JsonElement> ExtensionData { get; } =
+            new Dictionary<string, JsonElement>(StringComparer.Ordinal);
     }
 
     private sealed class JsonNullableExtensionData : Koan.Data.Core.Model.Entity
     {
         [JsonExtensionData]
-        public IDictionary<string, JToken>? ExtensionData { get; set; }
+        public IDictionary<string, JsonElement>? ExtensionData { get; set; }
     }
 
     private sealed class VariantTransformContributor(ICollection<string> calls) : IFieldTransformContributor

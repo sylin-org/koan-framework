@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Core.Scope;
 using Koan.Core.Semantics;
@@ -7,7 +8,6 @@ using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.KeyValue;
 using Koan.Data.Core.Scope;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Tests.Data.Core.Specs.Pipeline;
@@ -48,7 +48,7 @@ public sealed class SegmentationFieldBridgeSpec : IDisposable
     public void Json_reload_extracts_compiled_segmentation_fields_without_the_legacy_registry()
     {
         ManagedFieldRegistry.IsEmpty.Should().BeTrue();
-        var json = JObject.Parse("""{"id":"note-1","__koan_tenant":"tenant-a"}""");
+        var json = JsonNode.Parse("""{"id":"note-1","__koan_tenant":"tenant-a"}""")!.AsObject();
 
         var values = ManagedFieldJsonInjector.ExtractManaged(json, typeof(Note),
         [
@@ -80,7 +80,7 @@ public sealed class SegmentationFieldBridgeSpec : IDisposable
     public void Json_injection_defensively_rejects_the_entity_family_type_field()
     {
         var act = () => ManagedFieldJsonInjector.InjectManaged(
-            new JObject(),
+            new JsonObject(),
             new Dictionary<string, object?>
             {
                 [EntityFamilyStorage.TypeField] = "spoof"

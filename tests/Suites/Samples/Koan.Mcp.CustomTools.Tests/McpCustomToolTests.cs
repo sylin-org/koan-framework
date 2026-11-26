@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -7,7 +8,6 @@ using Koan.Core.Hosting.Bootstrap;
 using Koan.Mcp.CustomTools;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.CustomTools.Tests;
@@ -59,7 +59,7 @@ public sealed class McpCustomToolTests
         props["text"].Should().NotBeNull("'text' is a bound argument");
         props["suffix"].Should().NotBeNull("'suffix' is a bound argument");
 
-        var required = ((JArray)tool.InputSchema["required"]!).Select(t => t.Value<string>()).ToArray();
+        var required = tool.InputSchema["required"]!.AsArray().Select(t => t!.GetValue<string>()).ToArray();
         required.Should().Contain("text", "it has no default value");
         required.Should().NotContain("suffix", "it has a default value");
 
@@ -80,12 +80,12 @@ public sealed class McpCustomToolTests
 
         var result = await invoker.Invoke(
             tool,
-            new JObject { ["text"] = "hello", ["suffix"] = "!" },
+            new JsonObject { ["text"] = "hello", ["suffix"] = "!" },
             new ServiceCollection().BuildServiceProvider(),
             principal: null,
             CancellationToken.None);
 
-        result.Value<string>().Should().Be("HELLO!");
+        result!.GetValue<string>().Should().Be("HELLO!");
     }
 
     [Fact]
@@ -96,8 +96,8 @@ public sealed class McpCustomToolTests
         registry.TryGet("service_greeting", out var tool).Should().BeTrue();
 
         var services = new ServiceCollection().AddSingleton<IGreeter, Greeter>().BuildServiceProvider();
-        var result = await invoker.Invoke(tool, new JObject { ["name"] = "world" }, services, principal: null, CancellationToken.None);
+        var result = await invoker.Invoke(tool, new JsonObject { ["name"] = "world" }, services, principal: null, CancellationToken.None);
 
-        result.Value<string>().Should().Be("HELLO world!");
+        result!.GetValue<string>().Should().Be("HELLO world!");
     }
 }

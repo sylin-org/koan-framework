@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Instructions;
@@ -8,9 +10,6 @@ using Koan.Data.Core;
 using Koan.Data.Core.KeyValue;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using Newtonsoft.Json.Serialization;
 
 namespace Koan.Data.Connector.Json.Runtime;
 
@@ -20,12 +19,6 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey> : KeyValueSto
     where TKey : notnull
 {
     private static readonly Type RootType = EntityRootDescriptor.For(typeof(TEntity)).RootType;
-    private static readonly JsonSerializerSettings Settings = EntityJsonSerialization.Apply(new JsonSerializerSettings
-    {
-        ContractResolver = new CamelCasePropertyNamesContractResolver(),
-        Formatting = Formatting.None,
-        NullValueHandling = NullValueHandling.Include
-    });
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
 
     private readonly JsonRoute _route;
@@ -270,12 +263,12 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey> : KeyValueSto
         try
         {
             var json = await File.ReadAllTextAsync(path, Utf8, ct).ConfigureAwait(false);
-            var document = JObject.Parse(json);
+            var document = JsonNode.Parse(json) as JsonObject
+                ?? throw new JsonException("JSON record must be an object.");
             var managed = ManagedFieldJsonInjector.ExtractManaged(document, typeof(TEntity), _scopeFields);
             var entity = EntityJsonSerialization.MaterializeStored(
                 document,
-                typeof(TEntity),
-                JsonSerializer.Create(Settings)) as TEntity
+                typeof(TEntity)) as TEntity
                 ?? throw new InvalidDataException(
                     $"JSON record '{path}' could not materialize Entity root '{RootType.FullName}'.");
 
@@ -308,9 +301,9 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey> : KeyValueSto
 
     private static string Encode(KvRecord<TEntity> record)
     {
-        var document = JObject.FromObject(record.Entity, JsonSerializer.Create(Settings));
+        var document = EntityJsonSerialization.SerializeDocumentObject(record.Entity);
         ManagedFieldJsonInjector.InjectManaged(document, record.Managed);
-        return document.ToString(Formatting.None);
+        return document.ToJsonString();
     }
 
     private async Task Persist(string path, string payload, CancellationToken ct)

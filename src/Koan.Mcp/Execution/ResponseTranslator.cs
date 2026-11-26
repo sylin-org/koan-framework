@@ -1,17 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Koan.Mcp.CustomTools;
-using Koan.Web.Controllers;
 using Koan.Web.Authorization;
+using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Koan.Mcp.Execution;
 
@@ -26,7 +26,7 @@ public sealed class ResponseTranslator
         var headers = result.Headers.ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.OrdinalIgnoreCase);
         var warnings = result.Warnings.ToArray();
 
-        var diagnostics = new JObject
+        var diagnostics = new JsonObject
         {
             ["entity"] = registration.DisplayName,
             ["operation"] = tool.Operation.ToString(),
@@ -55,14 +55,17 @@ public sealed class ResponseTranslator
         if (dryRun) diagnostics["dryRun"] = true;
         if (delta is not null) diagnostics["delta"] = delta;
 
-        if (shortCircuit is JObject scObj && scObj.TryGetValue("statusCode", out var statusToken) && statusToken.Type == JTokenType.Integer)
+        if (shortCircuit is JsonObject scObj)
         {
-            diagnostics["shortCircuitStatusCode"] = statusToken;
-        }
+            if (scObj.TryGetPropertyValue("statusCode", out var statusToken) && McpJson.TryGetInt32(statusToken, out var statusCode))
+            {
+                diagnostics["shortCircuitStatusCode"] = statusCode;
+            }
 
-        if (shortCircuit is JObject scObj2 && scObj2.TryGetValue("type", out var typeToken) && typeToken.Type == JTokenType.String && !string.IsNullOrWhiteSpace(typeToken.ToString()))
-        {
-            diagnostics["shortCircuitType"] = typeToken.ToString();
+            if (scObj.TryGetPropertyValue("type", out var typeToken) && McpJson.TryGetStrictString(typeToken, out var typeStr) && !string.IsNullOrWhiteSpace(typeStr))
+            {
+                diagnostics["shortCircuitType"] = typeStr;
+            }
         }
 
         // SEC-0010: a short circuit carrying an error status (400, 404, 409, 413, ...) is the same refusal REST returns,
@@ -103,16 +106,16 @@ public sealed class ResponseTranslator
         return McpToolExecutionResult.SuccessResult(payload, shortCircuit, headers, warnings, diagnostics);
     }
 
-    private static async Task<JToken?> SerializeShortCircuit(EntityEndpointResult result)
+    private static async Task<JsonNode?> SerializeShortCircuit(EntityEndpointResult result)
     {
         if (!result.IsShortCircuited) return null;
         if (result.ShortCircuitResult is IActionResult actionResult) return await SerializeActionResult(actionResult, result.Context).ConfigureAwait(false);
         return await SerializeObject(result.ShortCircuitPayload, result.Context).ConfigureAwait(false);
     }
 
-    private static async Task<JObject> SerializeActionResult(IActionResult actionResult, EntityRequestContext context)
+    private static async Task<JsonObject> SerializeActionResult(IActionResult actionResult, EntityRequestContext context)
     {
-        var obj = new JObject { ["type"] = actionResult.GetType().Name };
+        var obj = new JsonObject { ["type"] = actionResult.GetType().Name };
         switch (actionResult)
         {
             case ObjectResult objectResult:
@@ -147,12 +150,12 @@ public sealed class ResponseTranslator
                 break;
             case ChallengeResult challengeResult:
                 obj["statusCode"] = 401;
-                obj["schemes"] = JArray.FromObject(challengeResult.AuthenticationSchemes ?? []);
+                obj["schemes"] = new JsonArray((challengeResult.AuthenticationSchemes ?? []).Select(s => (JsonNode?)s).ToArray());
                 if (challengeResult.Properties is not null) obj["properties"] = await SerializeObject(challengeResult.Properties, context).ConfigureAwait(false);
                 break;
             case ForbidResult forbidResult:
                 obj["statusCode"] = 403;
-                obj["schemes"] = JArray.FromObject(forbidResult.AuthenticationSchemes ?? []);
+                obj["schemes"] = new JsonArray((forbidResult.AuthenticationSchemes ?? []).Select(s => (JsonNode?)s).ToArray());
                 if (forbidResult.Properties is not null) obj["properties"] = await SerializeObject(forbidResult.Properties, context).ConfigureAwait(false);
                 break;
             default:
@@ -169,13 +172,14 @@ public sealed class ResponseTranslator
 
     private static McpToolExecutionResult Deny(McpEntityRegistration registration, McpToolDefinition tool,
         EntityEndpointResult result, AuthorizeDecision decision, IReadOnlyDictionary<string, string> headers,
-        IReadOnlyList<string> warnings, JObject diagnostics)
+        IReadOnlyList<string> warnings, JsonObject diagnostics)
     {
         var challenged = decision is AuthorizeDecision.Challenge;
         var status = challenged ? StatusCodes.Status401Unauthorized : StatusCodes.Status403Forbidden;
-        var rendered = new JObject
+        var decisionType = challenged ? nameof(AuthorizeDecision.Challenge) : nameof(AuthorizeDecision.Forbid);
+        var rendered = new JsonObject
         {
-            ["type"] = challenged ? nameof(AuthorizeDecision.Challenge) : nameof(AuthorizeDecision.Forbid),
+            ["type"] = decisionType,
             ["statusCode"] = status
         };
 
@@ -188,7 +192,7 @@ public sealed class ResponseTranslator
         if (needs is not null) rendered["needs"] = needs;
 
         diagnostics["shortCircuitStatusCode"] = status;
-        diagnostics["shortCircuitType"] = rendered["type"];
+        diagnostics["shortCircuitType"] = decisionType;
 
         var message = challenged
             ? $"Authentication is required to call '{tool.Name}'."
@@ -206,7 +210,7 @@ public sealed class ResponseTranslator
         var status = StatusOf(refusal) ?? StatusCodes.Status400BadRequest;
         var problem = refusal is ObjectResult { Value: Problem said } ? ToolAnswers.Json(said) : null;
         return McpToolExecutionResult.Refused(CodeFor(status), RefusalMessage(tool, status, null, problem), null,
-            new Dictionary<string, string>(), [], new JObject(), problem);
+            new Dictionary<string, string>(), [], new JsonObject(), problem);
     }
 
     private static int? StatusOf(IActionResult action) => action switch
@@ -229,17 +233,17 @@ public sealed class ResponseTranslator
     };
 
     // The refusal's own words: its problem's, or its body's ({ message } or { error }), else the status.
-    private static string RefusalMessage(McpToolDefinition tool, int status, JToken? shortCircuit, JObject? problem)
+    private static string RefusalMessage(McpToolDefinition tool, int status, JsonNode? shortCircuit, JsonObject? problem)
     {
         if (problem is not null) return $"'{tool.Name}' was refused ({status}): {ToolAnswers.Say(status, problem)}";
-        var body = (shortCircuit as JObject)?["payload"] as JObject;
+        var body = (shortCircuit as JsonObject)?["payload"] as JsonObject;
         var said = body?["message"] ?? body?["error"];
-        return said is { Type: JTokenType.String } && !string.IsNullOrWhiteSpace(said.Value<string>())
-            ? $"'{tool.Name}' was refused ({status}): {said.Value<string>()}"
+        return McpJson.TryGetStrictString(said, out var text) && !string.IsNullOrWhiteSpace(text)
+            ? $"'{tool.Name}' was refused ({status}): {text}"
             : $"'{tool.Name}' was refused ({status}).";
     }
 
-    private static async Task<JToken?> SerializePayload(EntityEndpointResult result)
+    private static async Task<JsonNode?> SerializePayload(EntityEndpointResult result)
     {
         if (result.Payload is not null) return await SerializeObject(result.Payload, result.Context).ConfigureAwait(false);
         // A short circuit is never the empty Items/Model the endpoint carries alongside it: a success-status action
@@ -272,10 +276,10 @@ public sealed class ResponseTranslator
         _ => null
     };
 
-    private static async Task<JToken?> SerializeObject(object? value, EntityRequestContext context)
+    private static async Task<JsonNode?> SerializeObject(object? value, EntityRequestContext context)
     {
         if (value is null) return null;
-        if (value is JToken token) return token;
+        if (value is JsonNode node) return node;
         try { return await McpJson.FromApplicationObject(value, context.Services, context.User, context.CancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)

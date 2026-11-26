@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
@@ -6,7 +7,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Koan.Mcp.Verbs.Tests;
@@ -38,7 +38,7 @@ public sealed class WebApplicationSpec
             var request = await client.GetStringAsync("/fidelity/tenant", ct);
             using var scope = app.Services.CreateScope();
             var handler = scope.ServiceProvider.GetRequiredService<McpServer>().CreateHandler();
-            var result = await handler.CallTool(new McpRpcHandler.ToolsCallParams { Name = "tenant_get", Arguments = new JObject() }, ct);
+            var result = await handler.CallTool(new McpRpcHandler.ToolsCallParams { Name = "tenant_get", Arguments = new JsonObject() }, ct);
 
             result.IsError.Should().BeFalse(result.Content[0].Text);
             result.Content[0].Text.Should().Be(request);
