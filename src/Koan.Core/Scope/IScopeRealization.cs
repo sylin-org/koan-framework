@@ -1,41 +1,43 @@
 using System.Collections.Immutable;
 using System.ComponentModel;
 
-namespace Koan.Core.Semantics.Segmentation;
+namespace Koan.Core.Scope;
 
-/// <summary>Framework-facing receipt from a pillar that physically realizes hard segmentation.</summary>
+/// <summary>Framework-facing receipt from a pillar that physically realizes scope isolation.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public interface ISegmentationRealization
+public interface IScopeRealization
 {
-    SegmentationRealizationDescriptor SegmentationRealization { get; }
+    ScopeRealizationDescriptor ScopeRealization { get; }
 }
 
 /// <summary>Stable, value-free coverage metadata for one pillar realization.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class SegmentationRealizationDescriptor
+public sealed class ScopeRealizationDescriptor
 {
-    public SegmentationRealizationDescriptor(
+    private readonly ImmutableArray<string> _coverageIds;
+
+    public ScopeRealizationDescriptor(
         string pillarId,
         string realizationId,
-        IEnumerable<string> coverageIds)
+        IReadOnlyList<string> coverageIds)
     {
         PillarId = StableId(pillarId, nameof(pillarId));
         RealizationId = StableId(realizationId, nameof(realizationId));
         ArgumentNullException.ThrowIfNull(coverageIds);
-        CoverageIds = coverageIds
+        _coverageIds = coverageIds
             .Select(id => StableId(id, nameof(coverageIds)))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToImmutableArray();
-        if (CoverageIds.IsEmpty)
-            throw new ArgumentException("A segmentation realization must declare at least one covered operation family.", nameof(coverageIds));
+        if (_coverageIds.IsEmpty)
+            throw new ArgumentException("A scope realization must declare at least one covered operation family.", nameof(coverageIds));
     }
 
     public string PillarId { get; }
 
     public string RealizationId { get; }
 
-    public ImmutableArray<string> CoverageIds { get; }
+    public IReadOnlyList<string> CoverageIds => _coverageIds;
 
     private static string StableId(string value, string parameter)
     {
@@ -44,7 +46,7 @@ public sealed class SegmentationRealizationDescriptor
         if (normalized.Length > 80 || normalized.Any(static c =>
                 !(char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '-')))
             throw new ArgumentException(
-                "Segmentation evidence IDs must be lowercase stable tokens using letters, digits, '.' or '-'.",
+                "Scope evidence IDs must be lowercase stable tokens using letters, digits, '.' or '-'.",
                 parameter);
         return normalized;
     }

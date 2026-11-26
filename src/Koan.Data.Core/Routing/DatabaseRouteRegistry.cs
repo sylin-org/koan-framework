@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Koan.Core.Composition;
 using Koan.Core.Hosting.App;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +8,8 @@ namespace Koan.Data.Core.Routing;
 /// <summary>Host-owned Database-axis routes behind Koan's terse composition facade.</summary>
 public static class DatabaseRouteRegistry
 {
+    private static readonly DatabaseRouteCatalog FallbackCatalog = new();
+
     public static bool IsEmpty => Current()?.IsEmpty ?? true;
 
     public static void Register(DatabaseRouteDescriptor route)
@@ -28,25 +31,55 @@ public static class DatabaseRouteRegistry
         return Current()?.AppliesTo(entityType) ?? false;
     }
 
-    public static void Reset() => Current()?.Reset();
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void EnsureAttached(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Attach(services);
+    }
+
+    public static void Reset() => ResetForTesting();
+
+    public static void ResetForTesting()
+    {
+        if (AppHost.Current?.GetService(typeof(DatabaseRouteCatalog)) is DatabaseRouteCatalog hostCatalog)
+        {
+            hostCatalog.Reset();
+            return;
+        }
+        if (KoanCompositionScope.TryGetServices(out var services))
+        {
+            FindAttached(services)?.Reset();
+            return;
+        }
+        FallbackCatalog.Reset();
+    }
 
     private static DatabaseRouteCatalog Composition()
+        => KoanCompositionScope.TryGetServices(out var services)
+            ? Attach(services)
+            : FallbackCatalog;
+
+    private static DatabaseRouteCatalog Attach(IServiceCollection services)
     {
-        var services = KoanCompositionScope.RequireServices("Database-axis route registration");
-        var catalog = services.Where(static descriptor => descriptor.ServiceType == typeof(DatabaseRouteCatalog))
-            .Select(static descriptor => descriptor.ImplementationInstance).OfType<DatabaseRouteCatalog>().LastOrDefault();
+        var catalog = FindAttached(services);
         if (catalog is not null) return catalog;
         catalog = new DatabaseRouteCatalog();
         services.AddSingleton(catalog);
         return catalog;
     }
 
+    private static DatabaseRouteCatalog? FindAttached(IServiceCollection services)
+        => services.Where(static descriptor => descriptor.ServiceType == typeof(DatabaseRouteCatalog))
+            .Select(static descriptor => descriptor.ImplementationInstance).OfType<DatabaseRouteCatalog>().LastOrDefault();
+
     private static DatabaseRouteCatalog? Current()
     {
+        if (AppHost.Current?.GetService(typeof(DatabaseRouteCatalog)) is DatabaseRouteCatalog hostCatalog)
+            return hostCatalog;
         if (KoanCompositionScope.TryGetServices(out var services))
-            return services.Where(static descriptor => descriptor.ServiceType == typeof(DatabaseRouteCatalog))
-                .Select(static descriptor => descriptor.ImplementationInstance).OfType<DatabaseRouteCatalog>().LastOrDefault();
-        return AppHost.Current?.GetService(typeof(DatabaseRouteCatalog)) as DatabaseRouteCatalog;
+            return FindAttached(services);
+        return FallbackCatalog;
     }
 
     internal sealed class DatabaseRouteCatalog

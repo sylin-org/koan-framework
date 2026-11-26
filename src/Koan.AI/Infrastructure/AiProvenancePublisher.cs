@@ -18,6 +18,7 @@ namespace Koan.AI.Infrastructure;
 internal sealed class AiProvenancePublisher(
     IAiAdapterRegistry adapters,
     IAiSourceRegistry sources,
+    IProvenanceRegistry? provenance = null,
     ILogger<AiProvenancePublisher>? logger = null)
 {
     public async Task Publish(CancellationToken cancellationToken)
@@ -38,7 +39,7 @@ internal sealed class AiProvenancePublisher(
 
     private async Task PublishSnapshot(CancellationToken ct)
     {
-        var registry = ProvenanceRegistry.Instance;
+        var registry = provenance ?? ProvenanceRegistry.Current;
         var module = registry.GetOrCreateModule(AiPillarManifest.PillarCode, "Koan.AI");
 
         await PublishAdapterRoster(module, ct).ConfigureAwait(false);

@@ -18,7 +18,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> : ITransferRows<TE
         var marked = Filter.All(
             Filter.In(_idField, ids.Cast<object?>().ToList()),
             Filter.On(FieldPath.Of(mark.Field), FilterOperator.Eq, FilterValue.Of(mark.OnDeleteValue)));
-        var scope = ReadScopeFilter(operation.Segmentation);
+        var scope = ReadScopeFilter(operation.Scope);
         var rows = await RequireQuery().Query(
             QueryDefinition.All.Where(scope is null ? marked : Filter.All(marked, scope)), ct);
         return rows.Items.Select(static row => row.Id).ToHashSet();
@@ -30,7 +30,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> : ITransferRows<TE
             ?? throw new InvalidOperationException($"'{typeof(TEntity).Name}' has no delete override to mark rows with.");
         await using var operation = await Guard(DataOperationEffect.Write, "entity transfer marked write", ct);
         var overrides = new Dictionary<string, object?>(StringComparer.Ordinal) { [mark.Field] = mark.OnDeleteValue };
-        var values = CurrentManagedValues(operation.Segmentation);
+        var values = CurrentManagedValues(operation.Scope);
         foreach (var row in rows)
         {
             ct.ThrowIfCancellationRequested();
@@ -51,6 +51,6 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> : ITransferRows<TE
     async Task<int> ITransferRows<TEntity, TKey>.Purge(IReadOnlyList<TKey> ids, CancellationToken ct)
     {
         await using var operation = await Guard(DataOperationEffect.Write, "entity transfer purge", ct);
-        return await PhysicalDeleteMany(ids, ReadScopeFilter(operation.Segmentation), ct);
+        return await PhysicalDeleteMany(ids, ReadScopeFilter(operation.Scope), ct);
     }
 }

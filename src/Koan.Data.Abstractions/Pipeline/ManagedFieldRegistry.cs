@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Koan.Core.Composition;
 using Koan.Core.Hosting.App;
@@ -8,6 +9,8 @@ namespace Koan.Data.Abstractions.Pipeline;
 /// <summary>Host-owned managed-field declarations behind Koan's terse composition facade.</summary>
 public static class ManagedFieldRegistry
 {
+    private static readonly ManagedFieldCatalog FallbackCatalog = new();
+
     public static bool IsEmpty => Current()?.IsEmpty ?? true;
 
     public static IReadOnlyList<ManagedFieldDescriptor> All => Current()?.All ?? [];
@@ -31,6 +34,20 @@ public static class ManagedFieldRegistry
         return Current()?.EqualityFields(entityType) ?? [];
     }
 
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void EnsureAttached(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Attach(services);
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static IReadOnlyList<ManagedFieldDescriptor> AllIn(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return FindAttached(services)?.All ?? [];
+    }
+
     public static void ValidateStorageName(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -44,26 +61,50 @@ public static class ManagedFieldRegistry
                 nameof(name));
     }
 
-    /// <summary>Clears only the current composition or active host; it never changes another host.</summary>
-    public static void Reset() => Current()?.Reset();
+    /// <summary>Clears only the current composition, active host, or standalone test fallback; never changes another host.</summary>
+    public static void Reset() => ResetForTesting();
+
+    /// <summary>Clears only the current composition, active host, or standalone test fallback; never changes another host.</summary>
+    public static void ResetForTesting()
+    {
+        if (AppHost.Current?.GetService(typeof(ManagedFieldCatalog)) is ManagedFieldCatalog hostCatalog)
+        {
+            hostCatalog.Reset();
+            return;
+        }
+        if (KoanCompositionScope.TryGetServices(out var services))
+        {
+            FindAttached(services)?.Reset();
+            return;
+        }
+        FallbackCatalog.Reset();
+    }
 
     private static ManagedFieldCatalog Composition()
+        => KoanCompositionScope.TryGetServices(out var services)
+            ? Attach(services)
+            : FallbackCatalog;
+
+    private static ManagedFieldCatalog Attach(IServiceCollection services)
     {
-        var services = KoanCompositionScope.RequireServices("Managed-field registration");
-        var catalog = services.Where(static descriptor => descriptor.ServiceType == typeof(ManagedFieldCatalog))
-            .Select(static descriptor => descriptor.ImplementationInstance).OfType<ManagedFieldCatalog>().LastOrDefault();
+        var catalog = FindAttached(services);
         if (catalog is not null) return catalog;
         catalog = new ManagedFieldCatalog();
         services.AddSingleton(catalog);
         return catalog;
     }
 
+    private static ManagedFieldCatalog? FindAttached(IServiceCollection services)
+        => services.Where(static descriptor => descriptor.ServiceType == typeof(ManagedFieldCatalog))
+            .Select(static descriptor => descriptor.ImplementationInstance).OfType<ManagedFieldCatalog>().LastOrDefault();
+
     private static ManagedFieldCatalog? Current()
     {
+        if (AppHost.Current?.GetService(typeof(ManagedFieldCatalog)) is ManagedFieldCatalog hostCatalog)
+            return hostCatalog;
         if (KoanCompositionScope.TryGetServices(out var services))
-            return services.Where(static descriptor => descriptor.ServiceType == typeof(ManagedFieldCatalog))
-                .Select(static descriptor => descriptor.ImplementationInstance).OfType<ManagedFieldCatalog>().LastOrDefault();
-        return AppHost.Current?.GetService(typeof(ManagedFieldCatalog)) as ManagedFieldCatalog;
+            return FindAttached(services);
+        return FallbackCatalog;
     }
 
     internal sealed class ManagedFieldCatalog

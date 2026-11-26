@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Core;
 using Koan.Tests.Shared;
 using Microsoft.Extensions.Configuration;
@@ -19,7 +19,7 @@ namespace Koan.Tenancy.Tests;
 
 /// <summary>
 /// Every public composition entry path compiles the typed contributions of the modules it activates, so an active
-/// Koan.Tenancy is never left on <see cref="SegmentationPlan.Empty"/>. NK-034 (<c>AddKoanDataCore()</c> activated modules
+/// Koan.Tenancy is never left on <see cref="ScopePlan.Empty"/>. NK-034 (<c>AddKoanDataCore()</c> activated modules
 /// without compiling them) and NK-035 (<c>StartKoan()</c> committed the compiled plans into the caller's abandoned
 /// collection instead of the host it built).
 /// </summary>
@@ -58,8 +58,8 @@ public sealed class CompositionEntryPathSpec : IDisposable
         TenantDimension(provider).Should().Equal("tenant");
         AppHost.Current = provider;
         var unscoped = async () => await Ledger.Upsert(new Ledger { Title = "x" });
-        await unscoped.Should().ThrowAsync<SegmentationRequiredException>()
-            .WithMessage("*requires isolation context 'tenant'*");
+        await unscoped.Should().ThrowAsync<ScopeRequiredException>()
+            .WithMessage("*Scope dimension 'tenant' is required*");
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class CompositionEntryPathSpec : IDisposable
 
         TenantDimension(host.Services).Should().Equal("tenant");
         var unscoped = async () => await Ledger.Upsert(new Ledger { Title = "x" });
-        await unscoped.Should().ThrowAsync<SegmentationRequiredException>();
+        await unscoped.Should().ThrowAsync<ScopeRequiredException>();
     }
 
     [Fact]
@@ -97,8 +97,8 @@ public sealed class CompositionEntryPathSpec : IDisposable
         using var host = services.StartKoan();
 
         TenantDimension(host.Services).Should().Equal("tenant");
-        services.Where(static descriptor => descriptor.ServiceType == typeof(SegmentationPlan))
-            .Select(static descriptor => descriptor.ImplementationInstance as SegmentationPlan)
+        services.Where(static descriptor => descriptor.ServiceType == typeof(ScopePlan))
+            .Select(static descriptor => descriptor.ImplementationInstance as ScopePlan)
             .Should().OnlyContain(
                 plan => plan == null || plan.IsEmpty,
                 "the compiled plan belongs to the host StartKoan built, not to the caller's abandoned collection");
@@ -116,7 +116,7 @@ public sealed class CompositionEntryPathSpec : IDisposable
     }
 
     private static string[] TenantDimension(IServiceProvider provider)
-        => provider.GetRequiredService<SegmentationPlan>().Dimensions.Select(static d => d.Id).ToArray();
+        => provider.GetRequiredService<ScopePlan>().Dimensions.Select(static d => d.Id).ToArray();
 
     private ServiceCollection Services()
     {

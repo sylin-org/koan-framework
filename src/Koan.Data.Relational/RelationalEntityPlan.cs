@@ -2,7 +2,7 @@ using System.Linq.Expressions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Mapping;
 
@@ -40,13 +40,13 @@ public abstract class RelationalEntityPlan<TEntity, TKey, TDialect>
     private string? _select;
 
     /// <param name="mapping">The compiled map from entity to table.</param>
-    /// <param name="segmentation">Which fields the framework manages rather than the application.</param>
+    /// <param name="scope">Which fields the framework manages rather than the application.</param>
     /// <param name="dialect">The store's dialect.</param>
     /// <param name="qualifier">What precedes the table name — a schema, a database, or <see langword="null"/>
     /// for a store with no such concept.</param>
     protected RelationalEntityPlan(
         MappingPlan mapping,
-        DataSegmentationPlan segmentation,
+        DataScopePlan scope,
         TDialect dialect,
         string? qualifier)
     {
@@ -72,7 +72,7 @@ public abstract class RelationalEntityPlan<TEntity, TKey, TDialect>
                 static group => group.Any(binding =>
                     binding.Shape == MappingValueShape.Object || binding.PhysicalPath.IsNested),
                 StringComparer.Ordinal);
-        _structured = new RelationalStructuredValueCodec(segmentation.For(typeof(TEntity)).Fields);
+        _structured = new RelationalStructuredValueCodec(scope.For(typeof(TEntity)).Fields);
         Roots = _readBindings.Select(static binding => binding.PhysicalPath.Name)
             .Distinct(StringComparer.Ordinal).ToArray();
         IdentityRoots = mapping.Identity.Parts.Select(static part => part.PhysicalPath.Name).ToArray();

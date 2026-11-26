@@ -1,3 +1,5 @@
+using Koan.Core.Scope;
+
 namespace Koan.Tenancy;
 
 /// <summary>
@@ -20,4 +22,10 @@ public sealed class TenancyOptions
     /// a dev-open flag in prod is the exact mistake the pre-flight exists to catch).
     /// </summary>
     public TenancyPosture? Posture { get; set; }
+
+    /// <summary>
+    /// Isolation grade used when compiling the host's <c>tenant</c> scope dimension. Defaults to
+    /// <see cref="IsolationGrade.Logical"/> (shared-row <c>__koan_tenant</c> isolation).
+    /// </summary>
+    public IsolationGrade IsolationGrade { get; set; } = IsolationGrade.Logical;
 }

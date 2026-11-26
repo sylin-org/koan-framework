@@ -16,6 +16,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace Koan.AI.Initialization;
 
+[ProvidesCapability("koan.ai")]
 public sealed class AiModule : KoanModule
 {
     public override void Register(IServiceCollection services)

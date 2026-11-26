@@ -2,7 +2,7 @@ using System.Numerics;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -13,9 +13,9 @@ public sealed class RelationalStructuredValueCodec
 {
     private readonly JsonSerializer _serializer;
 
-    public RelationalStructuredValueCodec(IEnumerable<DataSegmentationField>? segmentationFields = null)
+    public RelationalStructuredValueCodec(IEnumerable<DataScopeField>? scopeFields = null)
     {
-        var settings = ComparableScalarEncoding.Apply(new JsonSerializerSettings(), segmentationFields);
+        var settings = ComparableScalarEncoding.Apply(new JsonSerializerSettings(), scopeFields);
         _serializer = JsonSerializer.Create(settings);
     }
 

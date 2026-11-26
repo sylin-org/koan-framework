@@ -1,9 +1,9 @@
 namespace Koan.Core.Context;
 
-/// <summary>A hard segmentation obligation could not be faithfully carried across an async boundary.</summary>
-public sealed class SegmentationContextException : InvalidOperationException
+/// <summary>A scope obligation could not be faithfully carried across an async boundary.</summary>
+public sealed class ScopeContextException : InvalidOperationException
 {
-    internal SegmentationContextException(
+    internal ScopeContextException(
         FailureKind failure,
         string dimensionId,
         string operation,
@@ -21,7 +21,7 @@ public sealed class SegmentationContextException : InvalidOperationException
 
     public string Operation { get; }
 
-    internal static SegmentationContextException MissingCarrier(string dimensionId, string operation)
+    internal static ScopeContextException MissingCarrier(string dimensionId, string operation)
         => new(
             FailureKind.MissingCarrier,
             dimensionId,
@@ -29,7 +29,7 @@ public sealed class SegmentationContextException : InvalidOperationException
             $"{operation} cannot preserve isolation context '{dimensionId}' because no context carrier declares it. " +
             "Reference or enable the capability that carries this hard dimension.");
 
-    internal static SegmentationContextException MissingCapturedAxis(string dimensionId, string operation)
+    internal static ScopeContextException MissingCapturedAxis(string dimensionId, string operation)
         => new(
             FailureKind.MissingCapturedAxis,
             dimensionId,

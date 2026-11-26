@@ -1,7 +1,7 @@
 using Koan.Core;
 using Koan.Core.Observability.Health;
+using Koan.Core.Scope;
 using Koan.Core.Semantics.Contributions;
-using Koan.Core.Semantics.Segmentation;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Lexical;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,16 +51,16 @@ public sealed class SqliteLexicalReadinessUnderTenancySpec(SqliteFixture fixture
 
 /// <summary>A row-scoped tenant dimension over <see cref="SqliteLexicalReadinessUnderTenancySpec.TenantNote"/> only,
 /// contributed to a host composed while <see cref="Segmented"/> is set.</summary>
-public sealed class LexicalTenancyModule : KoanModule, IContributeTo<SegmentationContributionTarget>
+public sealed class LexicalTenancyModule : KoanModule, IContributeTo<ScopeContributionTarget>
 {
-    public void Contribute(SegmentationContributionTarget target)
+    public void Contribute(ScopeContributionTarget target)
     {
         if (!LexicalTenancy.Segmented) return;
         target.Require(
             "tenant",
             static () => LexicalTenancy.Current is { Length: > 0 } tenant
-                ? SegmentationValue.For(tenant)
-                : SegmentationValue.Missing,
+                ? ScopeValue.For(tenant)
+                : ScopeValue.Missing,
             static type => type == typeof(SqliteLexicalReadinessUnderTenancySpec.TenantNote),
             "Run the TenantNote operation inside LexicalTenancy.Use(...).");
     }

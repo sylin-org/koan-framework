@@ -68,7 +68,14 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
     public CacheScopeHandle BeginScope(string scopeId, string? region = null)
     {
         var context = _scopeAccessor.Push(scopeId, region ?? _options.CurrentValue.DefaultRegion);
-        return new CacheScopeHandle(scopeId, region, () => _scopeAccessor.Pop(context));
+        var disposed = 0;
+        return new CacheScopeHandle(scopeId, region, () =>
+        {
+            if (Interlocked.Exchange(ref disposed, 1) == 0)
+            {
+                _scopeAccessor.Pop(context);
+            }
+        });
     }
 
     public ICacheEntryBuilder<T> CreateEntry<T>(CacheKey key)

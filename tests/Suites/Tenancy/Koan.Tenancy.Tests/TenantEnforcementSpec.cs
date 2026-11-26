@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Model;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Tenancy.Tests.Support;
 using Xunit;
 
@@ -28,8 +28,8 @@ public sealed class TenantEnforcementSpec
 
         var act = async () => await ScopedThing.Upsert(new ScopedThing { Title = "x" });
 
-        await act.Should().ThrowAsync<SegmentationRequiredException>()
-            .WithMessage("*requires isolation context 'tenant'*Tenant.Use*inbound resolution capability*[HostScoped]*");
+        await act.Should().ThrowAsync<ScopeRequiredException>()
+            .WithMessage("*Scope dimension 'tenant' is required*Tenant.Use*inbound resolution capability*[HostScoped]*");
     }
 
     [Fact]
@@ -40,8 +40,8 @@ public sealed class TenantEnforcementSpec
 
         var act = async () => await ScopedThing.All();
 
-        await act.Should().ThrowAsync<SegmentationRequiredException>()
-            .WithMessage("*requires isolation context 'tenant'*Tenant.Use*inbound resolution capability*[HostScoped]*");
+        await act.Should().ThrowAsync<ScopeRequiredException>()
+            .WithMessage("*Scope dimension 'tenant' is required*Tenant.Use*inbound resolution capability*[HostScoped]*");
     }
 
     [Fact]
@@ -93,8 +93,8 @@ public sealed class TenantEnforcementSpec
 
         var act = async () => await ScopedThing.Upsert(new ScopedThing { Title = "x" });
 
-        await act.Should().ThrowAsync<SegmentationRequiredException>()
-            .WithMessage("*requires isolation context 'tenant'*Tenant.Use*inbound resolution capability*[HostScoped]*");
+        await act.Should().ThrowAsync<ScopeRequiredException>()
+            .WithMessage("*Scope dimension 'tenant' is required*Tenant.Use*inbound resolution capability*[HostScoped]*");
     }
 
     private sealed class ScopedThing : Entity<ScopedThing, string>

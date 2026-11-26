@@ -185,7 +185,7 @@ public sealed class AssertNoTenantLeakSpec
         using (Tenant.Use("acme"))
         {
             var act = async () => await Data<Note, string>.Execute<int>(new Instruction(DataInstructions.Clear));
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*compiled segmentation guarantee*");
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*compiled*guarantee*");
         }
 
         using (Tenant.Use("globex")) (await Note.Get(row.Id)).Should().NotBeNull();
@@ -219,7 +219,7 @@ public sealed class AssertNoTenantLeakSpec
         {
             var direct = runtime.Services.GetRequiredService<IDataService>().Direct(adapter: "sqlite");
             var act = async () => await direct.Scalar<long>("SELECT 1");
-            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*Direct data operations*compiled segmentation guarantee*");
+            await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*Direct data operations*compiled*guarantee*");
         }
     }
 

@@ -31,7 +31,7 @@ public sealed class TablesAtBootSpec
         Objects(file, "%TenantBootNote__koan_lexical").Should().BeGreaterThan(0);
 
         Func<Task> unscoped = () => new TenantBootNote { Title = "whose" }.Save();
-        await unscoped.Should().ThrowAsync<Koan.Core.Semantics.Segmentation.SegmentationRequiredException>("a table with no tenant is not a row with no tenant");
+        await unscoped.Should().ThrowAsync<Koan.Core.Scope.ScopeRequiredException>("a table with no tenant is not a row with no tenant");
     }
 
     private static long Objects(string file, string like)

@@ -15,6 +15,7 @@ using Microsoft.Extensions.Hosting;
 namespace Koan.Cache.Initialization;
 
 /// <summary>Reference = Intent registration for the Cache pillar.</summary>
+[ProvidesCapability("koan.cache")]
 public sealed class CacheModule : KoanModule
 {
     public override void Register(IServiceCollection services)

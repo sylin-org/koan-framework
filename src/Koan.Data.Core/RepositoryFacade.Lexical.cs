@@ -32,7 +32,7 @@ internal sealed partial class RepositoryFacade<TEntity, TKey> : ILexicalSearchRe
                 $"A lexical search of {typeof(TEntity).Name} runs its scope in the store, and provider '{_sourcePlan.Adapter}' " +
                 "cannot run all of this one. Compare the entity's own fields with values, or read the matches and judge them yourself.");
         await using var operationScope = await Guard(DataOperationEffect.Read, LexicalSearchOperation, ct);
-        var managed = ReadScopeFilter(operationScope.Segmentation);
+        var managed = ReadScopeFilter(operationScope.Scope);
         var effective = scope is null ? managed : managed is null ? scope : Filter.All(scope, managed);
         return await lexical.Search(query, effective, ct);
     }

@@ -104,6 +104,7 @@ public sealed class KoanWebPipeline(IServiceProvider services, IHttpContextAcces
         using (ExecutionContext.SuppressFlow())
             served = Task.Run(async () =>
             {
+                using var hostScope = Koan.Core.Hosting.App.AppHost.PushScope(http.RequestServices ?? services);
                 accessor.HttpContext = http;
                 try { await serve(http); }
                 finally { accessor.HttpContext = null; }

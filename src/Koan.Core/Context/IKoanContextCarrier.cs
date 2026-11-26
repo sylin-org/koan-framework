@@ -15,11 +15,11 @@ public interface IKoanContextCarrier
     ContextIngressTrust MinimumIngressTrust { get; }
 
     /// <summary>
-    /// Hard segmentation dimensions faithfully represented by this carrier. Most ambient axes are informative and
+    /// Scope isolation dimensions faithfully represented by this carrier. Most ambient axes are informative and
     /// leave this empty; a hard axis declares its stable dimension identity so Core can prove that async work can
     /// preserve every isolation obligation applicable to its subject.
     /// </summary>
-    IReadOnlyCollection<string> SegmentationDimensions => [];
+    IReadOnlyList<string> ScopeDimensions => [];
 
     /// <summary>
     /// Captures the current value as an opaque, carrier-versioned string, or <c>null</c> when the axis is absent.

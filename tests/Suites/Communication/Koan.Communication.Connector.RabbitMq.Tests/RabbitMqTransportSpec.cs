@@ -48,8 +48,8 @@ public sealed class RabbitMqTransportSpec(RabbitMqFixture rabbit) : IClassFixtur
             && fact.Summary.Contains("provider-shared", StringComparison.Ordinal)
             && fact.Summary.Contains("does not provide payload confidentiality", StringComparison.Ordinal));
         facts.Should().Contain(fact =>
-            fact.Code == "koan.segmentation.realization.active"
-            && fact.Subject == "segmentation:communication"
+            fact.Code == "koan.scope.realization.active"
+            && fact.Subject == "scope:communication"
             && fact.Summary.Contains("typed-context-carriage", StringComparison.Ordinal));
 
         var health = host.Services.GetServices<IHealthContributor>()

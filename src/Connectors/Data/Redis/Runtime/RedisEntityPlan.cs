@@ -5,7 +5,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.Polymorphism;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -17,7 +17,7 @@ internal sealed class RedisEntityPlan<TEntity, TKey>
     where TKey : notnull
 {
     private readonly MappingPlan? _mapping;
-    private readonly IReadOnlyList<DataSegmentationField> _segmentationFields;
+    private readonly IReadOnlyList<DataScopeField> _scopeFields;
 
     internal RedisEntityPlan(IServiceProvider services, string source, MappingPlan? mapping)
     {
@@ -25,9 +25,9 @@ internal sealed class RedisEntityPlan<TEntity, TKey>
         if (mapping?.Identity.IsGenerated == true)
             throw new MappingCompilationException(source, typeof(TEntity),
                 "Redis keys are application-assigned. Remove Generated() or assign the complete entity key before Save().");
-        var segmentation = services.GetRequiredService<DataSegmentationPlan>().For(typeof(TEntity));
-        _segmentationFields = segmentation.Fields;
-        if (mapping is not null && (!segmentation.IsEmpty || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0))
+        var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
+        _scopeFields = scope.Fields;
+        if (mapping is not null && (scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0))
             throw new MappingCompilationException(source, typeof(TEntity),
                 "An explicit Redis map cannot preserve framework-managed record fields. Use a separate managed container axis.");
         if (mapping?.Container.Namespace.Count > 0)
@@ -66,7 +66,7 @@ internal sealed class RedisEntityPlan<TEntity, TKey>
         if (_mapping is null)
         {
             var managedDocument = JObject.Parse(json);
-            var managed = ManagedFieldJsonInjector.ExtractManaged(managedDocument, typeof(TEntity), _segmentationFields);
+            var managed = ManagedFieldJsonInjector.ExtractManaged(managedDocument, typeof(TEntity), _scopeFields);
             return new RedisRecord<TEntity>(
                 (TEntity)EntityJsonSerialization.Materialize(
                     managedDocument,

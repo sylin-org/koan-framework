@@ -3,7 +3,7 @@ using Koan.Communication;
 using Koan.Communication.Signals;
 using Koan.Data.Abstractions;
 using Koan.Jobs.Semantics;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -28,11 +28,17 @@ public static class JobsServiceCollectionExtensions
         // RoutingJobLedger so [JobPersistence(InMemory)] types stay volatile while Auto/DataStore types persist.
         services.TryAddSingleton<IJobLedger>(CreateLedger);
         services.TryAddSingleton(_ => JobTypeRegistry.FromDiscovery());
+        ScopeParticipation.Declare(
+            services,
+            new ScopeParticipation(
+                "jobs",
+                typeof(JobsContextPlan),
+                "Do not remove Koan.Jobs's JobsContextPlan registration when scope isolation is active."));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
-            ISegmentationRealization,
+            IScopeRealization,
             JobsContextPlan>());
         services.TryAddSingleton(sp => sp
-            .GetServices<ISegmentationRealization>()
+            .GetServices<IScopeRealization>()
             .OfType<JobsContextPlan>()
             .Single());
         services.TryAddSingleton<JobWakeCoordinator>();

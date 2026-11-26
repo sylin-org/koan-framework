@@ -22,7 +22,7 @@ public sealed class TenantContextCarrier : IKoanContextCarrier
     public ContextIngressTrust MinimumIngressTrust => ContextIngressTrust.Authenticated;
 
     /// <inheritdoc />
-    public IReadOnlyCollection<string> SegmentationDimensions => [Constants.Segmentation.DimensionId];
+    public IReadOnlyList<string> ScopeDimensions => [Constants.Scope.TenantDimensionId];
 
     public string? Capture()
     {
@@ -35,7 +35,7 @@ public sealed class TenantContextCarrier : IKoanContextCarrier
 
     /// <inheritdoc />
     public string? CaptureRequired(string dimensionId, string value)
-        => string.Equals(dimensionId, Constants.Segmentation.DimensionId, StringComparison.OrdinalIgnoreCase)
+        => string.Equals(dimensionId, Constants.Scope.TenantDimensionId, StringComparison.OrdinalIgnoreCase)
             ? Constants.ContextCarriage.IdPrefix + value
             : Capture();
 

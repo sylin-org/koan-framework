@@ -31,9 +31,9 @@ public static class Constants
             public const string SemanticComponentInactive = "koan.semantic.component.inactive";
             public const string SemanticComponentRejected = "koan.semantic.component.rejected";
             public const string SemanticContributionApplied = "koan.semantic.contribution.applied";
-            public const string SegmentationDimensionsActive = "koan.segmentation.dimensions.active";
-            public const string SegmentationRealizationActive = "koan.segmentation.realization.active";
-            public const string SegmentationRealizationRejected = "koan.segmentation.realization.rejected";
+            public const string ScopeDimensionsActive = "koan.scope.dimensions.active";
+            public const string ScopeRealizationActive = "koan.scope.realization.active";
+            public const string ScopeRealizationRejected = "koan.scope.realization.rejected";
             public const string CollectionFailed = "koan.diagnostics.collection.failed";
             public const string ElectionSelected = "koan.composition.election.selected";
             public const string LockfileMatched = "koan.composition.lockfile.matched";
@@ -53,10 +53,10 @@ public static class Constants
             public const string DiscoveryFailed = "discovery-failed";
             public const string DiscoveryAdapterMissing = "discovery-adapter-missing";
             public const string SemanticContributionApplied = "semantic-contribution-applied";
-            public const string SegmentationCompiled = "segmentation-compiled";
-            public const string SegmentationRealizationInstalled = "segmentation-realization-installed";
-            public const string SegmentationRealizationConflict = "segmentation-realization-conflict";
-            public const string SegmentationRealizationMissing = "segmentation-realization-missing";
+            public const string ScopeCompiled = "scope-compiled";
+            public const string ScopeRealizationInstalled = "scope-realization-installed";
+            public const string ScopeRealizationConflict = "scope-realization-conflict";
+            public const string ScopeRealizationMissing = "scope-realization-missing";
         }
     }
 

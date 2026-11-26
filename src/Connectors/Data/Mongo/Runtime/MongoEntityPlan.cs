@@ -7,7 +7,7 @@ using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Core;
 using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Polymorphism;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -34,17 +34,17 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         _mapping = mapping;
         Optimization = services.GetStorageOptimization<TEntity, TKey>();
         IdentityName = Optimization.IdPropertyName;
-        var segmentation = services.GetRequiredService<DataSegmentationPlan>().For(typeof(TEntity));
+        var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         if (mapping is not null &&
-            (!segmentation.IsEmpty || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0))
+            (scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0))
             throw new MappingCompilationException(source, typeof(TEntity),
                 "Explicit MongoDB maps cannot preserve framework-managed row fields. Use a managed map or a separate source/container axis.");
 
-        ScopeFields = segmentation.Fields.Select(static field => field.StorageName).ToArray();
+        ScopeFields = scope.Fields.Select(static field => field.StorageName).ToArray();
         _identityJsonName = Naming.GetPropertyName(IdentityName, hasSpecifiedName: false);
         _json = EntityJsonSerialization.Apply(new JsonSerializerSettings
         {
-            ContractResolver = new ManagedFieldJsonInjector(segmentation.Fields) { NamingStrategy = Naming },
+            ContractResolver = new ManagedFieldJsonInjector(scope.Fields) { NamingStrategy = Naming },
             DateParseHandling = DateParseHandling.None,
             NullValueHandling = NullValueHandling.Include,
             Converters =

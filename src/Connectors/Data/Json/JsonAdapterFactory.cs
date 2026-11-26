@@ -81,13 +81,13 @@ public sealed class JsonAdapterFactory : IDataAdapterFactory, IDataAdapterSetup
             JsonStorageLayout.Aggregate => new JsonRepository<TEntity, TKey>(
                 route,
                 services.GetRequiredService<JsonFileRegistry>(),
-                services.GetRequiredService<Koan.Data.Core.Semantics.DataSegmentationPlan>(),
+                services.GetRequiredService<Koan.Data.Core.Scope.DataScopePlan>(),
                 this,
                 services),
             JsonStorageLayout.IndividualFiles => new JsonIndividualFilesRepository<TEntity, TKey>(
                 route,
                 services.GetRequiredService<JsonIndividualFileRegistry>(),
-                services.GetRequiredService<Koan.Data.Core.Semantics.DataSegmentationPlan>(),
+                services.GetRequiredService<Koan.Data.Core.Scope.DataScopePlan>(),
                 this,
                 services),
             _ => throw new InvalidOperationException(

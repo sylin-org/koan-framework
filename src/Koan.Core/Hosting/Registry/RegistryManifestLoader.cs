@@ -76,12 +76,28 @@ internal static class RegistryManifestLoader
                 var isSemanticModule = ModuleType.IsAssignableFrom(type);
                 if (isSemanticModule && !string.IsNullOrWhiteSpace(moduleIdentity))
                 {
+                    var provides = type.GetCustomAttributes<ProvidesCapabilityAttribute>(inherit: false)
+                        .Select(static attr => attr.Capability)
+                        .Where(static cap => !string.IsNullOrWhiteSpace(cap))
+                        .ToArray();
+                    var requires = type.GetCustomAttributes<RequiresCapabilityAttribute>(inherit: false)
+                        .Select(static attr => attr.Capability)
+                        .Where(static cap => !string.IsNullOrWhiteSpace(cap))
+                        .ToArray();
+                    var activatesWhen = type.GetCustomAttributes<ActivatesWhenAttribute>(inherit: false)
+                        .SelectMany(static attr => attr.Capabilities)
+                        .Where(static cap => !string.IsNullOrWhiteSpace(cap))
+                        .ToArray();
+
                     KoanRegistry.RegisterSemanticModule(
                         moduleIdentity,
                         type,
                         () => (KoanModule)(Activator.CreateInstance(type)
                             ?? throw new InvalidOperationException($"Koan could not construct semantic module '{type.FullName}'.")),
-                        BuildSemanticContributionBindings(type));
+                        BuildSemanticContributionBindings(type),
+                        provides.Length > 0 ? provides : null,
+                        requires.Length > 0 ? requires : null,
+                        activatesWhen.Length > 0 ? activatesWhen : null);
                 }
 
                 if (DiscoveryAdapterInterface.IsAssignableFrom(type))

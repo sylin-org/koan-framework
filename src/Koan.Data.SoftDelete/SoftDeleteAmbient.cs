@@ -1,3 +1,5 @@
+using Koan.Core.Context;
+
 namespace Koan.Data.SoftDelete;
 
 /// <summary>
@@ -7,14 +9,21 @@ namespace Koan.Data.SoftDelete;
 /// </summary>
 internal static class SoftDeleteAmbient
 {
-    private static readonly AsyncLocal<ScopeFrame?> Current = new();
+    private sealed class ScopeFrame(Type entityType, ScopeFrame? parent)
+    {
+        public Type EntityType { get; } = entityType;
+        public ScopeFrame? Parent { get; } = parent;
+        public volatile bool Disposed;
+    }
+
+    private sealed record State(ScopeFrame? Head);
 
     /// <summary>Whether deleted rows for <paramref name="entityType"/> are visible in the current ambient.</summary>
     public static bool Includes(Type entityType)
     {
-        for (var frame = Current.Value; frame is not null; frame = frame.Parent)
+        for (var frame = KoanContext.Get<State>()?.Head; frame is not null; frame = frame.Parent)
         {
-            if (frame.EntityType == entityType)
+            if (!frame.Disposed && frame.EntityType == entityType)
                 return true;
         }
 
@@ -26,24 +35,34 @@ internal static class SoftDeleteAmbient
     {
         ArgumentNullException.ThrowIfNull(entityType);
 
-        var frame = new ScopeFrame(entityType, Current.Value);
-        Current.Value = frame;
-        return new Scope(frame);
+        var frame = new ScopeFrame(entityType, KoanContext.Get<State>()?.Head);
+        var contextScope = KoanContext.Push(new State(frame));
+        return new Scope(frame, contextScope);
     }
 
-    private sealed record ScopeFrame(Type EntityType, ScopeFrame? Parent);
-
-    private sealed class Scope(ScopeFrame frame) : IDisposable
+    private sealed class Scope(ScopeFrame frame, IDisposable contextScope) : IDisposable
     {
-        private bool _disposed;
+        private int _disposed;
 
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
-            if (ReferenceEquals(Current.Value, frame))
-                Current.Value = frame.Parent;
+            frame.Disposed = true;
+            if (!ReferenceEquals(KoanContext.Get<State>()?.Head, frame))
+                return;
+
+            contextScope.Dispose();
+
+            var ancestor = frame.Parent;
+            while (ancestor is not null && ancestor.Disposed)
+                ancestor = ancestor.Parent;
+
+            if (!ReferenceEquals(ancestor, frame.Parent))
+            {
+                if (ancestor is null) KoanContext.Suppress<State>();
+                else KoanContext.Push(new State(ancestor));
+            }
         }
     }
 }

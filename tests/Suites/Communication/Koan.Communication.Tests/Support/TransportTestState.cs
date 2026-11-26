@@ -8,6 +8,7 @@ public sealed class TransportTestState
     public ConcurrentQueue<string> BlockingObservations { get; } = new();
     public ConcurrentQueue<int> SequenceObservations { get; } = new();
     public ConcurrentQueue<string?> TenantObservations { get; } = new();
+    public ConcurrentQueue<string?> PartitionObservations { get; } = new();
 
     public TaskCompletionSource<bool> BlockingStarted { get; } = Signal();
     public TaskCompletionSource<bool> BlockingRelease { get; } = Signal();

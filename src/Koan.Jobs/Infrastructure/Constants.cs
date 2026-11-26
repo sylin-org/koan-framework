@@ -81,7 +81,7 @@ internal static class Constants
         {
             public const string LogicalContext = "context.logical.host-trusted";
             public const string SharedLedger = "context.ledger.shared-control-plane";
-            public const string WorkItemSegmentation = "context.work-item.segmentation-enforced";
+            public const string WorkItemScope = "context.work-item.scope-enforced";
             public const string AtLeastOnce = "delivery.at-least-once";
             public const string ContextFreeWake = "wake.context-free";
         }

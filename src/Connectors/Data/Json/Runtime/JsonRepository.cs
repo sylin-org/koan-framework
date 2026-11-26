@@ -7,7 +7,7 @@ using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Core.KeyValue;
 using Koan.Data.Core.Polymorphism;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
@@ -30,20 +30,20 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
 
     private readonly JsonRoute _route;
     private readonly JsonFileRegistry _files;
-    private readonly IReadOnlyList<DataSegmentationField> _segmentation;
+    private readonly IReadOnlyList<DataScopeField> _scopeFields;
     private readonly INamingProvider _naming;
     private readonly IServiceProvider _services;
 
     internal JsonRepository(
         JsonRoute route,
         JsonFileRegistry files,
-        DataSegmentationPlan segmentation,
+        DataScopePlan scope,
         INamingProvider naming,
         IServiceProvider services)
     {
         _route = route;
         _files = files;
-        _segmentation = segmentation.For(RootType).Fields;
+        _scopeFields = scope.For(RootType).Fields;
         _naming = naming;
         _services = services;
     }
@@ -373,7 +373,7 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
         try
         {
             var document = JObject.Parse(json);
-            var managed = ManagedFieldJsonInjector.ExtractManaged(document, typeof(TEntity), _segmentation);
+            var managed = ManagedFieldJsonInjector.ExtractManaged(document, typeof(TEntity), _scopeFields);
             var entity = EntityJsonSerialization.MaterializeStored(
                 document,
                 typeof(TEntity),

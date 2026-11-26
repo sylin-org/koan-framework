@@ -1,6 +1,6 @@
 using System.Globalization;
 using Koan.Data.Core.Polymorphism;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Newtonsoft.Json;
 
 namespace Koan.Data.Core;
@@ -91,7 +91,7 @@ public static class ComparableScalarEncoding
     /// (used for both serialize and deserialize), leaving the naming strategy and other settings intact.</summary>
     public static JsonSerializerSettings Apply(
         JsonSerializerSettings settings,
-        IEnumerable<DataSegmentationField>? segmentationFields = null)
+        IEnumerable<DataScopeField>? scopeFields = null)
     {
         ApplyConverters(settings);
 
@@ -102,7 +102,7 @@ public static class ComparableScalarEncoding
         // pass-through, so real-property serialization stays byte-identical. One shared wiring point for the
         // whole relational trio (all three call Apply).
         var naming = (settings.ContractResolver as Newtonsoft.Json.Serialization.DefaultContractResolver)?.NamingStrategy;
-        settings.ContractResolver = new ManagedFieldJsonInjector(segmentationFields) { NamingStrategy = naming };
+        settings.ContractResolver = new ManagedFieldJsonInjector(scopeFields) { NamingStrategy = naming };
         return EntityJsonSerialization.Apply(settings);
     }
 

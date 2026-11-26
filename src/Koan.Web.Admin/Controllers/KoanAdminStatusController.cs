@@ -18,7 +18,8 @@ namespace Koan.Web.Admin.Controllers;
 public sealed class KoanAdminStatusController(
     IOptions<KoanAdminOptions> options,
     IHostEnvironment environment,
-    IHealthAggregator? healthAggregator = null) : ControllerBase
+    IHealthAggregator? healthAggregator = null,
+    IProvenanceRegistry? provenanceRegistry = null) : ControllerBase
 {
     private const string SecretMask = "********";
 
@@ -31,7 +32,7 @@ public sealed class KoanAdminStatusController(
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var provenance = KoanEnv.Provenance ?? ProvenanceRegistry.Instance.CurrentSnapshot;
+        var provenance = provenanceRegistry?.CurrentSnapshot ?? KoanEnv.Provenance;
         var modules = provenance.Pillars
             .SelectMany(pillar => pillar.Modules.Select(module => MapModule(pillar.Label, module)))
             .OrderBy(module => module.Name, StringComparer.OrdinalIgnoreCase)

@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core.Diagnostics;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Model;
 using Koan.Jobs;
@@ -33,8 +33,8 @@ public sealed class DurableCarrierSpec
         var facts = host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;
 
         facts.Should().Contain(fact =>
-            fact.Code == "koan.segmentation.realization.active"
-            && fact.Subject == "segmentation:jobs"
+            fact.Code == "koan.scope.realization.active"
+            && fact.Subject == "scope:jobs"
             && fact.Kind == KoanFactKind.Guarantee
             && fact.Summary.Contains("durable-context-carriage", StringComparison.Ordinal));
         facts.Should().Contain(fact =>
@@ -70,7 +70,7 @@ public sealed class DurableCarrierSpec
 
         var submit = () => work.Job.Submit();
 
-        var failure = (await submit.Should().ThrowAsync<SegmentationRequiredException>()).Which;
+        var failure = (await submit.Should().ThrowAsync<ScopeRequiredException>()).Which;
         failure.DimensionId.Should().Be("tenant");
         using (Tenant.Use("acme"))
             (await TenantObservingJob.Get(work.Id)).Should().BeNull();

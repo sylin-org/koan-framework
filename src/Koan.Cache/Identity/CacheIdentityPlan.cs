@@ -1,16 +1,16 @@
 using System.ComponentModel;
 using Koan.Cache.Abstractions.Primitives;
 using Koan.Core.Naming;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 
 namespace Koan.Cache.Identity;
 
-/// <summary>Cache-owned physical realization of the host's hard segmentation dimensions.</summary>
+/// <summary>Cache-owned physical realization of the host's active scope dimensions.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-internal sealed class CacheIdentityPlan(SegmentationPlan segmentation) : ISegmentationRealization
+internal sealed class CacheIdentityPlan(ScopePlan scope) : IScopeRealization
 {
     private const string Separator = "::";
-    private static readonly SegmentationRealizationDescriptor Realization = new(
+    private static readonly ScopeRealizationDescriptor Realization = new(
         "cache",
         "key-tag-suffix",
         [
@@ -22,7 +22,7 @@ internal sealed class CacheIdentityPlan(SegmentationPlan segmentation) : ISegmen
             "tag"
         ]);
 
-    public SegmentationRealizationDescriptor SegmentationRealization => Realization;
+    public ScopeRealizationDescriptor ScopeRealization => Realization;
 
     public CacheIdentityBinding Bind(
         CacheKey key,
@@ -30,8 +30,8 @@ internal sealed class CacheIdentityPlan(SegmentationPlan segmentation) : ISegmen
         Type? subject,
         string operation)
     {
-        var scope = subject is null ? segmentation.Untyped : segmentation.For(subject);
-        var bindings = scope.Bind(operation);
+        var subjectScope = subject is null ? scope.Untyped : scope.For(subject);
+        var bindings = subjectScope.Bind(operation);
         if (bindings.IsEmpty)
             return new CacheIdentityBinding(key, tags ?? Array.Empty<string>());
 
@@ -53,8 +53,8 @@ internal sealed class CacheIdentityPlan(SegmentationPlan segmentation) : ISegmen
         Type? subject,
         string operation)
     {
-        var scope = subject is null ? segmentation.Untyped : segmentation.For(subject);
-        var bindings = scope.Bind(operation);
+        var subjectScope = subject is null ? scope.Untyped : scope.For(subject);
+        var bindings = subjectScope.Bind(operation);
         if (bindings.IsEmpty) return tags as IReadOnlyList<string> ?? tags.ToArray();
 
         var axes = new Dictionary<string, string>(bindings.Length, StringComparer.Ordinal);

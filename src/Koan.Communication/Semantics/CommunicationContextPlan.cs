@@ -2,21 +2,21 @@ using System.ComponentModel;
 using Koan.Communication.Adapters;
 using Koan.Communication.Infrastructure;
 using Koan.Core.Context;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 
 namespace Koan.Communication.Semantics;
 
 /// <summary>Communication-owned realization of hard context across publication and typed ingress.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-internal sealed class CommunicationContextPlan(SegmentationContextPlan context)
-    : ISegmentationRealization
+internal sealed class CommunicationContextPlan(ScopeContextPlan context)
+    : IScopeRealization
 {
-    private static readonly SegmentationRealizationDescriptor Realization = new(
+    private static readonly ScopeRealizationDescriptor Realization = new(
         "communication",
         "typed-context-carriage",
         ["events.capture", "events.ingress", "transport.capture", "transport.ingress"]);
 
-    public SegmentationRealizationDescriptor SegmentationRealization => Realization;
+    public ScopeRealizationDescriptor ScopeRealization => Realization;
 
     public ContextIngressTrust MinimumIngressTrust => context.MinimumIngressTrust;
 

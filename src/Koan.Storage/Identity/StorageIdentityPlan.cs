@@ -1,17 +1,17 @@
 using System.ComponentModel;
 using Koan.Core.Naming;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Storage.Keys;
 
 namespace Koan.Storage.Identity;
 
-/// <summary>Storage-owned physical realization of the host's hard segmentation dimensions.</summary>
+/// <summary>Storage-owned physical realization of the host's active scope dimensions.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-internal sealed class StorageIdentityPlan(SegmentationPlan segmentation) : ISegmentationRealization
+internal sealed class StorageIdentityPlan(ScopePlan scope) : IScopeRealization
 {
     private const string Separator = "/";
     private static readonly CompositionPolicy Policy = new(Separator, StorageKeyParticleFormatter.Instance);
-    private static readonly SegmentationRealizationDescriptor Realization = new(
+    private static readonly ScopeRealizationDescriptor Realization = new(
         "storage",
         "path-prefix",
         [
@@ -23,7 +23,7 @@ internal sealed class StorageIdentityPlan(SegmentationPlan segmentation) : ISegm
             "typed.key"
         ]);
 
-    public SegmentationRealizationDescriptor SegmentationRealization => Realization;
+    public ScopeRealizationDescriptor ScopeRealization => Realization;
 
     /// <summary>Bind the operation once and compose its logical key or list prefix into a physical path.</summary>
     public StorageIdentityBinding Bind(string logicalKey, string operation)
@@ -31,12 +31,12 @@ internal sealed class StorageIdentityPlan(SegmentationPlan segmentation) : ISegm
         ArgumentNullException.ThrowIfNull(logicalKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
 
-        // Explicit infrastructure/control-plane operations deliberately bypass ambient segmentation.
+        // Explicit infrastructure/control-plane operations deliberately bypass ambient scope isolation.
         if (StorageScope.IsHostScope) return StorageIdentityBinding.Unchanged(logicalKey);
 
         var subject = StorageScope.CurrentType;
-        var scope = subject is null ? segmentation.Untyped : segmentation.For(subject);
-        var bindings = scope.Bind(operation);
+        var subjectScope = subject is null ? scope.Untyped : scope.For(subject);
+        var bindings = subjectScope.Bind(operation);
         if (bindings.IsEmpty) return StorageIdentityBinding.Unchanged(logicalKey);
 
         var particles = new Particle[bindings.Length];

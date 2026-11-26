@@ -1,6 +1,6 @@
 using Koan.Classification.Crypto;
 using Koan.Classification.Infrastructure;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions.Pipeline;
 
 namespace Koan.Classification.Pipeline;
@@ -9,7 +9,7 @@ namespace Koan.Classification.Pipeline;
 internal sealed class ClassificationFieldTransformContributor(
     IFieldCipher cipher,
     IClassificationKeyProvider keys,
-    SegmentationPlan segmentation) : IFieldTransformContributor
+    ScopePlan scope) : IFieldTransformContributor
 {
     public string Id => Constants.Pipeline.ContributorId;
 
@@ -19,7 +19,7 @@ internal sealed class ClassificationFieldTransformContributor(
     {
         var bag = new ClassifiedPropertyBag(entityType);
         return bag.HasClassifiedFields
-            ? new ClassificationFieldTransform(cipher, keys, segmentation.For(entityType), bag)
+            ? new ClassificationFieldTransform(cipher, keys, scope.For(entityType), bag)
             : null;
     }
 }

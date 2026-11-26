@@ -35,12 +35,12 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         // Declared before the IDataService guard: an application-supplied IDataService replaces Data core and its
-        // segmentation realization, and composition must refuse that host when isolation is active (ARCH-0137).
-        Koan.Core.Semantics.Segmentation.SegmentationParticipation.Declare(
+        // scope realization, and composition must refuse that host when isolation is active (ARCH-0137).
+        Koan.Core.Scope.ScopeParticipation.Declare(
             services,
-            new Koan.Core.Semantics.Segmentation.SegmentationParticipation(
+            new Koan.Core.Scope.ScopeParticipation(
                 "data",
-                typeof(Semantics.DataSegmentationPlan),
+                typeof(Scope.DataScopePlan),
                 "An IDataService registered before AddKoan() replaces Koan Data core and its tenant isolation; " +
                 "remove that registration, or remove the isolation reference."));
 
@@ -48,6 +48,11 @@ public static class ServiceCollectionExtensions
         {
             return;
         }
+
+        Koan.Data.Abstractions.Pipeline.ManagedFieldRegistry.EnsureAttached(services);
+        Koan.Data.Abstractions.Pipeline.OperationOverrideRegistry.EnsureAttached(services);
+        Koan.Data.Abstractions.Naming.StorageNameParticleRegistry.EnsureAttached(services);
+        Routing.DatabaseRouteRegistry.EnsureAttached(services);
 
         services.TryAddSingleton<Configuration.IDataConnectionResolver, Configuration.DefaultDataConnectionResolver>();
         // Provide a default storage name resolver so naming works even without adapter-specific registration (e.g., JSON adapter)
@@ -63,7 +68,8 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DataRuntimeOptions>>().Value.StorageNameCacheEntries));
         // Readiness reports whether each declared lexical index covers every row; inert without a declaration.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, Lexical.LexicalIndexHealthContributor>());
-        services.TryAddSingleton(Koan.Core.Semantics.Segmentation.SegmentationPlan.Empty);
+        services.TryAddSingleton(Koan.Core.Scope.ScopePlan.Empty);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Koan.Core.Context.IKoanContextCarrier, Scope.EntityRoutingCarrier>());
 
         // The data core is tenancy-agnostic: it exposes the generic Pipeline.IStorageGuard seam (DATA-0105 §0).
         // Tenancy registers its gate from the Koan.Tenancy module's auto-registrar (Reference = Intent); no
@@ -130,11 +136,11 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<SourceIntegration.Runtime.RecordSetMaterializer>();
         services.TryAddSingleton<SourceIntegration.Runtime.RegisteredOperationExecutor>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
-            Koan.Core.Semantics.Segmentation.ISegmentationRealization,
-            Semantics.DataSegmentationPlan>());
+            Koan.Core.Scope.IScopeRealization,
+            Scope.DataScopePlan>());
         services.TryAddSingleton(sp => sp
-            .GetServices<Koan.Core.Semantics.Segmentation.ISegmentationRealization>()
-            .OfType<Semantics.DataSegmentationPlan>()
+            .GetServices<Koan.Core.Scope.IScopeRealization>()
+            .OfType<Scope.DataScopePlan>()
             .Single());
         services.AddSingleton<IDataService, DataService>();
         // Direct data access (DATA-0053 / ARCH-0090 §1): folded in from the former Koan.Data.Direct package.

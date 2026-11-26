@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Koan.Tenancy;
 
 namespace Koan.Communication.Tests.Support;
@@ -80,6 +81,17 @@ public static class TransportReceiverFixtures
         public Task Receive(TenantOrder order, CancellationToken ct)
         {
             state.TenantObservations.Enqueue(Tenant.Current?.Id);
+            return Task.CompletedTask;
+        }
+    }
+
+    public sealed class PartitionOrder : Entity<PartitionOrder>, IAmbientExempt;
+
+    public sealed class PartitionReceiver(TransportTestState state) : IReceiveEntity<PartitionOrder>
+    {
+        public Task Receive(PartitionOrder order, CancellationToken ct)
+        {
+            state.PartitionObservations.Enqueue(EntityContext.Current?.Partition);
             return Task.CompletedTask;
         }
     }

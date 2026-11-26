@@ -22,6 +22,7 @@ namespace Koan.Web.Initialization;
 // WEB-0081: Start reads the application's IApplicationUrlStore, which commonly reads an Entity<T> row, so it runs after
 // the data pillar has started (default-route hydration and the axis pre-flight) whatever the module ids sort to.
 [After(typeof(Koan.Data.Core.Initialization.KoanDataCoreModule))]
+[ProvidesCapability("koan.web")]
 public sealed class WebModule : KoanModule
 {
     public override void Register(IServiceCollection services)

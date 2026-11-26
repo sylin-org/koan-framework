@@ -4,7 +4,7 @@ using System.Linq;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core.Polymorphism;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
@@ -34,11 +34,11 @@ namespace Koan.Data.Core;
 /// </summary>
 public sealed class ManagedFieldJsonInjector : EntityJsonContractResolver
 {
-    private readonly IReadOnlyList<DataSegmentationField> _segmentationFields;
+    private readonly IReadOnlyList<DataScopeField> _scopeFields;
 
-    public ManagedFieldJsonInjector(IEnumerable<DataSegmentationField>? segmentationFields = null)
+    public ManagedFieldJsonInjector(IEnumerable<DataScopeField>? scopeFields = null)
     {
-        _segmentationFields = (segmentationFields ?? [])
+        _scopeFields = (scopeFields ?? [])
             .GroupBy(static field => field.StorageName, StringComparer.Ordinal)
             .Select(static group => group.First())
             .ToArray();
@@ -56,11 +56,11 @@ public sealed class ManagedFieldJsonInjector : EntityJsonContractResolver
     {
         var props = base.CreateProperties(type, memberSerialization);
         var managed = ManagedFieldRegistry.ForType(type);
-        if (managed.Count == 0 && _segmentationFields.Count == 0) return props;
+        if (managed.Count == 0 && _scopeFields.Count == 0) return props;
 
         foreach (var d in managed)
             AddSyntheticProperty(props, type, d.StorageName, d.ClrType);
-        foreach (var field in _segmentationFields)
+        foreach (var field in _scopeFields)
             AddSyntheticProperty(props, type, field.StorageName, field.ClrType);
         return props;
     }
@@ -132,13 +132,13 @@ public sealed class ManagedFieldJsonInjector : EntityJsonContractResolver
     public static IReadOnlyDictionary<string, object?>? ExtractManaged(
         JObject json,
         Type entityType,
-        IEnumerable<DataSegmentationField>? segmentationFields = null)
+        IEnumerable<DataScopeField>? scopeFields = null)
     {
         var managed = ManagedFieldRegistry.ForType(entityType);
-        var segmented = segmentationFields as IReadOnlyCollection<DataSegmentationField>
-            ?? segmentationFields?.ToArray()
+        var scoped = scopeFields as IReadOnlyCollection<DataScopeField>
+            ?? scopeFields?.ToArray()
             ?? [];
-        if (managed.Count == 0 && segmented.Count == 0) return null;
+        if (managed.Count == 0 && scoped.Count == 0) return null;
 
         Dictionary<string, object?>? dict = null;
         foreach (var d in managed)
@@ -148,9 +148,9 @@ public sealed class ManagedFieldJsonInjector : EntityJsonContractResolver
             dict ??= new Dictionary<string, object?>(StringComparer.Ordinal);
             dict[d.StorageName] = tok.Type == JTokenType.Null ? null : tok.ToObject(d.ClrType);
         }
-        foreach (var field in segmented)
+        foreach (var field in scoped)
         {
-            EntityFamilyStorage.EnsureFieldAvailable(field.StorageName, $"Segmentation dimension '{field.DimensionId}'");
+            EntityFamilyStorage.EnsureFieldAvailable(field.StorageName, $"Scope dimension '{field.DimensionId}'");
             if (dict?.ContainsKey(field.StorageName) == true) continue;
             if (!json.TryGetValue(field.StorageName, out var tok)) continue;
             dict ??= new Dictionary<string, object?>(StringComparer.Ordinal);

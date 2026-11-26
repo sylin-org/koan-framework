@@ -1,6 +1,6 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Relational;
 using Microsoft.Data.Sqlite;
 
@@ -15,8 +15,8 @@ internal sealed class SqliteEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEn
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    internal SqliteEntityPlan(MappingPlan mapping, DataSegmentationPlan segmentation)
-        : base(mapping, segmentation, new SqliteDialect(), qualifier: null)
+    internal SqliteEntityPlan(MappingPlan mapping, DataScopePlan scope)
+        : base(mapping, scope, new SqliteDialect(), qualifier: null)
     {
         if (mapping.Container.Namespace.Count > 1 ||
             mapping.Container.Namespace.Count == 1 &&

@@ -16,7 +16,7 @@ using Koan.Data.Core.Configuration;
 using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Options;
 using Koan.Data.Core.Readiness;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Linq;
@@ -37,7 +37,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> :
     private readonly IServiceProvider _services;
     private readonly FirebirdRepositoryOptions _options;
     private readonly MappingPlan? _declaredMapping;
-    private readonly DataSegmentationPlan _segmentation;
+    private readonly DataScopePlan _scope;
     private readonly DataSourceReadinessCoordinator _readiness;
     private readonly IRelationalSchemaOrchestrator _schema;
     private readonly RelationalSchemaPolicy _schemaPolicy;
@@ -60,7 +60,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> :
             StorageLifecycle = options.SourcePlan.StorageLifecycle,
             Access = options.SourcePlan.Access
         };
-        _segmentation = services.GetRequiredService<DataSegmentationPlan>();
+        _scope = services.GetRequiredService<DataScopePlan>();
         _plans = new RelationalPlanCache<FirebirdEntityPlan<TEntity, TKey>>(services.GetRequiredService<IOptions<MappingOptions>>().Value.PlanEntries);
         _declaredMapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(options.Source);
         OptimizationInfo = services.GetStorageOptimization<TEntity, TKey>();
@@ -302,7 +302,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> :
         {
             var mapping = _declaredMapping ?? RelationalManagedMapping.Compile<TEntity>(
                 _options.Source, StorageAddress.From(table));
-            return new FirebirdEntityPlan<TEntity, TKey>(mapping, _segmentation);
+            return new FirebirdEntityPlan<TEntity, TKey>(mapping, _scope);
         });
     }
 

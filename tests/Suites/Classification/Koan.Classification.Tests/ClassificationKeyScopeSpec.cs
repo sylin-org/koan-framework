@@ -1,6 +1,6 @@
 using AwesomeAssertions;
 using Koan.Classification.Infrastructure;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Xunit;
 
 namespace Koan.Classification.Tests;
@@ -14,9 +14,9 @@ public sealed class ClassificationKeyScopeSpec
     [Fact]
     public void Scope_is_deterministic_opaque_and_sensitive_to_dimension_values()
     {
-        var tenantA = ClassificationKeyScope.From([new SegmentationBinding("tenant", "tenant-a")]);
-        var tenantAAgain = ClassificationKeyScope.From([new SegmentationBinding("tenant", "tenant-a")]);
-        var tenantB = ClassificationKeyScope.From([new SegmentationBinding("tenant", "tenant-b")]);
+        var tenantA = ClassificationKeyScope.From([new ScopeBinding("tenant", "tenant-a")]);
+        var tenantAAgain = ClassificationKeyScope.From([new ScopeBinding("tenant", "tenant-a")]);
+        var tenantB = ClassificationKeyScope.From([new ScopeBinding("tenant", "tenant-b")]);
 
         tenantA.Should().Be(tenantAAgain).And.StartWith("seg:");
         tenantA.Should().NotBe(tenantB);
@@ -27,11 +27,11 @@ public sealed class ClassificationKeyScopeSpec
     public void Length_prefixing_prevents_ambiguous_dimension_pairs()
     {
         var first = ClassificationKeyScope.From([
-            new SegmentationBinding("a", "bc"),
-            new SegmentationBinding("d", "e")]);
+            new ScopeBinding("a", "bc"),
+            new ScopeBinding("d", "e")]);
         var second = ClassificationKeyScope.From([
-            new SegmentationBinding("ab", "c"),
-            new SegmentationBinding("d", "e")]);
+            new ScopeBinding("ab", "c"),
+            new ScopeBinding("d", "e")]);
 
         first.Should().NotBe(second);
     }

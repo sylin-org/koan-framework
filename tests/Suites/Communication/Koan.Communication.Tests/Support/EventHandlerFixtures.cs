@@ -1,3 +1,4 @@
+using Koan.Data.Core;
 using Koan.Tenancy;
 
 namespace Koan.Communication.Tests.Support;
@@ -187,6 +188,23 @@ public static class EventHandlerFixtures
             CancellationToken ct)
         {
             state.TenantObservations.Enqueue(Tenant.Current?.Id);
+            return Task.CompletedTask;
+        }
+    }
+
+    public sealed record PartitionEvent;
+
+    public sealed class PartitionEventOrder : Entity<PartitionEventOrder>, IAmbientExempt;
+
+    public sealed class PartitionEventHandler(EventTestState state)
+        : IHandleEntityEvent<PartitionEventOrder, PartitionEvent>
+    {
+        public Task Handle(
+            PartitionEventOrder order,
+            EventOccurrence<PartitionEvent> occurrence,
+            CancellationToken ct)
+        {
+            state.PartitionObservations.Enqueue(EntityContext.Current?.Partition);
             return Task.CompletedTask;
         }
     }

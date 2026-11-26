@@ -1,7 +1,7 @@
 using AwesomeAssertions;
 using Koan.Classification.Crypto;
 using Koan.Classification.Pipeline;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Pipeline;
 using Xunit;
@@ -26,7 +26,7 @@ public sealed class ClassificationFieldTransformSpec
         => new(
             new AesGcmFieldCipher(),
             keys ?? new EphemeralClassificationKeyProvider(),
-            SegmentationPlan.Empty.Untyped,
+            ScopePlan.Empty.Untyped,
             new ClassifiedPropertyBag(typeof(Patient)));
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class ClassificationFieldTransformSpec
         var act = () => new ClassificationFieldTransform(
             new AesGcmFieldCipher(),
             new EphemeralClassificationKeyProvider(),
-            SegmentationPlan.Empty.Untyped,
+            ScopePlan.Empty.Untyped,
             new ClassifiedPropertyBag(typeof(BadEntity)));
         act.Should().Throw<NotSupportedException>().WithMessage("*string properties only*");
     }

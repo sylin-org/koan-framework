@@ -180,7 +180,7 @@ public static class DataAxisExpander
             ledger = new DataAxisOwnershipCatalog();
             services.AddSingleton(ledger);
         }
-        ledger.Claim(fieldName, axisId);
+        ledger.Claim(fieldName, axisId, services);
     }
 
     /// <summary>Test-support: clear the cross-host field-ownership ledger (pair with the registries' Reset so a unit
@@ -198,7 +198,7 @@ public static class DataAxisExpander
         private readonly object _gate = new();
         private readonly Dictionary<string, string> _fieldOwners = new(StringComparer.Ordinal);
 
-        public void Claim(string fieldName, string axisId)
+        public void Claim(string fieldName, string axisId, IServiceCollection services)
         {
             lock (_gate)
             {
@@ -210,7 +210,7 @@ public static class DataAxisExpander
                             "A managed field name must be owned by exactly one axis.");
                     return;
                 }
-                if (ManagedFieldRegistry.All.Any(descriptor =>
+                if (ManagedFieldRegistry.AllIn(services).Any(descriptor =>
                         string.Equals(descriptor.StorageName, fieldName, StringComparison.Ordinal)))
                     throw new InvalidOperationException(
                         $"Data axis '{axisId}' declares the managed field '{fieldName}', already registered by another source. " +

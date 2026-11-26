@@ -47,11 +47,17 @@ internal static class CacheServices
         services.AddKoanKeyedLeaseGate();
         services.TryAddSingleton<ICacheScopeAccessor, CacheScopeAccessor>();
         services.TryAddSingleton<CacheInstrumentation>();
+        Koan.Core.Scope.ScopeParticipation.Declare(
+            services,
+            new Koan.Core.Scope.ScopeParticipation(
+                "cache",
+                typeof(CacheIdentityPlan),
+                "Do not remove Koan.Cache's CacheIdentityPlan registration when scope isolation is active."));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
-            Koan.Core.Semantics.Segmentation.ISegmentationRealization,
+            Koan.Core.Scope.IScopeRealization,
             CacheIdentityPlan>());
         services.TryAddSingleton(sp => sp
-            .GetServices<Koan.Core.Semantics.Segmentation.ISegmentationRealization>()
+            .GetServices<Koan.Core.Scope.IScopeRealization>()
             .OfType<CacheIdentityPlan>()
             .Single());
 

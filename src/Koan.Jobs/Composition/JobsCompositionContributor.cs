@@ -3,7 +3,7 @@ using Koan.Communication.Signals;
 using Koan.Jobs.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 
 namespace Koan.Jobs.Composition;
 
@@ -51,15 +51,15 @@ internal static class JobsCompositionFacts
                 factCode: Constants.Diagnostics.Codes.DispatchSelected);
         }
 
-        var segmentation = services.GetService<SegmentationPlan>();
-        if (segmentation is { IsEmpty: false })
+        var scope = services.GetService<ScopePlan>();
+        if (scope is { IsEmpty: false })
         {
             builder.AddCapability(
                 Constants.Diagnostics.Subjects.Context,
                 [
                     Constants.Diagnostics.Capabilities.LogicalContext,
                     Constants.Diagnostics.Capabilities.SharedLedger,
-                    Constants.Diagnostics.Capabilities.WorkItemSegmentation,
+                    Constants.Diagnostics.Capabilities.WorkItemScope,
                     Constants.Diagnostics.Capabilities.AtLeastOnce,
                     Constants.Diagnostics.Capabilities.ContextFreeWake
                 ]);

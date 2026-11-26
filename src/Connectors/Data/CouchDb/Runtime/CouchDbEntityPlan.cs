@@ -3,7 +3,7 @@ using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Polymorphism;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -32,13 +32,13 @@ internal sealed class CouchDbEntityPlan<TEntity, TKey>
     {
         Optimization = services.GetStorageOptimization<TEntity, TKey>();
         IdentityName = Optimization.IdPropertyName;
-        var segmentation = services.GetRequiredService<DataSegmentationPlan>().For(typeof(TEntity));
-        _hasManaged = !segmentation.IsEmpty || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0;
+        var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
+        _hasManaged = scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0;
         var naming = new CamelCaseNamingStrategy();
         _identityJsonName = naming.GetPropertyName(IdentityName, hasSpecifiedName: false);
         _json = EntityJsonSerialization.Apply(new JsonSerializerSettings
         {
-            ContractResolver = new ManagedFieldJsonInjector(segmentation.Fields) { NamingStrategy = naming },
+            ContractResolver = new ManagedFieldJsonInjector(scope.Fields) { NamingStrategy = naming },
             DateParseHandling = DateParseHandling.None,
             NullValueHandling = NullValueHandling.Include,
             Converters =

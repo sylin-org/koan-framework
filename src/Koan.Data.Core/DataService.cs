@@ -137,14 +137,14 @@ public sealed class DataService : IDataService
         var guards = _sp.GetServices<Pipeline.IStorageGuard>().ToArray();
         var readContributors = _sp.GetServices<Pipeline.IReadFilterContributor>().ToArray();
         var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity, TKey>>();
-        var segmentation = _sp.GetRequiredService<Semantics.DataSegmentationPlan>().For(typeof(TEntity));
+        var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
         var facade = new RepositoryFacade<TEntity, TKey>(
             decorated,
             guards,
             readContributors,
             lifecycle,
-            segmentation,
+            scope,
             fieldTransforms,
             sourcePlan,
             _sp.GetRequiredService<DataOperationHorizon>(),
@@ -194,14 +194,14 @@ public sealed class DataService : IDataService
         var guards = _sp.GetServices<Pipeline.IStorageGuard>().ToArray();
         var readContributors = _sp.GetServices<Pipeline.IReadFilterContributor>().ToArray();
         var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity, TKey>>();
-        var segmentation = _sp.GetRequiredService<Semantics.DataSegmentationPlan>().For(typeof(TEntity));
+        var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
         return new RepositoryFacade<TEntity, TKey>(
             repo,
             guards,
             readContributors,
             lifecycle,
-            segmentation,
+            scope,
             fieldTransforms,
             sourcePlan,
             _sp.GetRequiredService<DataOperationHorizon>(),

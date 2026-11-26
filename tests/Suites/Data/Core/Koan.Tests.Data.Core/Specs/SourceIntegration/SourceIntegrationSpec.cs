@@ -4,7 +4,7 @@ using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Core.Semantics;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
@@ -243,20 +243,20 @@ public sealed class SourceIntegrationSpec
     }
 
     [Fact]
-    public async Task Active_segmentation_fails_closed_before_dispatch()
+    public async Task Active_scope_fails_closed_before_dispatch()
     {
         var integration = new FakeIntegration();
-        var builder = new SegmentationPlanBuilder();
+        var builder = new ScopePlanBuilder();
         builder.ForOwner(new SemanticId("test")).Require(
             "tenant",
-            () => SegmentationValue.For("tenant-a"),
+            () => ScopeValue.For("tenant-a"),
             appliesTo: null,
             "Enter an explicit host scope.");
         using var host = Host(
             integration,
             source => source.Query("segmented", query => query
                 .Native(new FakeBinding("sql", OperationBindingEffectProof.ValidatedRead))),
-            segmentation: builder.Build());
+            scope: builder.Build());
 
         await Async(() => KoanData.Source("Legacy").Query("segmented"))
             .Should().ThrowAsync<RegisteredOperationException>()
@@ -664,7 +664,7 @@ public sealed class SourceIntegrationSpec
         bool readOnly = false,
         bool includeReadLane = false,
         bool includeOtherSource = false,
-        SegmentationPlan? segmentation = null,
+        ScopePlan? scope = null,
         TimeSpan? doctorTimeout = null)
     {
         var services = Services(integration, readOnly, includeReadLane, includeOtherSource, doctorTimeout);
@@ -672,7 +672,7 @@ public sealed class SourceIntegrationSpec
         {
             if (configure is not null) configure(koan.Data.Source("Legacy"));
         });
-        if (segmentation is not null) services.AddSingleton(segmentation);
+        if (scope is not null) services.AddSingleton(scope);
         var provider = services.BuildServiceProvider();
         return new HostHarness(provider, AppHost.PushScope(provider));
     }

@@ -55,6 +55,7 @@
   </PropertyGroup>
   <ItemGroup Condition="!$([System.String]::Copy('$(MSBuildProjectDirectory)').StartsWith('$(_KoanScratchRoot)'))">
   <CompilerVisibleProperty Include="PackageId" />
+  <CompilerVisibleProperty Include="KoanModuleIdentity" />
   <CompilerVisibleProperty Include="IsTestProject" />
   <AssemblyMetadata Include="KoanModuleIdentity" Value="$(KoanModuleIdentity)" />
   <!-- SourceLink for better debugging experience on NuGet -->

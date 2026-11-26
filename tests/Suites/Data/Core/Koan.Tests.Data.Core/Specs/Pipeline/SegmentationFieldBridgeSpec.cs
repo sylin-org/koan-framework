@@ -1,12 +1,12 @@
 using AwesomeAssertions;
+using Koan.Core.Scope;
 using Koan.Core.Semantics;
-using Koan.Core.Semantics.Segmentation;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.KeyValue;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -52,7 +52,7 @@ public sealed class SegmentationFieldBridgeSpec : IDisposable
 
         var values = ManagedFieldJsonInjector.ExtractManaged(json, typeof(Note),
         [
-            new DataSegmentationField("tenant", "__koan_tenant", typeof(string))
+            new DataScopeField("tenant", "__koan_tenant", typeof(string))
         ]);
 
         values.Should().ContainSingle()
@@ -60,15 +60,15 @@ public sealed class SegmentationFieldBridgeSpec : IDisposable
     }
 
     [Fact]
-    public void Hard_segmentation_cannot_claim_the_entity_family_type_field()
+    public void Hard_scope_cannot_claim_the_entity_family_type_field()
     {
-        var builder = new SegmentationPlanBuilder();
+        var builder = new ScopePlanBuilder();
         builder.ForOwner(new SemanticId("test")).Require(
             "type",
-            () => SegmentationValue.For("anime"),
+            () => ScopeValue.For("anime"),
             appliesTo: null,
             "Establish a test scope.");
-        var data = new DataSegmentationPlan(builder.Build());
+        var data = new DataScopePlan(builder.Build());
 
         var act = () => data.For(typeof(Note));
 

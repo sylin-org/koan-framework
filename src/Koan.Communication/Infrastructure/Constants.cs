@@ -151,7 +151,7 @@ internal static class Constants
             public const string EventLocalSettlement = "events.local-settlement";
             public const string EventBoundedIngress = "events.bounded-ingress";
             public const string LogicalContextEnforced = "context.logical.enforced-or-rejected";
-            public const string TypedRouteSegmentation = "context.routing.typed-contract-group";
+            public const string TypedRouteScope = "context.routing.typed-contract-group";
             public const string SharedPhysicalTopology = "context.topology.shared";
             public const string ConfidentialityNotProvided = "context.confidentiality.not-provided";
             public const string ConfirmedPublication = "transport.confirmed-publication";

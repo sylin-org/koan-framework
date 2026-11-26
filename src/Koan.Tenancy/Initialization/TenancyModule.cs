@@ -8,12 +8,13 @@ using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
 using Koan.Core.Semantics;
 using Koan.Core.Semantics.Contributions;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Koan.Tenancy.Infrastructure;
 
 namespace Koan.Tenancy.Initialization;
@@ -21,35 +22,124 @@ namespace Koan.Tenancy.Initialization;
 /// <summary>
 /// Lights tenancy up when the <c>Koan.Tenancy</c> package is referenced (Reference = Intent, ARCH-0099 §1): binds
 /// the posture options, resolves the runtime posture once (<see cref="TenancyRuntime"/>), registers durable tenant
-/// context carriage through Core, and contributes one hard <c>tenant</c> segmentation dimension. Active pillars
+/// context carriage through Core, and contributes one hard <c>tenant</c> scope dimension. Active pillars
 /// compile their own physical realization; Tenancy does not register Data, Cache, or Storage mechanics. Not
 /// referencing this module leaves the family plan empty (structural no-op). There is no <c>Off</c> state — the
 /// posture (dev-open / prod-closed), not a flag, decides how an otherwise-missing tenant is resolved.
 /// </summary>
-public sealed class TenancyModule : KoanModule, IContributeTo<SegmentationContributionTarget>
+[ProvidesCapability("koan.tenancy")]
+public sealed class TenancyModule : KoanModule, IContributeTo<ScopeContributionTarget>
 {
+    private IsolationGrade _configuredGrade = IsolationGrade.Logical;
+
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<TenancyOptions>(TenancyOptions.SectionPath);
         services.TryAddSingleton<TenancyRuntime>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IKoanContextCarrier, TenantContextCarrier>());
         services.Replace(ServiceDescriptor.Singleton<IMaintenanceScopes, TenantMaintenanceScopes>());
+        _configuredGrade = ResolveConfiguredIsolationGrade(services);
 
-        // Durable carriage is a separate Core concern. The segmentation contribution below declares tenant meaning
+        // Durable carriage is a separate Core concern. The scope contribution below declares tenant meaning
         // once; active pillars compile their own physical realization without Tenancy referencing them.
     }
 
-    public void Contribute(SegmentationContributionTarget target) => target.Require(
-        Constants.Segmentation.DimensionId,
-        static () =>
-        {
-            if (Tenant.Current is { IsHost: true }) return SegmentationValue.Host;
-            return TenancyAmbient.EffectiveTenantId() is { Length: > 0 } tenantId
-                ? SegmentationValue.For(tenantId)
-                : SegmentationValue.Missing;
-        },
+    public void Contribute(ScopeContributionTarget target) => target.Require(
+        Constants.Scope.TenantDimensionId,
+        ReadScopeValue,
         static type => !TenantScopeMetadata.IsHostScopedType(type),
-        Constants.Segmentation.Correction);
+        Constants.Scope.Correction,
+        grade: _configuredGrade);
+
+    private static ScopeValue ReadScopeValue()
+    {
+        if (Tenant.Current is { IsHost: true }) return ScopeValue.Host;
+        return TenancyAmbient.EffectiveTenantId() is { Length: > 0 } tenantId
+            ? ScopeValue.For(tenantId)
+            : ScopeValue.Missing;
+    }
+
+    private static IsolationGrade ResolveConfiguredIsolationGrade(IServiceCollection services)
+    {
+        var grade = IsolationGrade.Logical;
+        var cfg = TryFindConfiguration(services);
+        var raw = Koan.Core.Configuration.ReadFirst(
+            cfg,
+            new[]
+            {
+                $"{TenancyOptions.SectionPath}:{nameof(TenancyOptions.IsolationGrade)}",
+                $"Tenancy:{nameof(TenancyOptions.IsolationGrade)}"
+            });
+        if (!string.IsNullOrWhiteSpace(raw)
+            && Enum.TryParse<IsolationGrade>(raw, ignoreCase: true, out var parsed)
+            && Enum.IsDefined(parsed))
+        {
+            grade = parsed;
+        }
+
+        foreach (var descriptor in services)
+        {
+            if (descriptor.ImplementationInstance is ConfigureNamedOptions<TenancyOptions> configure
+                && string.Equals(configure.Name, Microsoft.Extensions.Options.Options.DefaultName, StringComparison.Ordinal)
+                && configure.Action is not null)
+            {
+                var probe = new TenancyOptions { IsolationGrade = grade };
+                configure.Action(probe);
+                grade = probe.IsolationGrade;
+            }
+        }
+
+        return grade;
+    }
+
+    private static IConfiguration? TryFindConfiguration(IServiceCollection services)
+    {
+        for (var i = services.Count - 1; i >= 0; i--)
+        {
+            var descriptor = services[i];
+            if (descriptor.ServiceType != typeof(IConfiguration)) continue;
+            if (descriptor.ImplementationInstance is IConfiguration cfg) return cfg;
+            if (descriptor.ImplementationFactory is { } factory)
+            {
+                try
+                {
+                    if (factory(new InstanceLookupProvider(services)) is IConfiguration built)
+                        return built;
+                }
+                catch
+                {
+                    // Fall through to HostBuilderContext / env lookup.
+                }
+            }
+        }
+
+        for (var i = services.Count - 1; i >= 0; i--)
+        {
+            if (services[i].ServiceType == typeof(HostBuilderContext)
+                && services[i].ImplementationInstance is HostBuilderContext context
+                && context.Configuration is not null)
+            {
+                return context.Configuration;
+            }
+        }
+
+        return null;
+    }
+
+    private sealed class InstanceLookupProvider(IServiceCollection services) : IServiceProvider
+    {
+        public object? GetService(Type serviceType)
+        {
+            for (var i = services.Count - 1; i >= 0; i--)
+            {
+                var descriptor = services[i];
+                if (descriptor.ServiceType == serviceType && descriptor.ImplementationInstance is not null)
+                    return descriptor.ImplementationInstance;
+            }
+
+            return null;
+        }
+    }
 
     public override Task Start(IServiceProvider services, CancellationToken ct)
     {

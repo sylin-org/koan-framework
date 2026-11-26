@@ -69,9 +69,9 @@ public static class AppBootstrapper
     {
         var semanticSession = SemanticCompositionSession.GetOrCreate(services);
 
-        // Activated modules are only half a host: their typed contributions (segmentation, AI providers, discovery
+        // Activated modules are only half a host: their typed contributions (scope, AI providers, discovery
         // sources) compile when the outermost composition lease completes. Outside a lease, activation would leave
-        // an active Tenancy on SegmentationPlan.Empty with no error (NK-034), so module initialization always runs
+        // an active Tenancy on ScopePlan.Empty with no error (NK-034), so module initialization always runs
         // as the complete composition.
         if (!semanticSession.IsComposing && !semanticSession.IsFrozen)
         {
@@ -312,7 +312,7 @@ public static class AppBootstrapper
             while ((line = reader.ReadLine()) is not null)
             {
                 var name = line.Trim();
-                if (name.Length == 0 || !name.StartsWith("Koan.", StringComparison.Ordinal)) continue;
+                if (name.Length == 0 || ShouldSkipManifestAssembly(name)) continue;
                 // TIER A: a named-but-unloadable module is counted, not fatal; a manifest-loader failure is fatal.
                 TryScan(() => Assembly.Load(new AssemblyName(name)), a => addAsm(a, /* isDiscovery: */ true), out var skipped);
                 if (skipped) skips++;
@@ -324,6 +324,14 @@ public static class AppBootstrapper
         }
         return skips;
     }
+
+    private static bool ShouldSkipManifestAssembly(string name)
+        => name.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(name, "System", StringComparison.OrdinalIgnoreCase)
+           || name.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(name, "Microsoft", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(name, "netstandard", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(name, "mscorlib", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The one tolerance policy of the scan prongs (ARCH-0138). <paramref name="load"/> failing (an absent reference,

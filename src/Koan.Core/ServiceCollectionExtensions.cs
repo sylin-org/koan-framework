@@ -15,8 +15,9 @@ using Koan.Core.Modules.Pillars;
 using Microsoft.Extensions.Options;
 using Koan.Core.Hosting.App;
 using Koan.Core.Context;
+using Koan.Core.Provenance;
+using Koan.Core.Scope;
 using Koan.Core.Semantics;
-using Koan.Core.Semantics.Segmentation;
 
 namespace Koan.Core;
 
@@ -97,18 +98,23 @@ public static class ServiceCollectionExtensions
 
         CorePillarManifest.EnsureRegistered();
 
-        var segmentation = new SegmentationPlanBuilder();
+        services.TryAddSingleton<KoanEnvironmentHolder>();
+        services.TryAddSingleton<ProvenanceRegistry>();
+        services.TryAddSingleton<IProvenanceRegistry>(sp => sp.GetRequiredService<ProvenanceRegistry>());
+        services.TryAddSingleton<KoanStartupTimelineState>();
+
+        var scope = new ScopePlanBuilder();
         SemanticCompositionSession.GetOrCreate(services).ScheduleContributions<
-            SegmentationContributionTarget,
-            SegmentationPlan>(
-            segmentation.ForOwner,
-            segmentation.Build,
+            ScopeContributionTarget,
+            ScopePlan>(
+            scope.ForOwner,
+            scope.Build,
             static (collection, plan) =>
             {
                 collection.Replace(ServiceDescriptor.Singleton(plan));
-                SegmentationParticipation.Verify(collection, plan);
+                ScopeParticipation.Verify(collection, plan);
             });
-        services.TryAddSingleton(SegmentationPlan.Empty);
+        services.TryAddSingleton(ScopePlan.Empty);
 
         // Default logging: simple console with concise output and sane category levels.
         services.AddLogging(logging =>
@@ -135,11 +141,11 @@ public static class ServiceCollectionExtensions
             });
 
             // Default verbosity: Debug outside Production for better diagnostics
-            logging.SetMinimumLevel(KoanEnv.IsProduction ? LogLevel.Information : LogLevel.Debug);
             logging.AddFilter("Microsoft", LogLevel.Warning);
             logging.AddFilter("System", LogLevel.Warning);
             logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Information);
-            logging.AddFilter("Koan", KoanEnv.IsProduction ? LogLevel.Information : LogLevel.Debug);
+            logging.Services.AddSingleton<IConfigureOptions<LoggerFilterOptions>>(sp =>
+                new KoanLoggerFilterOptionsConfigure(sp));
         });
 
         // Application identity options (centralized metadata shared across modules)
@@ -153,7 +159,7 @@ public static class ServiceCollectionExtensions
         // R07-01: one host-owned registry carries module-owned logical-flow context across durable boundaries.
         // The ambient KoanContext itself is flow-local and static; carrier instances and their composition stay in DI.
         services.TryAddSingleton<KoanContextCarrierRegistry>();
-        services.TryAddSingleton<SegmentationContextPlan>();
+        services.TryAddSingleton<ScopeContextPlan>();
 
         // Establish the canonical ambient host before other hosted services start. KoanLog and other
         // terse framework surfaces resolve host-owned services through this same owner.
@@ -213,4 +219,18 @@ file sealed class StartupTimelineHostedService : IHostedService
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+file sealed class KoanLoggerFilterOptionsConfigure(IServiceProvider sp) : IConfigureOptions<LoggerFilterOptions>
+{
+    public void Configure(LoggerFilterOptions options)
+    {
+        var env = sp.GetService<IHostEnvironment>();
+        var isProduction = env is not null
+            ? env.IsProduction()
+            : (sp.GetService<KoanEnvironmentHolder>() is { } holder && holder.Snapshot.IsProduction);
+        var level = isProduction ? LogLevel.Information : LogLevel.Debug;
+        options.MinLevel = level;
+        options.Rules.Add(new LoggerFilterRule(null, "Koan", level, null));
+    }
 }

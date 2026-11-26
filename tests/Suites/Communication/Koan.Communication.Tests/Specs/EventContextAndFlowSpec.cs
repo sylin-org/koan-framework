@@ -1,4 +1,6 @@
 using Koan.Communication.Tests.Support;
+using Koan.Core.Scope;
+using Koan.Data.Core;
 using Koan.Tenancy;
 using static Koan.Communication.Tests.Support.EventHandlerFixtures;
 
@@ -21,11 +23,32 @@ public sealed class EventContextAndFlowSpec
         }
 
         var unscoped = () => new TenantEventOrder().Events.Raise<TenantEvent>(ct);
-        await unscoped.Should().ThrowAsync<Koan.Core.Semantics.Segmentation.SegmentationRequiredException>();
+        await unscoped.Should().ThrowAsync<ScopeRequiredException>();
         await tenantAcceptance.WaitForSettlement(ct);
 
         state.TenantObservations.Should().Equal("tenant-a");
         Tenant.Current.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task EntityContext_partition_is_carried_across_event_dispatch_via_EntityRoutingCarrier()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var state = new EventTestState();
+        await using var host = await CommunicationTestHost.Start(state, ct);
+        using var hostScope = AppHost.PushScope(host.Services);
+
+        EventAcceptance acceptance;
+        using (EntityContext.Partition("archive-2026"))
+        {
+            acceptance = await new PartitionEventOrder().Events.Raise<PartitionEvent>(ct);
+        }
+
+        EntityContext.Current.Should().BeNull();
+        await acceptance.WaitForSettlement(ct);
+
+        state.PartitionObservations.Should().Equal("archive-2026");
+        EntityContext.Current.Should().BeNull();
     }
 
     [Fact]

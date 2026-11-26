@@ -1,4 +1,3 @@
-using Koan.Core.Context;
 using Koan.Core.Naming;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
@@ -15,7 +14,12 @@ internal readonly record struct JobDataRoute(string? Source, string? Adapter, st
         => From(new EntityContext.ContextState(record.WorkSource, record.WorkAdapter, record.WorkPartition));
 
     public IDisposable Restore()
-        => EntityContext.With(source: Source ?? "", adapter: Adapter ?? "", partition: Partition ?? "", preserveTransaction: false);
+        => EntityContext.With(
+            source: Source ?? "",
+            adapter: Adapter ?? "",
+            partition: Partition ?? "",
+            preserveTransaction: false,
+            clearCacheBehavior: true);
 
     public JobQuery Query(string workType, string workId)
         => new(WorkType: workType, WorkId: workId)
@@ -53,8 +57,10 @@ internal readonly record struct JobDataRoute(string? Source, string? Adapter, st
 internal static class JobsStorageScope
 {
     public static IDisposable Enter()
-        => KoanContext.Push((EntityContext.Current ?? new EntityContext.ContextState()) with
-        {
-            Source = null, Adapter = null, Partition = null
-        });
+        => EntityContext.With(
+            source: "",
+            adapter: "",
+            partition: "",
+            preserveTransaction: true,
+            clearCacheBehavior: true);
 }

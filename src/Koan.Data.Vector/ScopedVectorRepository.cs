@@ -16,7 +16,7 @@ using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.Pipeline;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Capabilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,7 +59,7 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     private readonly IVectorSearchRepository<TEntity, TKey> _inner;
     private readonly IReadFilterContributor[] _readContributors;
     private readonly IStorageGuard[] _guards;
-    private readonly DataSegmentationPlan.DataSegmentationScope _segmentation;
+    private readonly DataSubjectScope _scope;
     private readonly bool _canFilter;
     private readonly bool _canScope;
     private readonly OverlayNamingRule? _overlayNaming;
@@ -71,7 +71,7 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         // Resolve the SAME registered contributor seams the data path consumes (boot-stable singletons).
         _readContributors = sp.GetServices<IReadFilterContributor>().ToArray();
         _guards = sp.GetServices<IStorageGuard>().ToArray();
-        _segmentation = sp.GetRequiredService<DataSegmentationPlan>().For(typeof(TEntity));
+        _scope = sp.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         var capabilities = VectorCaps.Describe(inner, inner.GetType().Name);
         _canFilter = capabilities.Has(VectorCaps.Filters);
         _canScope = capabilities.Has(VectorCaps.ScopeIsolation);
@@ -103,17 +103,17 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     public Task Upsert(TKey id, float[] embedding, object? metadata = null, CancellationToken ct = default)
     {
         RefuseInHold("vector write");
-        var segmented = _segmentation.Bind("vector write").Values;
+        var scoped = _scope.Bind("vector write").Values;
         RunGuards();
-        return _inner.Upsert(id, embedding, StampScope(metadata, segmented), ct);
+        return _inner.Upsert(id, embedding, StampScope(metadata, scoped), ct);
     }
 
     public Task<int> UpsertMany(IEnumerable<(TKey Id, float[] Embedding, object? Metadata)> items, CancellationToken ct = default)
     {
         RefuseInHold("vector batch write");
-        var segmented = _segmentation.Bind("vector batch write").Values;
+        var scoped = _scope.Bind("vector batch write").Values;
         RunGuards();
-        return _inner.UpsertMany(items.Select(x => (x.Id, x.Embedding, StampScope(x.Metadata, segmented))), ct);
+        return _inner.UpsertMany(items.Select(x => (x.Id, x.Embedding, StampScope(x.Metadata, scoped))), ct);
     }
 
     public Task Save(VectorPoint<TKey> point, VectorScope ignored, CancellationToken ct = default)
@@ -216,17 +216,17 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     public Task<VectorQueryResult<TKey>> Search(VectorQueryOptions options, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var segmented = _segmentation.Bind("vector search").ReadFilter;
+        var scoped = _scope.Bind("vector search").ReadFilter;
         RunGuards();
         // ARCH-0102 §3: the vector index write-stamps ambient fields but never runs an operation (e.g. soft-delete),
         // so it pushes only the write-stamped, non-operation-sourced slice of the composed Aodb — the one composer
         // tags provenance, the decorator just realizes its store's slice (the former bespoke FilterMentions fork is gone).
         var contributed = ReadScopeFold.Compose(_readContributors, typeof(TEntity)).CombineWriteStamped();
         var scope = contributed is null
-            ? segmented
-            : segmented is null
+            ? scoped
+            : scoped is null
                 ? contributed
-                : Filter.All(contributed, segmented);
+                : Filter.All(contributed, scoped);
         if (scope is null) return _inner.Search(options, ct);                 // no enforceable axis scopes this type ⇒ unchanged
         if (!_canFilter)
             throw new NotSupportedException(
@@ -355,12 +355,12 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
     private VectorScope CompileScope(string operation)
     {
-        var segmented = _segmentation.Bind(operation);
+        var bound = _scope.Bind(operation);
         RunGuards();
 
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
-        if (segmented.Values is not null)
-            foreach (var value in segmented.Values) values[Rename(value.Key)] = value.Value;
+        if (bound.Values is not null)
+            foreach (var value in bound.Values) values[Rename(value.Key)] = value.Value;
         var identity = ScopeIdentity(
             values.OrderBy(static item => item.Key, StringComparer.Ordinal).ToArray());
         var managed = ManagedFieldRegistry.ForType(typeof(TEntity));
@@ -372,10 +372,10 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
         var contributed = ReadScopeFold.Compose(_readContributors, typeof(TEntity)).CombineWriteStamped();
         var predicate = contributed is null
-            ? segmented.ReadFilter
-            : segmented.ReadFilter is null
+            ? bound.ReadFilter
+            : bound.ReadFilter is null
                 ? contributed
-                : Filter.All(contributed, segmented.ReadFilter);
+                : Filter.All(contributed, bound.ReadFilter);
         if (predicate is not null) predicate = RenameOverlayFields(predicate);
 
         if (values.Count == 0 && predicate is null) return VectorScope.Unscoped;
@@ -436,12 +436,13 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
     private void RejectUnscoped(string operation)
     {
-        if (_segmentation.IsEmpty) return;
-        _ = _segmentation.Bind(operation);
+        if (_scope.IsEmpty) return;
+        _ = _scope.Bind(operation);
+        if (!_scope.HasLogicalFields) return;
         throw new NotSupportedException(
-            $"{operation} cannot preserve the compiled segmentation guarantee for vector entity " +
+            $"{operation} cannot preserve the compiled scope guarantee for vector entity " +
             $"'{typeof(TEntity).Name}' because this adapter operation has no metadata predicate. Use a scoped " +
-            "vector search or a provider capability that explicitly guarantees segmented by-id/admin operations.");
+            "vector search or a provider capability that explicitly guarantees scoped by-id/admin operations.");
     }
 
     private static bool TryGetMutableDict(object? metadata, out Dictionary<string, object?> dict)

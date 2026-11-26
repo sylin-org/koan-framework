@@ -1,7 +1,7 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Relational;
 
 namespace Koan.Data.Connector.Firebird.Runtime;
@@ -14,10 +14,10 @@ namespace Koan.Data.Connector.Firebird.Runtime;
 /// </summary>
 internal sealed class FirebirdEntityPlan<TEntity, TKey>(
     MappingPlan mapping,
-    DataSegmentationPlan segmentation)
+    DataScopePlan scope)
     : RelationalEntityPlan<TEntity, TKey, FirebirdDialect>(
         mapping,
-        segmentation,
+        scope,
         new FirebirdDialect(),
         qualifier: null)
     where TEntity : class, IEntity<TKey>
@@ -39,9 +39,9 @@ internal sealed class FirebirdEntityPlan<TEntity, TKey>(
     /// by the store on a engine with no JSON functions), plus the framework-managed isolation
     /// discriminators the same read path must reach.
     /// </summary>
-    public IReadOnlyList<FirebirdShadowColumn> ShadowColumns { get; } = CompileShadowColumns(mapping, segmentation);
+    public IReadOnlyList<FirebirdShadowColumn> ShadowColumns { get; } = CompileShadowColumns(mapping, scope);
 
-    private static FirebirdShadowColumn[] CompileShadowColumns(MappingPlan mapping, DataSegmentationPlan segmentation)
+    private static FirebirdShadowColumn[] CompileShadowColumns(MappingPlan mapping, DataScopePlan scope)
     {
         var scalars = mapping.Bindings
             .Where(static binding => binding.PhysicalPath.IsNested &&
@@ -50,7 +50,7 @@ internal sealed class FirebirdEntityPlan<TEntity, TKey>(
             .GroupBy(static binding => binding.PhysicalPath.Segments[0], StringComparer.Ordinal)
             .Select(static group => new FirebirdShadowColumn(group.Key, group.First().PhysicalType, Managed: false));
         var managed = ManagedFieldRegistry.ForType(mapping.EntityType).Select(static field => field.StorageName)
-            .Concat(segmentation.For(mapping.EntityType).Fields.Select(static field => field.StorageName))
+            .Concat(scope.For(mapping.EntityType).Fields.Select(static field => field.StorageName))
             .Distinct(StringComparer.Ordinal)
             .Select(static name => new FirebirdShadowColumn(name, typeof(string), Managed: true));
         return managed.Concat(scalars).ToArray();

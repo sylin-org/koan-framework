@@ -1,6 +1,6 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
-using Koan.Data.Core.Semantics;
+using Koan.Data.Core.Scope;
 using Koan.Data.Relational;
 
 namespace Koan.Data.Connector.MySql.Runtime;
@@ -12,10 +12,10 @@ namespace Koan.Data.Connector.MySql.Runtime;
 internal sealed class MySqlEntityPlan<TEntity, TKey>(
     MappingPlan mapping,
     MySqlRepositoryOptions options,
-    DataSegmentationPlan segmentation)
+    DataScopePlan scope)
     : RelationalEntityPlan<TEntity, TKey, MySqlDialect>(
         mapping,
-        segmentation,
+        scope,
         new MySqlDialect(),
         mapping.Container.Namespace.LastOrDefault() ?? options.Database)
     where TEntity : class, IEntity<TKey>

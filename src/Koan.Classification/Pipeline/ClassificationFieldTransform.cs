@@ -1,7 +1,7 @@
 using System.Text;
 using Koan.Classification.Crypto;
 using Koan.Classification.Infrastructure;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions.Pipeline;
 
 namespace Koan.Classification.Pipeline;
@@ -11,18 +11,18 @@ internal sealed class ClassificationFieldTransform : IFieldTransform
 {
     private readonly IFieldCipher _cipher;
     private readonly IClassificationKeyProvider _keys;
-    private readonly SegmentationScope _segmentation;
+    private readonly SubjectScope _scope;
     private readonly ClassifiedPropertyBag _bag;
 
     public ClassificationFieldTransform(
         IFieldCipher cipher,
         IClassificationKeyProvider keys,
-        SegmentationScope segmentation,
+        SubjectScope scope,
         ClassifiedPropertyBag bag)
     {
         _cipher = cipher;
         _keys = keys;
-        _segmentation = segmentation;
+        _scope = scope;
         _bag = bag;
 
         foreach (var descriptor in bag.Descriptors)
@@ -46,7 +46,7 @@ internal sealed class ClassificationFieldTransform : IFieldTransform
             }
 
             activeKey ??= _keys.GetActiveKey(ClassificationKeyScope.From(
-                _segmentation.Bind("classification field write")));
+                _scope.Bind("classification field write")));
             var envelope = _cipher.Encrypt(Encoding.UTF8.GetBytes(plaintext), activeKey.Value);
             descriptor.Setter(entity, envelope.Serialize());
         }

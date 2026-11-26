@@ -21,6 +21,7 @@ using ProvenanceModes = Koan.Core.Hosting.Bootstrap.ProvenancePublicationModeExt
 
 namespace Koan.Storage.Initialization;
 
+[ProvidesCapability("koan.storage")]
 public sealed class StorageModule : KoanModule
 {
     public override void Register(IServiceCollection services)
@@ -28,19 +29,19 @@ public sealed class StorageModule : KoanModule
         // Bind options and register orchestrator if not already present
         services.AddKoanOptions<StorageOptions>(StorageConstants.Constants.Configuration.Section);
 
-        // Storage realizes hard segmentation at the IStorageService boundary whoever implements the service, so the
+        // Storage realizes scope isolation at the IStorageService boundary whoever implements the service, so the
         // realization and the chokepoint never depend on whether the application supplied one (ARCH-0137, NK-059).
-        Koan.Core.Semantics.Segmentation.SegmentationParticipation.Declare(
+        Koan.Core.Scope.ScopeParticipation.Declare(
             services,
-            new Koan.Core.Semantics.Segmentation.SegmentationParticipation(
+            new Koan.Core.Scope.ScopeParticipation(
                 "storage",
                 typeof(StorageIdentityPlan),
                 "Do not remove Koan.Storage's StorageIdentityPlan registration; an application IStorageService is wrapped by it."));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
-            Koan.Core.Semantics.Segmentation.ISegmentationRealization,
+            Koan.Core.Scope.IScopeRealization,
             StorageIdentityPlan>());
         services.TryAddSingleton(sp => sp
-            .GetServices<Koan.Core.Semantics.Segmentation.ISegmentationRealization>()
+            .GetServices<Koan.Core.Scope.IScopeRealization>()
             .OfType<StorageIdentityPlan>()
             .Single());
 

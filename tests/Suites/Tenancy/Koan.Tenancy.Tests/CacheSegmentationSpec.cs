@@ -1,7 +1,7 @@
 using AwesomeAssertions;
 using Koan.Cache.Abstractions.Primitives;
 using Koan.Cache.Abstractions.Stores;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Tenancy.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -78,7 +78,7 @@ public sealed class CacheSegmentationSpec
             new CacheEntryOptions(),
             default);
 
-        await act.Should().ThrowAsync<SegmentationRequiredException>()
-            .WithMessage("*cache exists*requires isolation context 'tenant'*");
+        await act.Should().ThrowAsync<ScopeRequiredException>()
+            .WithMessage("*Scope dimension 'tenant' is required*cache exists*");
     }
 }

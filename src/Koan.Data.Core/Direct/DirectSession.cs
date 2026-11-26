@@ -11,7 +11,7 @@ using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core.Configuration;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Routing;
-using Koan.Core.Semantics.Segmentation;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.SourceIntegration.Runtime;
 
@@ -23,7 +23,7 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
     private readonly IConfiguration _cfg = cfg;
     private readonly string? _source = source;
     private readonly string? _adapter = adapter;
-    private readonly SegmentationPlan _segmentation = sp.GetRequiredService<SegmentationPlan>();
+    private readonly ScopePlan _scope = sp.GetRequiredService<ScopePlan>();
     private string? _connectionString;
     private TimeSpan _timeout = TimeSpan.FromSeconds(
         (sp.GetService<Microsoft.Extensions.Options.IOptions<Options.DirectOptions>>()?.Value?.TimeoutSeconds) ?? 30);
@@ -253,12 +253,12 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
     private void GuardDirect()
     {
         GuardIsolationAxes();
-        if (_segmentation.IsEmpty) return;
-        var binding = _segmentation.Untyped.Bind("direct data operation");
+        if (_scope.IsEmpty) return;
+        var binding = _scope.Untyped.Bind("direct data operation");
         if (binding.IsEmpty) return; // an explicit host scope is a deliberate control-plane operation
 
         throw new NotSupportedException(
-            "Direct data operations cannot preserve the application's compiled segmentation guarantee because " +
+            "Direct data operations cannot preserve the application's compiled scope guarantee because " +
             "opaque provider commands carry no framework predicate. Use the Entity surface, or establish an " +
             "explicit host scope for a genuine control-plane operation.");
     }

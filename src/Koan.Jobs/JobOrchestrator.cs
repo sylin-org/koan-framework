@@ -240,6 +240,7 @@ internal sealed class JobOrchestrator
         if (rec.CancelRequestedAt is not null) { try { linked.Cancel(); } catch (ObjectDisposedException) { } }
 
         using var scope = _scopes.CreateScope();
+        using var hostScope = Koan.Core.Hosting.App.AppHost.PushScope(scope.ServiceProvider);
         Task PersistProgress(string jobId, double fraction, string? message, CancellationToken ct)
             => run.Write(r =>
             {

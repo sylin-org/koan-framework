@@ -11,12 +11,16 @@ namespace Koan.Core.Provenance
 
     public static ProvenanceRegistry Instance => _instance.Value;
 
+    public static ProvenanceRegistry Current =>
+        (Koan.Core.Hosting.App.AppHost.Current?.GetService(typeof(ProvenanceRegistry)) as ProvenanceRegistry)
+        ?? Instance;
+
     private readonly object _gate = new();
     private readonly Dictionary<string, PillarState> _pillars = new(StringComparer.OrdinalIgnoreCase);
     private long _sequence;
     private ProvenanceSnapshot _snapshot = new(0, Guid.CreateVersion7(), DateTimeOffset.UtcNow, []);
 
-    private ProvenanceRegistry()
+    public ProvenanceRegistry()
     {
         // Prime catalog with core pillar to avoid empty registry.
         CorePillarManifest.EnsureRegistered();
