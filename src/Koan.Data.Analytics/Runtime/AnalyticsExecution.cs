@@ -165,9 +165,8 @@ internal static class AnalyticsExecution
     /// The entity's repository boundary, which composes and executes asks under the caller's read scope and admits
     /// projection reads (DATA-0128). Analytics never runs SQL around it.
     /// </summary>
-    private static IAnalyticsQueryExecutor<TEntity> Boundary<TEntity, TKey>(IDataRepository<TEntity, TKey> repository)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+    private static IAnalyticsQueryExecutor<TEntity> Boundary<TEntity>(object repository)
+        where TEntity : class, IEntity
         => repository as IAnalyticsQueryExecutor<TEntity>
            ?? throw new NotSupportedException(
                $"The store for '{typeof(TEntity).Name}' does not execute aggregate asks through the Data boundary; analytics cannot run there.");
@@ -182,15 +181,15 @@ internal static class AnalyticsExecution
             : throw new NotSupportedException(
                 $"Question '{question.Name}' was not declared through Analytics.Question, so its projection cannot be admitted.");
 
-    internal static async Task<IAsyncDisposable> EnterProjection<TEntity, TKey>(
+    internal static async Task<IAsyncDisposable> EnterProjection<TEntity>(
         AnalyticsQuestion question,
         IServiceProvider services,
         string operation,
         CancellationToken ct)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+        where TEntity : class, IEntity
     {
-        var boundary = Boundary(services.GetRequiredService<IDataService>().GetRepository<TEntity, TKey>());
+        var repository = AnalyticsRepositoryResolver<TEntity>.Resolve(services.GetRequiredService<IDataService>());
+        var boundary = Boundary<TEntity>(repository);
         return await boundary.TryEnterProjection(operation, ct).ConfigureAwait(false)
                ?? throw ScopedProjection(question);
     }
@@ -201,19 +200,80 @@ internal static class AnalyticsExecution
             "neither served to nor refreshed under a scope it was not computed for. Ask the question with Run, which " +
             "computes live under the caller's scope, or refresh and read it where no read scope applies.");
 
-    public static async Task<AnalyticsResult> Run<TEntity, TKey>(
-        AnalyticsQuestion<TEntity, TKey> question,
+    internal static bool HasAskTimeParameterOverrides(
+        AnalyticsQuestion question,
+        IReadOnlyDictionary<string, object?>? parameterValues)
+    {
+        if (parameterValues is not { Count: > 0 })
+            return false;
+
+        foreach (var (key, supplied) in parameterValues)
+        {
+            var decl = question.Parameters.FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.Ordinal));
+            if (decl is null || !decl.HasDefault)
+                return true;
+
+            if (!TryConvertParameterValue(supplied, decl.ClrType, out var converted) || !Equals(converted, decl.Default))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryConvertParameterValue(object? value, Type targetType, out object? converted)
+    {
+        if (value is null)
+        {
+            converted = null;
+            return true;
+        }
+        if (targetType.IsInstanceOfType(value))
+        {
+            converted = value;
+            return true;
+        }
+        var underlying = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        try
+        {
+            if (underlying.IsEnum)
+            {
+                converted = value is string s
+                    ? Enum.Parse(underlying, s, ignoreCase: true)
+                    : Enum.ToObject(underlying, value);
+                return true;
+            }
+            if (underlying == typeof(Guid) && value is string guidText)
+            {
+                converted = Guid.Parse(guidText);
+                return true;
+            }
+            if (underlying == typeof(DateTimeOffset) && value is string dtoText)
+            {
+                converted = DateTimeOffset.Parse(dtoText, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            }
+            converted = Convert.ChangeType(value, underlying, System.Globalization.CultureInfo.InvariantCulture);
+            return true;
+        }
+        catch
+        {
+            converted = null;
+            return false;
+        }
+    }
+
+    public static async Task<AnalyticsResult> Run<TEntity>(
+        AnalyticsQuestion<TEntity> question,
         IServiceProvider services,
         int rowCap,
         IReadOnlyDictionary<string, object?>? parameterValues,
         CancellationToken callerToken,
         AnalyticsAskOptions? ask = null)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+        where TEntity : class, IEntity
     {
         var options = services.GetRequiredService<IOptions<AnalyticsOptions>>().Value;
         var data = services.GetRequiredService<IDataService>();
-        var repository = data.GetRepository<TEntity, TKey>();
+        var repository = AnalyticsRepositoryResolver<TEntity>.Resolve(data);
 
         if (repository is not IAnalyticsQueryComposer<TEntity> composer)
             throw new NotSupportedException(
@@ -221,7 +281,7 @@ internal static class AnalyticsExecution
                 $"'{typeof(TEntity).Name}' is routed to '{repository.GetType().Name}', which offers none. " +
                 "Reference a relational connector (for example Sylin.Koan.Data.Connector.Sqlite) for the entity's store.");
 
-        var boundary = Boundary(repository);
+        var boundary = Boundary<TEntity>(repository);
 
         // Values for parameters the question never declares are a caller mistake, not extra data. Refusing
         // here — before any composition — keeps the guard for questions with no Where clause too, where the
@@ -246,9 +306,9 @@ internal static class AnalyticsExecution
 
         // Serve-or-compute: a materialized question prefers its projection within the declared tolerance —
         // or the caller's maxAge when tighter; anything staler (or colder) computes live — and backfills
-        // when the question says so. A scoped caller is never served the shared projection and never backfills
-        // it: its answer is computed live under its own scope.
-        if (question.Projection is not null)
+        // when the question says so. A scoped caller or an ask with parameter overrides is never served the
+        // shared projection and never backfills it: its answer is computed live.
+        if (question.Projection is not null && !HasAskTimeParameterOverrides(question, parameterValues))
         {
             var sink = GetSink(services, question);
             var projection = await boundary.TryEnterProjection("analytics projection serve", timeout.Token).ConfigureAwait(false);
@@ -263,8 +323,8 @@ internal static class AnalyticsExecution
         return await ComputeLiveAsync(question, sql, parameterValues, boundary, ceiling, timeout.Token).ConfigureAwait(false);
     }
 
-    private static async Task<AnalyticsResult> RunMaterializedAsync<TEntity, TKey>(
-        AnalyticsQuestion<TEntity, TKey> question,
+    private static async Task<AnalyticsResult> RunMaterializedAsync<TEntity>(
+        AnalyticsQuestion<TEntity> question,
         AnalyticsSql composed,
         IReadOnlyDictionary<string, object?>? parameterValues,
         IAnalyticsQueryExecutor<TEntity> boundary,
@@ -272,8 +332,7 @@ internal static class AnalyticsExecution
         int ceiling,
         CancellationToken token,
         TimeSpan? callerMaxAge = null)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+        where TEntity : class, IEntity
     {
         var policy = question.Projection!;
         var state = await sink.ReadStateAsync(question.Name, token).ConfigureAwait(false);
@@ -315,16 +374,15 @@ internal static class AnalyticsExecution
     /// projection (refused under any read scope), compute over the record store, replace the elected engine's rows,
     /// stamp the refresh state.
     /// </summary>
-    public static async Task<ProjectionRefreshReceipt> RefreshAsync<TEntity, TKey>(
-        AnalyticsQuestion<TEntity, TKey> question,
+    public static async Task<ProjectionRefreshReceipt> RefreshAsync<TEntity>(
+        AnalyticsQuestion<TEntity> question,
         IServiceProvider services,
         CancellationToken cancellationToken,
         string trigger = "programmatic")
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+        where TEntity : class, IEntity
     {
         var data = services.GetRequiredService<IDataService>();
-        var repository = data.GetRepository<TEntity, TKey>();
+        var repository = AnalyticsRepositoryResolver<TEntity>.Resolve(data);
         if (repository is not IAnalyticsQueryComposer<TEntity> composer ||
             repository is not IAnalyticsQueryExecutor<TEntity> boundary)
             throw new NotSupportedException(
@@ -339,14 +397,13 @@ internal static class AnalyticsExecution
     }
 
     /// <summary>Recompute and replace the projection's rows. The caller holds the admitted projection lease.</summary>
-    private static async Task<ProjectionRefreshReceipt> RefreshAsync<TEntity, TKey>(
-        AnalyticsQuestion<TEntity, TKey> question,
+    private static async Task<ProjectionRefreshReceipt> RefreshAsync<TEntity>(
+        AnalyticsQuestion<TEntity> question,
         IAnalyticsQueryExecutor<TEntity> boundary,
         IAnalyticsProjectionSink sink,
         CancellationToken token,
         string trigger)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+        where TEntity : class, IEntity
     {
         var started = DateTimeOffset.UtcNow;
         var raw = question.GroupMember is null
@@ -368,15 +425,14 @@ internal static class AnalyticsExecution
         return new ProjectionRefreshReceipt(question.Name, raw.Count, refreshUtc);
     }
 
-    private static async Task<AnalyticsResult> ComputeLiveAsync<TEntity, TKey>(
-        AnalyticsQuestion<TEntity, TKey> question,
+    private static async Task<AnalyticsResult> ComputeLiveAsync<TEntity>(
+        AnalyticsQuestion<TEntity> question,
         AnalyticsSql sql,
         IReadOnlyDictionary<string, object?>? parameterValues,
         IAnalyticsQueryExecutor<TEntity> boundary,
         int ceiling,
         CancellationToken token)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+        where TEntity : class, IEntity
     {
         if (question.GroupMember is null)
         {
@@ -424,13 +480,12 @@ internal static class AnalyticsExecution
     /// the elected sink's capabilities. Side-effect-free by contract: no compute, no rows written, no
     /// projection table created.
     /// </summary>
-    public static async Task<AnalyticsExplanation> Explain<TEntity, TKey>(
-        AnalyticsQuestion<TEntity, TKey> question,
+    public static async Task<AnalyticsExplanation> Explain<TEntity>(
+        AnalyticsQuestion<TEntity> question,
         IServiceProvider services,
         IReadOnlyDictionary<string, object?>? parameterValues,
         CancellationToken token)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+        where TEntity : class, IEntity
     {
         var supplied = parameterValues is { Count: > 0 }
             ? parameterValues.Keys.OrderBy(static k => k, StringComparer.Ordinal).ToArray()
@@ -470,7 +525,7 @@ internal static class AnalyticsExecution
         }
 
         var data = services.GetRequiredService<IDataService>();
-        var repository = data.GetRepository<TEntity, TKey>();
+        var repository = AnalyticsRepositoryResolver<TEntity>.Resolve(data);
         if (repository is not IAnalyticsQueryComposer<TEntity> composer)
             return Refused(question, supplied,
                 $"'{typeof(TEntity).Name}' is routed to '{repository.GetType().Name}', which cannot compose aggregate asks. " +
@@ -486,13 +541,19 @@ internal static class AnalyticsExecution
         {
             would = "compute";
         }
-        else if ((repository as Koan.Data.Core.Axes.IAxisScopeDiagnostics)?.CurrentReadScope() is not null)
+        else if ((repository as Koan.Data.Core.Axes.IAxisScopeDiagnostics)?.IsProjectionIsolated() is true)
         {
             // Run's rule (DATA-0128): the shared projection is never served to, or backfilled from, a scoped caller.
             engine = sql.Provider;
             would = "compute";
             reason = "the caller's reads are scoped, so the shared materialization is neither served nor backfilled; " +
                      "the answer is computed live under that scope";
+        }
+        else if (HasAskTimeParameterOverrides(question, parameterValues))
+        {
+            engine = sql.Provider;
+            would = "compute";
+            reason = "ask-time parameters override the shared materialization, so the answer is computed live";
         }
         else
         {

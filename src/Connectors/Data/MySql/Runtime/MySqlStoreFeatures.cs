@@ -26,7 +26,8 @@ internal sealed class MySqlStoreFeatures : IRelationalStoreFeatures
 
     public bool SupportsNativeTtl => false;
 
-    // Every mapped type can be a key here. Numbers, dates and Guids get bounded column types; text and binary
-    // are held as longtext or longblob and take a prefix, which MySQL answers by seeking the prefix and then
-    // rechecking the full column, so the index stays exact rather than approximate.
+    // Numbers, dates and Guids get bounded column types; non-unique text and binary are held as longtext or
+    // longblob with a 255-char prefix, which MySQL answers by seeking the prefix and then rechecking the full
+    // column. Unique projected string columns are sized at varchar(512) with binary collation rather than
+    // silently truncating uniqueness at 255 chars; unbounded longblob unique keys are refused explicitly.
 }

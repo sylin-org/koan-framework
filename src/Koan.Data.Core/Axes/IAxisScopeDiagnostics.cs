@@ -39,4 +39,8 @@ public interface IAxisScopeDiagnostics
     /// (DATA-0156). <c>false</c> means the facade checks visibility and then deletes by identity: correct, but not
     /// atomic, so a row that leaves the scope between the two steps can still be deleted.</summary>
     bool ScopedDeletesAtStore { get; }
+
+    /// <summary>Whether the caller's current read context is isolated (active partition, read-scope filter, or
+    /// non-empty multi-grade scope binding), meaning a shared materialized projection must not be served.</summary>
+    bool IsProjectionIsolated();
 }

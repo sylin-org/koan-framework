@@ -181,7 +181,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         CancellationToken cancellationToken)
     {
         var table = ProjectionTable(recipe);
-        var staging = table + "_staging";
+        var staging = StagingTable(recipe);
         PrepareStore();
         await using var connection = Open();
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -611,14 +611,41 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         return null;
     }
 
-    /// <summary>A materialization table name that is stable per recipe and SQL-safe.</summary>
+    /// <summary>An injective, SQL-safe materialization table name derived from the exact UTF-8 recipe bytes.</summary>
     internal static string ProjectionTable(string recipe)
     {
-        var builder = new System.Text.StringBuilder("mat_");
-        foreach (var character in recipe.ToLowerInvariant())
-            builder.Append(char.IsLetterOrDigit(character) ? character : '_');
-        return builder.ToString();
+        var hash = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(recipe)))
+            .ToLowerInvariant()[..12];
+
+        var stemBuilder = new System.Text.StringBuilder(40);
+        var lastUnderscore = false;
+        foreach (var ch in recipe)
+        {
+            if (stemBuilder.Length >= 40) break;
+            if (ch is >= 'a' and <= 'z' or >= '0' and <= '9')
+            {
+                stemBuilder.Append(ch);
+                lastUnderscore = false;
+            }
+            else if (ch is >= 'A' and <= 'Z')
+            {
+                stemBuilder.Append((char)(ch - 'A' + 'a'));
+                lastUnderscore = false;
+            }
+            else if (!lastUnderscore && stemBuilder.Length > 0)
+            {
+                stemBuilder.Append('_');
+                lastUnderscore = true;
+            }
+        }
+        var stem = stemBuilder.ToString().TrimEnd('_');
+        return stem.Length == 0 ? $"mat_{hash}" : $"mat_{stem}_{hash}";
     }
+
+    /// <summary>The sibling staging table name for bulk swaps — shares the injective stem/hash without suffix collision.</summary>
+    internal static string StagingTable(string recipe) => "stg_" + ProjectionTable(recipe)[4..];
 
     private static string Quote(string identifier) =>
         $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";

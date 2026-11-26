@@ -1,6 +1,10 @@
+using System.Globalization;
 using FirebirdSql.Data.FirebirdClient;
+using Koan.Core.Naming;
 using Koan.Data.Abstractions;
+using Koan.Data.Connector.Firebird.Infrastructure;
 using Koan.Data.Relational.Orchestration;
+using Koan.Data.Relational.Transactions;
 
 namespace Koan.Data.Connector.Firebird.Runtime;
 
@@ -9,12 +13,12 @@ namespace Koan.Data.Connector.Firebird.Runtime;
 /// SQL: the mapped scalar the column mirrors (written on every insert from the same encoded value the
 /// document carries), or a framework-managed isolation discriminator.
 /// </summary>
-internal sealed record FirebirdShadowColumn(string Name, Type ClrType, bool Managed);
+internal sealed record FirebirdShadowColumn(string Name, Type ClrType, bool Managed, bool Indexed = false);
 
 /// <summary>
 /// How Firebird spells a table, a column and its system catalog. Every decision behind these words
-/// belongs to the schema orchestrator; this speaks over connections it owns for the duration of one
-/// schema operation.
+/// belongs to the schema orchestrator; this speaks over connections it owns (or the ambient
+/// <see cref="RelationalUnit"/>) for the duration of one schema operation.
 ///
 /// <para>Firebird has no information_schema. The RDB$ system tables hold catalog truth: relation
 /// names in RDB$RELATIONS, columns in RDB$RELATION_FIELDS joined to RDB$FIELDS for the physical
@@ -37,16 +41,24 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
     /// </summary>
     private static readonly SemaphoreSlim DdlGate = new(1, 1);
 
+    private static readonly CompositionPolicy IndexNamePolicy =
+        new("_", VerbatimParticleFormatter.Instance, Constants.MaxIdentifierBytes);
+
     /// <summary>The server could not open the database file, which is why nothing was described.</summary>
     public bool DatabaseUnreachable { get; private set; }
 
     private readonly string _connectionString;
     private readonly IReadOnlyList<FirebirdShadowColumn> _shadowColumns;
+    private readonly RelationalUnit? _unit;
 
-    private FirebirdDdlExecutor(string connectionString, IReadOnlyList<FirebirdShadowColumn> shadowColumns)
+    private FirebirdDdlExecutor(
+        string connectionString,
+        IReadOnlyList<FirebirdShadowColumn> shadowColumns,
+        RelationalUnit? unit)
     {
         _connectionString = connectionString;
         _shadowColumns = shadowColumns;
+        _unit = unit;
     }
 
     /// <summary>
@@ -56,8 +68,14 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
     /// and indexes are still enforced at the store, and an isolation discriminator never degrades to
     /// an in-memory residual.
     /// </summary>
-    public static FirebirdDdlExecutor For(string connectionString, IReadOnlyList<FirebirdShadowColumn>? shadowColumns = null) =>
-        new(connectionString, shadowColumns ?? []);
+    public static FirebirdDdlExecutor For(
+        string connectionString,
+        IReadOnlyList<FirebirdShadowColumn>? shadowColumns = null,
+        RelationalUnit? unit = null) =>
+        new(connectionString, shadowColumns ?? [], unit);
+
+    internal static string IndexName(RelationalIndexDefinition index) =>
+        IdentifierComposer.Compose(index.Name, [], IndexNamePolicy);
 
     /// <summary>Opens a connection for a schema operation, refusing to create a missing database file.</summary>
     private async Task<FbConnection> OpenAsync(CancellationToken ct)
@@ -101,24 +119,29 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
 
     public async Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
     {
-        FbConnection connection;
-        try
+        FbConnection? owned = null;
+        if (_unit is null)
         {
-            connection = await OpenAsync(ct).ConfigureAwait(false);
-        }
-        catch (FbException)
-        {
-            // OpenAsync marked DatabaseUnreachable when the file was absent; any other open failure
-            // also means nothing was described, and the caller reads the flag to say why.
-            return null;
+            try
+            {
+                owned = await OpenAsync(ct).ConfigureAwait(false);
+            }
+            catch (FbException)
+            {
+                // OpenAsync marked DatabaseUnreachable when the file was absent; any other open failure
+                // also means nothing was described, and the caller reads the flag to say why.
+                return null;
+            }
         }
 
-        await using var _ = connection.ConfigureAwait(false);
+        await using var _ = owned;
+        var connection = owned ?? (FbConnection)_unit!.Connection;
+        var transaction = (FbTransaction?)_unit?.Transaction;
 
-        // System relation names are CHAR(31) space-padded; a plain string parameter compares the
+        // System relation names are CHAR(63) space-padded; a plain string parameter compares the
         // quoted (case-exact) name we created the table with.
         var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
-        await using (var command = connection.CreateCommand())
+        await using (var command = CreateCommand(connection, transaction))
         {
             command.CommandText = """
                 SELECT TRIM(f.RDB$FIELD_NAME)
@@ -136,7 +159,7 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         if (columns.Count == 0) return null;
 
         var key = new List<(int Ordinal, string Name)>();
-        await using (var command = connection.CreateCommand())
+        await using (var command = CreateCommand(connection, transaction))
         {
             command.CommandText = """
                 SELECT TRIM(s.RDB$FIELD_NAME), s.RDB$FIELD_POSITION
@@ -164,13 +187,20 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         var definitions = table.Columns.Select(column => Definition(column, generated)).ToList();
         definitions.AddRange(_shadowColumns.Select(ShadowColumn));
         definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(FirebirdDialect.Quote))})");
+        var sql = $"CREATE TABLE {FirebirdDialect.Quote(table.Name)} ({string.Join(", ", definitions)})";
+
+        if (_unit is not null)
+        {
+            await Execute((FbConnection)_unit.Connection, (FbTransaction)_unit.Transaction, sql, ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
         await DdlGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             await using var connection = await OpenOrCreateAsync(ct).ConfigureAwait(false);
-            await using var command = connection.CreateCommand();
-            command.CommandText = $"CREATE TABLE {FirebirdDialect.Quote(table.Name)} ({string.Join(", ", definitions)})";
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await Execute(connection, transaction: null, sql, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -178,53 +208,176 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         }
     }
 
-    public async Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default) =>
+    public async Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default)
+    {
         // Never NOT NULL: Firebird refuses to add one to a populated table, and the only columns this
         // store declares NOT NULL are identity columns, which cannot arrive after the table.
-        await Execute(
-            $"ALTER TABLE {FirebirdDialect.Quote(table.Name)} ADD {Definition(column, generatedIdentity: false)}",
-            ct).ConfigureAwait(false);
+        var sql = $"ALTER TABLE {FirebirdDialect.Quote(table.Name)} ADD {Definition(column, generatedIdentity: false)}";
+        if (_unit is not null)
+        {
+            await Execute((FbConnection)_unit.Connection, (FbTransaction)_unit.Transaction, sql, ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await DdlGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+            await Execute(connection, transaction: null, sql, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            DdlGate.Release();
+        }
+    }
 
     public async Task CreateIndex(
         RelationalTableDefinition table,
         RelationalIndexDefinition index,
         CancellationToken ct = default)
     {
-        await using var connection = await OpenOrCreateAsync(ct).ConfigureAwait(false);
+        var parts = index.Parts.Select(part => ColumnFor(table, part)).ToArray();
+        var name = IndexName(index);
 
-        // Firebird has no CREATE INDEX IF NOT EXISTS, so existence is a question asked first.
-        await using (var probe = connection.CreateCommand())
+        if (_unit is not null)
         {
-            probe.CommandText = "SELECT 1 FROM RDB$INDICES WHERE RDB$INDEX_NAME = @name";
-            probe.Parameters.Add("@name", index.Name.PadRight(31));
-            if (await probe.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null) return;
+            await CreateIndexCore(
+                (FbConnection)_unit.Connection,
+                (FbTransaction)_unit.Transaction,
+                table,
+                index,
+                name,
+                parts,
+                ct).ConfigureAwait(false);
+            return;
         }
 
-        var parts = index.Parts.Select(part => ColumnFor(table, part));
-        await using var command = connection.CreateCommand();
-        command.CommandText =
-            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {FirebirdDialect.Quote(index.Name)} " +
-            $"ON {FirebirdDialect.Quote(table.Name)} ({string.Join(", ", parts)})";
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await DdlGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using var connection = await OpenOrCreateAsync(ct).ConfigureAwait(false);
+            await CreateIndexCore(connection, transaction: null, table, index, name, parts, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            DdlGate.Release();
+        }
+    }
+
+    public async Task<RelationalIndexState?> FindIndex(
+        RelationalTableDefinition table,
+        RelationalIndexDefinition index,
+        CancellationToken ct = default)
+    {
+        var name = IndexName(index);
+        FbConnection? owned = null;
+        if (_unit is null)
+        {
+            try
+            {
+                owned = await OpenAsync(ct).ConfigureAwait(false);
+            }
+            catch (FbException)
+            {
+                return null;
+            }
+        }
+
+        await using var _ = owned;
+        var connection = owned ?? (FbConnection)_unit!.Connection;
+        var transaction = (FbTransaction?)_unit?.Transaction;
+        await using var probe = CreateCommand(connection, transaction);
+        probe.CommandText = """
+            SELECT COUNT(s.RDB$FIELD_NAME)
+              FROM RDB$INDICES i
+              JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = i.RDB$INDEX_NAME
+             WHERE TRIM(i.RDB$INDEX_NAME) = @name
+               AND TRIM(i.RDB$RELATION_NAME) = @table
+            """;
+        probe.Parameters.Add("@name", name);
+        probe.Parameters.Add("@table", table.Name);
+        var count = Convert.ToInt32(await probe.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        if (count == 0) return null;
+        return new RelationalIndexState(name, $"DROP INDEX {FirebirdDialect.Quote(name)};");
+    }
+
+    private static async Task CreateIndexCore(
+        FbConnection connection,
+        FbTransaction? transaction,
+        RelationalTableDefinition table,
+        RelationalIndexDefinition index,
+        string name,
+        string[] parts,
+        CancellationToken ct)
+    {
+        // Firebird has no CREATE INDEX IF NOT EXISTS, so existence is a question asked first against RDB$INDICES
+        // using TRIM(RDB$INDEX_NAME) because Firebird 5 uses CHAR(63).
+        await using (var probe = CreateCommand(connection, transaction))
+        {
+            probe.CommandText = """
+                SELECT i.RDB$RELATION_NAME, COALESCE(i.RDB$UNIQUE_FLAG, 0), COUNT(s.RDB$FIELD_NAME)
+                  FROM RDB$INDICES i
+                  LEFT JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = i.RDB$INDEX_NAME
+                 WHERE TRIM(i.RDB$INDEX_NAME) = @name
+                 GROUP BY i.RDB$RELATION_NAME, i.RDB$UNIQUE_FLAG
+                """;
+            probe.Parameters.Add("@name", name);
+            await using var reader = await probe.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var owner = reader.GetString(0).TrimEnd();
+                var existingUnique = Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture) == 1;
+                var existingKeys = Convert.ToInt32(reader.GetValue(2), CultureInfo.InvariantCulture);
+                if (!string.Equals(owner, table.Name, StringComparison.Ordinal))
+                    throw new InvalidOperationException(
+                        $"Index '{index.Name}' for {table} was not created: Firebird index names are database-wide, and " +
+                        $"'{name}' already belongs to table '{owner}'.");
+                if (index.Unique != existingUnique)
+                    throw new InvalidOperationException(
+                        $"Index '{index.Name}' for {table} declares Unique={index.Unique}, but the existing Firebird index " +
+                        $"'{name}' on that table has Unique={existingUnique}. Resolve the difference with an explicit migration; " +
+                        "Koan does not drop or replace existing indexes.");
+                if (existingKeys != index.Parts.Count)
+                    throw new InvalidOperationException(
+                        $"Index '{index.Name}' for {table} declares {index.Parts.Count} key(s), but the existing Firebird index " +
+                        $"'{name}' on that table has {existingKeys}. Resolve the difference with an explicit migration; " +
+                        "Koan does not drop or replace existing indexes.");
+                return;
+            }
+        }
+
+        await Execute(
+            connection,
+            transaction,
+            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {FirebirdDialect.Quote(name)} " +
+            $"ON {FirebirdDialect.Quote(table.Name)} ({string.Join(", ", parts)})",
+            ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// The physical column an index part covers. A flat part names its own column; a top-level scalar
     /// of the document is served by the shadow column reads resolve through; anything deeper has no
-    /// column and no expression route (Firebird indexes only columns), so the disagreement with the
-    /// mapping surfaces by name instead of as an inert index.
+    /// column and no expression route (Firebird indexes only columns), so it is refused explicitly.
     /// </summary>
-    private string ColumnFor(RelationalTableDefinition table, RelationalIndexPart part)
+    internal static string ColumnFor(RelationalTableDefinition table, RelationalIndexPart part)
     {
-        if (part.Path.IsNested && part.Path.Segments.Count == 1)
+        if (part.Path.IsNested)
+        {
+            if (part.Path.Segments.Count > 1)
+                throw new NotSupportedException(
+                    $"Index part '{part.Path}' for {table} has {part.Path.Segments.Count} segments and no top-level " +
+                    "shadow column. Firebird mirrors only single-segment scalars into shadow columns and cannot index " +
+                    "nested multi-segment paths.");
             return FirebirdDialect.Quote(part.Path.Segments[0]);
-        var column = part.Path.IsNested
-            ? null
-            : table.Columns.FirstOrDefault(value => string.Equals(value.Name, part.Path.Name, StringComparison.Ordinal));
+        }
+
+        var column = table.Columns.FirstOrDefault(value =>
+            string.Equals(value.Name, part.Path.Name, StringComparison.Ordinal));
         return column is null
             ? throw new InvalidOperationException(
                 $"Index part '{part.Path}' for {table} has no physical column to index. Firebird indexes columns only, " +
-                "so a declared index must read a flat scalar property of the mapped table.")
+                "so a declared index must read a flat or single-segment scalar property of the mapped table.")
             : FirebirdDialect.Quote(column.Name);
     }
 
@@ -240,15 +393,22 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
     /// A shadow column: the mapped scalar it mirrors takes the encoded physical type the write path
     /// produces, so a filter comparand, a stored value and an index key are the same bytes; a managed
     /// discriminator is text. Nullable: rows written outside any scope carry no discriminator value.
+    /// Indexed string shadow columns are sized at VARCHAR(512) to stay inside Firebird's 4096-byte key limit.
     /// </summary>
-    private string ShadowColumn(FirebirdShadowColumn column) => column.Managed
+    private static string ShadowColumn(FirebirdShadowColumn column) => column.Managed
         ? $"{FirebirdDialect.Quote(column.Name)} VARCHAR(255)"
-        : $"{FirebirdDialect.Quote(column.Name)} {StoreTypeOf(column.ClrType, identity: false, structured: false)}";
+        : $"{FirebirdDialect.Quote(column.Name)} {StoreTypeOf(column.ClrType, identity: false, structured: false, indexed: column.Indexed)}";
 
-    private async Task Execute(string sql, CancellationToken ct)
+    private static FbCommand CreateCommand(FbConnection connection, FbTransaction? transaction)
     {
-        await using var connection = await OpenAsync(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        return command;
+    }
+
+    private static async Task Execute(FbConnection connection, FbTransaction? transaction, string sql, CancellationToken ct)
+    {
+        await using var command = CreateCommand(connection, transaction);
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
@@ -264,7 +424,7 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
                value == typeof(int) || value == typeof(uint) || value == typeof(long) || value == typeof(ulong);
     }
 
-    internal static string StoreTypeOf(Type clrType, bool identity, bool structured)
+    internal static string StoreTypeOf(Type clrType, bool identity, bool structured, bool indexed = false)
     {
         if (structured) return "BLOB SUB_TYPE TEXT";
         var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
@@ -282,6 +442,6 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         if (type == typeof(DateOnly)) return "VARCHAR(10)";
         if (type == typeof(TimeOnly)) return "VARCHAR(16)";
         if (type == typeof(byte[])) return "BLOB SUB_TYPE BINARY";
-        return identity ? "VARCHAR(255)" : "VARCHAR(8191)";
+        return identity ? "VARCHAR(255)" : indexed ? "VARCHAR(512)" : "VARCHAR(8191)";
     }
 }

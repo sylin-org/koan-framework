@@ -43,12 +43,22 @@ internal sealed class FirebirdEntityPlan<TEntity, TKey>(
 
     private static FirebirdShadowColumn[] CompileShadowColumns(MappingPlan mapping, DataScopePlan scope)
     {
+        var indexed = mapping.Indexes
+            .Where(static index => !index.Primary)
+            .SelectMany(static index => index.Bindings)
+            .Where(static binding => binding.PhysicalPath.IsNested && binding.PhysicalPath.Segments.Count == 1)
+            .Select(static binding => binding.PhysicalPath.Segments[0])
+            .ToHashSet(StringComparer.Ordinal);
         var scalars = mapping.Bindings
             .Where(static binding => binding.PhysicalPath.IsNested &&
                                      binding.PhysicalPath.Segments.Count == 1 &&
                                      binding.Shape == MappingValueShape.Scalar)
             .GroupBy(static binding => binding.PhysicalPath.Segments[0], StringComparer.Ordinal)
-            .Select(static group => new FirebirdShadowColumn(group.Key, group.First().PhysicalType, Managed: false));
+            .Select(group => new FirebirdShadowColumn(
+                group.Key,
+                group.First().PhysicalType,
+                Managed: false,
+                Indexed: indexed.Contains(group.Key)));
         var managed = ManagedFieldRegistry.ForType(mapping.EntityType).Select(static field => field.StorageName)
             .Concat(scope.For(mapping.EntityType).Fields.Select(static field => field.StorageName))
             .Distinct(StringComparer.Ordinal)

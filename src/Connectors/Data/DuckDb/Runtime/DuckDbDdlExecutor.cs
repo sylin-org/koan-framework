@@ -26,6 +26,8 @@ internal sealed class DuckDbDdlExecutor(
     DuckDbDialect dialect) : IRelationalDdlExecutor, IAsyncDisposable
 {
     private DuckDBConnection? _writer;
+    private DuckDBTransaction? _writerTransaction;
+    private bool _ownsWriter;
 
     /// <summary>
     /// The database itself could not be opened, which is why nothing was described.
@@ -37,36 +39,28 @@ internal sealed class DuckDbDdlExecutor(
 
     public async Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
     {
-        DuckDBConnection connection;
-        try
+        var unit = connections.CurrentUnit(route.ConnectionString, route.Source);
+        DuckDBConnection? owned = null;
+        if (unit is null)
         {
-            // Create's non-creating refusal (a file that does not exist) and an open failure mean the same
-            // thing here: nothing was described because there is nothing to describe yet.
-            connection = connections.Create(route.ConnectionString, route.Source, nonCreating: true);
-        }
-        catch (FileNotFoundException)
-        {
-            DatabaseUnreachable = true;
-            return null;
-        }
-        catch (IOException)
-        {
-            DatabaseUnreachable = true;
-            return null;
-        }
-
-        try
-        {
-            await connection.OpenAsync(ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or DuckDBException)
-        {
-            DatabaseUnreachable = true;
-            await connection.DisposeAsync().ConfigureAwait(false);
-            return null;
+            try
+            {
+                // Create's non-creating refusal (a file that does not exist) and an open failure mean the same
+                // thing here: nothing was described because there is nothing to describe yet.
+                owned = connections.Create(route.ConnectionString, route.Source, nonCreating: true);
+                await owned.OpenAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or IOException or DuckDBException)
+            {
+                DatabaseUnreachable = true;
+                if (owned is not null) await owned.DisposeAsync().ConfigureAwait(false);
+                return null;
+            }
         }
 
-        await using var _ = connection.ConfigureAwait(false);
+        await using var _ = owned;
+        var connection = owned ?? (DuckDBConnection)unit!.Connection;
+        var transaction = (DuckDBTransaction?)unit?.Transaction;
 
         // Catalog inspection goes through information_schema + duckdb_constraints, NOT PRAGMA table_info:
         // DuckDB.NET rewrites the PRAGMA into the pragma_table_info table function, whose argument is
@@ -75,6 +69,7 @@ internal sealed class DuckDbDdlExecutor(
         var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
         await using (var command = connection.CreateCommand())
         {
+            command.Transaction = transaction;
             command.CommandText = "SELECT column_name FROM information_schema.columns " +
                                   "WHERE table_schema = 'main' AND table_name = $name ORDER BY ordinal_position";
             command.Parameters.Add(new DuckDBParameter("name", table.Name));
@@ -94,6 +89,7 @@ internal sealed class DuckDbDdlExecutor(
         var key = new List<string>();
         await using (var command = connection.CreateCommand())
         {
+            command.Transaction = transaction;
             // The PK columns come back as an ordered JSON array — identity parts in constraint order.
             command.CommandText = "SELECT to_json(constraint_column_names) FROM duckdb_constraints() " +
                                   "WHERE schema_name = 'main' AND table_name = $name AND constraint_type = 'PRIMARY KEY'";
@@ -152,7 +148,7 @@ internal sealed class DuckDbDdlExecutor(
                        $"({string.Join(", ", expressions)})";
 
         var connection = await Writer(ct).ConfigureAwait(false);
-        var (owner, actual) = await Inspect(connection, index.Name, ct).ConfigureAwait(false);
+        var (owner, actual) = await Inspect(connection, _writerTransaction, index.Name, ct).ConfigureAwait(false);
         if (owner is not null && !string.Equals(owner, table.Name, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(
                 $"Index '{index.Name}' for {table} is already owned by DuckDB table '{owner}'. " +
@@ -168,25 +164,43 @@ internal sealed class DuckDbDdlExecutor(
     public async ValueTask DisposeAsync()
     {
         if (_writer is null) return;
-        await _writer.DisposeAsync().ConfigureAwait(false);
+        if (_ownsWriter) await _writer.DisposeAsync().ConfigureAwait(false);
         _writer = null;
+        _writerTransaction = null;
     }
 
     private async Task<DuckDBConnection> Writer(CancellationToken ct)
     {
         if (_writer is not null) return _writer;
+        if (connections.CurrentUnit(route.ConnectionString, route.Source) is { } unit)
+        {
+            _writerTransaction = (DuckDBTransaction)unit.Transaction;
+            _ownsWriter = false;
+            return _writer = (DuckDBConnection)unit.Connection;
+        }
         connections.PrepareManaged(route.ConnectionString);
         var connection = connections.Create(route.ConnectionString, route.Source);
-        await connection.OpenAsync(ct).ConfigureAwait(false);
-        return _writer = connection;
+        try
+        {
+            await connection.OpenAsync(ct).ConfigureAwait(false);
+            _ownsWriter = true;
+            return _writer = connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     private static async Task<(string? Owner, string? Sql)> Inspect(
         DuckDBConnection connection,
+        DuckDBTransaction? transaction,
         string index,
         CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT table_name, sql FROM duckdb_indexes() WHERE index_name = $name";
         command.Parameters.Add(new DuckDBParameter("name", index));
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -198,6 +212,7 @@ internal sealed class DuckDbDdlExecutor(
     {
         var connection = await Writer(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        command.Transaction = _writerTransaction;
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }

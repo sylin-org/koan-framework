@@ -63,8 +63,8 @@ internal sealed class SqliteDdlExecutor(
         }
 
         await using var _ = owned;
-        await using var command = (owned ?? unit!.Connection).CreateCommand();
-        command.Transaction = unit?.Transaction;
+        await using var command = (owned ?? (SqliteConnection)unit!.Connection).CreateCommand();
+        command.Transaction = (SqliteTransaction?)unit?.Transaction;
         command.CommandText = $"PRAGMA table_info({SqliteDialect.Quote(table.Name)})";
         var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
         var key = new List<(long Ordinal, string Name)>();
@@ -220,7 +220,11 @@ internal sealed class SqliteDdlExecutor(
             }
         }
         await using var _ = owned;
-        var actual = await InspectLexical(owned ?? unit!.Connection, unit?.Transaction, expected, ct).ConfigureAwait(false);
+        var actual = await InspectLexical(
+            owned ?? (SqliteConnection)unit!.Connection,
+            (SqliteTransaction?)unit?.Transaction,
+            expected,
+            ct).ConfigureAwait(false);
         return expected.All(item =>
             actual.TryGetValue(item.Name, out var held) && held is not null && Equivalent(held, item.Sql));
     }
@@ -265,9 +269,9 @@ internal sealed class SqliteDdlExecutor(
         if (_writer is not null) return _writer;
         if (connections.CurrentUnit(route.ConnectionString, route.Source) is { } unit)
         {
-            _writerTransaction = unit.Transaction;
+            _writerTransaction = (SqliteTransaction)unit.Transaction;
             _ownsWriter = false;
-            return _writer = unit.Connection;
+            return _writer = (SqliteConnection)unit.Connection;
         }
         connections.PrepareManaged(route.ConnectionString);
         _ownsWriter = true;

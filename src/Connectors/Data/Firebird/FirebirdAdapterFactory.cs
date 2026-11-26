@@ -4,10 +4,12 @@ using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.Firebird.Infrastructure;
 using Koan.Data.Connector.Firebird.Runtime;
 using Koan.Data.Core;
 using Koan.Data.Relational;
+using Koan.Data.Relational.Transactions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -22,8 +24,17 @@ namespace Koan.Data.Connector.Firebird;
     AppEnv = ["Koan__Data__Firebird__ConnectionString=firebird://{host}:{port}"],
     Scheme = "firebird", Host = "firebird", EndpointPort = 3050, UriPattern = "firebird://{host}:{port}",
     LocalScheme = "firebird", LocalHost = "localhost", LocalPort = 3050, LocalPattern = "firebird://{host}:{port}")]
-public sealed class FirebirdAdapterFactory : IDataAdapterFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
+public sealed class FirebirdAdapterFactory :
+    IDataAdapterFactory,
+    IDataSourceIntegrationFactory,
+    IDataAdapterSetup,
+    IAtomicCommitProvider,
+    IHeldTransactionProvider,
+    IDisposable,
+    IAsyncDisposable
 {
+    private readonly RelationalTransactionHub _transactions = new(new FirebirdTransactionDriver());
+
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => [];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Firebird"];
@@ -76,6 +87,20 @@ public sealed class FirebirdAdapterFactory : IDataAdapterFactory, IDataSourceInt
             new FirebirdInspector(route));
     }
 
+    public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Policy.Demand(DataOperationEffect.Write, "atomic commit");
+        return _transactions.BeginAtomicUnit(route.ConnectionString, route.Source, ct);
+    }
+
+    public ValueTask<IHeldTransaction> BeginHeld(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Policy.Demand(DataOperationEffect.Write, "held transaction");
+        return _transactions.BeginHeldUnit(route.ConnectionString, route.Source, ct);
+    }
+
     public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = Constants.DefaultSource)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
@@ -89,9 +114,13 @@ public sealed class FirebirdAdapterFactory : IDataAdapterFactory, IDataSourceInt
             DdlPolicy = route.Options.DdlPolicy,
             SchemaMatching = route.Options.SchemaMatching,
             AllowProductionDdl = route.Options.AllowProductionDdl,
-            SourcePlan = route.Policy
+            SourcePlan = route.Policy,
+            Transactions = _transactions
         });
     }
+
+    public void Dispose() => _transactions.Dispose();
+    public ValueTask DisposeAsync() => _transactions.DisposeAsync();
 
     /// <summary>
     /// The resolved connection, normalized with its database. The value is a one-way digest; a server spelled two ways

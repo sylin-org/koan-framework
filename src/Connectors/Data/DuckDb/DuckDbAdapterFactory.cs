@@ -4,6 +4,7 @@ using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Analytics;
 using Koan.Data.Connector.DuckDb.Infrastructure;
 using Koan.Data.Connector.DuckDb.Runtime;
@@ -24,7 +25,12 @@ namespace Koan.Data.Connector.DuckDb;
     Scheme = "file", Host = "", EndpointPort = 0,
     UriPattern = "Data Source={path}", LocalScheme = "file", LocalHost = "", LocalPort = 0,
     LocalPattern = "Data Source={path}")]
-public sealed class DuckDbAdapterFactory : IDataAdapterFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
+public sealed class DuckDbAdapterFactory :
+    IDataAdapterFactory,
+    IDataSourceIntegrationFactory,
+    IDataAdapterSetup,
+    IAtomicCommitProvider,
+    IHeldTransactionProvider
 {
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => ["duckdb"];
@@ -98,6 +104,20 @@ public sealed class DuckDbAdapterFactory : IDataAdapterFactory, IDataSourceInteg
                 return new ReadOnlyDuckDbTransaction((DuckDBConnection)connection);
             },
             new DuckDbInspector(route, connections));
+    }
+
+    public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Policy.Demand(DataOperationEffect.Write, "atomic commit");
+        return services.GetRequiredService<DuckDbConnections>().BeginUnit(route.ConnectionString, route.Source, ct);
+    }
+
+    public ValueTask<IHeldTransaction> BeginHeld(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Policy.Demand(DataOperationEffect.Write, "held transaction");
+        return services.GetRequiredService<DuckDbConnections>().BeginHeldUnit(route.ConnectionString, route.Source, ct);
     }
 
     public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(

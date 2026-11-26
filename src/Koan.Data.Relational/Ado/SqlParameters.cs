@@ -76,36 +76,57 @@ public sealed class SqlParameters
         return parameters;
     }
 
-    private static string Normalize(string name) => name.StartsWith('@') ? name[1..] : name;
+    private static string Normalize(string name) => name.TrimStart('@', '$');
 
     /// <summary>Binds every parameter onto <paramref name="cmd"/>, applying IN-expansion, and returns the
     /// (possibly rewritten) SQL.</summary>
-    internal string Bind(DbCommand cmd, string sql)
+    internal string Bind(
+        DbCommand cmd,
+        string sql,
+        string parameterPrefix = "@",
+        bool stripSigilFromParameterName = false,
+        Func<object?, object?>? normalizeValue = null)
     {
-        foreach (var (name, value) in _items)
+        foreach (var (name, rawValue) in _items)
         {
+            var value = normalizeValue is null ? rawValue : normalizeValue(rawValue);
             if (value is ISqlParameterValue bound)
             {
-                var parameter = cmd.CreateParameter();
-                parameter.ParameterName = "@" + name;
-                bound.ApplyTo(parameter);
-                cmd.Parameters.Add(parameter);
+                AddSpecial(cmd, name, bound, parameterPrefix, stripSigilFromParameterName);
                 continue;
             }
             if (value is not (null or string or byte[]) && value is IEnumerable seq)
             {
-                sql = ExpandInClause(cmd, sql, name, seq);
+                sql = ExpandInClause(cmd, sql, name, seq, parameterPrefix, stripSigilFromParameterName, normalizeValue);
                 continue;
             }
-            AddScalar(cmd, name, value);
+            AddScalar(cmd, name, value, parameterPrefix, stripSigilFromParameterName);
         }
         return sql;
     }
 
-    private static void AddScalar(DbCommand cmd, string name, object? value)
+    private static void AddSpecial(
+        DbCommand cmd,
+        string name,
+        ISqlParameterValue bound,
+        string parameterPrefix,
+        bool stripSigilFromParameterName)
+    {
+        var parameter = cmd.CreateParameter();
+        parameter.ParameterName = stripSigilFromParameterName ? name : parameterPrefix + name;
+        bound.ApplyTo(parameter);
+        cmd.Parameters.Add(parameter);
+    }
+
+    private static void AddScalar(
+        DbCommand cmd,
+        string name,
+        object? value,
+        string parameterPrefix,
+        bool stripSigilFromParameterName)
     {
         var p = cmd.CreateParameter();
-        p.ParameterName = "@" + name;
+        p.ParameterName = stripSigilFromParameterName ? name : parameterPrefix + name;
         p.Value = Bindable(value);
         cmd.Parameters.Add(p);
     }
@@ -124,20 +145,34 @@ public sealed class SqlParameters
             : value;
     }
 
-    private static string ExpandInClause(DbCommand cmd, string sql, string name, IEnumerable seq)
+    private static string ExpandInClause(
+        DbCommand cmd,
+        string sql,
+        string name,
+        IEnumerable seq,
+        string parameterPrefix,
+        bool stripSigilFromParameterName,
+        Func<object?, object?>? normalizeValue)
     {
         var bound = new List<string>();
         var i = 0;
-        foreach (var item in seq)
+        foreach (var rawItem in seq)
         {
+            var item = normalizeValue is null ? rawItem : normalizeValue(rawItem);
             var element = $"{name}__{i}";
-            AddScalar(cmd, element, item);
-            bound.Add("@" + element);
+            if (item is ISqlParameterValue special)
+                AddSpecial(cmd, element, special, parameterPrefix, stripSigilFromParameterName);
+            else
+                AddScalar(cmd, element, item, parameterPrefix, stripSigilFromParameterName);
+            bound.Add(parameterPrefix + element);
             i++;
         }
         // Empty IN list: a self-contradicting subselect matches nothing (Dapper's behaviour), and keeps the
         // surrounding `IN (…)` syntactically valid where `IN ()` would be a parse error.
         var replacement = bound.Count == 0 ? "(SELECT NULL WHERE 1=0)" : "(" + string.Join(", ", bound) + ")";
-        return Regex.Replace(sql, "@" + Regex.Escape(name) + @"\b", replacement);
+        var prefixPattern = parameterPrefix is "@" or "$"
+            ? @"(?:@|\$)"
+            : "(?:" + Regex.Escape(parameterPrefix) + @"|@|\$)";
+        return Regex.Replace(sql, prefixPattern + Regex.Escape(name) + @"\b", replacement);
     }
 }

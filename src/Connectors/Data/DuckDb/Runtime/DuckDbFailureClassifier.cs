@@ -1,18 +1,19 @@
+using DuckDB.NET.Data;
+using DuckDB.NET.Native;
 using Koan.Data.Abstractions.Failures;
-using Npgsql;
 
-namespace Koan.Data.Connector.Postgres.Runtime;
+namespace Koan.Data.Connector.DuckDb.Runtime;
 
 /// <summary>
-/// What PostgreSQL's SQLSTATE codes mean, in Data's vocabulary. Only <c>23505 unique_violation</c> is classified, by
-/// code and never by message text, so Data can report it as a conflict without naming the index (DATA-0150). A
-/// statement that raises it is rolled back, so nothing was committed.
+/// What DuckDB's own error types mean, in Data's vocabulary. Constraint violations are classified by
+/// <see cref="DuckDBErrorType"/> and never by message text, so Data can report a unique-value conflict without
+/// naming the constraint (DATA-0150).
 /// </summary>
-internal sealed class PostgresFailureClassifier : IDataFailureClassifier
+internal sealed class DuckDbFailureClassifier : IDataFailureClassifier
 {
     public bool TryClassify(Exception nativeFailure, DataFailureContext context, out DataFailure failure)
     {
-        if (nativeFailure is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        if (nativeFailure is DuckDBException { ErrorType: DuckDBErrorType.Constraint })
         {
             failure = new DataFailure(
                 UniqueValueConflictException.FailureCode,

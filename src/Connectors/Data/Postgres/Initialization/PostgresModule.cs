@@ -4,10 +4,12 @@ using Koan.Core.Modules;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
 using Koan.Data.Core.Configuration;
 using Koan.Data.Connector.Postgres.Discovery;
+using Koan.Data.Relational.Npgsql;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -28,7 +30,7 @@ public sealed class PostgresModule : KoanModule
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<PostgresAdapterFactory>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, PostgresHealthContributor>());
         services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<Koan.Data.Abstractions.Failures.IDataFailureClassifier, Runtime.PostgresFailureClassifier>());
+            ServiceDescriptor.Singleton<IDataFailureClassifier, PostgresFailureClassifier>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, PostgresDiscoveryAdapter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, PostgresConnectionFactory>());
     }

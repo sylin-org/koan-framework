@@ -1,13 +1,19 @@
+using System.Buffers.Binary;
+using System.Data.Common;
+using System.Security.Cryptography;
+using System.Text;
 using Koan.Core;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
-using Koan.Data.Core;
+using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.Postgres.Infrastructure;
 using Koan.Data.Connector.Postgres.Runtime;
+using Koan.Data.Core;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Npgsql;
+using Koan.Data.Relational.Transactions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -24,13 +30,22 @@ namespace Koan.Data.Connector.Postgres;
     AppEnv = ["Koan__Data__Postgres__ConnectionString={scheme}://{host}:{port}", "Koan__Data__Postgres__Database=Koan"],
     Scheme = "postgres", Host = "postgres", EndpointPort = 5432, UriPattern = "postgres://{host}:{port}",
     LocalScheme = "postgres", LocalHost = "localhost", LocalPort = 5432, LocalPattern = "postgres://{host}:{port}")]
-public sealed class PostgresAdapterFactory : IDataAdapterFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
+public sealed class PostgresAdapterFactory :
+    IDataAdapterFactory,
+    IDataSourceIntegrationFactory,
+    IDataAdapterSetup,
+    IAtomicCommitProvider,
+    IHeldTransactionProvider,
+    IDisposable,
+    IAsyncDisposable
 {
+    private readonly RelationalTransactionHub _transactions = new(new PostgresTransactionDriver());
+
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => ["postgresql", "npgsql"];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Postgres"];
 
-    public void DescribeClaims(IDataClaims claims) => NpgsqlFeatures.Declare(claims, lexical: true);
+    public void DescribeClaims(IDataClaims claims) => NpgsqlFeatures.Declare(claims, lexical: true, heldTransaction: true);
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("PostgreSQL",
     [
@@ -84,6 +99,20 @@ public sealed class PostgresAdapterFactory : IDataAdapterFactory, IDataSourceInt
             new PostgresInspector(route));
     }
 
+    public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Plan.Demand(DataOperationEffect.Write, "atomic commit");
+        return _transactions.BeginAtomicUnit(route.ConnectionString, route.Source, ct);
+    }
+
+    public ValueTask<IHeldTransaction> BeginHeld(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Plan.Demand(DataOperationEffect.Write, "held transaction");
+        return _transactions.BeginHeldUnit(route.ConnectionString, route.Source, ct);
+    }
+
     public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = Constants.DefaultSource)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
@@ -101,8 +130,10 @@ public sealed class PostgresAdapterFactory : IDataAdapterFactory, IDataSourceInt
             SchemaMatching = route.Options.SchemaMatching,
             AllowProductionDdl = route.Options.AllowProductionDdl,
             SourcePlan = route.Plan,
-            SupportsLexicalIndex = true
-        }, services.GetRequiredService<IStorageNameResolver>(), this);
+            SupportsLexicalIndex = true,
+            SupportsHeldTransaction = true,
+            SupportsXmax = true
+        }, services.GetRequiredService<IStorageNameResolver>(), this, _transactions);
     }
 
     /// <summary>
@@ -197,6 +228,85 @@ public sealed class PostgresAdapterFactory : IDataAdapterFactory, IDataSourceInt
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
             MaxIdentifierBytes = 63
         };
+    }
+
+    public void Dispose() => _transactions.Dispose();
+    public ValueTask DisposeAsync() => _transactions.DisposeAsync();
+
+    private sealed class PostgresTransactionDriver : IRelationalTransactionDriver
+    {
+        public TimeSpan HoldWaitTimeout => TimeSpan.FromSeconds(30);
+
+        public string ResolveUnitKey(string connectionString, string source)
+        {
+            try
+            {
+                var builder = new NpgsqlConnectionStringBuilder(connectionString);
+                var database = string.IsNullOrWhiteSpace(builder.Database) ? builder.Username : builder.Database;
+                var searchPath = (builder.SearchPath ?? string.Empty).Replace(" ", string.Empty).ToLowerInvariant();
+                return $"{builder.Host?.ToLowerInvariant()}|{builder.Port}|{database?.ToLowerInvariant()}|{searchPath}";
+            }
+            catch (ArgumentException)
+            {
+                return connectionString;
+            }
+        }
+
+        public async Task<DbConnection> OpenDedicatedConnection(
+            string connectionString,
+            string source,
+            CancellationToken ct)
+        {
+            var builder = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
+            var connection = new NpgsqlConnection(builder.ConnectionString);
+            try
+            {
+                await connection.OpenAsync(ct).ConfigureAwait(false);
+                return connection;
+            }
+            catch
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        public async Task<DbTransaction> BeginAtomicTransaction(DbConnection connection, CancellationToken ct) =>
+            await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        public async Task<(DbTransaction Transaction, Func<ValueTask>? ReleaseLock)> BeginHeldTransaction(
+            DbConnection connection,
+            string unitKey,
+            TimeSpan waitTimeout,
+            CancellationToken ct)
+        {
+            var transaction = (NpgsqlTransaction)await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var lockTimeoutMs = Math.Max(1, (int)Math.Ceiling(waitTimeout.TotalMilliseconds));
+                await using var command = ((NpgsqlConnection)connection).CreateCommand();
+                command.Transaction = transaction;
+                command.CommandTimeout = Math.Max(30, (int)Math.Ceiling(waitTimeout.TotalSeconds) + 5);
+                command.CommandText = $"SET LOCAL lock_timeout = '{lockTimeoutMs}ms'; SELECT pg_advisory_xact_lock(@lockKey)";
+                command.Parameters.AddWithValue("lockKey", AdvisoryLockKey(unitKey));
+                await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                return (transaction, null);
+            }
+            catch
+            {
+                await transaction.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        public Exception CreateHoldTimeoutException(TimeSpan waitTimeout) =>
+            new TimeoutException($"Another held transaction kept the PostgreSQL store for {waitTimeout}.");
+
+        private static long AdvisoryLockKey(string unitKey)
+        {
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(unitKey));
+            return BinaryPrimitives.ReadInt64LittleEndian(hash);
+        }
     }
 }
 

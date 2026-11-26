@@ -1,13 +1,16 @@
+using System.Data.Common;
 using Koan.Core;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
-using Koan.Data.Core;
+using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.Cockroach.Infrastructure;
 using Koan.Data.Connector.Cockroach.Runtime;
+using Koan.Data.Core;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Npgsql;
+using Koan.Data.Relational.Transactions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -23,8 +26,16 @@ namespace Koan.Data.Connector.Cockroach;
     AppEnv = ["Koan__Data__Cockroach__ConnectionString={scheme}://{host}:{port}", "Koan__Data__Cockroach__Database=Koan"],
     Scheme = "cockroach", Host = "cockroach", EndpointPort = 26257, UriPattern = "cockroach://{host}:{port}",
     LocalScheme = "cockroach", LocalHost = "localhost", LocalPort = 26257, LocalPattern = "cockroach://{host}:{port}")]
-public sealed class CockroachAdapterFactory : IDataAdapterFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
+public sealed class CockroachAdapterFactory :
+    IDataAdapterFactory,
+    IDataSourceIntegrationFactory,
+    IDataAdapterSetup,
+    IAtomicCommitProvider,
+    IDisposable,
+    IAsyncDisposable
 {
+    private readonly RelationalTransactionHub _transactions = new(new CockroachTransactionDriver());
+
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => [Constants.Alias];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Cockroach"];
@@ -83,6 +94,13 @@ public sealed class CockroachAdapterFactory : IDataAdapterFactory, IDataSourceIn
             new CockroachInspector(route));
     }
 
+    public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)
+    {
+        var route = ResolveRoute(services, source);
+        route.Plan.Demand(DataOperationEffect.Write, "atomic commit");
+        return _transactions.BeginAtomicUnit(route.ConnectionString, route.Source, ct);
+    }
+
     public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
         IServiceProvider services,
         string source = Constants.DefaultSource)
@@ -102,8 +120,10 @@ public sealed class CockroachAdapterFactory : IDataAdapterFactory, IDataSourceIn
             DdlPolicy = route.Options.DdlPolicy,
             SchemaMatching = route.Options.SchemaMatching,
             AllowProductionDdl = route.Options.AllowProductionDdl,
-            SourcePlan = route.Plan
-        }, services.GetRequiredService<IStorageNameResolver>(), this);
+            SourcePlan = route.Plan,
+            SupportsHeldTransaction = false,
+            SupportsXmax = false
+        }, services.GetRequiredService<IStorageNameResolver>(), this, _transactions);
     }
 
     /// <summary>
@@ -154,6 +174,61 @@ public sealed class CockroachAdapterFactory : IDataAdapterFactory, IDataSourceIn
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
             MaxIdentifierBytes = 63
         };
+    }
+
+    public void Dispose() => _transactions.Dispose();
+    public ValueTask DisposeAsync() => _transactions.DisposeAsync();
+
+    private sealed class CockroachTransactionDriver : IRelationalTransactionDriver
+    {
+        public TimeSpan HoldWaitTimeout => TimeSpan.FromSeconds(30);
+
+        public string ResolveUnitKey(string connectionString, string source)
+        {
+            try
+            {
+                var builder = new NpgsqlConnectionStringBuilder(connectionString);
+                var database = string.IsNullOrWhiteSpace(builder.Database) ? builder.Username : builder.Database;
+                var searchPath = (builder.SearchPath ?? string.Empty).Replace(" ", string.Empty).ToLowerInvariant();
+                return $"{builder.Host?.ToLowerInvariant()}|{builder.Port}|{database?.ToLowerInvariant()}|{searchPath}";
+            }
+            catch (ArgumentException)
+            {
+                return connectionString;
+            }
+        }
+
+        public async Task<DbConnection> OpenDedicatedConnection(
+            string connectionString,
+            string source,
+            CancellationToken ct)
+        {
+            var builder = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
+            var connection = new NpgsqlConnection(builder.ConnectionString);
+            try
+            {
+                await connection.OpenAsync(ct).ConfigureAwait(false);
+                return connection;
+            }
+            catch
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        public async Task<DbTransaction> BeginAtomicTransaction(DbConnection connection, CancellationToken ct) =>
+            await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        public Task<(DbTransaction Transaction, Func<ValueTask>? ReleaseLock)> BeginHeldTransaction(
+            DbConnection connection,
+            string unitKey,
+            TimeSpan waitTimeout,
+            CancellationToken ct) =>
+            throw new NotSupportedException("CockroachDB does not support held transactions.");
+
+        public Exception CreateHoldTimeoutException(TimeSpan waitTimeout) =>
+            new TimeoutException($"Another transaction kept the CockroachDB store for {waitTimeout}.");
     }
 }
 

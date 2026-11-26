@@ -15,6 +15,7 @@ internal sealed class DuckDbDialect : IRelationalMappingDialect
         .Replace("%", "\\%", StringComparison.Ordinal)
         .Replace("_", "\\_", StringComparison.Ordinal);
     public string Parameter(int index) => $"$p{index}";
+    public int MaximumParameters => Infrastructure.Constants.MaximumParameters;
     public string JsonArrayContains(string columnSql, string parameter) =>
         $"EXISTS (SELECT 1 FROM json_each({columnSql}, '$') AS koan_element WHERE koan_element.value = to_json({parameter}))";
     public string JsonArrayLength(string columnSql) => $"json_array_length({columnSql})";

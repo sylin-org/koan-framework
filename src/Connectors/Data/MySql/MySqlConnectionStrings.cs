@@ -10,7 +10,12 @@ internal static class MySqlConnectionStrings
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
             !string.Equals(uri.Scheme, "mysql", StringComparison.OrdinalIgnoreCase))
         {
-            try { return new MySqlConnectionStringBuilder(value); }
+            try
+            {
+                var keyValueBuilder = new MySqlConnectionStringBuilder(value);
+                keyValueBuilder.Port = keyValueBuilder.Port;
+                return keyValueBuilder;
+            }
             catch (ArgumentException error)
             {
                 throw new ArgumentException(

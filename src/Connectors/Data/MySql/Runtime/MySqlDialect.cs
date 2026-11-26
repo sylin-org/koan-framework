@@ -38,6 +38,7 @@ internal sealed class MySqlDialect : IRelationalMappingDialect
     }
 
     public string QuoteIdent(string ident) => Quote(ident);
+    public int MaximumParameters => Infrastructure.Constants.MaximumParameters;
     public string EscapeLike(string fragment) => fragment.Replace("\\", "\\\\", StringComparison.Ordinal)
         .Replace("%", "\\%", StringComparison.Ordinal)
         .Replace("_", "\\_", StringComparison.Ordinal);

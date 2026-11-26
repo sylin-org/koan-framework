@@ -2,16 +2,13 @@ using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Core.Scope;
 using Koan.Data.Relational;
-using System.Data.Common;
-using DuckDB.NET.Data;
 
 namespace Koan.Data.Connector.DuckDb.Runtime;
 
 /// <summary>
 /// DuckDB has one qualifier, the <c>main</c> schema. Like its SQLite sibling it reads columns through a
-/// named subquery, writes scalars in DATA-0100's order-preserving form, and the client hands back a
-/// reader rather than a row — with one engine-specific wrinkle: BLOB columns surface as streams, which
-/// hydration drains into the byte[] the mapping declares.
+/// named subquery, writes scalars in DATA-0100's order-preserving form — with one engine-specific wrinkle:
+/// BLOB columns surface as streams, which <see cref="ReadColumnValue"/> drains into the byte[] the mapping declares.
 /// </summary>
 internal sealed class DuckDbEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEntity, TKey, DuckDbDialect>
     where TEntity : class, IEntity<TKey>
@@ -48,22 +45,10 @@ internal sealed class DuckDbEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEn
     /// </summary>
     protected override object? EncodeScalar(object? value) => ComparableScalarEncoding.EncodeComparand(value);
 
-    /// <summary>The client exposes a reader rather than a row, so the columns are lifted out of it first.</summary>
-    internal TEntity Hydrate(DbDataReader reader)
-    {
-        var roots = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var root in Roots)
-        {
-            var ordinal = reader.GetOrdinal(root);
-            roots[root] = reader.IsDBNull(ordinal) ? null : Materialize(reader.GetValue(ordinal));
-        }
-        return Hydrate(roots);
-    }
-
     /// <summary>DuckDB hands BLOB columns back as an unmanaged stream; the mapping expects the bytes.</summary>
-    private static object? Materialize(object? value)
+    protected override object? ReadColumnValue(object? raw)
     {
-        if (value is UnmanagedMemoryStream stream)
+        if (raw is UnmanagedMemoryStream stream)
         {
             using var _ = stream;
             if (stream.CanSeek) stream.Seek(0, SeekOrigin.Begin);
@@ -71,6 +56,6 @@ internal sealed class DuckDbEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEn
             stream.CopyTo(buffer);
             return buffer.ToArray();
         }
-        return value;
+        return raw;
     }
 }

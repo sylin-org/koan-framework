@@ -19,8 +19,12 @@ internal static class DuckDbFeatures
         DataCaps.Write.BulkUpsert,
         DataCaps.Write.BulkDelete,
         DataCaps.Write.AtomicBatch,
+        DataCaps.Write.AtomicCommit,
+        DataCaps.Write.HeldTransaction,
         DataCaps.Write.FastRemove,
         DataCaps.Write.ConditionalReplace,
+        DataCaps.Write.ConditionalDelete,
+        DataCaps.Write.InsertOnly,
         DataCaps.Isolation.RowScoped,
         DataCaps.Isolation.ContainerScoped,
         DataCaps.Isolation.DatabaseScoped

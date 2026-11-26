@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Linq.Expressions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
@@ -25,12 +26,9 @@ namespace Koan.Data.Relational;
 /// </summary>
 /// <typeparam name="TEntity">The entity this plan maps.</typeparam>
 /// <typeparam name="TKey">That entity's identity type.</typeparam>
-/// <typeparam name="TDialect">The store's dialect, held concretely so an adapter reaches its own members
-/// without a cast.</typeparam>
-public abstract class RelationalEntityPlan<TEntity, TKey, TDialect>
+public abstract class RelationalEntityPlan<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
-    where TDialect : IRelationalMappingDialect
 {
     private readonly RelationalStructuredValueCodec _structured;
     private readonly MappingBindingPlan[] _readBindings;
@@ -47,9 +45,13 @@ public abstract class RelationalEntityPlan<TEntity, TKey, TDialect>
     protected RelationalEntityPlan(
         MappingPlan mapping,
         DataScopePlan scope,
-        TDialect dialect,
+        IRelationalMappingDialect dialect,
         string? qualifier)
     {
+        ArgumentNullException.ThrowIfNull(mapping);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(dialect);
+
         Mapping = mapping;
         Commands = new RelationalCommandPlanner(mapping);
         Dialect = dialect;
@@ -96,7 +98,7 @@ public abstract class RelationalEntityPlan<TEntity, TKey, TDialect>
 
     public MappingPlan Mapping { get; }
     public RelationalCommandPlanner Commands { get; }
-    public TDialect Dialect { get; }
+    public IRelationalMappingDialect Dialect { get; }
     public string Table { get; }
     public string QualifiedTable { get; }
 
@@ -127,6 +129,12 @@ public abstract class RelationalEntityPlan<TEntity, TKey, TDialect>
     /// </summary>
     protected virtual object? EncodeScalar(object? value) => value;
 
+    /// <summary>
+    /// Normalizes a non-null raw column value read from a <see cref="DbDataReader"/> before hydration
+    /// (e.g., draining provider-specific streams into <see cref="byte"/>[]).
+    /// </summary>
+    protected virtual object? ReadColumnValue(object? raw) => raw;
+
     /// <summary>Turns one row into an entity. The row is keyed by whatever the server called each column.</summary>
     public TEntity Hydrate(IReadOnlyDictionary<string, object?> row)
     {
@@ -151,6 +159,18 @@ public abstract class RelationalEntityPlan<TEntity, TKey, TDialect>
             values.Add(new MappedValue(binding.Id, binding.PhysicalPath, binding.Shape, value));
         }
         return Mapping.Hydrate<TEntity>(values);
+    }
+
+    /// <summary>Reads the current row from <paramref name="reader"/> into an entity instance.</summary>
+    public virtual TEntity Hydrate(DbDataReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            row[reader.GetName(i)] = reader.IsDBNull(i) ? null : ReadColumnValue(reader.GetValue(i));
+        }
+        return Hydrate(row);
     }
 
     public object? Parameter(RelationalValue value) =>
@@ -192,7 +212,7 @@ public abstract class RelationalEntityPlan<TEntity, TKey, TDialect>
         field.StorageName ?? throw new MappingValueException(Mapping.Id, "managed", "Managed storage name is missing."),
         field.ComparableType);
 
-    public string ManagedPath(string storageName, Type type) =>
+    public virtual string ManagedPath(string storageName, Type type) =>
         Dialect.Read(new PhysicalPath(ManagedRoot(storageName), storageName), MappingValueShape.Scalar, type);
 
     /// <summary>The document column that framework-managed fields live inside.</summary>
@@ -221,4 +241,27 @@ public abstract class RelationalEntityPlan<TEntity, TKey, TDialect>
         public object? Value { get; set; }
         public bool HasValue { get; set; }
     }
+}
+
+/// <summary>
+/// Dialect-typed specialization of <see cref="RelationalEntityPlan{TEntity, TKey}"/> so an adapter reaches its
+/// own dialect members without a cast.
+/// </summary>
+/// <typeparam name="TEntity">The entity this plan maps.</typeparam>
+/// <typeparam name="TKey">That entity's identity type.</typeparam>
+/// <typeparam name="TDialect">The store's concrete dialect.</typeparam>
+public abstract class RelationalEntityPlan<TEntity, TKey, TDialect> : RelationalEntityPlan<TEntity, TKey>
+    where TEntity : class, IEntity<TKey>
+    where TKey : notnull
+    where TDialect : IRelationalMappingDialect
+{
+    protected RelationalEntityPlan(
+        MappingPlan mapping,
+        DataScopePlan scope,
+        TDialect dialect,
+        string? qualifier)
+        : base(mapping, scope, dialect, qualifier)
+        => Dialect = dialect;
+
+    public new TDialect Dialect { get; }
 }

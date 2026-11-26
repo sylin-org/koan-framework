@@ -1,5 +1,6 @@
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Relational.Orchestration;
+using Koan.Data.Relational.Transactions;
 
 namespace Koan.Data.Connector.Firebird.Runtime;
 
@@ -14,4 +15,5 @@ internal sealed class FirebirdRepositoryOptions
     public RelationalSchemaMatchingMode SchemaMatching { get; init; } = RelationalSchemaMatchingMode.Relaxed;
     public bool AllowProductionDdl { get; init; }
     public DataSourcePlan SourcePlan { get; init; } = DataSourcePlan.Default;
+    public RelationalTransactionHub? Transactions { get; init; }
 }
