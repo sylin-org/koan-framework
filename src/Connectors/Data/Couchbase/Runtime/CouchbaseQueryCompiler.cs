@@ -18,7 +18,7 @@ internal sealed class CouchbaseQueryCompiler<TEntity, TKey>(CouchbaseDocumentPla
         // A page is only a page of an ordered set. On the rare key SQL++ cannot express, Data finishes the
         // ordering over the whole result, so the window has to be taken there too — slicing here would hand
         // back an arbitrary few rows for Data to sort among themselves.
-        var ordered = order.Handled.Count == query.Sort.Count;
+        var ordered = order.Ordered;
         var limit = forcedLimit ?? (query.HasPagination && ordered ? query.EffectivePageSize() : null);
         var offset = query.HasPagination && ordered ? query.EffectiveOffset() : 0;
         return new CouchbaseQueryPlan(where, order.Sql, order.Handled, context.Parameters, limit, offset, ordered);
@@ -134,33 +134,54 @@ internal sealed class CouchbaseQueryCompiler<TEntity, TKey>(CouchbaseDocumentPla
     /// <para>Declining is all or nothing: a partial ORDER BY is discarded by the sort that follows it, and
     /// reporting it as handled would let a page be taken against an ordering never fully applied.</para>
     /// </summary>
-    private (string Sql, IReadOnlySet<SortSpec> Handled) Order(IReadOnlyList<SortSpec> sorts)
+    private (string Sql, IReadOnlySet<SortSpec> Handled, bool Ordered) Order(IReadOnlyList<SortSpec> sorts)
     {
+        if (sorts.Count == 0)
+            return ("META(doc).id ASC", RepositoryQueryResult<TEntity>.NoSortHandled, true);
+
         var values = new List<string>(sorts.Count + 1);
         foreach (var sort in sorts)
         {
+            if (!TypeClassification.IsSimple(sort.Path.ValueType))
+                return ("META(doc).id ASC", RepositoryQueryResult<TEntity>.NoSortHandled, false);
+
             string value;
             if (sort.Path.TraversesCollection || sort.Aggregation != SortAggregation.None)
             {
                 var aggregate = entity.CollectionOrderValue(sort.Path, sort.Aggregation);
                 // META(doc).id alone still gives the scan a stable, repeatable order for the framework to sort.
-                if (aggregate is null) return ("META(doc).id ASC", RepositoryQueryResult<TEntity>.NoSortHandled);
+                if (aggregate is null)
+                    return ("META(doc).id ASC", RepositoryQueryResult<TEntity>.NoSortHandled, false);
                 value = aggregate;
             }
-            else
+            else if (!TryResolveOrderField(sort, out value))
             {
-                var path = FieldPath.Of(sort.Path.Members.Select(static member => member.Name).ToArray());
-                var resolved = FieldPathResolver.Resolve(typeof(TEntity), path);
-                value = "doc." + entity.Field(path, resolved, MappingConsumer.Order);
-                if (entity.UsesEnumNames(path, resolved, MappingConsumer.Order))
-                    value = CouchbaseDocumentPlan<TEntity, TKey>.EnumOrderValue(value, resolved.ComparableType);
+                return ("META(doc).id ASC", RepositoryQueryResult<TEntity>.NoSortHandled, false);
             }
 
             values.Add(value + (sort.Desc ? " DESC" : " ASC"));
         }
 
         values.Add("META(doc).id ASC");
-        return (string.Join(", ", values), sorts.ToHashSet());
+        return (string.Join(", ", values), sorts.ToHashSet(), true);
+    }
+
+    private bool TryResolveOrderField(SortSpec sort, out string value)
+    {
+        try
+        {
+            var path = FieldPath.Of(sort.Path.Members.Select(static member => member.Name).ToArray());
+            var resolved = FieldPathResolver.Resolve(typeof(TEntity), path);
+            value = "doc." + entity.Field(path, resolved, MappingConsumer.Order);
+            if (entity.UsesEnumNames(path, resolved, MappingConsumer.Order))
+                value = CouchbaseDocumentPlan<TEntity, TKey>.EnumOrderValue(value, resolved.ComparableType);
+            return true;
+        }
+        catch (Exception error) when (error is InvalidFilterFieldException or NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            value = string.Empty;
+            return false;
+        }
     }
 
     private static string Escape(object? value) => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!

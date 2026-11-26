@@ -33,6 +33,21 @@ internal sealed class CouchDbClient : IDisposable
                 "Basic", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{userId}:{password}")));
     }
 
+    internal CouchDbClient(
+        string endpoint,
+        HttpMessageHandler handler,
+        string? userId = null,
+        string? password = null,
+        bool disposeHandler = false)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        var uri = NormalizeEndpoint(endpoint);
+        _http = new HttpClient(handler, disposeHandler) { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(30) };
+        if (!string.IsNullOrWhiteSpace(userId))
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Basic", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{userId}:{password}")));
+    }
+
     internal static Uri NormalizeEndpoint(string endpoint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);

@@ -94,6 +94,9 @@ public static class FieldPathResolver
             }
             if (prop is null)
                 throw new InvalidFilterFieldException(path.ToString(), rootType, segment);
+            if (prop.IsDefined(typeof(Koan.Data.Abstractions.Annotations.ClassifiedAttribute), inherit: true))
+                throw new NotSupportedException(
+                    $"Property '{rootType.Name}.{prop.Name}' is marked [Classified] and is encrypted with a randomized nonce at rest; filtering on classified fields is not supported.");
 
             members[i] = prop;
             currentType = prop.PropertyType;

@@ -131,6 +131,7 @@ public sealed class DataSubjectScope
                 : Filter.All(filters.ToArray());
 
         return new DataScopeBinding(
+            bindings,
             values,
             readFilter,
             containerParticles?.ToImmutable() ?? ImmutableArray<(string Id, string Value)>.Empty,
@@ -197,19 +198,23 @@ public sealed class DataSubjectScope
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class DataScopeBinding
 {
-    internal static DataScopeBinding Empty { get; } = new(null, null, [], null);
+    internal static DataScopeBinding Empty { get; } = new(ImmutableArray<ScopeBinding>.Empty, null, null, [], null);
 
     internal DataScopeBinding(
+        ImmutableArray<ScopeBinding> bindings,
         IReadOnlyDictionary<string, object?>? values,
         Filter? readFilter,
         ImmutableArray<(string Id, string Value)> containerParticles,
         string? physicalSource)
     {
+        Bindings = bindings;
         Values = values;
         ReadFilter = readFilter;
         ContainerParticles = containerParticles;
         PhysicalSource = physicalSource;
     }
+
+    public ImmutableArray<ScopeBinding> Bindings { get; }
 
     public bool IsEmpty => Values is null && ContainerParticles.IsEmpty && PhysicalSource is null;
 

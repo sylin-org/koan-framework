@@ -19,7 +19,7 @@ namespace Koan.Tests.Shared;
 /// DATA-0106 §4). It is a working in-memory store that declares <c>Query.Linq</c> + <c>Query.Filter(Full)</c> and is an
 /// <see cref="IQueryRepository{TEntity,TKey}"/>, but <b>does not announce <see cref="DataCaps.Isolation.RowScoped"/></b> —
 /// so a managed-scoped (tenant / soft-delete / classification) entity routed to it fails closed at
-/// <c>RepositoryFacade.InspectScopeAdapter</c> with the canonical "does not announce" diagnostic, and a Production boot
+/// <c>EntityInterceptorPipeline.InspectScopeAdapter</c> with the canonical "does not announce" diagnostic, and a Production boot
 /// of a leaky entity onto it is refused by the data-axis pre-flight.
 ///
 /// <para><b>Why a fake.</b> Before the ARCH-0103 fleet mandate the JSON adapter was the Docker-free "non-isolating"

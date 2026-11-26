@@ -50,7 +50,12 @@ public static class ManagedFieldJsonInjector
         if (typeInfo.Properties.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal)))
             return;
 
-        var prop = typeInfo.CreateJsonPropertyInfo(clrType, name);
+        // System.Text.Json invokes Getter before ShouldSerialize, so a non-nullable value type (e.g. bool __deleted)
+        // would throw NullReferenceException when unboxing null on normal writes where the field is absent.
+        var propertyType = clrType.IsValueType && !clrType.IsByRefLike && Nullable.GetUnderlyingType(clrType) is null
+            ? typeof(Nullable<>).MakeGenericType(clrType)
+            : clrType;
+        var prop = typeInfo.CreateJsonPropertyInfo(propertyType, name);
         prop.Get = _ => ManagedFieldWriteScope.Effective is { } s && s.TryGetValue(name, out var v) ? v : null;
         prop.Set = null;
         prop.ShouldSerialize = (_, _) =>

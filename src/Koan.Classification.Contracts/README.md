@@ -18,8 +18,8 @@ public sealed class ApplicationKeyProvider : IClassificationKeyProvider
     public ClassificationDataKey GetActiveKey(string scope)
         => throw new NotImplementedException("Resolve the active durable key for this opaque scope.");
 
-    public ClassificationDataKey GetForDecrypt(string keyId)
-        => throw new NotImplementedException("Resolve this retained key id from durable custody.");
+    public ClassificationDataKey GetForDecrypt(string keyId, string scope)
+        => throw new NotImplementedException("Resolve this retained key id from durable custody after verifying scope ownership.");
 }
 ```
 

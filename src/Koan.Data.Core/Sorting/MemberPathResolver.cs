@@ -1,5 +1,7 @@
 using System.Collections;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Sorting;
 
 namespace Koan.Data.Core.Sorting;
@@ -68,6 +70,7 @@ public static class MemberPathResolver
                 }
             }
 
+            EnsureSortable(rootType, prop);
             members[i] = prop;
             currentType = prop.PropertyType;
         }
@@ -84,6 +87,17 @@ public static class MemberPathResolver
         }
 
         return new MemberPath(rootType, members, leafValueType, traversesCollection, collectionIdx);
+    }
+
+    internal static void EnsureSortable(Type rootType, MemberInfo member)
+    {
+        if (member.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+            throw new NotSupportedException(
+                $"Property '{rootType.Name}.{member.Name}' is marked [Classified] and is encrypted with a randomized nonce at rest; sorting on classified fields is not supported.");
+        if (member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
+            member.IsDefined(typeof(NotMappedAttribute), inherit: true))
+            throw new NotSupportedException(
+                $"Property '{rootType.Name}.{member.Name}' is marked [IgnoreStorage] or [NotMapped] and is not persisted; sorting on unpersisted fields is not supported.");
     }
 
     /// <summary>

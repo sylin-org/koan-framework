@@ -353,7 +353,7 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
 
     private DataSourcePlan? DemandBeforeRoute(DataOperationEffect effect, string operation)
     {
-        // The entity pseudo-source routes through RepositoryFacade, whose compiled entity source is authoritative.
+        // The entity pseudo-source routes through EntityInterceptorPipeline, whose compiled entity source is authoritative.
         if (_connectionString is null && TryGetEntityType(out _)) return null;
 
         var registry = _sp.GetService<DataSourceRegistry>();

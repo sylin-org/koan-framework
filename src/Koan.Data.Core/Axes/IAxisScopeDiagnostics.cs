@@ -3,7 +3,7 @@ using Koan.Data.Abstractions.Filtering;
 namespace Koan.Data.Core.Axes;
 
 /// <summary>
-/// The <c>RepositoryFacade</c>'s read-scope inspection, exposed <b>non-throwing</b> (ARCH-0101 §9) so
+/// The <c>EntityInterceptorPipeline</c>'s read-scope inspection, exposed <b>non-throwing</b> (ARCH-0101 §9) so
 /// <see cref="DataAxis.Explain"/> (the query-RSoP) reads the ONE inspection authority the facade already computed at
 /// construction — never re-deriving the capability/pushdown logic. It is the same seam the §8 boot-refuses-leaky-axis
 /// pre-flight builds on. Resolved via <c>IDataService.GetScopeDiagnostics</c> (the undecorated facade — the authority

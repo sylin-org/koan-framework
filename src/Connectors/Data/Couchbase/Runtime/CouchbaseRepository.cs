@@ -118,6 +118,9 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
         var unpaged = query.WithoutPagination().WithCountStrategy(null);
         var container = Container(query.Partition ?? EntityContext.Current?.Partition);
         var plan = _queries.Compile(unpaged, container, checked(maxCandidates + 1));
+        if (!plan.Ordered)
+            throw new NotSupportedException(
+                "Couchbase cannot provide a stable bounded candidate page because it could not apply the requested sort order.");
         var values = await Read(plan, container, ct).ConfigureAwait(false);
         var exceeded = values.Count > maxCandidates;
         return new BoundedQueryResult<TEntity>(

@@ -63,6 +63,10 @@ public static class FilterSplitter
             case FieldFilter f:
             {
                 var resolved = FieldPathResolver.Resolve(entityType, f.Field);
+                if (resolved.Members.Any(static m =>
+                        m.IsDefined(typeof(Koan.Data.Abstractions.Annotations.IgnoreStorageAttribute), inherit: true) ||
+                        m.IsDefined(typeof(System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute), inherit: true)))
+                    return new FilterSplit(null, filter);
                 var pushable = caps.CanPush(f.Operator, resolved.TargetsCollection)
                     && (caps.NestedPaths || f.Field.Segments.Count == 1)
                     && (!f.IgnoreCase || caps.IgnoreCase);

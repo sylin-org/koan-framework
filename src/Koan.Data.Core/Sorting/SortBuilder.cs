@@ -86,6 +86,7 @@ public static class ExpressionMemberPath
 
         for (var i = 0; i < members.Length; i++)
         {
+            MemberPathResolver.EnsureSortable(rootType, members[i]);
             var prop = members[i] as PropertyInfo;
             var fld = members[i] as FieldInfo;
             var memberType = prop?.PropertyType ?? fld?.FieldType

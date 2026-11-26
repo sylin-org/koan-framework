@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -6,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.AI.Attributes;
 using Microsoft.Extensions.Logging;
 
@@ -91,10 +93,12 @@ public class EmbeddingMetadata
         if (attr.Template != null)
         {
             properties = ExtractTemplateProperties(attr.Template);
+            EnsureNoClassifiedProperties(entityType, properties, nameof(EmbeddingAttribute.Template));
         }
         else if (attr.Properties != null && attr.Properties.Length > 0)
         {
             properties = attr.Properties;
+            EnsureNoClassifiedProperties(entityType, properties, nameof(EmbeddingAttribute.Properties));
         }
         else
         {
@@ -128,7 +132,7 @@ public class EmbeddingMetadata
     private static EmbeddingMetadata InferConvention(Type entityType)
     {
         var properties = entityType.GetProperties()
-            .Where(p => p.CanRead && p.GetCustomAttribute<EmbeddingIgnoreAttribute>() == null)
+            .Where(p => p.CanRead && !IsExcludedFromEmbedding(p))
             .Where(p => !InfrastructureProperties.Contains(p.Name))
             .Where(p => p.PropertyType == typeof(string) || p.PropertyType == typeof(string[]))
             .Select(p => p.Name)
@@ -223,26 +227,26 @@ public class EmbeddingMetadata
     private JsonSerializerOptions CreateFullJsonOptions()
     {
         var resolver = new DefaultJsonTypeInfoResolver();
-        if (Exclude is { Length: > 0 })
+        var excluded = Exclude is { Length: > 0 }
+            ? new HashSet<string>(Exclude, StringComparer.OrdinalIgnoreCase)
+            : null;
+        resolver.Modifiers.Add(typeInfo =>
         {
-            var excluded = new HashSet<string>(Exclude, StringComparer.OrdinalIgnoreCase);
-            resolver.Modifiers.Add(typeInfo =>
+            if (typeInfo.Kind != JsonTypeInfoKind.Object)
             {
-                if (typeInfo.Kind != JsonTypeInfoKind.Object)
-                {
-                    return;
-                }
+                return;
+            }
 
-                foreach (var property in typeInfo.Properties)
+            foreach (var property in typeInfo.Properties)
+            {
+                var member = property.AttributeProvider as MemberInfo;
+                if ((excluded is not null && (excluded.Contains(property.Name) || (member is not null && excluded.Contains(member.Name)))) ||
+                    (member is not null && IsExcludedFromJsonEmbedding(member)))
                 {
-                    if (excluded.Contains(property.Name) ||
-                        (property.AttributeProvider is MemberInfo member && excluded.Contains(member.Name)))
-                    {
-                        property.ShouldSerialize = static (_, _) => false;
-                    }
+                    property.ShouldSerialize = static (_, _) => false;
                 }
-            });
-        }
+            }
+        });
 
         var options = new JsonSerializerOptions
         {
@@ -418,14 +422,14 @@ public class EmbeddingMetadata
         return policy switch
         {
             EmbeddingPolicy.AllStrings => entityType.GetProperties()
-                .Where(p => p.CanRead && p.GetCustomAttribute<EmbeddingIgnoreAttribute>() == null)
+                .Where(p => p.CanRead && !IsExcludedFromEmbedding(p))
                 .Where(p => !InfrastructureProperties.Contains(p.Name))
                 .Where(p => p.PropertyType == typeof(string) || p.PropertyType == typeof(string[]))
                 .Select(p => p.Name)
                 .ToArray(),
 
             EmbeddingPolicy.AllPublic => entityType.GetProperties()
-                .Where(p => p.CanRead && p.GetCustomAttribute<EmbeddingIgnoreAttribute>() == null)
+                .Where(p => p.CanRead && !IsExcludedFromEmbedding(p))
                 .Where(p => !InfrastructureProperties.Contains(p.Name))
                 .Select(p => p.Name)
                 .ToArray(),
@@ -439,5 +443,34 @@ public class EmbeddingMetadata
             _ => throw new ArgumentOutOfRangeException(nameof(policy), policy,
                 $"Unsupported EmbeddingPolicy: {policy}")
         };
+    }
+
+    private static bool IsExcludedFromEmbedding(PropertyInfo property) =>
+        property.GetCustomAttribute<EmbeddingIgnoreAttribute>() is not null ||
+        property.IsDefined(typeof(ClassifiedAttribute), inherit: true) ||
+        property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
+        property.IsDefined(typeof(NotMappedAttribute), inherit: true);
+
+    private static bool IsExcludedFromJsonEmbedding(MemberInfo member) =>
+        member.IsDefined(typeof(ClassifiedAttribute), inherit: true) ||
+        member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
+        member.IsDefined(typeof(NotMappedAttribute), inherit: true);
+
+    private static void EnsureNoClassifiedProperties(Type entityType, string[] propertyNames, string source)
+    {
+        var allProps = entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        foreach (var name in propertyNames)
+        {
+            foreach (var prop in allProps)
+            {
+                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                    prop.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+                {
+                    throw new InvalidOperationException(
+                        $"[Embedding({source})] on '{entityType.Name}' cannot reference [Classified] property '{prop.Name}'. " +
+                        "Classified data must not be sent to an embedding model.");
+                }
+            }
+        }
     }
 }

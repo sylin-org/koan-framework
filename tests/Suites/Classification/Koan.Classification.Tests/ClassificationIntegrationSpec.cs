@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.Cache.Abstractions.Policies;
 using Koan.Classification.Crypto;
@@ -46,27 +47,45 @@ public sealed class ClassificationIntegrationSpec
         [Pii] public string Name { get; set; } = "";
     }
 
+    [HostScoped]
+    public sealed class AlternatePatient : Entity
+    {
+        [Pii] public string Name { get; set; } = "";
+    }
+
+    [HostScoped]
+    public sealed class GeneratedIntPatient : Entity<int>
+    {
+        [Pii] public string Name { get; set; } = "";
+        [Secret] public string SecretCode { get; set; } = "";
+    }
+
     private sealed class RecordingKeyProvider : IClassificationKeyProvider
     {
         private readonly Dictionary<string, ClassificationDataKey> _byScope = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, ClassificationDataKey> _byId = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (string Scope, ClassificationDataKey Key)> _byId = new(StringComparer.Ordinal);
 
         public IReadOnlyCollection<string> Scopes => _byScope.Keys;
 
         public ClassificationDataKey GetActiveKey(string scope)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(scope);
             if (_byScope.TryGetValue(scope, out var existing)) return existing;
             var created = new ClassificationDataKey(Guid.NewGuid().ToString("N"),
                 System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
             _byScope.Add(scope, created);
-            _byId.Add(created.KeyId, created);
+            _byId.Add(created.KeyId, (scope, created));
             return created;
         }
 
-        public ClassificationDataKey GetForDecrypt(string keyId)
-            => _byId.TryGetValue(keyId, out var key)
-                ? key
-                : throw new ClassificationKeyUnavailableException(keyId);
+        public ClassificationDataKey GetForDecrypt(string keyId, string scope)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
+            ArgumentException.ThrowIfNullOrWhiteSpace(scope);
+            if (_byId.TryGetValue(keyId, out var entry) && string.Equals(entry.Scope, scope, StringComparison.Ordinal))
+                return entry.Key;
+            throw new ClassificationKeyUnavailableException(keyId);
+        }
     }
 
     /// <summary>Reads every user table's Json column directly, bypassing the facade — the at-rest truth.</summary>
@@ -297,5 +316,135 @@ public sealed class ClassificationIntegrationSpec
             .And.Contain("scope derives from compiled")
             .And.Contain("No search, masking, backfill, redaction, or erasure")
             .And.NotContain("tenant-a");
+    }
+
+    [Fact(DisplayName = "cross-field AAD tamper on stored row fails decryption with ClassificationIntegrityException")]
+    public async Task Cross_field_aad_tamper_at_rest_fails_with_integrity_exception()
+    {
+        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        fx.ResetEntityCaches();
+
+        var p = await new Patient { Name = "Ada Lovelace", Diagnosis = "influenza", Ward = "3-West" }.Save();
+
+        MutateJsonRowById(fx.DbPath, p.Id, node =>
+        {
+            node["Diagnosis"] = node["Name"]!.GetValue<string>();
+        });
+
+        var read = async () => await Patient.Get(p.Id);
+        await read.Should().ThrowAsync<ClassificationIntegrityException>();
+    }
+
+    [Fact(DisplayName = "cross-entity AAD tamper on stored row fails decryption with ClassificationIntegrityException")]
+    public async Task Cross_entity_aad_tamper_at_rest_fails_with_integrity_exception()
+    {
+        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        fx.ResetEntityCaches();
+
+        var victim = await new Patient { Name = "victim-secret" }.Save();
+        var other = await new AlternatePatient { Name = "other-initial" }.Save();
+
+        string? victimCiphertext = null;
+        MutateJsonRowById(fx.DbPath, victim.Id, node =>
+        {
+            victimCiphertext = node["Name"]!.GetValue<string>();
+        });
+        victimCiphertext.Should().NotBeNullOrEmpty();
+
+        MutateJsonRowById(fx.DbPath, other.Id, node =>
+        {
+            node["Name"] = victimCiphertext;
+        });
+
+        var read = async () => await AlternatePatient.Get(other.Id);
+        await read.Should().ThrowAsync<ClassificationIntegrityException>();
+    }
+
+    [Fact(DisplayName = "provider-generated int identity populates caller Id on Save and decrypts on Get")]
+    public async Task Provider_generated_int_identity_round_trips_with_classified_fields()
+    {
+        await using var fx = await ClassificationRuntimeFixture.CreateAsync(
+            configureKoan: koan => koan.Data.Source("Default").Map<GeneratedIntPatient>(map => map
+                .Container("GENERATED_INT_PATIENTS")
+                .Key(item => item.Id).Name("ID").Generated()
+                .Property(item => item.Name).Name("NAME")
+                .Property(item => item.SecretCode).Name("SECRET_CODE")));
+        fx.ResetEntityCaches();
+
+        var caller = new GeneratedIntPatient { Name = "Ada Lovelace", SecretCode = "top-secret-42" };
+        var saved = await caller.Save();
+
+        saved.Id.Should().BeGreaterThan(0);
+        caller.Id.Should().Be(saved.Id);
+        caller.Name.Should().Be("Ada Lovelace");
+        caller.SecretCode.Should().Be("top-secret-42");
+
+        using (var conn = new SqliteConnection($"Data Source={fx.DbPath}"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT NAME, SECRET_CODE FROM \"GENERATED_INT_PATIENTS\" WHERE ID = @id";
+            cmd.Parameters.AddWithValue("@id", saved.Id);
+            using var reader = cmd.ExecuteReader();
+            reader.Read().Should().BeTrue();
+            reader.GetString(0).Should().StartWith(FieldCipherEnvelope.Magic).And.NotContain("Ada Lovelace");
+            reader.GetString(1).Should().StartWith(FieldCipherEnvelope.Magic).And.NotContain("top-secret-42");
+        }
+
+        var loaded = await GeneratedIntPatient.Get(saved.Id);
+        loaded.Should().NotBeNull();
+        loaded!.Id.Should().Be(saved.Id);
+        loaded.Name.Should().Be("Ada Lovelace");
+        loaded.SecretCode.Should().Be("top-secret-42");
+    }
+
+    private static void MutateJsonRowById(string dbPath, string id, Action<JsonObject> mutate)
+    {
+        using var conn = new SqliteConnection($"Data Source={dbPath}");
+        conn.Open();
+
+        var tables = new List<string>();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) tables.Add(r.GetString(0));
+        }
+
+        foreach (var table in tables)
+        {
+            try
+            {
+                string? rawJson;
+                using (var select = conn.CreateCommand())
+                {
+                    select.CommandText = $"SELECT Json FROM \"{table}\" WHERE Id = @id";
+                    select.Parameters.AddWithValue("@id", id);
+                    rawJson = select.ExecuteScalar() as string;
+                }
+
+                if (rawJson is null) continue;
+
+                var node = JsonNode.Parse(rawJson)!.AsObject();
+                mutate(node);
+                var updatedJson = node.ToJsonString();
+
+                if (!string.Equals(updatedJson, rawJson, StringComparison.Ordinal))
+                {
+                    using var update = conn.CreateCommand();
+                    update.CommandText = $"UPDATE \"{table}\" SET Json = @json WHERE Id = @id";
+                    update.Parameters.AddWithValue("@json", updatedJson);
+                    update.Parameters.AddWithValue("@id", id);
+                    update.ExecuteNonQuery();
+                }
+                return;
+            }
+            catch (SqliteException)
+            {
+                // Table shape differs — continue scanning.
+            }
+        }
+
+        throw new InvalidOperationException($"Row with Id '{id}' was not found in SQLite database '{dbPath}'.");
     }
 }

@@ -1,6 +1,9 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
+using System.Reflection;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
 
 namespace Koan.Data.Analytics.Recipes;
@@ -50,6 +53,7 @@ public sealed class AnalyticsRecipe<TEntity, TKey>
     public AnalyticsRecipe<TEntity, TKey> Where(Expression<Func<TEntity, bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
+        GuardWhereVisitor.Validate(predicate);
         WhereExpression = predicate;
         return this;
     }
@@ -142,7 +146,32 @@ public sealed class AnalyticsRecipe<TEntity, TKey>
             : expression.Body;
         if (body is MemberExpression { Expression: not null } member &&
             member.Expression is ParameterExpression)
+        {
+            EnsureAnalyticalMember(member.Member, verb);
             return member.Member.Name;
+        }
         throw new ArgumentException($"Analytics '{verb}' accepts {DirectMemberOnly}.", nameof(expression));
+    }
+
+    private static void EnsureAnalyticalMember(MemberInfo member, string verb)
+    {
+        if (member.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+            throw new NotSupportedException(
+                $"Analytics '{verb}' cannot reference classified property '{member.DeclaringType?.Name ?? typeof(TEntity).Name}.{member.Name}'. Classified fields are encrypted at rest.");
+        if (member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
+            member.IsDefined(typeof(NotMappedAttribute), inherit: true))
+            throw new NotSupportedException(
+                $"Analytics '{verb}' cannot reference unpersisted property '{member.DeclaringType?.Name ?? typeof(TEntity).Name}.{member.Name}' marked [IgnoreStorage] or [NotMapped].");
+    }
+
+    private sealed class GuardWhereVisitor : ExpressionVisitor
+    {
+        public static void Validate(Expression<Func<TEntity, bool>> predicate) => new GuardWhereVisitor().Visit(predicate);
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            EnsureAnalyticalMember(node.Member, nameof(Where));
+            return base.VisitMember(node);
+        }
     }
 }

@@ -28,13 +28,28 @@ public sealed class EphemeralKeyProviderSpec
     }
 
     [Fact]
-    public void Decrypt_resolves_only_from_the_envelope_key_id()
+    public void Decrypt_resolves_only_from_the_envelope_key_id_within_the_owning_scope()
     {
         using var provider = new EphemeralClassificationKeyProvider();
         var plaintext = Utf8("Ada Lovelace");
         var envelope = _cipher.Encrypt(plaintext, provider.GetActiveKey("scope-a"));
         _ = provider.GetActiveKey("scope-b");
-        _cipher.Decrypt(envelope, provider.GetForDecrypt(envelope.KeyId)).Should().Equal(plaintext);
+        _cipher.Decrypt(envelope, provider.GetForDecrypt(envelope.KeyId, "scope-a")).Should().Equal(plaintext);
+    }
+
+    [Fact]
+    public void Cross_scope_get_for_decrypt_is_denied_identically_to_unknown_key()
+    {
+        using var provider = new EphemeralClassificationKeyProvider();
+        var keyA = provider.GetActiveKey("scope-a");
+        _ = provider.GetActiveKey("scope-b");
+
+        var crossScope = () => provider.GetForDecrypt(keyA.KeyId, "scope-b");
+        var unknown = () => provider.GetForDecrypt("does-not-exist", "scope-b");
+
+        var crossEx = crossScope.Should().Throw<ClassificationKeyUnavailableException>().Which;
+        crossEx.KeyId.Should().Be(keyA.KeyId);
+        unknown.Should().Throw<ClassificationKeyUnavailableException>();
     }
 
     [Fact]
@@ -46,14 +61,14 @@ public sealed class EphemeralKeyProviderSpec
         provider.GetActiveKey("scope").KeyId.Should().Be(first.KeyId);
         var rotated = provider.GetActiveKey("scope");
         rotated.KeyId.Should().NotBe(first.KeyId);
-        _cipher.Decrypt(envelope, provider.GetForDecrypt(envelope.KeyId)).Should().Equal(Utf8("old data"));
+        _cipher.Decrypt(envelope, provider.GetForDecrypt(envelope.KeyId, "scope")).Should().Equal(Utf8("old data"));
     }
 
     [Fact]
     public void Unknown_keys_fail_loudly()
     {
         using var provider = new EphemeralClassificationKeyProvider();
-        var act = () => provider.GetForDecrypt("does-not-exist");
+        var act = () => provider.GetForDecrypt("does-not-exist", "scope-a");
         act.Should().Throw<ClassificationKeyUnavailableException>();
     }
 

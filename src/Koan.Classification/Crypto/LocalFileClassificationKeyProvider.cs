@@ -26,6 +26,7 @@ public sealed class LocalFileClassificationKeyProvider : IClassificationKeyProvi
     private readonly object _gate = new();
     private readonly Dictionary<string, byte[]> _byKeyId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _activeByScope = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _keyScopes = new(StringComparer.Ordinal);
     private bool _loaded;
     private int _disposed;
 
@@ -55,22 +56,26 @@ public sealed class LocalFileClassificationKeyProvider : IClassificationKeyProvi
             var created = Guid.NewGuid().ToString("N");
             _byKeyId[created] = material;
             _activeByScope[scope] = created;
+            _keyScopes[created] = scope;
             Save();
             return new ClassificationDataKey(created, material);
         }
     }
 
-    public ClassificationDataKey GetForDecrypt(string keyId)
+    public ClassificationDataKey GetForDecrypt(string keyId, string scope)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scope);
 
         lock (_gate)
         {
             Load();
-            // Every key ever issued is retained. Dropping a superseded key would silently strand every row
-            // still encrypted under it, which is the failure this provider exists to avoid.
-            if (_byKeyId.TryGetValue(keyId, out var material))
+            // Every key ever issued is retained, bound to its owning scope. Both an unknown key id and a key
+            // owned by a different scope fail closed with the same exception (no cross-tenant key oracle).
+            if (_keyScopes.TryGetValue(keyId, out var ownerScope)
+                && string.Equals(ownerScope, scope, StringComparison.Ordinal)
+                && _byKeyId.TryGetValue(keyId, out var material))
                 return new ClassificationDataKey(keyId, material);
         }
 
@@ -85,6 +90,7 @@ public sealed class LocalFileClassificationKeyProvider : IClassificationKeyProvi
             foreach (var material in _byKeyId.Values) CryptographicOperations.ZeroMemory(material);
             _byKeyId.Clear();
             _activeByScope.Clear();
+            _keyScopes.Clear();
         }
     }
 
@@ -120,6 +126,17 @@ public sealed class LocalFileClassificationKeyProvider : IClassificationKeyProvi
 
         foreach (var (scope, keyId) in keyring.Active ?? new Dictionary<string, string>())
             _activeByScope[scope] = keyId;
+
+        if (keyring.KeyScopes is not null)
+        {
+            foreach (var (keyId, scope) in keyring.KeyScopes)
+                _keyScopes[keyId] = scope;
+        }
+        else
+        {
+            foreach (var (scope, keyId) in _activeByScope)
+                _keyScopes[keyId] = scope;
+        }
     }
 
     private void Save()
@@ -130,7 +147,8 @@ public sealed class LocalFileClassificationKeyProvider : IClassificationKeyProvi
         var keyring = new Keyring
         {
             Keys = _byKeyId.ToDictionary(static pair => pair.Key, static pair => Convert.ToBase64String(pair.Value), StringComparer.Ordinal),
-            Active = new Dictionary<string, string>(_activeByScope, StringComparer.Ordinal)
+            Active = new Dictionary<string, string>(_activeByScope, StringComparer.Ordinal),
+            KeyScopes = new Dictionary<string, string>(_keyScopes, StringComparer.Ordinal)
         };
 
         // Write through a temporary file so an interrupted write cannot truncate custody of live data.
@@ -162,6 +180,7 @@ internal sealed class Keyring
 {
     [JsonPropertyName("keys")] public Dictionary<string, string>? Keys { get; set; }
     [JsonPropertyName("active")] public Dictionary<string, string>? Active { get; set; }
+    [JsonPropertyName("keyScopes")] public Dictionary<string, string>? KeyScopes { get; set; }
 }
 
 // Top-level by necessity: the JSON source generator cannot emit a context nested in another type.

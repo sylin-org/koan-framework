@@ -141,12 +141,19 @@ internal sealed class CouchDbEntityPlan<TEntity, TKey>
     }
 
     /// <summary>The identity as the store's <c>_id</c> string, in a lossless invariant form.</summary>
-    public string IdentityId(TKey id) => DocumentValueConversion.ToStringInvariant(id!);
+    public string IdentityId(TKey id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        var key = DocumentValueConversion.ToStringInvariant(id);
+        if (string.IsNullOrEmpty(key))
+            throw new ArgumentException("CouchDB document _id cannot be empty.", nameof(id));
+        return key;
+    }
 
     public string IdentityId(TEntity entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        return DocumentValueConversion.ToStringInvariant(entity.Id!);
+        return IdentityId(entity.Id);
     }
 
     public TKey ParseIdentity(string id) =>

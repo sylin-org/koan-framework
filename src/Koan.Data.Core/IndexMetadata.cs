@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using Koan.Data.Abstractions.Annotations;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -41,6 +42,8 @@ public static class IndexMetadata
         foreach (var p in props)
         {
             var attrs = p.GetCustomAttributes<IndexAttribute>(inherit: true).ToArray();
+            if (attrs.Length > 0)
+                EnsureIndexable(aggregateType, p);
             for (var i = 0; i < attrs.Length; i++)
             {
                 var attr = attrs[i];
@@ -79,6 +82,7 @@ public static class IndexMetadata
             {
                 var p = props.FirstOrDefault(pp => string.Equals(pp.Name, fieldName, StringComparison.Ordinal));
                 if (p is null) continue; // ignore invalid
+                EnsureIndexable(aggregateType, p);
                 // Skip explicit Id-only index
                 if (p == idSpec?.Prop && declared.Count == 1) { fields.Clear(); break; }
                 fields.Add(p);
@@ -88,6 +92,19 @@ public static class IndexMetadata
         }
 
         return results.ToArray();
+    }
+
+    private static void EnsureIndexable(Type entityType, PropertyInfo property)
+    {
+        if (property.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+            throw new InvalidOperationException(
+                $"[Index] cannot be placed on classified property '{entityType.Name}.{property.Name}'. " +
+                "Classified fields are encrypted with a randomized nonce at rest and cannot be indexed; remove [Index].");
+        if (property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
+            property.IsDefined(typeof(NotMappedAttribute), inherit: true))
+            throw new InvalidOperationException(
+                $"[Index] cannot be placed on unpersisted property '{entityType.Name}.{property.Name}' marked [IgnoreStorage] or [NotMapped]. " +
+                "Remove [Index] or persist the property.");
     }
 
     private sealed record Indexes(IReadOnlyList<IndexSpec> Items);

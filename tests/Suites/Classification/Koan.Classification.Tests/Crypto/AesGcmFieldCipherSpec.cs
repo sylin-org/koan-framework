@@ -133,4 +133,19 @@ public sealed class AesGcmFieldCipherSpec
         var encrypt = () => _cipher.Encrypt(Utf8("x"), badKey);
         encrypt.Should().Throw<ArgumentException>();
     }
+
+    [Fact]
+    public void Associated_data_authenticates_on_match_and_fails_closed_on_mismatch()
+    {
+        var key = NewKey();
+        var plaintext = Utf8("ada@example.com");
+        var aad = Utf8("Patient|Email|host");
+        var wrongAad = Utf8("Patient|Name|host");
+
+        var envelope = _cipher.Encrypt(plaintext, key, aad);
+
+        _cipher.Decrypt(envelope, key, aad).Should().Equal(plaintext);
+        var mismatch = () => _cipher.Decrypt(envelope, key, wrongAad);
+        mismatch.Should().Throw<ClassificationIntegrityException>();
+    }
 }

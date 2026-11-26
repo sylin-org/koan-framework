@@ -1,0 +1,441 @@
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Failures;
+using Koan.Data.Abstractions.Pipeline;
+using Koan.Data.Abstractions.Sources;
+using Koan.Data.Core.Lifecycle;
+
+namespace Koan.Data.Core;
+
+internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
+{
+    public IBatchSet<TEntity, TKey> CreateBatch() => new BatchInterceptor(this);
+
+    private sealed class BatchInterceptor : IBatchSet<TEntity, TKey>
+    {
+        /// <summary>The native position of a queued delete that the caller's scope cannot see.</summary>
+        private const int NotDispatched = -1;
+
+        private readonly EntityInterceptorPipeline<TEntity, TKey> _outer;
+        private IBatchSet<TEntity, TKey>? _native;
+        private readonly List<TEntity> _adds = new();
+        private readonly List<TEntity> _updates = new();
+        private readonly List<TKey> _deletes = new();
+        private readonly List<(TKey id, Action<TEntity> mutate)> _mutations = new();
+        private readonly List<(BatchOperation Operation, int LocalIndex)> _logicalOperations = new();
+        private bool _savingOrSaved;
+
+        public BatchInterceptor(EntityInterceptorPipeline<TEntity, TKey> outer)
+        {
+            _outer = outer;
+        }
+
+        private IBatchSet<TEntity, TKey> NativeBatch()
+            // Native construction is lazy so a forbidden source still rejects at Guard before its inner
+            // repository is touched. Once inspected or saved, retain the one plan that was described.
+            => _native ??= _outer._inner.CreateBatch()
+                ?? throw new InvalidOperationException(
+                    $"Repository for {typeof(TEntity).Name} returned a null batch set.");
+
+        public BatchExecutionCapabilities ExecutionCapabilities
+        {
+            get
+            {
+                var capabilities = NativeBatch().ExecutionCapabilities;
+                if (!DataCaps.Describe(_outer._inner, _outer._inner.GetType().Name)
+                        .Has(DataCaps.Write.AtomicBatch))
+                    capabilities &= ~BatchExecutionCapabilities.Atomic;
+                if (_outer._deleteOverride is not null && _deletes.Count != 0)
+                    capabilities &= ~(BatchExecutionCapabilities.Atomic |
+                                      BatchExecutionCapabilities.CompleteItemOutcomes);
+                return capabilities;
+            }
+        }
+
+        public IBatchSet<TEntity, TKey> Add(TEntity entity)
+        {
+            _logicalOperations.Add((BatchOperation.Add, _adds.Count));
+            _adds.Add(entity);
+            return this;
+        }
+
+        public IBatchSet<TEntity, TKey> Update(TEntity entity)
+        {
+            _logicalOperations.Add((BatchOperation.Update, _updates.Count));
+            _updates.Add(entity);
+            return this;
+        }
+
+        public IBatchSet<TEntity, TKey> Delete(TKey id)
+        {
+            _logicalOperations.Add((BatchOperation.Delete, _deletes.Count));
+            _deletes.Add(id);
+            return this;
+        }
+
+        public IBatchSet<TEntity, TKey> Update(TKey id, Action<TEntity> mutate)
+        {
+            _logicalOperations.Add((BatchOperation.Mutate, _mutations.Count));
+            _mutations.Add((id, mutate));
+            return this;
+        }
+
+        public IBatchSet<TEntity, TKey> Clear()
+        {
+            _adds.Clear();
+            _updates.Clear();
+            _deletes.Clear();
+            _mutations.Clear();
+            _logicalOperations.Clear();
+            return this;
+        }
+
+        public async Task<BatchResult> Save(BatchOptions? options = null, CancellationToken ct = default)
+        {
+            await using var operationScope = await _outer.Guard(DataOperationEffect.Write, "entity batch", ct);
+            var scope = operationScope.Scope;
+            if (_savingOrSaved)
+                throw new InvalidOperationException("A batch can be saved once. Create a new Entity batch for later work.");
+            _savingOrSaved = true;
+
+            var operationCount = checked(_adds.Count + _updates.Count + _mutations.Count + _deletes.Count);
+            var explicitUpdateCount = _updates.Count;
+            if (options?.MaxItems is <= 0)
+                throw new ArgumentOutOfRangeException(nameof(options), "BatchOptions.MaxItems must be positive when specified.");
+            if (options?.MaxItems is { } maxItems && operationCount > maxItems)
+                throw new InvalidOperationException(
+                    $"The batch contains {operationCount} operations, exceeding its explicit limit of {maxItems}. " +
+                    "Split the work into smaller batches.");
+            if (!string.IsNullOrWhiteSpace(options?.IdempotencyKey))
+                throw new NotSupportedException(
+                    "Entity batches do not yet expose a proved idempotency contract. Remove IdempotencyKey; a dispatched batch is never replayed.");
+
+            // Qualify the retained native batch before deferred loads or Lifecycle callbacks. Construction is a
+            // pure execution-plan step; a provider must not open a resource or dispatch work from CreateBatch().
+            var native = NativeBatch();
+            var nativeCapabilities = native.ExecutionCapabilities;
+            if (options?.RequireAtomic == true)
+            {
+                var advertised = DataCaps.Describe(_outer._inner, _outer._inner.GetType().Name)
+                    .Has(DataCaps.Write.AtomicBatch);
+                if (!advertised || !nativeCapabilities.HasFlag(BatchExecutionCapabilities.Atomic))
+                    throw new NotSupportedException(
+                        $"The adapter backing {typeof(TEntity).Name} does not expose a proved native atomic batch boundary. " +
+                        "Remove RequireAtomic or route the Entity to an adapter that advertises and executes atomic batches.");
+                if (_outer._deleteOverride is not null && _deletes.Count != 0)
+                    throw new NotSupportedException(
+                        $"Atomic batch removal is not available for soft-deleted entity '{typeof(TEntity).Name}'. " +
+                        "Use a non-atomic batch or a native transaction that explicitly composes the updates.");
+            }
+
+            if (_mutations.Count != 0)
+            {
+                for (var mutationIndex = 0; mutationIndex < _mutations.Count; mutationIndex++)
+                {
+                    var (id, mutate) = _mutations[mutationIndex];
+                    ct.ThrowIfCancellationRequested();
+                    // Managed-scoped load (IDOR): a mutate-by-id never loads (and so never re-stamps) another scope's row.
+                    var current = await _outer.ReadOne(id, scope, ct);
+                    if (current is null)
+                        throw new BatchMutationTargetNotFoundException(
+                            typeof(TEntity).FullName ?? typeof(TEntity).Name,
+                            mutationIndex);
+                    mutate(current);
+                    _updates.Add(current);
+                }
+            }
+
+            var addContexts = new List<EntityLifecycleContext<TEntity>>(_adds.Count);
+            var updateContexts = new List<EntityLifecycleContext<TEntity>>(_updates.Count);
+            if (_outer.Lifecycle is { HasUpsert: true })
+            {
+                foreach (var entity in _adds)
+                    addContexts.Add(await _outer.Lifecycle.BeginUpsert(
+                        entity,
+                        token => _outer.ReadPrior(entity, scope, token),
+                        ct));
+                foreach (var entity in _updates)
+                    updateContexts.Add(await _outer.Lifecycle.BeginUpsert(
+                        entity,
+                        token => _outer.ReadPrior(entity, scope, token),
+                        ct));
+            }
+
+            // A batch delete removes exactly what the single scoped Delete would (DATA-0124). Native deletes match on
+            // identity alone, so an id outside the caller's managed or read scope is never dispatched; it reports
+            // Missing, as the single Delete reports false. deleteSlots maps each queued delete to its native position.
+            // A soft remove is lowered below through the canonical remove path, which scopes each id itself.
+            var lowerSoftDeletes = _outer._deleteOverride is not null && _deletes.Count != 0;
+            var removeContexts = new List<EntityLifecycleContext<TEntity>>(_deletes.Count);
+            var deletes = new List<TKey>(_deletes.Count);
+            var deleteSlots = new int[_deletes.Count];
+            // DATA-0156: where the native batch can guard a delete, each dispatched delete carries the read scope, so the
+            // store removes a row only if it is still in scope and the receipt reports what it removed.
+            var deleteScope = lowerSoftDeletes || _deletes.Count == 0 ? null : _outer.ReadScopeFilter(scope);
+            var guardedNative = deleteScope is not null && _outer.StoreScoped(deleteScope) is not null
+                ? native as IConditionalBatchDelete<TEntity, TKey>
+                : null;
+            if (_outer.Lifecycle is { HasRemove: true })
+            {
+                for (var i = 0; i < _deletes.Count; i++)
+                {
+                    var entity = await _outer.ReadOne(_deletes[i], scope, ct);
+                    if (entity is null)
+                    {
+                        deleteSlots[i] = NotDispatched;
+                        continue;
+                    }
+                    var context = await _outer.Lifecycle.BeginRemove(entity, ct);
+                    removeContexts.Add(context);
+                    deleteSlots[i] = deletes.Count;
+                    deletes.Add(context.Current.Id);
+                }
+            }
+            else
+            {
+                // A guarded delete needs no visibility read: an id outside the scope deletes nothing and reports Missing.
+                var visible = deleteScope is null || guardedNative is not null
+                    ? null
+                    : (await _outer.VisibleIds(_deletes, deleteScope, ct)).ToHashSet();
+                for (var i = 0; i < _deletes.Count; i++)
+                {
+                    if (visible is not null && !visible.Contains(_deletes[i]))
+                    {
+                        deleteSlots[i] = NotDispatched;
+                        continue;
+                    }
+                    deleteSlots[i] = deletes.Count;
+                    deletes.Add(_deletes[i]);
+                }
+            }
+
+            var adds = addContexts.Count == 0 ? _adds : addContexts.Select(context => context.Current).ToList();
+            var updates = updateContexts.Count == 0 ? _updates : updateContexts.Select(context => context.Current).ToList();
+
+            // A batch is still an Entity write: apply the same compiled identity/timestamp contributors as Upsert.
+            foreach (var entity in adds) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); }
+            foreach (var entity in updates) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); }
+
+            // Field transform (ARCH-0098 Blocker 1): the native batch persists transformed CLONES, so a batch write —
+            // unlike a [Timestamp] stamp — never lands plaintext at rest. The caller's add/update instances stay plaintext.
+            var transformContext = TransformContextFor(scope);
+            var addPayloads = new List<TEntity>(adds.Count);
+            var updatePayloads = new List<TEntity>(updates.Count);
+            foreach (var entity in adds)
+            {
+                var payload = _outer.WritePayload(entity, in transformContext);
+                addPayloads.Add(payload);
+                native.Add(payload);
+            }
+            foreach (var entity in updates)
+            {
+                var payload = _outer.WritePayload(entity, in transformContext);
+                updatePayloads.Add(payload);
+                native.Update(payload);
+            }
+
+            // A soft remove is an update, not a native delete. Lower it through the canonical remove path so
+            // operation overrides, managed scope and Lifecycle retain exactly the same meaning as Entity.Remove().
+            // This necessarily spans multiple writes; fail closed when the caller explicitly requires atomicity.
+            if (!lowerSoftDeletes)
+                foreach (var id in deletes)
+                    if (guardedNative is not null) guardedNative.DeleteIf(id, deleteScope!);
+                    else native.Delete(id);
+
+            var values = _outer.CurrentManagedValues(scope);
+            BatchResult result;
+            try
+            {
+                if (values is null) result = await native.Save(options, ct);
+                else
+                {
+                    // Stamp-AND-verify the whole batch under one scope (all rows share the ambient managed value).
+                    using (ManagedFieldWriteScope.Enter(values))
+                        result = await native.Save(options, ct);
+                }
+            }
+            catch (Exception error) when (_outer.UniqueConflict(error, out var conflict)) { throw conflict; }
+
+            if (result.Added < 0 || result.Updated < 0 || result.Deleted < 0)
+                throw new BatchReceiptRejectedException(
+                    typeof(TEntity).FullName ?? typeof(TEntity).Name,
+                    "Affected counts cannot be negative.",
+                    DataCommitOutcome.Unknown);
+            if (result.CommitOutcome != DataCommitOutcome.Committed)
+                throw new BatchReceiptRejectedException(
+                    typeof(TEntity).FullName ?? typeof(TEntity).Name,
+                    "A successfully returned batch must report CommitOutcome=Committed.",
+                    result.CommitOutcome);
+            if (options?.RequireAtomic == true && result.Atomicity != BatchAtomicity.Atomic)
+                throw new BatchReceiptRejectedException(
+                    typeof(TEntity).FullName ?? typeof(TEntity).Name,
+                    "A required atomic execution must return Atomicity=Atomic.",
+                    DataCommitOutcome.Unknown);
+            if (result.HasCompleteItemOutcomes &&
+                !nativeCapabilities.HasFlag(BatchExecutionCapabilities.CompleteItemOutcomes))
+                throw new BatchReceiptRejectedException(
+                    typeof(TEntity).FullName ?? typeof(TEntity).Name,
+                    "Complete item outcomes were reported by a batch that did not qualify that execution seam.",
+                    DataCommitOutcome.Unknown);
+
+            for (var i = 0; i < adds.Count; i++)
+                _outer.PropagateGeneratedIdentity(adds[i], addPayloads[i]);
+            for (var i = 0; i < updates.Count; i++)
+                _outer.PropagateGeneratedIdentity(updates[i], updatePayloads[i]);
+
+            var completedRemoves = removeContexts;
+            if (nativeCapabilities.HasFlag(BatchExecutionCapabilities.CompleteItemOutcomes) && !lowerSoftDeletes)
+            {
+                ValidateCompleteOutcomes(result, adds.Count, updates.Count, deletes.Count);
+                var byNativeIndex = new BatchItemResult[result.Items.Count];
+                foreach (var item in result.Items) byNativeIndex[item.Index] = item;
+                // A dispatched delete the store reports Missing (removed concurrently) removed nothing, so its
+                // AfterRemove does not run — the single Delete completes only when the row was removed.
+                if (removeContexts.Count != 0)
+                    completedRemoves = removeContexts
+                        .Where((_, slot) =>
+                            byNativeIndex[adds.Count + updates.Count + slot].Outcome == BatchItemOutcome.Applied)
+                        .ToList();
+                result = result with
+                {
+                    HasCompleteItemOutcomes = true,
+                    Items = RemapCompleteOutcomes(byNativeIndex, explicitUpdateCount, adds.Count, updates.Count, deleteSlots)
+                };
+            }
+
+            if (lowerSoftDeletes)
+            {
+                completedRemoves = new List<EntityLifecycleContext<TEntity>>(removeContexts.Count);
+                if (removeContexts.Count != 0)
+                {
+                    foreach (var context in removeContexts)
+                        if (await _outer.DeleteWithoutLifecycle(context.Current.Id, scope, ct))
+                            completedRemoves.Add(context);
+                }
+                else
+                {
+                    // One scoped read and one bulk override write for the whole set (NK-289).
+                    var deleted = deletes.Count == 0 ? 0 : await _outer.DeleteManyWithoutLifecycle(deletes, scope, ct);
+                    result = result with
+                    {
+                        Deleted = deleted,
+                        Atomicity = BatchAtomicity.NotGuaranteed,
+                        HasCompleteItemOutcomes = false,
+                        Items = Array.Empty<BatchItemResult>()
+                    };
+                }
+
+                if (removeContexts.Count != 0)
+                    result = result with
+                    {
+                        Deleted = completedRemoves.Count,
+                        Atomicity = BatchAtomicity.NotGuaranteed,
+                        HasCompleteItemOutcomes = false,
+                        Items = Array.Empty<BatchItemResult>()
+                    };
+            }
+
+            if (_outer.Lifecycle is { } lifecycle)
+            {
+                for (var i = 0; i < addContexts.Count; i++)
+                    await lifecycle.CompleteUpsert(addContexts[i], adds[i]);
+                for (var i = 0; i < updateContexts.Count; i++)
+                    await lifecycle.CompleteUpsert(updateContexts[i], updates[i]);
+                // NK-302: without per-item outcomes the count is the only fact. A shortfall cannot say which remove
+                // completed, so none completes and the receipt is refused, as DeleteMany refuses the same mismatch.
+                if (!result.HasCompleteItemOutcomes && !lowerSoftDeletes &&
+                    removeContexts.Count != 0 && result.Deleted != removeContexts.Count)
+                    throw new BatchReceiptRejectedException(
+                        typeof(TEntity).FullName ?? typeof(TEntity).Name,
+                        $"The store deleted {result.Deleted} of {removeContexts.Count} removes and reported no per-item " +
+                        "outcomes, so the removes that completed cannot be identified and AfterRemove did not run.",
+                        DataCommitOutcome.Unknown);
+                foreach (var context in completedRemoves)
+                    await lifecycle.CompleteRemove(context);
+            }
+
+            return EntityContext.Current?.TransactionCoordinator is { IsHeld: true }
+                ? result with { CommitOutcome = DataCommitOutcome.NotCommitted }
+                : result;
+        }
+
+        private IReadOnlyList<BatchItemResult> RemapCompleteOutcomes(
+            BatchItemResult[] byNativeIndex,
+            int explicitUpdateCount,
+            int addCount,
+            int updateCount,
+            int[] deleteSlots)
+        {
+            var logical = new BatchItemResult[_logicalOperations.Count];
+            for (var logicalIndex = 0; logicalIndex < _logicalOperations.Count; logicalIndex++)
+            {
+                var (operation, localIndex) = _logicalOperations[logicalIndex];
+                var outcome = operation switch
+                {
+                    BatchOperation.Add => byNativeIndex[localIndex].Outcome,
+                    BatchOperation.Update => byNativeIndex[addCount + localIndex].Outcome,
+                    BatchOperation.Mutate => byNativeIndex[addCount + explicitUpdateCount + localIndex].Outcome,
+                    BatchOperation.Delete => deleteSlots[localIndex] == NotDispatched
+                        ? BatchItemOutcome.Missing
+                        : byNativeIndex[addCount + updateCount + deleteSlots[localIndex]].Outcome,
+                    _ => throw new ArgumentOutOfRangeException(nameof(operation))
+                };
+                logical[logicalIndex] = new BatchItemResult(logicalIndex, operation, outcome);
+            }
+            return logical;
+        }
+
+        private static void ValidateCompleteOutcomes(
+            BatchResult result,
+            int addCount,
+            int updateCount,
+            int deleteCount)
+        {
+            var nativeOperationCount = checked(addCount + updateCount + deleteCount);
+            // A batch whose every operation was out of scope dispatches nothing; an empty native receipt is complete.
+            if (nativeOperationCount == 0 && result.Items.Count == 0 &&
+                result.Added == 0 && result.Updated == 0 && result.Deleted == 0)
+                return;
+            if (!result.HasCompleteItemOutcomes || result.Items.Count != nativeOperationCount)
+                throw Rejected("A complete-outcome batch must return one item for every native operation.");
+
+            var seen = new bool[nativeOperationCount];
+            var added = 0;
+            var updated = 0;
+            var deleted = 0;
+            foreach (var item in result.Items)
+            {
+                if (item.Index < 0 || item.Index >= nativeOperationCount || seen[item.Index])
+                    throw Rejected("Batch item indexes must be unique, contiguous native-operation positions.");
+                seen[item.Index] = true;
+                if (item.Outcome == BatchItemOutcome.Unknown)
+                    throw Rejected("A successful complete-outcome batch cannot contain Unknown item outcomes.");
+                var expectedOperation = item.Index < addCount
+                    ? BatchOperation.Add
+                    : item.Index < addCount + updateCount
+                        ? BatchOperation.Update
+                        : BatchOperation.Delete;
+                if (item.Operation != expectedOperation)
+                    throw Rejected("Batch item operations must match the qualified native add/update/delete positions.");
+                if (item.Outcome != BatchItemOutcome.Applied) continue;
+                switch (item.Operation)
+                {
+                    case BatchOperation.Add: added++; break;
+                    case BatchOperation.Update:
+                    case BatchOperation.Mutate: updated++; break;
+                    case BatchOperation.Delete: deleted++; break;
+                }
+            }
+
+            if (added != result.Added || updated != result.Updated || deleted != result.Deleted)
+                throw Rejected("Affected counts must equal the applied per-operation outcomes.");
+            return;
+
+            static BatchReceiptRejectedException Rejected(string correction)
+                => new(
+                    typeof(TEntity).FullName ?? typeof(TEntity).Name,
+                    correction,
+                    DataCommitOutcome.Unknown);
+        }
+    }
+}

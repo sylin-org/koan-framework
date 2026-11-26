@@ -1,4 +1,6 @@
 using System;
+using System.Collections;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -15,6 +17,7 @@ using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Scope;
 using Koan.Data.Vector.Abstractions;
@@ -63,6 +66,8 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     private readonly bool _canFilter;
     private readonly bool _canScope;
     private readonly OverlayNamingRule? _overlayNaming;
+    private readonly ClassifiedPropertyBag _classifiedFields;
+    private readonly FrozenSet<string> _classifiedNames;
     private int _disposed;
 
     public ScopedVectorRepository(IVectorSearchRepository<TEntity, TKey> inner, IServiceProvider sp)
@@ -78,6 +83,25 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         // ARCH-0102 §5: the adapter DECLARES how to spell overlay (__-marked) fields in its store; the framework
         // applies it at write-stamp AND read-filter from this one declaration. null ⇒ the __ default (no rename).
         _overlayNaming = (inner as IOverlayNamingAware)?.OverlayNaming;
+        _classifiedFields = EntityShape.TryFor(typeof(TEntity), out var shape)
+            ? shape.ClassifiedFields
+            : new ClassifiedPropertyBag(typeof(TEntity));
+        if (_classifiedFields.HasClassifiedFields)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var descriptor in _classifiedFields.Descriptors)
+            {
+                names.Add(descriptor.Property.Name);
+                var columnName = ProjectionResolver.ColumnNameOf(descriptor.Property);
+                if (!string.IsNullOrWhiteSpace(columnName))
+                    names.Add(columnName);
+            }
+            _classifiedNames = names.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        }
+        else
+        {
+            _classifiedNames = FrozenSet<string>.Empty;
+        }
     }
 
     public void Dispose()
@@ -103,6 +127,7 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     public Task Upsert(TKey id, float[] embedding, object? metadata = null, CancellationToken ct = default)
     {
         RefuseInHold("vector write");
+        RejectClassifiedMetadata(metadata);
         var scoped = _scope.Bind("vector write").Values;
         RunGuards();
         return _inner.Upsert(id, embedding, StampScope(metadata, scoped), ct);
@@ -110,16 +135,26 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
     public Task<int> UpsertMany(IEnumerable<(TKey Id, float[] Embedding, object? Metadata)> items, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(items);
         RefuseInHold("vector batch write");
         var scoped = _scope.Bind("vector batch write").Values;
         RunGuards();
-        return _inner.UpsertMany(items.Select(x => (x.Id, x.Embedding, StampScope(x.Metadata, scoped))), ct);
+        if (_classifiedNames.Count == 0)
+            return _inner.UpsertMany(items.Select(x => (x.Id, x.Embedding, StampScope(x.Metadata, scoped))), ct);
+
+        var prepared = items.Select(x =>
+        {
+            RejectClassifiedMetadata(x.Metadata);
+            return (x.Id, x.Embedding, StampScope(x.Metadata, scoped));
+        }).ToArray();
+        return _inner.UpsertMany(prepared, ct);
     }
 
     public Task Save(VectorPoint<TKey> point, VectorScope ignored, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(point);
         RefuseInHold("vector save");
+        RejectClassifiedMetadata(point.Metadata);
         var scope = CompileScope("vector save");
         return _inner.Save(point with { Metadata = StampScope(point.Metadata, scope.Values) }, scope, ct);
     }
@@ -131,6 +166,11 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     {
         ArgumentNullException.ThrowIfNull(points);
         RefuseInHold("vector batch save");
+        if (_classifiedNames.Count > 0)
+        {
+            for (var i = 0; i < points.Count; i++)
+                RejectClassifiedMetadata(points[i].Metadata);
+        }
         var scope = CompileScope("vector batch save");
         var stamped = points.Select(point => point with
         {
@@ -444,6 +484,45 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
             $"'{typeof(TEntity).Name}' because this adapter operation has no metadata predicate. Use a scoped " +
             "vector search or a provider capability that explicitly guarantees scoped by-id/admin operations.");
     }
+
+    private void RejectClassifiedMetadata(object? metadata)
+    {
+        if (_classifiedNames.Count == 0 || metadata is null) return;
+        switch (metadata)
+        {
+            case DataObject data:
+                foreach (var property in data.Properties)
+                {
+                    if (_classifiedNames.Contains(property.Name))
+                        throw ClassifiedMetadataException(property.Name);
+                }
+                break;
+            case IDictionary dict:
+                foreach (DictionaryEntry entry in dict)
+                {
+                    if (entry.Key is string key && _classifiedNames.Contains(key))
+                        throw ClassifiedMetadataException(key);
+                }
+                break;
+            case IReadOnlyDictionary<string, object?> roDict:
+                foreach (var key in roDict.Keys)
+                {
+                    if (_classifiedNames.Contains(key))
+                        throw ClassifiedMetadataException(key);
+                }
+                break;
+            case IDictionary<string, object> objDict:
+                foreach (var key in objDict.Keys)
+                {
+                    if (_classifiedNames.Contains(key))
+                        throw ClassifiedMetadataException(key);
+                }
+                break;
+        }
+    }
+
+    private static NotSupportedException ClassifiedMetadataException(string key) =>
+        new($"Vector metadata for '{typeof(TEntity).Name}' cannot include classified field '{key}'. Remove [Classified] fields from vector metadata payloads.");
 
     private static bool TryGetMutableDict(object? metadata, out Dictionary<string, object?> dict)
     {

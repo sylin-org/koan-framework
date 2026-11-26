@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
@@ -24,6 +25,8 @@ internal static class MappingIndexCompiler
         foreach (var property in properties)
         {
             var attributes = property.GetCustomAttributes<IndexAttribute>(inherit: true).ToArray();
+            if (attributes.Length > 0)
+                EnsureIndexable(plan.EntityType, property);
             for (var index = 0; index < attributes.Length; index++)
             {
                 var attribute = attributes[index];
@@ -61,6 +64,7 @@ internal static class MappingIndexCompiler
                 var property = properties.SingleOrDefault(candidate => string.Equals(candidate.Name, field, StringComparison.Ordinal))
                     ?? throw new InvalidOperationException(
                         $"Index '{attribute.Name ?? "<unnamed>"}' references unknown logical property '{field}'.");
+                EnsureIndexable(plan.EntityType, property);
                 return MappingPath.Of(property.Name);
             }).ToArray();
             if (paths.Length == 1 && paths[0].Equals(plan.Identity.LogicalPath)) continue;
@@ -90,6 +94,19 @@ internal static class MappingIndexCompiler
         if (ttl && (bindings.Length != 1 || !IsTemporal(bindings[0].LogicalType)))
             throw new InvalidOperationException($"TTL index '{name}' requires one mapped temporal scalar.");
         return new MappingIndexPlan(name, bindings, unique, primary: false, ttl, plan.Id, required, nameDeclared);
+    }
+
+    private static void EnsureIndexable(Type entityType, PropertyInfo property)
+    {
+        if (property.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+            throw new InvalidOperationException(
+                $"[Index] cannot be placed on classified property '{entityType.Name}.{property.Name}'. " +
+                "Classified fields are encrypted with a randomized nonce at rest and cannot be indexed; remove [Index].");
+        if (property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
+            property.IsDefined(typeof(NotMappedAttribute), inherit: true))
+            throw new InvalidOperationException(
+                $"[Index] cannot be placed on unpersisted property '{entityType.Name}.{property.Name}' marked [IgnoreStorage] or [NotMapped]. " +
+                "Remove [Index] or persist the property.");
     }
 
     private static bool IsTemporal(Type type)

@@ -19,7 +19,7 @@ internal sealed class ClassificationFieldTransformContributor(
     {
         var bag = new ClassifiedPropertyBag(entityType);
         return bag.HasClassifiedFields
-            ? new ClassificationFieldTransform(cipher, keys, scope.For(entityType), bag)
+            ? new ClassificationFieldTransform(entityType, cipher, keys, scope.For(entityType), bag)
             : null;
     }
 }

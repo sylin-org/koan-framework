@@ -250,7 +250,7 @@ public sealed class SourcePolicySpec
     {
         var inner = new SpyRepository();
         var guard = new SpyGuard();
-        var facade = new RepositoryFacade<PolicyEntity, string>(
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
             inner,
             [guard],
             sourcePlan: Plan(StorageLifecycle.Managed, DataSourceAccess.ReadOnly));
@@ -269,7 +269,7 @@ public sealed class SourcePolicySpec
     public async Task External_read_skips_legacy_provisioning_readiness_and_dispatches_once()
     {
         var inner = new SpyRepository();
-        var facade = new RepositoryFacade<PolicyEntity, string>(
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
             inner,
             sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadOnly));
 
@@ -283,7 +283,7 @@ public sealed class SourcePolicySpec
     public async Task Ordinary_read_retains_legacy_readiness_until_adapters_earn_the_new_stage_contract()
     {
         var inner = new SpyRepository();
-        var facade = new RepositoryFacade<PolicyEntity, string>(inner, sourcePlan: DataSourcePlan.Default);
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(inner, sourcePlan: DataSourcePlan.Default);
 
         await facade.Get("1");
 
@@ -295,7 +295,7 @@ public sealed class SourcePolicySpec
     public async Task External_fast_remove_is_shape_mutation_and_rejects_before_provider_work()
     {
         var inner = new SpyRepository();
-        var facade = new RepositoryFacade<PolicyEntity, string>(
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
             inner,
             sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadWrite));
 
@@ -310,7 +310,7 @@ public sealed class SourcePolicySpec
     public async Task External_optimized_remove_downgrades_to_safe_semantic_delete()
     {
         var inner = new SpyRepository();
-        var facade = new RepositoryFacade<PolicyEntity, string>(
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
             inner,
             sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadWrite));
 
@@ -323,7 +323,7 @@ public sealed class SourcePolicySpec
     public async Task External_delete_all_avoids_clear_instruction_and_uses_semantic_delete()
     {
         var inner = new SpyRepository { QueryItems = [new PolicyEntity { Id = "1" }] };
-        var facade = new RepositoryFacade<PolicyEntity, string>(
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
             inner,
             sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadWrite));
 
@@ -339,7 +339,7 @@ public sealed class SourcePolicySpec
     public async Task Managed_delete_all_selects_repository_contract_once_without_instruction_probe()
     {
         var inner = new SpyRepository { DeleteAllResult = 7 };
-        var facade = new RepositoryFacade<PolicyEntity, string>(inner, sourcePlan: DataSourcePlan.Default);
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(inner, sourcePlan: DataSourcePlan.Default);
 
         var removed = await facade.DeleteAll();
 
@@ -353,7 +353,7 @@ public sealed class SourcePolicySpec
     public async Task Read_only_batch_rejects_when_saved_before_inner_batch_or_readiness()
     {
         var inner = new SpyRepository();
-        var facade = new RepositoryFacade<PolicyEntity, string>(
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
             inner,
             sourcePlan: Plan(StorageLifecycle.Managed, DataSourceAccess.ReadOnly));
         var batch = facade.CreateBatch().Add(new PolicyEntity { Id = "1" });
@@ -369,7 +369,7 @@ public sealed class SourcePolicySpec
     public async Task Constrained_instruction_requires_an_exact_effect_before_dispatch()
     {
         var inner = new SpyRepository();
-        var facade = new RepositoryFacade<PolicyEntity, string>(
+        var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
             inner,
             sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadOnly));
 

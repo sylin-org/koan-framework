@@ -47,7 +47,7 @@ public sealed class ClassificationModulePostureSpec
     {
         private readonly ClassificationDataKey _key = new("durable", new byte[32]);
         public ClassificationDataKey GetActiveKey(string scope) => _key;
-        public ClassificationDataKey GetForDecrypt(string keyId) => _key;
+        public ClassificationDataKey GetForDecrypt(string keyId, string scope) => _key;
     }
 
     private sealed class Environment(string name) : IHostEnvironment

@@ -2,7 +2,7 @@ namespace Koan.Data.Abstractions.Pipeline;
 
 /// <summary>
 /// The per-operation snapshot of managed-field values for the <b>current write</b> (DATA-0105 §3b, Seam 2).
-/// The chokepoint (<c>RepositoryFacade</c>) computes the values once — reading ambient ONCE — and
+/// The chokepoint (<c>EntityInterceptorPipeline</c>) computes the values once — reading ambient ONCE — and
 /// <see cref="Enter"/>s this scope immediately before the inner write; the relational Serialize-stage contract
 /// resolver reads <see cref="Current"/> (never live ambient) to inject the managed keys into the persisted
 /// record. The scope is restored on dispose (set-around-inner-call).

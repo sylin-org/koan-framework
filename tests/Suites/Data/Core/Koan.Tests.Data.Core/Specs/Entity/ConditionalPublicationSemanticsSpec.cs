@@ -58,7 +58,7 @@ public sealed class ConditionalPublicationSemanticsSpec
     public async Task Active_read_scope_refuses_before_readiness_or_mutation()
     {
         var native = new ConditionalProbeRepository();
-        var facade = new RepositoryFacade<ConditionalProbe, string>(native,
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native,
             readContributors: [new ConditionalScope()]);
         await FluentActions.Invoking(() => facade.ConditionalReplaceAsync(
             new() { Id = "one", Revision = "new" }, Filter.Eq("Revision", "old")))
@@ -77,7 +77,7 @@ public sealed class ConditionalPublicationSemanticsSpec
             context.Current = new DerivedConditionalProbe { Id = context.Current.Id, Revision = "substituted" };
             return ValueTask.FromResult(context.Proceed());
         });
-        var facade = new RepositoryFacade<ConditionalProbe, string>(native, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle);
         await FluentActions.Invoking(() => facade.ConditionalReplaceAsync(
             new() { Id = "one", Revision = "new" }, Filter.Eq("Revision", "old")))
             .Should().ThrowAsync<NotSupportedException>();
@@ -138,7 +138,7 @@ public sealed class ConditionalPublicationSemanticsSpec
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var native = new ConditionalProbeRepository { Ready = async ct => { entered.SetResult(); await release.Task.WaitAsync(ct); } };
-        var facade = new RepositoryFacade<ConditionalProbe, string>(native);
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native);
         var values = new object?[] { "old" };
         var pending = facade.ConditionalReplaceAsync(new() { Id = "one", Revision = "new" }, Filter.In("Revision", values));
         await entered.Task;
@@ -165,7 +165,7 @@ public sealed class ConditionalPublicationSemanticsSpec
         });
         lifecycle.AddAfterUpsert(_ => { after++; return ValueTask.CompletedTask; });
         var native = new ConditionalProbeRepository();
-        var facade = new RepositoryFacade<ConditionalProbe, string>(native, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle);
         (await facade.ConditionalReplaceAsync(new() { Id = "one", Revision = "new" },
             Filter.Eq("Revision", conflict ? "stale" : "old"))).Should().Be(!conflict);
         before.Should().Be(1);
@@ -183,7 +183,7 @@ public sealed class ConditionalPublicationSemanticsSpec
         var after = 0;
         var lifecycle = new EntityLifecyclePlan<ConditionalProbe>();
         lifecycle.AddAfterUpsert(_ => { after++; throw new IOException("after-write observer failed"); });
-        var facade = new RepositoryFacade<ConditionalProbe, string>(native, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle);
         await ((Func<Task>)(() => facade.ConditionalReplaceAsync(new() { Id = "one", Revision = "new" }, Filter.Eq("Revision", "old"))))
             .Should().ThrowAsync<IOException>();
         native.Stored!.Revision.Should().Be("new");
@@ -209,7 +209,7 @@ public sealed class ConditionalPublicationSemanticsSpec
             if (change == "cancel") cancellation.Cancel();
             return ValueTask.FromResult(context.Proceed());
         });
-        var facade = new RepositoryFacade<ConditionalProbe, string>(native, lifecycle: lifecycle,
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle,
             routeBinding: selected, resolveRoute: () => current);
         var failure = await Record.ExceptionAsync(() => facade.ConditionalReplaceAsync(
             new() { Id = "one", Revision = "new" }, Filter.Eq("Revision", "old"), cancellation.Token));
@@ -232,7 +232,7 @@ public sealed class ConditionalPublicationSemanticsSpec
         var native = new ConditionalProbeRepository { Advertise = kind != "capability" };
         var lifecycle = new EntityLifecyclePlan<ConditionalProbe>();
         lifecycle.AddBeforeUpsert(_ => throw new Exception("Must not run lifecycle"));
-        var facade = new RepositoryFacade<ConditionalProbe, string>(native, lifecycle: lifecycle);
+        var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle);
         Filter guard = kind switch
         {
             "counterpart" => Filter.SameIdIn<ConditionalProbe>(row => true, ""),
