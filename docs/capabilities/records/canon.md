@@ -20,13 +20,13 @@ validation:
 # Canon reconciliation
 
 Keep every raw arrival, decide whether it matches an existing real-world thing, and commit one
-`CanonEntity<T>` whose field provenance explains the result.
+`CanonEntity` whose field provenance explains the result.
 
 ## You need
 
 | Piece | Package | Note |
 |---|---|---|
-| Canonical Entity and pipeline | `Sylin.Koan.Canon` | model the trusted record as `CanonEntity<T>`; staged receipts ride the Jobs engine (Canon composes `Sylin.Koan.Jobs` itself) |
+| Canonical Entity and pipeline | `Sylin.Koan.Canon` | model the trusted record as `CanonEntity`; staged receipts ride the Jobs engine (Canon composes `Sylin.Koan.Jobs` itself) |
 | Review and commit over HTTP (optional) | `Sylin.Koan.Canon.Web` | projects discovered Canon models |
 | Durable arrival ingestion | `Sylin.Koan.Data.Connector.*` | a durable connector makes staged receipts and holds survive restart |
 

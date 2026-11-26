@@ -5,8 +5,6 @@ using AwesomeAssertions;
 using Koan.Core.Composition;
 using Xunit;
 
-[assembly: AssemblyMetadata("KoanSemanticActivationManifest", "1")]
-
 namespace Koan.Core.Tests;
 
 public sealed class KoanApplicationReferenceManifestSpec
@@ -109,10 +107,25 @@ public sealed class KoanApplicationReferenceManifestSpec
     [Fact]
     public void Missing_resource_on_a_build_marked_application_fails_with_a_corrective_rebuild_message()
     {
-        var action = () => KoanApplicationReferenceManifest.Load(typeof(KoanApplicationReferenceManifestSpec).Assembly);
+        var action = () => KoanApplicationReferenceManifest.Load(new MarkedMissingResourceAssembly());
 
         action.Should().Throw<InvalidDataException>()
             .WithMessage("*promised*koan.references.manifest*Clean and rebuild*");
+    }
+
+    private sealed class MarkedMissingResourceAssembly : Assembly
+    {
+        private static readonly AssemblyMetadataAttribute[] Attributes =
+        [
+            new("KoanSemanticActivationManifest", "1"),
+        ];
+
+        public override Stream? GetManifestResourceStream(string name) => null;
+
+        public override object[] GetCustomAttributes(Type attributeType, bool inherit)
+            => attributeType == typeof(AssemblyMetadataAttribute) ? Attributes : [];
+
+        public override object[] GetCustomAttributes(bool inherit) => Attributes;
     }
 
     [Theory]

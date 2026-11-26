@@ -28,6 +28,7 @@ issuer, or tokens minted elsewhere.
 | Microsoft | `Sylin.Koan.Web.Auth.Connector.Microsoft` | connector brings the runtime transitively |
 | Discord | `Sylin.Koan.Web.Auth.Connector.Discord` | connector brings the runtime transitively |
 | Deterministic development and tests | `Sylin.Koan.Web.Auth.Connector.Test` | never a production identity path |
+| Zero-config Dev Personas (Development only) | `Sylin.Koan.Web.Auth` | `/auth/dev` lists starter personas and sets a persona cookie in `Development`; always returns `404` in `Production` |
 
 ## The constraint box
 

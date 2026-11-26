@@ -4,7 +4,7 @@ domain: framework
 title: "Koan recipes"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-25
+last_updated: 2026-11-26
 framework_version: v1.0.0
 validation:
   status: generated

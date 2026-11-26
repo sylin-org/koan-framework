@@ -28,7 +28,7 @@ the three checkpoints that commit, and the provenance that explains the result.
 
 | Piece | Package | Note |
 |---|---|---|
-| Canonical model + runtime | `Sylin.Koan.Canon` | `CanonEntity<T>`, `[MatchKey]`, `[Reconcile]`, `.Canonize()` |
+| Canonical model + runtime | `Sylin.Koan.Canon` | `CanonEntity`, `[MatchKey]`, `[Reconcile]`, `.Canonize()` |
 | HTTP arrival surface (optional) | `Sylin.Koan.Canon.Web` | projects `/api/canon/{model}` writes through the runtime |
 | Data provider | one connector | canonical records, stages, and indexes are ordinary entities |
 
@@ -100,7 +100,7 @@ _ = await Person.Canon.Hold.Recover(stageId, h =>                        // one 
 
 ```csharp
 [JobAction("RecoverOnboarding", Schedule = "00:30:00")]
-public sealed class OnboardingRecovery : Entity<OnboardingRecovery>, IKoanJob<OnboardingRecovery>
+public sealed class OnboardingRecovery : Entity, IKoanJob<OnboardingRecovery>
 {
     public static async Task Execute(OnboardingRecovery job, JobContext ctx, CancellationToken ct)
         => _ = await Person.Canon.Hold.Recover(CanonPipelinePhase.Intake, ct);
@@ -139,7 +139,7 @@ Every canonical model can prepare its own arrivals by overriding one virtual —
 front of Validation, before user validators and before identity keys are matched:
 
 ```csharp
-public sealed class Person : CanonEntity<Person>
+public sealed class Person : CanonEntity
 {
     public override Person OnIntake(Person candidate)
     {

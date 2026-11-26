@@ -15,6 +15,7 @@ public sealed class CouchDbFilterConvergenceSpec(CouchDbFixture fixture, ITestOu
     {
         RequireBackingStore();
         await using var host = await BootAsync();
+        using var _ = Lease(NewPartition("converge"));
         await FilterConvergence.AssertConvergesAsync();
     }
 
@@ -23,6 +24,7 @@ public sealed class CouchDbFilterConvergenceSpec(CouchDbFixture fixture, ITestOu
     {
         RequireBackingStore();
         await using var host = await BootAsync();
+        using var lease = Lease(NewPartition("declared"));
         await FilterConvergence.AssertConvergesAsync();
 
         await PushdownGuard.NothingFallsBack(host.Services, "the declared filter corpus", async () =>
@@ -41,6 +43,7 @@ public sealed class CouchDbFilterConvergenceSpec(CouchDbFixture fixture, ITestOu
     {
         RequireBackingStore();
         await using var host = await BootAsync();
+        using var _ = Lease(NewPartition("pushdown"));
         // Every corpus operator is declared on this adapter — including bare equality on a collection,
         // which the parser lowers to element-match and Mango answers with $all. The one declared limit
         // is element-LIKE ($like inside an array): Mango's $regex does not cross array elements, so the

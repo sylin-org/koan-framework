@@ -50,9 +50,10 @@ public sealed class InMemoryVectorTestFactory : IVectorAdapterTestFactory
     private IHost BuildHost()
     {
         var host = Host.CreateDefaultBuilder()
+            .UseEnvironment(Environments.Development)
             .ConfigureAppConfiguration(builder => builder.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Koan:Environment"] = "Test",
+                ["Koan:Environment"] = "Development",
                 ["Koan:Tenancy:Posture"] = "Open"
             }))
             .ConfigureServices(services => services.AddKoan(koan =>

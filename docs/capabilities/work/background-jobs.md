@@ -37,7 +37,7 @@ Verified against: `Sylin.Koan.App` 1.0.8, `Sylin.Koan.Jobs` 1.0.9 or newer, dura
 
 | Need | Entity expression |
 |---|---|
-| One retryable action | one `Entity<T>, IKoanJob<T>` with static `Execute` |
+| One retryable action | one `Entity, IKoanJob<T>` with static `Execute` |
 | Several named actions on one receipt | `[JobAction]` declarations and `ctx.Action` |
 | A scheduled singleton | type-level `.Jobs.Trigger(...)` and schedule policy |
 | Several ordered stages | a declared Job chain, only when each stage has a meaningful checkpoint |

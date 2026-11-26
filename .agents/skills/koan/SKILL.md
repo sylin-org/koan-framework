@@ -38,13 +38,18 @@ await app.RunAsync();
 
 ```csharp
 // Recipe.cs — the Entity is the vocabulary; this file is the whole data model
+using System.ComponentModel.DataAnnotations;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 
-public sealed class Recipe : Entity<Recipe>
+public sealed class Recipe : Entity
 {
+    [Required, MaxLength(140)]
     public string Title { get; set; } = "";
     public string[] Ingredients { get; set; } = [];
     public string Instructions { get; set; } = "";
+    [Version]
+    public long Version { get; set; }
 }
 ```
 
@@ -65,7 +70,7 @@ public sealed class RecipesController : EntityController<Recipe>;
 }
 ```
 
-`dotnet run` serves CRUD at the route plus `/health/live`, `/health/ready`, and `/.well-known/Koan/facts`. Updates arrive as `POST` (upsert — create or update) or `PUT /{id}` (replace; the route wins, and a disagreeing body id fails `409`); `PATCH /{id}` is a delta whose dialect follows the content type. In a truly empty directory the template produces this same shape: `dotnet new install Sylin.Koan.Templates`, then `dotnet new koan-web -o MyApp`. Changing stores is a connector-package swap plus configuration intent — none of the code above changes. Capabilities beyond CRUD (jobs, embeddings, MCP, tenancy, cache) attach additively; route through the sections below once the request names one. Write the complete draft before verifying anything, and verify in one pass: scaffold → one build → a single probe script that starts the host once, runs every check against it, and stops → fix from its output. Never rebuild-and-curl per check; proof runs against a finished application, never a plan.
+`dotnet run` serves CRUD at the route plus `/health/live`, `/health/ready`, and `/.well-known/Koan/facts`. Properties with `[Required]`/`[MaxLength]`/`[Range]` validate automatically (`400` `Problem`), and `[Version]` turns on `ETag`/`If-Match` optimistic concurrency (`412` on conflict). Updates arrive as `POST` (upsert — create or update) or `PUT /{id}` (replace; the route wins, and a disagreeing body id fails `409`); `PATCH /{id}` is a delta whose dialect follows the content type. For a zero-`.csproj` spike on .NET 10, a single `app.cs` with `#:sdk Microsoft.NET.Sdk.Web` and `#:package` directives runs via `dotnet run app.cs` (see `samples/quickstart/app.cs`). In a truly empty directory the template produces the full project shape: `dotnet new install Sylin.Koan.Templates`, then `dotnet new koan-web -o MyApp`. Changing stores is a connector-package swap plus configuration intent — none of the code above changes. Capabilities beyond CRUD (jobs, embeddings, MCP, tenancy, cache) attach additively; route through the sections below once the request names one. Write the complete draft before verifying anything, and verify in one pass: scaffold → one build → a single probe script that starts the host once, runs every check against it, and stops → fix from its output. Never rebuild-and-curl per check; proof runs against a finished application, never a plan.
 
 ## The Koan grammar
 
@@ -73,17 +78,18 @@ Teach and preserve Koan's semantic shape:
 
 1. **Reference = intent.** A referenced capability becomes available to composition; application code does not reproduce its registration.
 2. **Compose once.** Call `AddKoan()` once. Referenced modules, providers, facts, and health join one application.
-3. **The Entity is the vocabulary.** Model business state with `Entity<T>` and express common work directly: `Save`, `Get`, `Query`, `Page`, `AllStream`, `Remove`, relationships, and lifecycle policy.
+3. **The Entity is the vocabulary.** Model business state with `Entity` (or `Entity<TKey>` for non-string keys), implement `IConfiguredEntity` (`static void Configure()`) when declaring lifecycle hooks, transitions, schedules, or analytics directly on the Entity, and express common work directly: `Save`, `Get`, `Query`, `Page`, `AllStream`, `Remove`, relationships, and lifecycle policy.
 4. **Global extensions keep fluent operations small.** Instance and collection extensions make useful behavior read like the business action.
 5. **Context is deliberate and scoped.** Use `EntityContext.Adapter(...)`, `Source(...)`, or `Partition(...)` for an exceptional provider, route, or partition; use `Tenant.Use(...)` for tenant scope.
-6. **Projection reuses the model.** `EntityController<T>` exposes governed Entity behavior over HTTP; OpenAPI, SSE, MCP, and other projections remain additive pieces.
+6. **Projection reuses the model.** Pick the narrowest controller tier (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, or full `EntityController<T>`) to expose governed Entity behavior over HTTP; add `Sylin.Koan.Web.Forms` for HTML `<form>` PRG/`_method` support, `[StreamChanges]` for SSE, OpenAPI, or `[McpEntity]` for MCP.
 7. **Composition explains itself.** Startup reporting, facts, health, and lock evidence show what was available, what was selected, and why a dependency failed.
 
 Keep the ordinary path expressive:
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
+    [Required, MaxLength(140)]
     public string Title { get; set; } = "";
     public bool Done { get; set; }
 }
@@ -93,12 +99,12 @@ var open = await Todo.Query(x => !x.Done, ct);
 await new[] { new Todo { Title = "Compose" }, new Todo { Title = "Prove" } }.Save(ct);
 ```
 
-One Entity can acquire semantic indexing, an agent surface, and HTTP projection as additive capabilities:
+One Entity can acquire semantic indexing, an agent surface, and HTTP projection as additive capabilities — `[Embedding]` + `EntityController<T>` automatically exposes `GET /api/knowledge/search?q=...` and `{entity}_semantic_search` in MCP without a hand-rolled search controller:
 
 ```csharp
 [Embedding(Template = "{Title}. {Summary}")]
 [McpEntity(Name = "knowledge", Description = "Curated knowledge")]
-public sealed class KnowledgeItem : Entity<KnowledgeItem>
+public sealed class KnowledgeItem : Entity
 {
     public string Title { get; set; } = "";
     public string Summary { get; set; } = "";
@@ -129,7 +135,7 @@ Use lower-level data or provider APIs only when the requested behavior cannot be
 Work that must survive a restart is an Entity that owns its own execution:
 
 ```csharp
-public sealed class Review : Entity<Review>, IKoanJob<Review>
+public sealed class Review : Entity, IKoanJob<Review>
 {
     public static Task Execute(Review review, JobContext context, CancellationToken ct) => ...;
 }
@@ -189,14 +195,14 @@ matched to whatever they have described. Depth without changes belongs to `$koan
 Keep the full application story visible while adding only the pieces required now:
 
 - **Data:** JSON, InMemory, SQLite, MongoDB, PostgreSQL, SQL Server, Redis, Couchbase, and CockroachDB stores behind the same Entity vocabulary; recoverable deletion and verified default-store cutover as additive pieces.
-- **Web:** `EntityController<T>`, conventional HTTP behavior, OpenAPI, SSE, link-preview cards, and focused projections.
-- **Trust and isolation:** authentication, authorization, tenancy, and field classification/protection.
+- **Web:** 4-tier Entity controllers (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, `EntityController<T>`), opt-in `Sylin.Koan.Web.Forms`, `[Version]` `ETag`/`If-Match`, `[StreamChanges]` SSE, OpenAPI, link-preview cards, and auto-projected `GET .../search?q=` when `[Embedding]` is active.
+- **Trust and isolation:** authentication (including zero-config `/auth/dev` Dev Persona login in `Development`, disabled in `Production`), `[Access]` rules, tenancy, and field classification/protection.
 - **Work and integration:** Jobs for durable or scheduled work; Communication for occurrences, snapshots, and transports.
-- **State and content:** cache, Entity-owned storage, and media recipes/derivatives.
+- **State and content:** `[Cacheable]` cache, Entity-owned storage, and media recipes/derivatives.
 - **Intelligence:** AI operations, inspectable prompts, explicit provider routing, embeddings, and vector search across local, dedicated, or search-engine providers.
-- **Agent surfaces:** MCP tools, resources, transports, and application self-description governed by the same rules as HTTP.
+- **Agent surfaces:** MCP tools (including auto-projected `{entity}_semantic_search` for `[Embedding]` Entities), resources, transports, and application self-description governed by the same rules as HTTP.
 - **Trusted records:** Canon for reconciling imperfect arrivals into explainable Entities.
-- **Proof and operations:** local test infrastructure, facts, health, diagnostics, telemetry, and topology evidence.
+- **Proof and operations:** 3-line `await using var host = await KoanTestHost.StartAsync();` (`Sylin.Koan.Testing.Hosting`), conformance specs, facts, health, diagnostics, telemetry, and topology evidence.
 
 Load the [capability map](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/capability-map.md) when the request already names a piece; it carries the exact package identifier and recipe link for each one, and flags the one piece that is shelved. For outcome routing, prefer the capabilities tree above — its domain and capability nodes carry the constraints. Load [stacks.md](references/stacks.md) to show a developer the version that *runs* — it maps outcomes to compiled samples, which cannot drift from the framework.
 

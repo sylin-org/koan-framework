@@ -42,10 +42,10 @@ without touching job code, controllers, or setters.
 // Usings required for everything below:
 using Koan.Core;                          // AddKoan()
 using Koan.Data.Core;                    // Save/Query extensions
-using Koan.Data.Core.Model;              // Entity<T>
+using Koan.Data.Core.Model;              // Entity
 using Koan.Data.Abstractions.Annotations; // [Trim] / [Lowercase] / [Uppercase]
 
-public sealed class Contact : Entity<Contact>
+public sealed class Contact : Entity
 {
     [Trim, Lowercase] public string Email { get; set; } = "";
     [Trim] public string DisplayName { get; set; } = "";
@@ -80,5 +80,5 @@ var stored = await Contact.Get("p1", ct);
 
 ## Read next
 
-- [Entity capability hooks](entities.md) — the full hook map around `Entity<T>`
+- [Entity capability hooks](entities.md) — the full hook map around `Entity`
 - Design record: `docs/initiatives/data-hygiene.md`

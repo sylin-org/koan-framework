@@ -59,9 +59,10 @@ public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory
         _root ??= Path.Combine(Path.GetTempPath(), "koan-sqlitevec-tests", Guid.NewGuid().ToString("N"));
         var connection = $"Data Source={Path.Combine(_root, "vectors.db")}";
         var host = Host.CreateDefaultBuilder()
+            .UseEnvironment(Environments.Development)
             .ConfigureAppConfiguration(builder => builder.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Koan:Environment"] = "Test",
+                ["Koan:Environment"] = "Development",
                 ["Koan:Tenancy:Posture"] = "Open",
                 ["Koan:Data:Sources:VectorTests:Adapter"] = "sqlitevec",
                 ["Koan:Data:Sources:VectorTests:SqliteVec:ConnectionString"] = connection

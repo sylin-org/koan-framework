@@ -68,6 +68,14 @@ internal static class RegistryManifestLoader
             moduleIdentity = assembly.GetName().Name;
         }
 
+        var skipRuntimeModules = assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Any(attribute => string.Equals(
+                attribute.Key,
+                "Koan.SkipRuntimeModuleDiscovery",
+                StringComparison.Ordinal)
+                && string.Equals(attribute.Value, "true", StringComparison.OrdinalIgnoreCase));
+
         foreach (var type in types)
         {
             try
@@ -75,7 +83,7 @@ internal static class RegistryManifestLoader
                 if (type is null || type.IsAbstract || type.IsGenericTypeDefinition) continue;
 
                 var isSemanticModule = ModuleType.IsAssignableFrom(type);
-                if (isSemanticModule && !string.IsNullOrWhiteSpace(moduleIdentity))
+                if (isSemanticModule && !skipRuntimeModules && !string.IsNullOrWhiteSpace(moduleIdentity))
                 {
                     var provides = type.GetCustomAttributes<ProvidesCapabilityAttribute>(inherit: false)
                         .Select(static attr => attr.Capability)
@@ -115,15 +123,18 @@ internal static class RegistryManifestLoader
                     }
                 }
 
-                foreach (var contract in type.GetInterfaces())
+                if (!type.IsNestedPrivate)
                 {
-                    if (contract.GetCustomAttribute<KoanDiscoverableAttribute>(inherit: false) is null) continue;
-                    if (!discoverables.TryGetValue(contract, out var implementers))
+                    foreach (var contract in type.GetInterfaces())
                     {
-                        implementers = new List<Type>();
-                        discoverables[contract] = implementers;
+                        if (contract.GetCustomAttribute<KoanDiscoverableAttribute>(inherit: false) is null) continue;
+                        if (!discoverables.TryGetValue(contract, out var implementers))
+                        {
+                            implementers = new List<Type>();
+                            discoverables[contract] = implementers;
+                        }
+                        implementers.Add(type);
                     }
-                    implementers.Add(type);
                 }
             }
             catch (Exception ex) when (

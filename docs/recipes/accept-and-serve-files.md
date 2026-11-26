@@ -85,7 +85,7 @@ Without at least one profile the first upload fails with "Koan Storage has no pr
 The local provider needs nothing else — bytes land under `.koan/storage` unless
 `Koan:Storage:Providers:Local:BasePath` says otherwise.
 
-An Entity that owns files derives from `MediaEntity<T>` and names where its bytes belong:
+An Entity that owns files derives from `MediaEntity` and names where its bytes belong:
 
 ```csharp
 using Koan.Data.Core;
@@ -93,7 +93,7 @@ using Koan.Storage;
 using Koan.Media;   // MediaEntity
 
 [StorageBinding(Profile = "cold", Container = "photos")]
-public class PhotoAsset : MediaEntity<PhotoAsset>
+public class PhotoAsset : MediaEntity
 {
     public string OriginalFileName { get; set; } = "";
 }

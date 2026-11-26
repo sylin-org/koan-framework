@@ -14,14 +14,14 @@ validation:
 
 # Entity-owned files
 
-Bind a `StorageEntity<T>` to a storage profile so bytes, metadata, and lifecycle stay attached to the
+Bind a `StorageEntity` to a storage profile so bytes, metadata, and lifecycle stay attached to the
 business object that owns them.
 
 ## You need
 
 | Piece | Package | Note |
 |---|---|---|
-| Entity-owned storage runtime | `Sylin.Koan.Storage` | use `[StorageBinding(...)]` on `StorageEntity<T>` |
+| Entity-owned storage runtime | `Sylin.Koan.Storage` | use `[StorageBinding(...)]` on `StorageEntity` |
 | Local provider | `Sylin.Koan.Storage.Connector.Local` | supported single-node filesystem path |
 | Durable metadata row for the owning Entity | a Koan Data connector, e.g. `Sylin.Koan.Data.Connector.Sqlite` | without one, `.Save()` fails: `Koan Data has no provider candidates. Reference a Data connector and call AddKoan().` |
 | Remote S3-compatible provider | `Sylin.Koan.Storage.Connector.S3` (not assessed, shelved) | not the recommended greenfield route |
@@ -36,7 +36,7 @@ business object that owns them.
 
 | Need | Shape | Boundary |
 |---|---|---|
-| Put files in and get them back unchanged | `StorageEntity<T>` with the Local connector | filesystem durability and backup remain yours |
+| Put files in and get them back unchanged | `StorageEntity` with the Local connector | filesystem durability and backup remain yours |
 | Resize, convert, or negotiate image variants | continue to [media derivatives](media-derivatives.md) | Storage keeps the original; Media derives |
 | Shared remote object storage | no assessed connector path today | the S3 connector is shelved; do not imply support |
 

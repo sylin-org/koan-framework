@@ -24,7 +24,7 @@ ingredients:
 
 # Keep customers from seeing each other's data
 
-The tenant is ambient and the data layer enforces it, so an ordinary `Entity<T>` query is already
+The tenant is ambient and the data layer enforces it, so an ordinary `Entity` query is already
 scoped. That is the point: isolation you cannot forget beats isolation you must remember.
 
 ## When this is the answer

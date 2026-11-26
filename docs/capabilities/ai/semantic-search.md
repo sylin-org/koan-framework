@@ -72,7 +72,7 @@ gateway. `Sylin.Koan.Data.AI` delivers `YourEntity.Ai.*` to every Entity kind:
 ```csharp
 using Koan.Core;                       // AddKoan()
 using Koan.Data.Core;                  // Save/Query extensions
-using Koan.Data.Core.Model;            // Entity<T>
+using Koan.Data.Core.Model;            // Entity
 using Koan.Data.AI;                    // the gateway lives here
 using Koan.Data.AI.Attributes;         // [Embedding]
 
@@ -100,6 +100,8 @@ The gateway is bound to the same `[Embedding]` declaration as indexing — model
 dimensions route automatically, so the one-model constraint above is enforced by construction.
 `Search` is convention-first (works without the attribute); the attribute remains the authority
 for indexing behavior. Usings: `Koan.Data.AI` for the gateway; your model's regular usings.
+
+When `Sylin.Koan.Web` is present, `EntityController<T>` also automatically exposes `GET /api/.../search?q=...&topK=10` (enforcing `[Access]` read rules on every hit), and when `Sylin.Koan.Mcp` is present, `[McpEntity]` automatically exposes `{entity}_semantic_search` for agents.
 
 > **Feed boundary.** Published packages 1.0.13–1.0.23 spell the gateway
 > `Produce.AI.Search(query, limit: 10)` with a static `Produce.AI.Similar(produce)`. From

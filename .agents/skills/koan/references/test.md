@@ -14,7 +14,17 @@ Compilation is necessary for code changes but does not replace these proofs.
 
 ## Choose the narrowest credible test
 
-Start at the public expression named in the intent and cross only the real layers needed for the guarantee. Use deterministic local infrastructure when it proves the same contract, and provider integration when provider behavior is the claim.
+Start at the public expression named in the intent and cross only the real layers needed for the guarantee. With `Sylin.Koan.Testing.Hosting`, boot a real compiled `AddKoan()` host with ambient `AppHost.Current` flow isolation in three lines:
+
+```csharp
+using Koan.Testing.Integration;
+
+await using var host = await KoanTestHost.StartAsync();
+var principal = KoanTestHost.CreatePrincipal("alice", roles: ["admin"], tenantId: "acme");
+var service = host.GetRequiredService<MyApplicationService>();
+```
+
+Use deterministic local infrastructure when it proves the same contract, and provider integration when provider behavior is the claim.
 
 Capability minimums:
 

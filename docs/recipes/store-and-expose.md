@@ -24,7 +24,7 @@ ingredients:
 
 # Store my things and expose them over HTTP
 
-An `Entity<T>` and an `EntityController<T>`. The store is elected from the package reference.
+An `Entity` and an `EntityController<T>`. The store is elected from the package reference.
 
 ## Choosing the store
 
@@ -61,19 +61,26 @@ dotnet add package Sylin.Koan.Data.Connector.Sqlite
 ```
 
 ```csharp
-using Koan.Data.Core.Model;      // Entity<T>
+using System.ComponentModel.DataAnnotations;
+using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Core.Model;      // Entity
 using Koan.Web.Controllers;      // EntityController<T>
 using Microsoft.AspNetCore.Mvc;  // Route
 
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
+    [Required, MaxLength(140)]
     public string Title { get; set; } = "";
     public bool Done { get; set; }
+    [Version]
+    public long Version { get; set; }
 }
 
 [Route("api/todos")]
 public sealed class TodosController : EntityController<Todo>;
 ```
+
+Or run the [.NET 10 single-file quickstart](../../samples/quickstart/README.md) with `dotnet run samples/quickstart/app.cs` — no `.csproj` required.
 
 No `DbContext`, repository, schema script, or endpoint mapping. A server-backed store needs its
 endpoint and credentials configured under `Koan:Data:Sources`; an embedded one needs nothing.

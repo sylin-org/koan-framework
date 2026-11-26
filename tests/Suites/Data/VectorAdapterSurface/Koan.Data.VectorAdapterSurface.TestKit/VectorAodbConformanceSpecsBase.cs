@@ -1,17 +1,22 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core.Capabilities;
 using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Sources;
 using Koan.Data.Conformance;
 using Koan.Data.Core;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Tenancy;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
@@ -152,11 +157,427 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
     /// (which merges the inner adapter's set with the framework isolation guarantees).</summary>
     private CapabilitySet ResolveCaps() => DataCaps.Describe(ResolveScopedRepo(), "scoped-vector");
 
+    protected virtual bool RejectsZeroVectorForCosine => true;
+    protected virtual VectorSearchAccuracy ExpectedSearchAccuracy => VectorSearchAccuracy.Approximate;
+    protected virtual int? ExpectedCandidatesConsidered => null;
+    protected virtual bool? ExpectedBulkCapabilities => null;
+    protected virtual bool ExpectsAtomicBatch => false;
+    protected virtual bool SupportsBackendRestart => false;
+    protected virtual Task RestartBackendAsync() => Task.CompletedTask;
+    protected virtual int WarmPathIterations => 16;
+    protected virtual TimeSpan WarmPathBudget => TimeSpan.FromSeconds(15);
+
+    protected static float[] Point(float x, float y = 0f) => [x, y, 0f, 0f, 0f, 0f, 0f, 0f];
+
+    protected IVectorSearchRepository<VectorConformancePartitionDoc, string> Repository() =>
+        Host!.Services.GetRequiredService<IVectorService>()
+            .TryGetRepository<VectorConformancePartitionDoc, string>()
+        ?? throw new InvalidOperationException("Vector conformance repository did not resolve.");
+
+    protected static object? Value(DataObject value, string name) =>
+        Assert.Single(value.Properties, property => property.Name == name).Value;
+
+    protected static void Space<TEntity>(
+        VectorSpaceBuilder<TEntity> space,
+        string name,
+        VectorMetric metric = VectorMetric.Cosine)
+        where TEntity : class, IEntity<string> => space
+        .Name(name)
+        .Dimensions(8)
+        .Metric(metric)
+        .Visibility(VectorVisibility.Session);
+
+    protected sealed class FloatToleranceComparer(float tolerance) : IEqualityComparer<float>
+    {
+        public bool Equals(float left, float right) => Math.Abs(left - right) <= tolerance;
+        public int GetHashCode(float value) => 0;
+    }
+
+    protected static async Task AssertReadOnlySourcePolicyAsync<TEntity>()
+        where TEntity : class, IEntity<string>
+    {
+        using (EntityContext.Source("VectorReadOnly"))
+        {
+            await Vector<TEntity>.Sync();
+            await Assert.ThrowsAsync<DataSourcePolicyException>(() => Vector<TEntity>.Save("blocked", Point(1)));
+            await Assert.ThrowsAsync<DataSourcePolicyException>(() => Vector<TEntity>.Clear());
+            await Assert.ThrowsAsync<DataSourcePolicyException>(() => Vector<TEntity>.EnsureCreated());
+        }
+    }
+
+    protected static async Task AssertExternalSourcePolicyAsync<TEntity>()
+        where TEntity : class, IEntity<string>
+    {
+        using (EntityContext.Source("VectorExternal"))
+        {
+            Assert.Null(await Vector<TEntity>.Get("missing"));
+            await Assert.ThrowsAsync<DataSourcePolicyException>(() => Vector<TEntity>.EnsureCreated());
+        }
+    }
+
     protected virtual Task ProveVectorAnnexCellAsync(string acceptanceId, string proof)
     {
         SkipIfUnavailable();
+        return acceptanceId switch
+        {
+            "V-01" => ProveV01SpacePlanAsync(),
+            "V-02" => ProveV02EmbeddingBoundariesAsync(),
+            "V-03" => ProveV03UpsertAsync(),
+            "V-04" => ProveV04DeleteAsync(),
+            "V-05" => ProveV05GetManyAsync(),
+            "V-06" => ProveV06MetadataAsync(),
+            "V-07" => ProveV07SearchOrderAsync(),
+            "V-08" => ProveV08SimilarityAsync(),
+            "V-09" => ProveV09SpaceIntegrityAsync(),
+            "V-10" => ProveV10ExecutionTruthAsync(),
+            "V-11" => ProveV11SessionVisibilityAsync(),
+            "V-12" => ProveV12EventualDeclineAsync(),
+            "V-13" => ProveV13FilterAsync(),
+            "V-14" => ProveV14HybridDeclineAsync(),
+            "V-15" => ProveV15NamedSpaceDeclineAsync(),
+            "V-16" => ProveV16ContinuationDeclineAsync(),
+            "V-17" => ProveV17BulkAsync(),
+            "V-18" => ProveV18AtomicityAsync(),
+            "V-19" => ProveV19ExportDeclineAsync(),
+            "V-20" => ProveV20LifecyclePolicyAsync(),
+            "V-21" => ProveV21IsolationAsync(),
+            "V-22" => ProveV22CoordinationAsync(),
+            "V-23" => ProveV23FailureLifecycleAsync(),
+            "V-24" => ProveV24WarmPathAsync(),
+            _ => SkipUnregisteredAnnexCell(acceptanceId, proof)
+        };
+    }
+
+    private Task SkipUnregisteredAnnexCell(string acceptanceId, string proof)
+    {
         Assert.Skip($"{acceptanceId} provider proof seam is registered but not yet supplied: {proof}.");
         return Task.CompletedTask;
+    }
+
+    protected virtual async Task ProveV01SpacePlanAsync()
+    {
+        Assert.True(Vector<VectorConformancePartitionDoc>.IsAvailable);
+        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
+            Vector<VectorConformancePartitionDoc>.Save("bad-plan", [1f, 0f]));
+        Assert.Contains("requires 8", error.Message, StringComparison.Ordinal);
+        Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("bad-plan"));
+    }
+
+    protected virtual async Task ProveV02EmbeddingBoundariesAsync()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => Vector<VectorConformancePartitionDoc>.Save("empty", []));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            Vector<VectorConformancePartitionDoc>.Save("nan", Point(float.NaN)));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            Vector<VectorConformancePartitionDoc>.Save("infinite", Point(float.PositiveInfinity)));
+        if (RejectsZeroVectorForCosine)
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                Vector<VectorConformancePartitionDoc>.Save("zero", Point(0)));
+        }
+        Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("nan"));
+    }
+
+    protected virtual async Task ProveV03UpsertAsync()
+    {
+        await Vector<VectorConformancePartitionDoc>.Save("same", Point(2), new { Version = 1 });
+        await Vector<VectorConformancePartitionDoc>.Save("same", Point(0, 3), new { Version = 2 });
+        await SettleAsync<VectorConformancePartitionDoc>("same", Point(0, 3));
+        var point = Assert.IsType<VectorPoint<string>>(await Vector<VectorConformancePartitionDoc>.Get("same"));
+        Assert.Equal(Point(0, 3), point.Embedding.ToArray(), new FloatToleranceComparer(0.00001f));
+        Assert.Equal(2L, Convert.ToInt64(Value(Assert.IsType<DataObject>(point.Metadata), "Version")));
+        Assert.Single((await Vector<VectorConformancePartitionDoc>.Search(Point(0, 1), query => query.Top(10))).Items);
+    }
+
+    protected virtual async Task ProveV04DeleteAsync()
+    {
+        await Vector<VectorConformancePartitionDoc>.Save("delete", Point(1));
+        await SettleAsync<VectorConformancePartitionDoc>("delete", Point(1));
+        Assert.True(await Vector<VectorConformancePartitionDoc>.Delete("delete"));
+        Assert.False(await Vector<VectorConformancePartitionDoc>.Delete("delete"));
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Vector<VectorConformancePartitionDoc>.Delete("delete", canceled.Token));
+    }
+
+    protected virtual async Task ProveV05GetManyAsync()
+    {
+        await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
+        await SettleAsync<VectorConformancePartitionDoc>("one", Point(1));
+        var points = await Vector<VectorConformancePartitionDoc>.Get(["one", "missing", "one"]);
+        Assert.Equal(3, points.Count);
+        Assert.Equal("one", points[0]!.Id);
+        Assert.Null(points[1]);
+        Assert.Equal("one", points[2]!.Id);
+    }
+
+    protected virtual async Task ProveV06MetadataAsync()
+    {
+        var bytes = new byte[] { 1, 2, 3 };
+        await Vector<VectorConformancePartitionDoc>.Save("meta", Point(1), new
+        {
+            Title = "neutral",
+            Detail = new { Count = 2 },
+            Tags = new[] { "a", "b" },
+            Blob = bytes
+        });
+        await SettleAsync<VectorConformancePartitionDoc>("meta", Point(1));
+        bytes[0] = 9;
+        var metadata = Assert.IsType<DataObject>((await Vector<VectorConformancePartitionDoc>.Get("meta"))!.Metadata);
+        Assert.Equal("neutral", Value(metadata, "Title"));
+        Assert.Equal(2L, Convert.ToInt64(Value(Assert.IsType<DataObject>(Value(metadata, "Detail")), "Count")));
+        Assert.Equal(2, Assert.IsType<DataArray>(Value(metadata, "Tags")).Items.Count);
+        Assert.Equal([1, 2, 3], Assert.IsType<byte[]>(Value(metadata, "Blob")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Vector<VectorConformancePartitionDoc>.Save("reserved", Point(1),
+                new Dictionary<string, object?> { ["__koan_user"] = "collision" }));
+    }
+
+    protected virtual async Task ProveV07SearchOrderAsync()
+    {
+        foreach (var id in new[] { "c", "a", "b" })
+        {
+            await Vector<VectorConformancePartitionDoc>.Save(id, Point(1));
+            await SettleAsync<VectorConformancePartitionDoc>(id, Point(1));
+        }
+        var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(2));
+        Assert.Equal(["a", "b"], result.Items.Select(item => item.Id));
+        Assert.Equal(2, result.Items.Select(item => item.Id).Distinct().Count());
+        Assert.All(result.Items, item => Assert.InRange(item.Similarity, 0d, 1d));
+        Assert.True(result.Items[0].Similarity >= result.Items[1].Similarity);
+    }
+
+    protected virtual async Task ProveV08SimilarityAsync()
+    {
+        await Vector<VectorConformancePartitionDoc>.Save("same", Point(1));
+        await Vector<VectorConformancePartitionDoc>.Save("orthogonal", Point(0, 1));
+        await Vector<VectorConformancePartitionDoc>.Save("opposite", Point(-1));
+        await SettleAsync<VectorConformancePartitionDoc>("same", Point(1));
+        await SettleAsync<VectorConformancePartitionDoc>("orthogonal", Point(0, 1));
+        await SettleAsync<VectorConformancePartitionDoc>("opposite", Point(-1));
+        var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(3));
+        Assert.All(result.Items, item => Assert.InRange(item.Similarity, 0d, 1d));
+        Assert.Equal(["same", "orthogonal", "opposite"], result.Items.Select(item => item.Id));
+        Assert.True(result.Items[0].Similarity > result.Items[1].Similarity);
+        Assert.True(result.Items[1].Similarity > result.Items[2].Similarity);
+        Assert.Equal(VectorMetric.Cosine, result.Execution.Metric);
+    }
+
+    protected virtual async Task ProveV09SpaceIntegrityAsync()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Space("other")));
+        Assert.Contains("Available space: partition", error.Message, StringComparison.Ordinal);
+    }
+
+    protected virtual async Task ProveV10ExecutionTruthAsync()
+    {
+        await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
+        await Vector<VectorConformancePartitionDoc>.Save("two", Point(0, 1));
+        await SettleAsync<VectorConformancePartitionDoc>("one", Point(1));
+        await SettleAsync<VectorConformancePartitionDoc>("two", Point(0, 1));
+        var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(1));
+        Assert.Equal(ExpectedSearchAccuracy, result.Execution.Accuracy);
+        Assert.Equal(VectorMetric.Cosine, result.Execution.Metric);
+        Assert.Equal(ExpectedCandidatesConsidered, result.Execution.CandidatesConsidered);
+        Assert.Null(result.Continuation);
+    }
+
+    protected virtual async Task ProveV11SessionVisibilityAsync()
+    {
+        await Vector<VectorConformancePartitionDoc>.Save("visible", Point(1));
+        await SettleAsync<VectorConformancePartitionDoc>("visible", Point(1));
+        Assert.NotNull(await Vector<VectorConformancePartitionDoc>.Get("visible"));
+        Assert.Contains((await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(10))).Items,
+            item => item.Id == "visible");
+        Assert.True(await Vector<VectorConformancePartitionDoc>.Delete("visible"));
+        Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("visible"));
+        Assert.DoesNotContain((await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(10))).Items,
+            item => item.Id == "visible");
+    }
+
+    protected virtual Task ProveV12EventualDeclineAsync()
+    {
+        var factory = Host!.Services.GetRequiredService<IVectorAdapterFactory>();
+        var plan = new VectorSpacePlan("eventual", "events", 8, VectorMetric.Cosine, VectorVisibility.Eventual);
+        Assert.Throws<NotSupportedException>(() =>
+            factory.Create<VectorConformancePartitionDoc, string>(Host.Services, plan));
+        return Task.CompletedTask;
+    }
+
+    protected virtual async Task ProveV13FilterAsync()
+    {
+        if (!Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters))
+        {
+            await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
+                Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Where(Filter.Eq("Group", "wanted"))));
+            return;
+        }
+
+        await Vector<VectorConformancePartitionDoc>.Save("near-excluded", Point(1), new { Group = "other" });
+        await Vector<VectorConformancePartitionDoc>.Save("far-included", Point(0, 1), new { Group = "wanted" });
+        await SettleAsync<VectorConformancePartitionDoc>("near-excluded", Point(1));
+        await SettleAsync<VectorConformancePartitionDoc>("far-included", Point(0, 1));
+        var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query
+            .Top(1)
+            .Where(Filter.Eq("Group", "wanted")));
+        Assert.Equal("far-included", Assert.Single(result.Items).Id);
+    }
+
+    protected virtual async Task ProveV14HybridDeclineAsync()
+    {
+        Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Hybrid));
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Text("words").SemanticWeight(.5)));
+    }
+
+    protected virtual async Task ProveV15NamedSpaceDeclineAsync()
+    {
+        Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.MultiVectorPerEntity));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Space("undeclared")));
+    }
+
+    protected virtual async Task ProveV16ContinuationDeclineAsync()
+    {
+        Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.NativeContinuation));
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.After("not-a-snapshot")));
+    }
+
+    protected virtual async Task ProveV17BulkAsync()
+    {
+        if (ExpectedBulkCapabilities is { } expectedBulk)
+        {
+            var caps = Vector<VectorConformancePartitionDoc>.GetCapabilities();
+            Assert.Equal(expectedBulk, caps.Has(VectorCaps.BulkUpsert));
+            Assert.Equal(expectedBulk, caps.Has(VectorCaps.BulkDelete));
+        }
+
+        await Vector<VectorConformancePartitionDoc>.Save("a", Point(1));
+        var saved = await Repository().Save([
+            new VectorPoint<string>("a", Point(0, 1), null),
+            new VectorPoint<string>("b", Point(1), null)
+        ], VectorScope.Unscoped);
+        Assert.Equal([MutationOutcome.Updated, MutationOutcome.Inserted], saved.Items.Select(item => item.Outcome));
+        if (!Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.AtomicBatch))
+            Assert.Equal(BatchAtomicity.NotGuaranteed, saved.Atomicity);
+
+        var deleted = await Repository().Delete(["b", "missing", "a"], VectorScope.Unscoped);
+        Assert.Equal([MutationOutcome.Deleted, MutationOutcome.Missing, MutationOutcome.Deleted],
+            deleted.Items.Select(item => item.Outcome));
+    }
+
+    protected virtual async Task ProveV18AtomicityAsync()
+    {
+        Assert.Equal(ExpectsAtomicBatch, Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.AtomicBatch));
+        var repository = Repository();
+        await Assert.ThrowsAsync<ArgumentException>(() => repository.Save([
+            new VectorPoint<string>("valid", Point(1), null),
+            new VectorPoint<string>("invalid", new float[] { 1f }, null)
+        ], VectorScope.Unscoped));
+        Assert.Null(await repository.Get("valid", VectorScope.Unscoped));
+        var result = await repository.Save([new VectorPoint<string>("accepted", Point(1), null)], VectorScope.Unscoped);
+        Assert.Equal(ExpectsAtomicBatch ? BatchAtomicity.Atomic : BatchAtomicity.NotGuaranteed, result.Atomicity);
+    }
+
+    protected virtual Task ProveV19ExportDeclineAsync()
+    {
+        Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.StreamingResults));
+        Assert.Throws<NotSupportedException>(() => Repository().ExportAll());
+        return Task.CompletedTask;
+    }
+
+    protected virtual async Task ProveV20LifecyclePolicyAsync()
+    {
+        await Vector<VectorConformancePartitionDoc>.EnsureCreated();
+        await Vector<VectorConformancePartitionDoc>.Sync();
+        await Vector<VectorConformancePartitionDoc>.Save("clear", Point(1));
+        await SettleAsync<VectorConformancePartitionDoc>("clear", Point(1));
+        await Vector<VectorConformancePartitionDoc>.Clear();
+        Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("clear"));
+        await ProveV20SourcePoliciesAsync();
+    }
+
+    protected virtual Task ProveV20SourcePoliciesAsync() => Task.CompletedTask;
+
+    protected virtual async Task ProveV21IsolationAsync()
+    {
+        using (EntityContext.Partition("alpha")) await Vector<VectorConformancePartitionDoc>.Save("same", Point(1));
+        using (EntityContext.Partition("beta")) await Vector<VectorConformancePartitionDoc>.Save("same", Point(0, 1));
+        using (EntityContext.Partition("alpha"))
+        {
+            Assert.Equal(Point(1), (await Vector<VectorConformancePartitionDoc>.Get("same"))!.Embedding.ToArray(),
+                new FloatToleranceComparer(0.00001f));
+            Assert.Contains((await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(10))).Items,
+                item => item.Id == "same");
+            Assert.True(await Vector<VectorConformancePartitionDoc>.Delete("same"));
+        }
+        using (EntityContext.Partition("beta"))
+            Assert.NotNull(await Vector<VectorConformancePartitionDoc>.Get("same"));
+    }
+
+    protected virtual async Task ProveV22CoordinationAsync()
+    {
+        using (EntityContext.Transaction("vector-annex"))
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Vector<VectorConformancePartitionDoc>.SaveWithVector(
+                    new VectorConformancePartitionDoc { Id = "coordinated" }, Point(1)));
+            Assert.Contains("does not claim cross-store transaction atomicity", error.Message, StringComparison.Ordinal);
+        }
+        Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("coordinated"));
+    }
+
+    protected virtual async Task ProveV23FailureLifecycleAsync()
+    {
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Vector<VectorConformancePartitionDoc>.Save("canceled", Point(1), ct: canceled.Token));
+
+        if (SupportsBackendRestart)
+        {
+            await Vector<VectorConformancePartitionDoc>.Save("durable", Point(1));
+            await SettleAsync<VectorConformancePartitionDoc>("durable", Point(1));
+            await RestartBackendAsync();
+            Assert.NotNull(await Vector<VectorConformancePartitionDoc>.Get("durable"));
+        }
+
+        await AssertDisposedRepositoryThrowsAsync();
+    }
+
+    protected virtual async Task AssertDisposedRepositoryThrowsAsync()
+    {
+        var factory = Host!.Services.GetRequiredService<IVectorAdapterFactory>();
+        var repository = factory.Create<VectorConformancePartitionDoc, string>(Host.Services,
+            new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session));
+        if (repository is IAsyncDisposable asyncDisposable)
+            await asyncDisposable.DisposeAsync();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            repository.Save(new VectorPoint<string>("x", Point(1), null), VectorScope.Unscoped));
+    }
+
+    protected virtual async Task ProveV24WarmPathAsync()
+    {
+        await Vector<VectorConformancePartitionDoc>.Save("warm", Point(1));
+        _ = await Vector<VectorConformancePartitionDoc>.Get("warm");
+        _ = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(1));
+        var allocated = GC.GetTotalAllocatedBytes(precise: true);
+        var timer = Stopwatch.StartNew();
+        for (var index = 0; index < WarmPathIterations; index++)
+        {
+            await Vector<VectorConformancePartitionDoc>.Save($"warm-{index}", Point(1));
+            _ = await Vector<VectorConformancePartitionDoc>.Get("warm");
+            _ = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(4));
+        }
+        timer.Stop();
+        var delta = GC.GetTotalAllocatedBytes(precise: true) - allocated;
+        Assert.True(delta < 64 * 1024 * 1024,
+            $"{WarmPathIterations} warm cycles allocated {delta:N0} bytes.");
+        Assert.True(timer.Elapsed < WarmPathBudget,
+            $"{WarmPathIterations} warm cycles took {timer.Elapsed}.");
     }
 
     // Each provider supplies these focused vector behaviors through its existing live fixture. Missing proofs remain

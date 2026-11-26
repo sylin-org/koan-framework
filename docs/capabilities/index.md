@@ -17,7 +17,7 @@ Fetch this page first, follow one domain, then follow one named outcome. Domain 
 capability nodes state the pieces, binding constraint, and deployment choice; leaves carry working
 Entity code and provider mechanics. Stop when the leaf lets you act.
 
-- **Start with `Entity<T>`** - see the common verbs, contexts, policy hooks, projections, work,
+- **Start with `Entity`** - see the common verbs, contexts, policy hooks, projections, work,
   intelligence, and specialized Entity shapes that can attach to one business noun:
   [Entity capability hooks](data/entities.md)
 - **Compose a whole solution** - use a receipt that unions packages, Entity shapes, runtime

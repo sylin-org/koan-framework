@@ -64,19 +64,20 @@ The entity file, complete - usings included, because symbol origins are where ti
 
 ```csharp
 using Koan.Data.AI.Attributes;
-using Koan.Data.Abstractions;
 using Koan.Data.Core.Model;
 
 namespace KitchenPrep;
 
 // saves index themselves - vectors land beside the SQLite file
 [Embedding(Template = "{Title}. {Notes}")]
-public sealed class PrepTask : Entity<PrepTask>
+public sealed class PrepTask : Entity
 {
     public string Title { get; set; } = "";
     public string Notes { get; set; } = "";
 }
 ```
+
+> **Tip:** To test a single-file `.NET 10` spike before creating a project, you can also run a single `app.cs` file directly with `dotnet run app.cs` (see [samples/quickstart](../../samples/quickstart/README.md)). And when your prototype needs quick persona switching during local testing, `Sylin.Koan.Web.Auth` exposes zero-config Dev Persona endpoints (`/auth/dev`, `/auth/dev/login`, `/auth/dev/logout`) automatically in `Development` (and returns `404` in `Production`).
 
 Seed before serving - but a web host needs its composition live first, and the intuitive shape
 crashes. This is the working bridge (starting the module host twice is the trap: `RunAsync` after

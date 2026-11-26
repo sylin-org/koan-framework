@@ -472,7 +472,7 @@
         "src/Koan.AI.Web/README.md"
       ],
       "evidence": [
-        "tests/Koan.AI.Prompt.Tests",
+        "tests/Suites/AI/Unit/Koan.Tests.AI.Unit/Prompt",
         "tests/Suites/AI/Web/Koan.AI.Web.Tests",
         "docs/initiatives/koan-v1/work-items/r11/R11-05-package-family-graduation.md"
       ]

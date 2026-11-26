@@ -39,6 +39,14 @@ cd TodoApi
 dotnet run -- --urls http://localhost:5000
 ```
 
+Or run the single-file .NET 10 quickstart with no `.csproj` at all:
+
+```powershell
+dotnet run samples/quickstart/app.cs -- --urls http://localhost:5000
+```
+
+See [the single-file quickstart](samples/quickstart/README.md) for `[Required]` validation and `[Version]` optimistic concurrency (`ETag` / `If-Match`).
+
 In another shell, create a Todo and read it back:
 
 ```powershell
@@ -99,7 +107,7 @@ var matches = await Todo.Ai.Search(
     search => search.Top(5));
 ```
 
-The [semantic-search capability](docs/capabilities/ai/semantic-search.md) carries the complete setup, indexing declaration, model constraints, and working recipe.
+With `[Embedding]` on the Entity and `Sylin.Koan.Web`, `TodosController` also automatically exposes `GET /api/todos/search?q=...` (and `todo_semantic_search` in MCP when `Sylin.Koan.Mcp` is referenced). The [semantic-search capability](docs/capabilities/ai/semantic-search.md) carries the complete setup, indexing declaration, model constraints, and working recipe.
 
 Provider choices remain meaningful. Query support, durability, transactions, and operating requirements follow the selected capability and implementation.
 

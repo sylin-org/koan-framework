@@ -53,7 +53,7 @@ The Entity owns its media and declares where the bytes live and what represents 
     Model = "nomic-embed-text",
     Version = 2,
     Exclude = ["EventId", "InferredStyleId"])]
-public class PhotoAsset : MediaEntity<PhotoAsset>
+public class PhotoAsset : MediaEntity
 {
     public string OriginalFileName { get; set; } = "";
     public List<string> AutoTags { get; set; } = new();
@@ -62,7 +62,7 @@ public class PhotoAsset : MediaEntity<PhotoAsset>
 }
 ```
 
-`MediaEntity<T>` rather than `Entity<T>` is what makes it media-owning. `Async = true` moves embedding
+`MediaEntity` rather than `Entity` is what makes it media-owning. `Async = true` moves embedding
 off the save. `Version` matters: stored and query embeddings must share one vector space, so bumping
 the model means bumping the version and re-embedding.
 
@@ -88,7 +88,7 @@ Ingest is a job with named actions, reporting progress into the Jobs ledger:
 ```csharp
 [JobAction(Ingest, Timeout = "00:15:00", MaxAttempts = 3)]
 [JobAction(Reanalyze, Timeout = "00:10:00", MaxAttempts = 3)]
-public sealed class PhotoProcessingJob : Entity<PhotoProcessingJob>, IKoanJob<PhotoProcessingJob>
+public sealed class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
 {
     public static async Task Execute(PhotoProcessingJob job, JobContext ctx, CancellationToken ct)
     {

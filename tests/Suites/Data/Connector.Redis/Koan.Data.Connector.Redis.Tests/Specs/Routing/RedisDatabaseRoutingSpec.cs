@@ -65,10 +65,13 @@ public sealed class RedisDatabaseRoutingSpec : IAsyncLifetime
 
             // Three sources on the SAME Redis server, isolated by logical database index.
             ["Koan:Data:Sources:Default:Adapter"] = "redis",
+            ["Koan:Data:Sources:Default:ConnectionString"] = conn,
             ["Koan:Data:Sources:Default:redis:Database"] = "0",
             ["Koan:Data:Sources:tenant_a:Adapter"] = "redis",
+            ["Koan:Data:Sources:tenant_a:ConnectionString"] = conn,
             ["Koan:Data:Sources:tenant_a:redis:Database"] = "1",
             ["Koan:Data:Sources:tenant_b:Adapter"] = "redis",
+            ["Koan:Data:Sources:tenant_b:ConnectionString"] = conn,
             ["Koan:Data:Sources:tenant_b:redis:Database"] = "2",
         };
 

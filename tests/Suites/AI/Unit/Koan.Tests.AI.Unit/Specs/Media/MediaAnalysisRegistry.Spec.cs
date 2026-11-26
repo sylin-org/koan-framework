@@ -101,14 +101,14 @@ public sealed class MediaAnalysisRegistrySpec : IDisposable
     #region Test Entities
 
     [MediaAnalysis(Analysis = MediaAnalysis.Describe | MediaAnalysis.Ocr, Async = true)]
-    private class AsyncPhoto
+    private sealed class AsyncPhoto : Koan.Data.Core.Model.Entity
     {
         public string? AiDescription { get; set; }
         public string? OcrText { get; set; }
     }
 
     [MediaAnalysis(Analysis = MediaAnalysis.Describe, Async = false)]
-    private class SyncDocument
+    private sealed class SyncDocument : Koan.Data.Core.Model.Entity
     {
         public string? AiDescription { get; set; }
     }

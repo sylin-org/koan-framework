@@ -28,7 +28,9 @@ in, who may touch what, and where the URL points.
 
 ## Decide who signs in
 
-Start with the deterministic provider while you are the only account:
+For local and prototype testing in `Development`, `Sylin.Koan.Web.Auth` exposes zero-config Dev Persona endpoints at `/auth/dev` (`GET /auth/dev` lists starter personas `admin`, `alice`, `bob`; `POST /auth/dev/login` signs in with a persona cookie; `POST /auth/dev/logout` clears it — and `/auth/dev` is always disabled and returns `404` in `Production`).
+
+For repeatable automated tests, or when you want deterministic OAuth/OIDC simulation, add the Test connector:
 
 ```powershell
 dotnet add package Sylin.Koan.Web.Auth.Connector.Test
@@ -40,7 +42,7 @@ theoretical:
 
 ```csharp
 [Access(Access.Read, Access.Write)]     // who may read and write PrepTask at all
-public sealed class PrepTask : Entity<PrepTask>;
+public sealed class PrepTask : Entity;
 ```
 
 These are the same rules MCP tools and jobs will inherit later - declaring them now is the

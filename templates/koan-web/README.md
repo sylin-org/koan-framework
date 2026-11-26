@@ -19,7 +19,7 @@ Invoke-RestMethod http://localhost:5000/api/todos
 
 | File | Business meaning |
 |---|---|
-| `Todo.cs` | the state the application owns |
+| `Todo.cs` | the state the application owns, with `[Required]` and `[MaxLength]` validation |
 | `TodosController.cs` | expose Todos through the standard Entity API |
 | `Program.cs` | compose referenced Koan capabilities |
 | `KoanWebApp.csproj` | choose the Koan web entry and durable embedded SQLite provider |

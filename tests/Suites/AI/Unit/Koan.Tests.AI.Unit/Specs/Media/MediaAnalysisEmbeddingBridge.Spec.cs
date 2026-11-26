@@ -162,7 +162,7 @@ public sealed class MediaAnalysisEmbeddingBridgeSpec
     }
 
     [MediaAnalysis(Analysis = MediaAnalysis.Describe | MediaAnalysis.Ocr)]
-    private class AttributedBridgeEntity
+    private sealed class AttributedBridgeEntity : Koan.Data.Core.Model.Entity
     {
         public string? AiDescription { get; set; }
         public string? OcrText { get; set; }

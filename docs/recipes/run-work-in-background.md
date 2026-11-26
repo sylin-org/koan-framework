@@ -48,7 +48,7 @@ dotnet add package Sylin.Koan.Jobs
 ```
 
 ```csharp
-public sealed class Review : Entity<Review>, IKoanJob<Review>
+public sealed class Review : Entity, IKoanJob<Review>
 {
     public static Task Execute(Review review, JobContext context, CancellationToken ct) => ...;
 }
@@ -63,7 +63,7 @@ One Entity can own several named actions, each with its own timeout and retry bu
 ```csharp
 [JobAction(Ingest, Timeout = "00:15:00", MaxAttempts = 3)]
 [JobAction(Reanalyze, Timeout = "00:10:00", MaxAttempts = 3)]
-public sealed class PhotoProcessingJob : Entity<PhotoProcessingJob>, IKoanJob<PhotoProcessingJob>
+public sealed class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
 {
     public static async Task Execute(PhotoProcessingJob job, JobContext ctx, CancellationToken ct)
     {
