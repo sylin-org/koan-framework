@@ -10,7 +10,7 @@ namespace GardenCoop.Models;
 /// while <c>[Mcp]</c> projects governed read and semantic-search tools.
 /// </summary>
 [Access(read: Access.Authenticated)]
-[Embed("{Name}. {Description}", Model = "all-MiniLM-L6-v2", Dimensions = 384)]
+[Embed("{Name}. {Description}")]
 [Mcp("Seasonal garden harvest catalog", Name = "produce")]
 public sealed class Produce : Entity
 {

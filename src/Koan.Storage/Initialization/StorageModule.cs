@@ -28,6 +28,9 @@ public sealed class StorageModule : KoanModule
     {
         // Bind options and register orchestrator if not already present
         services.AddKoanOptions<StorageOptions>(StorageConstants.Constants.Configuration.Section);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<
+            IPostConfigureOptions<StorageOptions>,
+            StorageProviderPreferencesPostConfigure>());
 
         // Storage realizes scope isolation at the IStorageService boundary whoever implements the service, so the
         // realization and the chokepoint never depend on whether the application supplied one (ARCH-0137, NK-059).
@@ -135,5 +138,35 @@ public sealed class StorageModule : KoanModule
 
     public override void ReportComposition(KoanCompositionBuilder composition, IServiceProvider services)
         => StorageCompositionFacts.Project(composition, services, Id);
+
+    private sealed class StorageProviderPreferencesPostConfigure(IServiceProvider services)
+        : IPostConfigureOptions<StorageOptions>
+    {
+        public void PostConfigure(string? name, StorageOptions options)
+        {
+            var cfg = services.GetService<IConfiguration>();
+            if (cfg is null) return;
+
+            if (string.IsNullOrWhiteSpace(options.Provider))
+            {
+                options.Provider = KoanProviderPreferences.Get(cfg, "Storage")
+                    ?? KoanProviderPreferences.Get(cfg, "Storage", StorageConstants.DefaultProfile);
+            }
+
+            if (options.Profiles is null) return;
+
+            foreach (var (profileName, profile) in options.Profiles)
+            {
+                if (profile is not null && string.IsNullOrWhiteSpace(profile.Provider))
+                {
+                    var preferred = KoanProviderPreferences.Get(cfg, "Storage", profileName);
+                    if (!string.IsNullOrWhiteSpace(preferred))
+                    {
+                        profile.Provider = preferred;
+                    }
+                }
+            }
+        }
+    }
 }
 

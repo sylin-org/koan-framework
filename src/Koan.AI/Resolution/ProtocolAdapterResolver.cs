@@ -28,11 +28,37 @@ internal static class ProtocolAdapterResolver
     {
         var effectiveSource = !string.IsNullOrWhiteSpace(source)
             ? source
-            : endpointCatalog?.GetSelectedSource(capability);
+            : endpointCatalog?.GetSelectedSource(capability)
+                ?? ResolveDefaultFallback<TAdapter>(adapters, sources, capability, endpointCatalog);
 
         return string.IsNullOrWhiteSpace(effectiveSource)
             ? Elect<TAdapter>(adapters, sources, capability)
             : FromSource<TAdapter>(adapters, sources, capability, effectiveSource);
+    }
+
+    private static string? ResolveDefaultFallback<TAdapter>(
+        IAiAdapterRegistry adapters,
+        IAiSourceRegistry sources,
+        string capability,
+        IAiEndpointCatalog? endpointCatalog)
+        where TAdapter : class, IAiAdapter
+    {
+        var defaultSourceId = endpointCatalog?.SelectedSourceId;
+        if (string.IsNullOrWhiteSpace(defaultSourceId))
+        {
+            return null;
+        }
+
+        var defaultSource = sources.GetSource(defaultSourceId.Trim());
+        if (defaultSource is null || !defaultSource.IsEnabled)
+        {
+            return null;
+        }
+
+        var adapter = adapters.Get(defaultSource.Provider);
+        return adapter is TAdapter typed && SupportsCapability(typed, capability)
+            ? defaultSource.Name
+            : null;
     }
 
     private static TAdapter FromSource<TAdapter>(

@@ -529,9 +529,12 @@ internal sealed class CommunicationRouter
 
     private static IReadOnlyList<ChannelProviders> PublicChannels(CommunicationOptions options)
     {
+        var defaultTransport = !string.IsNullOrWhiteSpace(options.TransportProvider)
+            ? options.TransportProvider
+            : options.Provider;
         var result = new List<ChannelProviders>
         {
-            new(Constants.Channels.Default, options.TransportProvider, options.EventsProvider)
+            new(Constants.Channels.Default, defaultTransport, options.EventsProvider)
         };
         var names = new HashSet<string>(StringComparer.Ordinal) { Constants.Channels.Default };
         foreach (var (rawName, binding) in (options.Channels

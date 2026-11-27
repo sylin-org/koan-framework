@@ -79,11 +79,11 @@ internal sealed class AiCategoryRouter
 
         // Merge scope context
         var (scopeSource, scopeModel) = AiCategoryScope.ResolveMerged(category, sourceHint, modelHint);
+        var capability = MapCategoryToCapability(category);
 
-        // Live per-capability runtime selection (sits below explicit/scoped overrides and above config defaults)
+        // Live per-capability runtime selection (Most Specific Verb -> Default "Ai" Fallback if supported)
         var selectedSource = scopeSource is null
-            ? _endpointCatalog?.GetSelectedSource(category)
-                ?? _endpointCatalog?.GetSelectedSource(MapCategoryToCapability(category))
+            ? ResolveSelectedSource(category, capability)
             : null;
 
         // Category config defaults
@@ -112,7 +112,6 @@ internal sealed class AiCategoryRouter
             return Resolve(via, effectiveSource, effectiveModel);
         }
 
-        var capability = MapCategoryToCapability(category);
         var source = ResolveSource(effectiveSource, capability, effectiveModel);
         var requireMemberCapability =
             !string.IsNullOrWhiteSpace(effectiveSource) || string.IsNullOrWhiteSpace(effectiveModel);
@@ -143,26 +142,76 @@ internal sealed class AiCategoryRouter
         }
 
         var modelHint = request.Model;
+        var hasImage = request.Messages?.Any(m =>
+            m.Parts?.Any(p => string.Equals(p.Type, "image", StringComparison.OrdinalIgnoreCase)) == true) == true;
 
         // Vision-aware routing: when request contains image content and no explicit model,
         // ask the advisor for a vision-capable model instead of a text-only chat model.
-        if (string.IsNullOrEmpty(modelHint) && _advisor is not null)
+        if (string.IsNullOrEmpty(modelHint) && _advisor is not null && hasImage)
         {
-            var hasImage = request.Messages?.Any(m =>
-                m.Parts?.Any(p => string.Equals(p.Type, "image", StringComparison.OrdinalIgnoreCase)) == true) == true;
-
-            if (hasImage)
+            var visionModel = _advisor.GetRecommendedModel(AiCapability.Vision);
+            if (visionModel is not null)
             {
-                var visionModel = _advisor.GetRecommendedModel(AiCapability.Vision);
-                if (visionModel is not null)
-                {
-                    _logger?.LogDebug("Vision content detected — using advisor-recommended vision model: {Model}", visionModel);
-                    modelHint = visionModel;
-                }
+                _logger?.LogDebug("Vision content detected — using advisor-recommended vision model: {Model}", visionModel);
+                modelHint = visionModel;
             }
         }
 
-        return Resolve(AiCapability.Chat, request.Route?.Source, modelHint);
+        var sourceHint = request.Route?.Source;
+        if (string.IsNullOrWhiteSpace(sourceHint) && _endpointCatalog is not null)
+        {
+            var taskCapability = ResolveChatTaskCapability(request, hasImage);
+            if (taskCapability is not null)
+            {
+                sourceHint = _endpointCatalog.GetSelectedSource(taskCapability);
+            }
+        }
+
+        return Resolve(AiCapability.Chat, sourceHint, modelHint);
+    }
+
+    private string? ResolveSelectedSource(string category, string capability)
+    {
+        if (_endpointCatalog is null)
+        {
+            return null;
+        }
+
+        var explicitPin = _endpointCatalog.GetSelectedSource(category)
+            ?? _endpointCatalog.GetSelectedSource(capability);
+        if (!string.IsNullOrWhiteSpace(explicitPin))
+        {
+            return explicitPin;
+        }
+
+        var defaultSourceId = _endpointCatalog.SelectedSourceId;
+        if (string.IsNullOrWhiteSpace(defaultSourceId))
+        {
+            return null;
+        }
+
+        var defaultSource = _sourceRegistry.GetSource(defaultSourceId.Trim());
+        if (defaultSource is null || !defaultSource.IsEnabled)
+        {
+            return null;
+        }
+
+        return SupportsCapability(defaultSource, capability) ? defaultSource.Name : null;
+    }
+
+    private static string? ResolveChatTaskCapability(AiChatRequest request, bool hasImage)
+    {
+        if (request.Tools is { Count: > 0 })
+        {
+            return AiCapability.Tools;
+        }
+
+        if (request.Options?.ResponseSchema is not null)
+        {
+            return AiCapability.JsonSchema;
+        }
+
+        return hasImage ? AiCapability.Vision : null;
     }
 
     /// <summary>

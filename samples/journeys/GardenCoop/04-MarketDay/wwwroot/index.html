@@ -36,9 +36,9 @@
       <div class="ai-runtime-header">
         <div class="ai-runtime-summary">
           <strong>AI Runtime</strong>
-          <span class="badge capability" ng-if="vm.aiSources.activeChatSource">Chat/Tools: {{vm.aiSources.activeChatSource}}</span>
+          <span class="badge capability" ng-if="vm.aiSources.activeChatSource">AI Brain (Ai): {{vm.aiSources.activeChatSource}}</span>
+          <span class="badge capability" ng-if="vm.activeImagineSource()">Poster Engine (Ai.Imagine): {{vm.activeImagineSource()}}</span>
           <span class="badge capability" ng-if="vm.aiSources.activeEmbedSource">Embed: {{vm.aiSources.activeEmbedSource}}</span>
-          <span class="badge capability" ng-if="vm.aiSources.activeImageSource">Image: {{vm.aiSources.activeImageSource}}</span>
           <span class="muted tiny" ng-if="!vm.aiSources.endpoints.length">Probing startup AI endpoints…</span>
         </div>
         <div class="actions">
@@ -50,17 +50,48 @@
         </div>
       </div>
 
-      <div class="ai-runtime-pills" ng-if="vm.functionalEndpoints().length">
-        <button type="button"
-                class="runtime-pill"
-                ng-repeat="ep in vm.functionalEndpoints() track by ep.id"
-                ng-class="{ 'active': vm.isEndpointActive(ep), 'passive': !vm.supportsChat(ep) }"
-                ng-disabled="!vm.supportsChat(ep) || vm.selectingAiSource"
-                ng-click="vm.selectAiSource(ep)"
+      <div class="ai-runtime-row" ng-if="vm.chatEndpoints().length">
+        <span class="ai-runtime-row-label">AI Brain (Ai)</span>
+        <div class="ai-runtime-pills">
+          <button type="button"
+                  class="runtime-pill"
+                  ng-repeat="ep in vm.chatEndpoints() track by ep.id"
+                  ng-class="{ 'active': vm.isEndpointActive(ep) }"
+                  ng-disabled="vm.selectingAiSource"
+                  ng-click="vm.selectAiSource(ep)"
+                  title="{{ep.detail || (ep.name + ' (' + (ep.capabilities || []).join(', ') + ')')}}">
+            <span>{{vm.endpointLabel(ep)}} ✓</span>
+            <span class="caps" ng-if="ep.capabilities && ep.capabilities.length">({{ep.capabilities.join('/')}})</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="ai-runtime-row" ng-if="vm.imagineEndpoints().length">
+        <span class="ai-runtime-row-label">Poster (Ai.Imagine)</span>
+        <div class="ai-runtime-pills">
+          <button type="button"
+                  class="runtime-pill"
+                  ng-repeat="ep in vm.imagineEndpoints() track by ep.id"
+                  ng-class="{ 'active': vm.isImagineActive(ep) }"
+                  ng-disabled="vm.selectingAiSource"
+                  ng-click="vm.selectImagineSource(ep)"
+                  title="{{ep.detail || (ep.name + ' (Imagine)')}}">
+            <span>{{vm.imagineEndpointLabel(ep)}} ✓</span>
+            <span class="caps">(Imagine)</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="ai-runtime-row" ng-if="vm.passiveEndpoints().length">
+        <span class="ai-runtime-row-label">Local / Embed</span>
+        <div class="ai-runtime-pills">
+          <span class="runtime-pill passive"
+                ng-repeat="ep in vm.passiveEndpoints() track by ep.id"
                 title="{{ep.detail || (ep.name + ' (' + (ep.capabilities || []).join(', ') + ')')}}">
-          <span>{{vm.endpointLabel(ep)}} ✓</span>
-          <span class="caps" ng-if="ep.capabilities && ep.capabilities.length">({{ep.capabilities.join('/')}})</span>
-        </button>
+            <span>{{vm.endpointLabel(ep)}} ✓</span>
+            <span class="caps" ng-if="ep.capabilities && ep.capabilities.length">({{ep.capabilities.join('/')}})</span>
+          </span>
+        </div>
       </div>
 
       <p class="muted tiny" ng-if="vm.aiSourceError">{{vm.aiSourceError}}</p>
@@ -147,6 +178,61 @@
                ng-if="vm.marketPackage.value.posterId"
                ng-src="/media/{{vm.marketPackage.value.posterId}}"
                alt="Generated Market Day poster">
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="chapter-kicker">AiImage&lt;CommunePosterIdea&gt; • Tenant-Isolated Poster Studio</p>
+      <h2>Commune Market Day Poster</h2>
+      <p class="muted">Render a Market Day banner for <strong>{{vm.communePosterForm.communeName}}</strong> using the active <code>Ai.Imagine</code> engine (<code>Gemini Nano Banana</code>, <code>OpenAI gpt-image-1</code>, or <code>ComfyUI</code>). Saved posters stay isolated per co-op tenant.</p>
+      <form class="form-grid" ng-submit="vm.renderCommunePoster()">
+        <label for="communeName">Co-op name</label>
+        <input id="communeName" type="text" ng-model="vm.communePosterForm.communeName" required>
+
+        <label for="communeTagline">Market tagline</label>
+        <input id="communeTagline" type="text" ng-model="vm.communePosterForm.tagline" required>
+
+        <label for="communeTheme">Visual theme prompt</label>
+        <textarea id="communeTheme" rows="2" ng-model="vm.communePosterForm.visualTheme" required></textarea>
+
+        <div class="actions span-2">
+          <button type="submit" class="primary" ng-disabled="vm.renderingCommunePoster || !vm.communePosterForm.visualTheme.trim()">
+            <span ng-if="!vm.renderingCommunePoster">Render Commune Poster</span>
+            <span ng-if="vm.renderingCommunePoster">Rendering Poster…</span>
+          </button>
+          <button type="button" class="secondary" ng-click="vm.loadPosters()">Refresh Gallery</button>
+        </div>
+      </form>
+
+      <p class="muted" ng-if="vm.communePosterError">{{vm.communePosterError}}</p>
+
+      <div class="market-result" ng-if="vm.communePosterResult">
+        <div>
+          <span class="badge capability">Saved for {{vm.activeTenant}}</span>
+          <h3>{{vm.communePosterResult.title}}</h3>
+          <div class="log-panel" style="margin-top:0.75rem" ng-if="vm.communePosterResult.receipt">
+            <p><strong>AiReceipt</strong> • provider={{vm.communePosterResult.receipt.provider || 'auto'}}</p>
+            <p ng-repeat="step in vm.communePosterResult.receipt.steps track by $index">
+              [{{step.kind}}] {{step.name}} ({{step.provider || '—'}} / {{step.model || '—'}})
+            </p>
+          </div>
+        </div>
+        <div>
+          <img class="poster-preview"
+               ng-src="/media/{{vm.communePosterResult.posterId}}"
+               alt="{{vm.communePosterResult.title}}">
+        </div>
+      </div>
+
+      <div ng-if="vm.communePosters.length" style="margin-top:1.25rem">
+        <h3>{{vm.activeTenant}} Poster Gallery ({{vm.communePosters.length}})</h3>
+        <div class="poster-gallery">
+          <article class="poster-card" ng-repeat="poster in vm.communePosters track by poster.id">
+            <img ng-src="/media/{{poster.id}}" alt="{{poster.title || poster.name}}">
+            <span class="badge capability" ng-if="poster.kind">{{poster.kind}}</span>
+            <strong>{{poster.title || poster.name}}</strong>
+          </article>
         </div>
       </div>
     </section>
@@ -367,7 +453,15 @@ angular.module('gardenApp', [])
   vm.activePersona = null;
   vm.activeTenant = 'riverside';
   vm.view = 'market';
-  vm.aiSources = { activeChatSource: null, activeEmbedSource: null, activeImageSource: null, endpoints: [] };
+  vm.aiSources = {
+    activeChatSource: null,
+    activeEmbedSource: null,
+    activeImageSource: null,
+    activeImagineSource: null,
+    activeGlobalSource: null,
+    capabilitySelections: {},
+    endpoints: []
+  };
   vm.showUnreadyAi = false;
   vm.selectingAiSource = false;
   vm.aiSourceError = '';
@@ -382,6 +476,11 @@ angular.module('gardenApp', [])
   vm.prepareSteps = [];
   vm.marketError = '';
   vm.preparingMarket = false;
+  vm.communePosterForm = { communeName: '', tagline: '', visualTheme: '' };
+  vm.communePosterResult = null;
+  vm.communePosters = [];
+  vm.communePosterError = '';
+  vm.renderingCommunePoster = false;
   vm.stewardSessionId = 'steward-riverside';
   vm.stewardPrompt = 'Which harvest items and plots are ready for Market Day?';
   vm.stewardHistory = [];
@@ -415,6 +514,21 @@ angular.module('gardenApp', [])
     return map[id] || ep.name || ep.id;
   };
 
+  vm.imagineEndpointLabel = function(ep) {
+    if (!ep) return '';
+    const id = (ep.id || '').toLowerCase();
+    const map = {
+      'gemini': 'Gemini Nano Banana',
+      'openai': 'OpenAI gpt-image-1',
+      'comfyui': 'ComfyUI'
+    };
+    return map[id] || vm.endpointLabel(ep);
+  };
+
+  vm.activeImagineSource = function() {
+    return vm.aiSources.activeImagineSource || vm.aiSources.activeImageSource || null;
+  };
+
   vm.functionalEndpoints = function() {
     return (vm.aiSources.endpoints || []).filter(function(ep) {
       return (ep.state || '').toLowerCase() === 'functional';
@@ -432,14 +546,45 @@ angular.module('gardenApp', [])
     return caps.some(function(c) { return (c || '').toLowerCase() === 'chat'; });
   };
 
+  vm.supportsImagine = function(ep) {
+    const caps = (ep && ep.capabilities) || [];
+    return caps.some(function(c) { return (c || '').toLowerCase() === 'imagine'; });
+  };
+
+  vm.chatEndpoints = function() {
+    return vm.functionalEndpoints().filter(vm.supportsChat);
+  };
+
+  vm.imagineEndpoints = function() {
+    return vm.functionalEndpoints().filter(vm.supportsImagine);
+  };
+
+  vm.passiveEndpoints = function() {
+    return vm.functionalEndpoints().filter(function(ep) {
+      return !vm.supportsChat(ep) && !vm.supportsImagine(ep);
+    });
+  };
+
   vm.isEndpointActive = function(ep) {
     if (!ep) return false;
-    if (ep.isSelected) return true;
-    if (vm.aiSources.activeChatSource && vm.aiSources.activeChatSource.toLowerCase() === (ep.id || '').toLowerCase()) return true;
-    return (ep.activeFor || []).length > 0;
+    const id = (ep.id || '').toLowerCase();
+    if (vm.aiSources.activeGlobalSource && vm.aiSources.activeGlobalSource.toLowerCase() === id) return true;
+    if (vm.aiSources.activeChatSource && vm.aiSources.activeChatSource.toLowerCase() === id) return true;
+    return false;
+  };
+
+  vm.isImagineActive = function(ep) {
+    if (!ep) return false;
+    const id = (ep.id || '').toLowerCase();
+    const active = vm.activeImagineSource();
+    if (active && active.toLowerCase() === id) return true;
+    const pinned = vm.aiSources.capabilitySelections && vm.aiSources.capabilitySelections.Imagine;
+    return !!(pinned && pinned.toLowerCase() === id);
   };
 
   vm.hasExplicitAiSelection = function() {
+    if (vm.aiSources.activeGlobalSource) return true;
+    if (vm.aiSources.capabilitySelections && Object.keys(vm.aiSources.capabilitySelections).length > 0) return true;
     return (vm.aiSources.endpoints || []).some(function(ep) { return !!ep.isSelected; });
   };
 
@@ -461,10 +606,25 @@ angular.module('gardenApp', [])
     $http.post('/ai/sources/select', { source: ep.id })
       .then(function(res) {
         vm.aiSources = res.data || vm.aiSources;
-        vm.log('Switched live AI runtime to ' + vm.endpointLabel(ep) + ' (' + ep.id + ').');
+        vm.log('Switched live AI Brain (Ai) to ' + vm.endpointLabel(ep) + ' (' + ep.id + ').');
       })
       .catch(function(err) {
         vm.aiSourceError = (err && err.data && err.data.detail) || ('Unable to select ' + ep.id);
+      })
+      .finally(function() { vm.selectingAiSource = false; });
+  };
+
+  vm.selectImagineSource = function(ep) {
+    if (!ep || !vm.supportsImagine(ep) || vm.selectingAiSource) return;
+    vm.selectingAiSource = true;
+    vm.aiSourceError = '';
+    $http.post('/ai/sources/select', { source: ep.id, capability: 'Imagine' })
+      .then(function(res) {
+        vm.aiSources = res.data || vm.aiSources;
+        vm.log('Pinned Poster Engine (Ai.Imagine) to ' + vm.imagineEndpointLabel(ep) + ' (' + ep.id + ').');
+      })
+      .catch(function(err) {
+        vm.aiSourceError = (err && err.data && err.data.detail) || ('Unable to select ' + ep.id + ' for Imagine');
       })
       .finally(function() { vm.selectingAiSource = false; });
   };
@@ -481,6 +641,23 @@ angular.module('gardenApp', [])
       .finally(function() { vm.selectingAiSource = false; });
   };
 
+  function applyCommunePosterDefaults(tenantId) {
+    if ((tenantId || '').toLowerCase() === 'hilltop') {
+      vm.communePosterForm = {
+        communeName: 'Hilltop Co-op',
+        tagline: 'Terrace Orchard Sunrise & Wildflower Fair',
+        visualTheme: 'Breezy terraced hilltop orchard and herb commune harvest fair poster, vintage screenprint art, beehive skeps, wild blueberries overlooking sunrise hills'
+      };
+      return;
+    }
+
+    vm.communePosterForm = {
+      communeName: 'Riverside Co-op',
+      tagline: 'Saturday Creekside Harvest & Heirloom Market',
+      visualTheme: 'Sunlit riverbend community garden market banner, woodblock illustration, baskets of heirloom tomatoes, wooden footbridge over sparkling creek'
+    };
+  }
+
   vm.switchPersona = function(persona) {
     return $http.post('/auth/dev/login', {
       subject: persona.subject,
@@ -493,6 +670,9 @@ angular.module('gardenApp', [])
       $http.defaults.headers.common['X-Koan-Tenant'] = persona.tenantId;
       vm.marketPackage = null;
       vm.prepareSteps = [];
+      vm.communePosterResult = null;
+      vm.communePosterError = '';
+      applyCommunePosterDefaults(persona.tenantId);
       vm.stewardSessionId = 'steward-' + persona.tenantId;
       vm.stewardHistory = [];
       vm.produceHits = [];
@@ -508,7 +688,34 @@ angular.module('gardenApp', [])
       .then(function() { return vm.loadSensors(); })
       .then(function() { return vm.loadReminders(); })
       .then(function() { return vm.loadProduce(); })
+      .then(function() { return vm.loadPosters(); })
       .then(function() { return vm.loadAnalytics(); });
+  };
+
+  vm.loadPosters = function() {
+    return $http.get(apiRoot + '/market/posters')
+      .then(function(res) { vm.communePosters = res.data || []; })
+      .catch(function() { vm.communePosters = []; });
+  };
+
+  vm.renderCommunePoster = function() {
+    if (vm.renderingCommunePoster) return;
+    vm.renderingCommunePoster = true;
+    vm.communePosterError = '';
+    $http.post(apiRoot + '/market/commune-poster', vm.communePosterForm)
+      .then(function(res) {
+        vm.communePosterResult = res.data;
+        vm.log('Rendered commune poster for ' + vm.activeTenant + ' (id=' + (res.data && res.data.posterId) + ').');
+        return vm.loadPosters();
+      })
+      .catch(function(err) {
+        const title = err && err.data && err.data.title;
+        const detail = err && err.data && err.data.detail;
+        vm.communePosterError = title
+          ? (title + (detail ? ' — ' + detail : ''))
+          : ('Unable to render commune poster (' + (err && err.status) + '): set GEMINI_API_KEY, OPENAI_API_KEY, or start local ComfyUI.');
+      })
+      .finally(function() { vm.renderingCommunePoster = false; });
   };
 
   vm.setView = function(view) { vm.view = view; };
@@ -567,6 +774,7 @@ angular.module('gardenApp', [])
       .then(function(res) {
         vm.marketPackage = res.data;
         vm.log('HarvestListingStudio prepared ' + produceId + ' (poster=' + (res.data.value && res.data.value.posterId) + ').');
+        vm.loadPosters();
       })
       .catch(function(err) {
         const title = err && err.data && err.data.title;
@@ -618,6 +826,7 @@ angular.module('gardenApp', [])
           vm.marketPackage = data.value ? data : { value: pkg, receipt: receipt };
           vm.prepareSteps.forEach(function(s) { s.status = 'done'; });
           vm.log('HarvestListingStudio streamed ' + produceId + ' (poster=' + (vm.marketPackage.value && vm.marketPackage.value.posterId) + ').');
+          vm.loadPosters();
         } catch (parseErr) {
           vm.marketError = 'Unable to parse streamed HarvestListingStudio completion.';
         } finally {

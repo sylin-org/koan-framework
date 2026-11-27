@@ -49,8 +49,10 @@ flowchart TD
    - Startup discovery probes every referenced Cloud, CLI, and local endpoint without spending
      tokens (`Functional`, `Unauthenticated`, `Unavailable` + `SetupHint`), elects a deterministic
      default when multiple providers are simultaneously functional, and exposes live runtime
-     inspection and switching via `Ai.Sources` / `IAiSourceControl` and `Koan.AI.Web`
-     (`GET /ai/sources`, `POST /ai/sources/select`).
+     inspection and switching via `Ai.Sources` / `IAiSourceControl`, the unified `Koan:Providers`
+     switchboard (`Ai`, `Ai.Imagine`, `Ai.Embed`, `Data`, `Vector`, `Storage`, `Cache` with
+     `Most Specific Verb -> Default "Ai" Fallback (if supported) -> Automatic Capability Election`
+     semantics), and `Koan.AI.Web` (`GET /ai/sources`, `POST /ai/sources/select`).
 2. **Domain Verbs as Governed Tools (`[Mcp]` on `Entity` Instance Methods):**
    - Public instance methods on an `[Mcp]` `Entity` decorated with `[Mcp("...")]` and optional
      `[Access(...)]` project `{entity}_{method_snake_case}` tools into both MCP `tools/list` and

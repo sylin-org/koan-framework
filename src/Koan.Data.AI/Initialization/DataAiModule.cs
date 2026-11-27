@@ -11,6 +11,7 @@ using Koan.Core.Hosting.Bootstrap;
 using Koan.Data.AI.Attributes;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
+using Koan.AI.Contracts;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Contracts.Categories;
@@ -201,7 +202,7 @@ public sealed class DataAiModule : KoanModule
     {
         services.ContributeVectorSpace(entityType, provider =>
         {
-            var dimensions = ResolveDimensions(metadata, provider);
+            var (dimensions, model) = ResolveEmbeddingSpec(metadata, provider);
             if (dimensions <= 0) return null;
             return new VectorSpacePlan(
                 source: "Default",
@@ -209,39 +210,96 @@ public sealed class DataAiModule : KoanModule
                 dimensions: dimensions,
                 metric: VectorMetric.Cosine,
                 visibility: VectorVisibility.Session,
-                model: metadata.Model ?? EmbedCategory(provider)?.Model);
+                model: model);
         });
     }
 
-    private static int ResolveDimensions(EmbeddingMetadata metadata, IServiceProvider? provider)
+    private static (int Dimensions, string? Model) ResolveEmbeddingSpec(EmbeddingMetadata metadata, IServiceProvider? provider)
     {
-        if (metadata.Dimensions > 0) return metadata.Dimensions;                       // local
-        var configured = EmbedCategory(provider)?.Dimensions ?? 0;
-        if (configured > 0) return configured;                                          // global
-        return AdapterDimensions(provider, metadata.Model);                             // adapter floor
+        var configured = EmbedCategory(provider);
+        var explicitModel = metadata.Model ?? configured?.Model;
+        var (adapterDims, adapterModel) = AdapterEmbeddingSpec(provider, explicitModel);
+
+        var dimensions = metadata.Dimensions > 0
+            ? metadata.Dimensions                                                          // local
+            : configured?.Dimensions is > 0
+                ? configured.Dimensions.Value                                              // global
+                : adapterDims;                                                             // adapter floor
+
+        return (dimensions, explicitModel ?? adapterModel);
     }
 
     private static AiCategoryOptions? EmbedCategory(IServiceProvider? provider) =>
         provider?.GetService<IOptions<AiOptions>>()?.Value?.Embed;
 
-    /// <summary>The lowest layer: what a source reports for the embedding capability it serves.</summary>
-    private static int AdapterDimensions(IServiceProvider? provider, string? model)
+    /// <summary>The lowest layer: what the elected embedding source reports for its embedding capability.</summary>
+    private static (int Dimensions, string? Model) AdapterEmbeddingSpec(IServiceProvider? provider, string? model)
     {
-        // A source may state its width outright; otherwise use what the model itself reported at startup.
         var measured = provider?.GetService<MeasuredEmbeddingWidths>()?.Get(model) ?? 0;
 
-        var sources = provider?.GetService<IAiSourceRegistry>()?.GetSourcesWithCapability("Embedding");
-        if (sources is null) return measured;
-        foreach (var source in sources)
+        var rawSources = provider?.GetService<IAiSourceRegistry>()?.GetSourcesWithCapability("Embedding");
+        if (rawSources is null) return (measured, null);
+
+        var ordered = OrderEmbeddingSources(rawSources, provider?.GetService<IAiEndpointCatalog>());
+        string? electedModel = null;
+
+        foreach (var source in ordered)
         {
-            if (!source.Capabilities.TryGetValue("Embedding", out var capability)) continue;
+            if (!TryGetEmbeddingCapability(source, out var capability)) continue;
+            if (electedModel is null && !string.IsNullOrWhiteSpace(capability.Model))
+            {
+                electedModel = capability.Model;
+            }
+
             if (capability.Dimensions <= 0) continue;
-            // When the Entity named a model, only a source serving that model may speak for its width.
+            // When the Entity or config named a model, only a source serving that model may speak for its width.
             if (!string.IsNullOrWhiteSpace(model) &&
                 !string.Equals(capability.Model, model, StringComparison.OrdinalIgnoreCase)) continue;
-            return capability.Dimensions;
+            return (capability.Dimensions, capability.Model);
         }
-        return measured;
+
+        return (measured, electedModel);
+    }
+
+    private static int AdapterDimensions(IServiceProvider? provider, string? model)
+        => AdapterEmbeddingSpec(provider, model).Dimensions;
+
+    private static IReadOnlyList<AiSourceDefinition> OrderEmbeddingSources(
+        IReadOnlyCollection<AiSourceDefinition> sources,
+        IAiEndpointCatalog? catalog)
+    {
+        var ordered = sources
+            .Where(static s => s.IsEnabled)
+            .OrderByDescending(static s => s.Priority)
+            .ThenBy(static s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var pinned = catalog?.GetSelectedSource("Embedding")
+            ?? catalog?.GetSelectedSource(AiCapability.Embed)
+            ?? catalog?.SelectedSourceId;
+
+        if (!string.IsNullOrWhiteSpace(pinned))
+        {
+            var idx = ordered.FindIndex(s => string.Equals(s.Name, pinned.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (idx > 0)
+            {
+                var preferred = ordered[idx];
+                ordered.RemoveAt(idx);
+                ordered.Insert(0, preferred);
+            }
+        }
+
+        return ordered;
+    }
+
+    private static bool TryGetEmbeddingCapability(AiSourceDefinition source, out AiCapabilityConfig capability)
+    {
+        if (source.Capabilities.TryGetValue("Embedding", out capability!))
+        {
+            return true;
+        }
+
+        return source.Capabilities.TryGetValue(AiCapability.Embed, out capability!);
     }
 
     /// <summary>
@@ -263,7 +321,7 @@ public sealed class DataAiModule : KoanModule
                      .Distinct(StringComparer.OrdinalIgnoreCase)
                      .ToArray())
         {
-            if (widths.Knows(model)) continue;
+            if (widths.Knows(model) || AdapterDimensions(services, model) > 0) continue;
             try
             {
                 var probe = model is null

@@ -72,7 +72,7 @@ internal sealed class AiEndpointCatalog : IAiEndpointCatalog
             return SelectedSourceId;
         }
 
-        var normalized = NormalizeCapabilityKey(capability);
+        var normalized = AiCapabilityAliases.Normalize(capability);
         if (_selectedByCapability.TryGetValue(normalized, out var selected))
         {
             return selected;
@@ -84,8 +84,9 @@ internal sealed class AiEndpointCatalog : IAiEndpointCatalog
             return selected;
         }
 
-        if (normalized.Equals(AiCapability.Embed, StringComparison.OrdinalIgnoreCase) &&
-            _selectedByCapability.TryGetValue("Embedding", out selected))
+        var trimmed = capability.Trim();
+        if (!string.Equals(trimmed, normalized, StringComparison.OrdinalIgnoreCase) &&
+            _selectedByCapability.TryGetValue(trimmed, out selected))
         {
             return selected;
         }
@@ -105,7 +106,7 @@ internal sealed class AiEndpointCatalog : IAiEndpointCatalog
             return;
         }
 
-        var normalized = NormalizeCapabilityKey(capability);
+        var normalized = AiCapabilityAliases.Normalize(capability);
         if (string.IsNullOrWhiteSpace(sourceId))
         {
             _selectedByCapability.TryRemove(normalized, out _);

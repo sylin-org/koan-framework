@@ -17,10 +17,12 @@ using Koan.Cache.Stores;
 using Koan.Cache.Topology;
 using Koan.Communication;
 using Koan.Communication.Signals;
+using Koan.Core;
 using Koan.Core.Modules;
 using Koan.Core.Concurrency;
 using Koan.Data.Core.Decorators;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -96,6 +98,7 @@ internal static class CacheServices
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataRepositoryDecorator, CacheRepositoryDecorator>());
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<CacheOptions>, CacheOptionsValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<CacheOptions>, CacheProviderPreferencesPostConfigure>());
 
         services.TryAddSingleton<CachePolicyBootstrapper>();
         services.AddHostedService(sp => sp.GetRequiredService<CachePolicyBootstrapper>());
@@ -134,6 +137,37 @@ internal static class CacheServices
             {
                 _logger.LogWarning("CacheOptions.DefaultSingleflightTimeout was {Timeout}. Resetting to 2 seconds.", options.DefaultSingleflightTimeout);
                 options.DefaultSingleflightTimeout = TimeSpan.FromSeconds(2);
+            }
+        }
+    }
+
+    private sealed class CacheProviderPreferencesPostConfigure(IServiceProvider services)
+        : IPostConfigureOptions<CacheOptions>
+    {
+        public void PostConfigure(string? name, CacheOptions options)
+        {
+            var cfg = services.GetService<IConfiguration>();
+            if (cfg is null) return;
+
+            if (string.IsNullOrWhiteSpace(options.LocalProvider))
+            {
+                var localPref = KoanProviderPreferences.Get(cfg, "Cache", "Local");
+                if (!string.IsNullOrWhiteSpace(localPref))
+                    options.LocalProvider = localPref;
+            }
+
+            if (string.IsNullOrWhiteSpace(options.RemoteProvider))
+            {
+                var remotePref = KoanProviderPreferences.Get(cfg, "Cache", "Remote");
+                if (!string.IsNullOrWhiteSpace(remotePref))
+                    options.RemoteProvider = remotePref;
+            }
+
+            if (string.IsNullOrWhiteSpace(options.Provider))
+            {
+                var preferred = KoanProviderPreferences.Get(cfg, "Cache") ?? cfg["Cache:Provider"];
+                if (!string.IsNullOrWhiteSpace(preferred))
+                    options.Provider = preferred;
             }
         }
     }

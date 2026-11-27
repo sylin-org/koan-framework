@@ -176,7 +176,7 @@ internal sealed class OnnxAdapterContributor : IAiProviderActivator
         var capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
         {
             // AutoDownload is an Ollama-ism; the model travels with the app here, so it must be off.
-            ["Embedding"] = new AiCapabilityConfig { Model = adapter.DefaultModel, AutoDownload = false },
+            ["Embedding"] = new AiCapabilityConfig { Model = adapter.DefaultModel, Dimensions = adapter.Dimension, AutoDownload = false },
             [AiCapability.Evaluate] = new AiCapabilityConfig { Model = adapter.DefaultModel, AutoDownload = false },
             [AiCapability.Rerank] = new AiCapabilityConfig { Model = adapter.DefaultModel, AutoDownload = false },
         };

@@ -509,6 +509,47 @@ tbody td {
   background: #fff;
 }
 
+.ai-runtime-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ai-runtime-row-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  min-width: 112px;
+}
+
+.poster-gallery {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  margin-top: 1rem;
+}
+
+.poster-card {
+  background: #f9fcf9;
+  border: 1px solid rgba(58, 125, 68, 0.2);
+  border-radius: 10px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.poster-card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #fff;
+}
+
 .tiny {
   font-size: 0.75rem;
 }

@@ -1,9 +1,11 @@
+using Koan.Core;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Core.Routing;
 using Koan.Data.Vector.Abstractions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -154,14 +156,17 @@ internal sealed class VectorService : IVectorService, IVectorRuntime, IDisposabl
         var explicitAttribute = (VectorAdapterAttribute?)Attribute.GetCustomAttribute(
             typeof(TEntity), typeof(VectorAdapterAttribute));
         var explicitDefault = _services.GetService<IOptions<VectorDefaultsOptions>>()?.Value.DefaultProvider;
+        var providerPreference = KoanProviderPreferences.Get(_services.GetService<IConfiguration>(), "Vector");
         var sourceAdapter = _sources.GetSource(source)?.Adapter;
         var required = !string.IsNullOrWhiteSpace(explicitAttribute?.Provider)
             ? explicitAttribute.Provider
             : !string.IsNullOrWhiteSpace(explicitDefault)
                 ? explicitDefault
-                : !string.IsNullOrWhiteSpace(sourceAdapter) && providers.Find(sourceAdapter) is not null
-                    ? sourceAdapter
-                    : null;
+                : !string.IsNullOrWhiteSpace(providerPreference)
+                    ? providerPreference
+                    : !string.IsNullOrWhiteSpace(sourceAdapter) && providers.Find(sourceAdapter) is not null
+                        ? sourceAdapter
+                        : null;
 
         if (required is not null)
             return providers.Find(required) ?? throw RequiredProviderUnavailable<TEntity>(required, providers);

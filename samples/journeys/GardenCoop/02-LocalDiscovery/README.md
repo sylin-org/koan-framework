@@ -7,7 +7,7 @@ Chapter 2 is the complete Garden Journal plus one new business capability: descr
 | Change | Added / Updated | Outcome |
 |---|---|---|
 | Packages Added | `Koan.Data.AI`, `Koan.AI.Connector.Onnx`, `Koan.Data.Vector.Connector.SqliteVec`, `Koan.Mcp` | Local ONNX embeddings, sqlite-vec storage, built-in `search` endpoint, and MCP tool projection |
-| Domain Model | `Produce` with `[Embed("{Name}. {Description}", Model = "all-MiniLM-L6-v2", Dimensions = 384)]` and `[Mcp("Seasonal garden harvest catalog", Name = "produce")]` | Saving `Produce` indexes vectors automatically and projects `produce_semantic_search` |
+| Domain Model | `Produce` with `[Embed("{Name}. {Description}")]` and `[Mcp("Seasonal garden harvest catalog", Name = "produce")]` | Saving `Produce` indexes vectors automatically and projects `produce_semantic_search` |
 | Controller Surface | 1-line `ProduceController : EntityReadController<Produce>` | Zero custom search controller; serves `GET /api/garden/produce/search?q=...&topK=3` |
 
 ## Run the cumulative result

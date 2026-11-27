@@ -29,6 +29,9 @@ public sealed class CacheOptions
     /// <summary>L1-specific default TTL in seconds. Null = derive max(30, L2Ttl/2).</summary>
     public int? DefaultL1TtlSeconds { get; set; }
 
+    /// <summary>Pin the default Cache provider by Name across tiers unless overridden by <see cref="LocalProvider"/> or <see cref="RemoteProvider"/>.</summary>
+    public string? Provider { get; set; }
+
     /// <summary>Pin Local tier to a specific store by Name. Null = auto-detect via priority.</summary>
     public string? LocalProvider { get; set; }
 

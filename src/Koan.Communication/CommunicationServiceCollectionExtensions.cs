@@ -3,9 +3,11 @@ using Koan.Communication.Adapters;
 using Koan.Communication.Runtime;
 using Koan.Communication.Signals;
 using Koan.Communication.Semantics;
+using Koan.Core;
 using Koan.Core.Hosting.Registry;
 using Koan.Core.Modules;
 using Koan.Core.Scope;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -36,6 +38,9 @@ public static class CommunicationServiceCollectionExtensions
                     $"{nameof(CommunicationOptions.HandlerTimeout)} must be greater than zero and at most " +
                     $"{int.MaxValue} milliseconds.")
                 .ValidateOnStart();
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<
+                IPostConfigureOptions<CommunicationOptions>,
+                CommunicationProviderPreferencesPostConfigure>());
 
             EventSubscriptionRegistry.EnsureAttached(services);
             foreach (var handlerType in KoanRegistry.GetDiscoveredImplementors(typeof(IReceiveEntity), services)
@@ -82,4 +87,42 @@ public static class CommunicationServiceCollectionExtensions
     }
 
     private sealed class CommunicationRegistrationMarker;
+
+    private sealed class CommunicationProviderPreferencesPostConfigure(IServiceProvider services)
+        : IPostConfigureOptions<CommunicationOptions>
+    {
+        public void PostConfigure(string? name, CommunicationOptions options)
+        {
+            var cfg = services.GetService<IConfiguration>();
+            if (cfg is null) return;
+
+            if (string.IsNullOrWhiteSpace(options.Provider))
+            {
+                var preferred = KoanProviderPreferences.Get(cfg, "Communication");
+                if (!string.IsNullOrWhiteSpace(preferred))
+                {
+                    options.Provider = preferred;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(options.TransportProvider))
+            {
+                var transportPref = KoanProviderPreferences.Get(cfg, "Communication", "Transport")
+                    ?? options.Provider;
+                if (!string.IsNullOrWhiteSpace(transportPref))
+                {
+                    options.TransportProvider = transportPref;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(options.EventsProvider))
+            {
+                var eventsPref = KoanProviderPreferences.Get(cfg, "Communication", "Events");
+                if (!string.IsNullOrWhiteSpace(eventsPref))
+                {
+                    options.EventsProvider = eventsPref;
+                }
+            }
+        }
+    }
 }

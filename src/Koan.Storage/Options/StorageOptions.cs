@@ -8,8 +8,13 @@ public sealed class StorageOptions
 
     public string? DefaultProfile { get; set; }
 
+    /// <summary>Optional top-level provider pin when no explicit <see cref="Profiles"/> entry overrides it.</summary>
+    public string? Provider { get; set; }
+
     internal bool DeclaresRoutingIntent
-        => (Profiles?.Count ?? 0) > 0 || !string.IsNullOrWhiteSpace(DefaultProfile);
+        => (Profiles?.Count ?? 0) > 0
+           || !string.IsNullOrWhiteSpace(DefaultProfile)
+           || !string.IsNullOrWhiteSpace(Provider);
 
     public sealed class StorageProfile
     {
