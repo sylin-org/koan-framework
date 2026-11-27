@@ -10,19 +10,27 @@
   <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.3/angular.min.js"></script>
 </head>
 <body ng-controller="GardenController as vm">
-<main>
+<div class="app-shell" ng-class="{ 'inspector-collapsed': !vm.showInspector }">
+<main class="workspace-column">
   <header>
-    <h1>Garden Cooperative Journal</h1>
-    <p>Chapter 2 keeps the journal intact and adds local semantic produce discovery.</p>
+    <div class="header-top">
+      <div>
+        <h1>Garden Cooperative Journal</h1>
+        <p>Shared bed care, watering reminders, and seasonal harvest catalog.</p>
+      </div>
+      <button type="button" class="inspector-toggle" ng-click="vm.showInspector = !vm.showInspector" aria-expanded="{{vm.showInspector}}">
+        {{vm.showInspector ? 'Hide Koan Inspector' : 'Show Koan Inspector'}}
+      </button>
+    </div>
     <nav class="view-tabs" aria-label="View toggle">
       <button type="button" ng-class="{ 'active': vm.view === 'dashboard' }" ng-click="vm.setView('dashboard')">
-        Dashboard
+        Garden Beds
       </button>
       <button type="button" ng-class="{ 'active': vm.view === 'admin' }" ng-click="vm.setView('admin')">
-        Admin
+        Bed &amp; Sensor Setup
       </button>
       <button type="button" ng-class="{ 'active': vm.view === 'discovery' }" ng-click="vm.setView('discovery')">
-        Local discovery
+        Harvest Catalog
       </button>
     </nav>
   </header>
@@ -35,10 +43,10 @@
       <select id="sensor" ng-model="vm.form.sensorSerial" ng-options="s.serial as vm.sensorLabel(s) for s in vm.sensors" ng-change="vm.onSensorChange()" required></select>
 
       <div class="bound-plot span-2">
-        <span class="muted caption">Bound plot</span>
+        <span class="muted caption">Paired garden bed</span>
         <strong>{{vm.boundPlotName()}}</strong>
-        <small class="muted" ng-if="vm.boundPlotId()">Mapped in the service—serials stay stable even when the Pi moves.</small>
-        <small class="muted" ng-if="!vm.boundPlotId()">Unassigned — readings queue until someone binds this sensor.</small>
+        <small class="muted" ng-if="vm.boundPlotId()">Sensor serials stay paired to this bed even if hardware moves.</small>
+        <small class="muted" ng-if="!vm.boundPlotId()">Unassigned — readings queue until a steward pairs this sensor.</small>
       </div>
 
       <label for="soilHumidity">Soil humidity (%)</label>
@@ -52,9 +60,10 @@
         <label for="auto">Simulate sensor loop</label>
       </div>
 
-      <button class="primary" ng-click="vm.submitReading()" ng-disabled="vm.posting">Send reading</button>
+      <div>
+        <button type="button" class="primary" ng-click="vm.submitReading()" ng-disabled="vm.posting">Send reading</button>
+      </div>
     </div>
-    <p class="muted" style="margin-top:0.75rem">Sensors speak in serial numbers; the service binds them to plots and decides “dry” the moment readings land. Chapter 1 uses soil humidity and temperature—air humidity and GPS wait for later lessons.</p>
   </section>
 
   <section>
@@ -63,7 +72,7 @@
       <table>
         <thead>
           <tr>
-            <th>Plot</th>
+            <th>Bed</th>
             <th>Steward</th>
             <th>Status</th>
             <th>Notes</th>
@@ -72,14 +81,14 @@
         </thead>
         <tbody>
           <tr ng-repeat="reminder in vm.reminders track by reminder.id">
-            <td>{{vm.relation(reminder, 'plot').name || reminder.plotId}}</td>
-            <td>{{vm.relation(reminder, 'member').displayName || reminder.memberId}}</td>
+            <td>{{vm.relation(reminder, 'plot').name || 'Garden Bed'}}</td>
+            <td>{{vm.relation(reminder, 'member').displayName || 'Steward'}}</td>
             <td>
               <span class="badge" ng-class="vm.statusClass(reminder.status)">{{reminder.status}}</span>
             </td>
             <td>{{reminder.notes || '\u00A0'}}</td>
             <td>
-              <button class="secondary" ng-click="vm.acknowledge(reminder)" ng-disabled="reminder.status !== 'Active'">Mark watered</button>
+              <button type="button" class="secondary" ng-click="vm.acknowledge(reminder)" ng-disabled="reminder.status !== 'Active'">Mark watered</button>
             </td>
           </tr>
           <tr ng-if="!vm.reminders.length">
@@ -91,46 +100,35 @@
   </section>
 
   <section>
-  <h2>Recent readings</h2>
-  <p class="muted" ng-if="!vm.currentReadings.length">Pick a sensor with a bound plot to see its latest samples.</p>
+    <h2>Recent readings</h2>
+    <p class="muted" ng-if="!vm.currentReadings.length">Pick a sensor paired with a bed to see its latest moisture checks.</p>
     <ul class="muted" ng-if="vm.currentReadings.length" style="padding-left:1.2rem">
       <li ng-repeat="reading in vm.currentReadings track by reading.id">
         {{reading.sampledAt | date:'HH:mm:ss'}} → {{reading.soilHumidity | number:1}}% soil humidity<span ng-if="reading.temperatureC !== null && reading.temperatureC !== undefined">, {{reading.temperatureC | number:1}}°C</span>
       </li>
     </ul>
   </section>
-
-  <section>
-    <h2>Console echo</h2>
-    <div class="log-panel">
-      <p ng-repeat="entry in vm.consoleLog track by $index">{{entry}}</p>
-      <p ng-if="!vm.consoleLog.length" class="muted">Logs appear here as you interact—post a reading or let the simulator run.</p>
-    </div>
-  </section>
   </div>
 
   <div ng-if="vm.view === 'admin'" class="view-panel admin-view">
     <section>
       <h2>Sensor roster</h2>
-      <p class="muted">See every sensor’s raw identifiers, capability flags, and current plot binding. Adjust bindings here without touching firmware.</p>
+      <p class="muted">Review sensor capability flags and pair each probe with a garden bed.</p>
       <div class="table-wrapper">
         <table aria-label="Sensor roster">
           <thead>
             <tr>
               <th scope="col">Serial</th>
               <th scope="col">Display name</th>
-              <th scope="col">Bound plot</th>
+              <th scope="col">Paired bed</th>
               <th scope="col">Capabilities</th>
               <th scope="col">Last seen</th>
-              <th scope="col" style="width:140px">Actions</th>
+              <th scope="col" style="width:160px">Actions</th>
             </tr>
           </thead>
           <tbody>
             <tr ng-repeat="sensor in vm.sensors track by sensor.id">
-              <td>
-                <code>{{sensor.serial}}</code>
-                <div class="muted tiny">Id: {{sensor.id}}</div>
-              </td>
+              <td><code>{{sensor.serial}}</code></td>
               <td>
                 <input type="text" ng-model="sensor._editDisplayName" placeholder="Sensor label" class="inline-input">
               </td>
@@ -155,7 +153,7 @@
               </td>
             </tr>
             <tr ng-if="!vm.sensors.length">
-              <td colspan="6" class="muted">No sensors registered yet—post a reading to let a new serial appear.</td>
+              <td colspan="6" class="muted">No sensors registered yet—send a reading to register a probe.</td>
             </tr>
           </tbody>
         </table>
@@ -163,7 +161,7 @@
     </section>
     <section>
       <h2>Bed management</h2>
-      <p class="muted">Create beds, assign stewards, and jot context without touching the seeder.</p>
+      <p class="muted">Create beds, assign stewards, and keep seasonal notes together.</p>
       <div class="card bed-form">
         <div class="form-grid">
           <label for="newBedName">Name</label>
@@ -245,32 +243,86 @@
 
   <div ng-if="vm.view === 'discovery'" class="view-panel discovery-view">
     <section>
-      <p class="chapter-kicker">New in Chapter 2</p>
       <h2>Find the harvest by meaning</h2>
-      <p class="muted">Describe what you need in ordinary words. Koan embeds the query locally and searches the co-op catalog with SQLite and sqlite-vec—no model server, vector server, container, or cloud account.</p>
-      <form class="discovery-form" ng-submit="vm.searchProduce()">
-        <label for="produceQuery">What are you looking for?</label>
-        <div class="search-row">
-          <input id="produceQuery" type="search" ng-model="vm.produceQuery" placeholder="Something ripe and red from the vine" required>
-          <button type="submit" class="primary" ng-disabled="vm.searchingProduce || !vm.produceQuery.trim()">
-            <span ng-if="!vm.searchingProduce">Search locally</span>
-            <span ng-if="vm.searchingProduce">Searching…</span>
-          </button>
-        </div>
-      </form>
+      <p class="muted">Describe flavors, pairings, or textures—like 'crisp greens for wraps' or 'sweet glaze for tea'.</p>
+      <search>
+        <form class="discovery-form" ng-submit="vm.searchProduce()">
+          <label for="produceQuery">What are you looking for?</label>
+          <div class="search-row">
+            <input id="produceQuery" type="search" ng-model="vm.produceQuery" placeholder="e.g. crisp greens for wraps or ripe red tomatoes" required>
+            <button type="submit" class="primary" ng-disabled="vm.searchingProduce || !vm.produceQuery.trim()">
+              <span ng-if="!vm.searchingProduce">Find produce</span>
+              <span ng-if="vm.searchingProduce">Searching…</span>
+            </button>
+          </div>
+        </form>
+      </search>
       <p class="muted" ng-if="vm.produceSearchError">{{vm.produceSearchError}}</p>
       <div class="produce-grid" ng-if="vm.produceHits.length">
         <article class="produce-card" ng-repeat="hit in vm.produceHits track by hit.item.id">
           <span class="badge capability">{{hit.item.category}}</span>
           <h3>{{hit.item.name}}</h3>
           <p>{{hit.item.description}}</p>
-          <p class="muted">Semantic match {{hit.score | number:3}}</p>
         </article>
       </div>
       <p class="muted" ng-if="vm.produceSearched && !vm.produceHits.length && !vm.produceSearchError">No nearby match yet. Try describing the produce differently.</p>
     </section>
   </div>
 </main>
+
+<aside class="inspector-rail" aria-label="Koan Inspector" ng-if="vm.showInspector">
+  <div class="inspector-header">
+    <h2>Koan Inspector</h2>
+    <span class="tiny muted">Ch. 02</span>
+  </div>
+
+  <div class="inspector-section">
+    <h3>Chapter 02 · Local Semantic Vector Search</h3>
+    <ul>
+      <li><code>[Embed]</code> on <code>Produce</code> automatically indexes descriptions on save.</li>
+      <li><code>Produce.Search(query)</code> embeds the query locally via <code>Koan.AI.Connector.Onnx</code> (<code>all-MiniLM-L6-v2</code>).</li>
+      <li>Vectors are queried in-process through <code>Koan.Data.Vector.Sqlite</code> (<code>sqlite-vec</code>) with zero cloud account.</li>
+    </ul>
+  </div>
+
+  <div class="inspector-section" ng-if="vm.produceHits.length">
+    <h3>Latest Search Scores</h3>
+    <ul class="score-list">
+      <li class="score-item" ng-repeat="hit in vm.produceHits track by hit.item.id">
+        <span>{{hit.item.name}}</span>
+        <code>{{hit.score | number:3}}</code>
+      </li>
+    </ul>
+  </div>
+
+  <div class="inspector-section">
+    <h3>Live State</h3>
+    <div class="inspector-kv">
+      <div class="inspector-stat">
+        <span class="label">Active view</span>
+        <span class="value">{{vm.view}}</span>
+      </div>
+      <div class="inspector-stat">
+        <span class="label">Plots</span>
+        <span class="value">{{vm.plots.length}}</span>
+      </div>
+      <div class="inspector-stat">
+        <span class="label">Active reminders</span>
+        <span class="value">{{vm.activeReminderCount()}}</span>
+      </div>
+      <div class="inspector-stat">
+        <span class="label">Search hits</span>
+        <span class="value">{{vm.produceHits.length}}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="inspector-section">
+    <h3>Live Event Stream</h3>
+    <pre class="log-panel" role="region" aria-label="Live event stream" tabindex="0"><code>{{vm.consoleLog.length ? vm.consoleLog.join('\n') : 'Logs appear here as you post readings or search produce.'}}</code></pre>
+  </div>
+</aside>
+</div>
 
 <script>
 angular.module('gardenApp', [])
@@ -295,6 +347,7 @@ angular.module('gardenApp', [])
   vm.form = { sensorSerial: null, soilHumidity: 18.0, temperatureC: 26.0 };
   vm.auto = { enabled: false };
   vm.view = 'dashboard';
+  vm.showInspector = true;
   vm.savingSensor = null;
   vm.savingPlotId = null;
   vm.deletingPlotId = null;
@@ -305,6 +358,10 @@ angular.module('gardenApp', [])
   vm.produceSearched = false;
   vm.produceSearchError = '';
   vm.searchingProduce = false;
+
+  vm.activeReminderCount = function() {
+    return (vm.reminders || []).filter(function(r) { return r.status === 'Active'; }).length;
+  };
 
   vm.setView = function(view) {
     vm.view = view;

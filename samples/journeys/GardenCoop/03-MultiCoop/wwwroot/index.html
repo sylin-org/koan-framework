@@ -10,16 +10,23 @@
   <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.3/angular.min.js"></script>
 </head>
 <body ng-controller="GardenController as vm">
-<main>
+<div class="app-shell" ng-class="{ 'inspector-collapsed': !vm.showInspector }">
+<main class="workspace-column">
   <header>
-    <h1>Garden Cooperative Journal</h1>
-    <p>Chapter 3 isolates multiple neighborhood co-ops, gates endpoints by role, and encrypts member [Pii] at rest.</p>
-
-    <div class="persona-bar" aria-label="Persona and Co-op Switcher">
+    <div class="header-top">
       <div>
-        <strong ng-if="vm.activePersona">{{vm.activePersona.label}}</strong>
+        <h1>Garden Cooperative Journal</h1>
+        <p>Neighborhood garden beds, steward directory, and seasonal harvest catalog.</p>
+      </div>
+      <button type="button" class="inspector-toggle" ng-click="vm.showInspector = !vm.showInspector" aria-expanded="{{vm.showInspector}}">
+        {{vm.showInspector ? 'Hide Koan Inspector' : 'Show Koan Inspector'}}
+      </button>
+    </div>
+
+    <div class="persona-bar" aria-label="Demo Member Switcher">
+      <div>
+        <span ng-if="vm.activePersona">Viewing as <strong>{{vm.activePersona.name}}</strong> · {{vm.coopDisplayName()}}</span>
         <span class="muted" ng-if="!vm.activePersona">Signing in…</span>
-        <span class="badge capability" ng-if="vm.activeTenant">Co-op: {{vm.activeTenant}}</span>
       </div>
       <div class="persona-actions">
         <button type="button"
@@ -34,13 +41,13 @@
 
     <nav class="view-tabs" aria-label="View toggle">
       <button type="button" ng-class="{ 'active': vm.view === 'dashboard' }" ng-click="vm.setView('dashboard')">
-        Dashboard
+        Garden Beds
       </button>
       <button type="button" ng-class="{ 'active': vm.view === 'admin' }" ng-click="vm.setView('admin')">
-        Admin
+        Co-op Roster
       </button>
       <button type="button" ng-class="{ 'active': vm.view === 'discovery' }" ng-click="vm.setView('discovery')">
-        Local discovery
+        Harvest Catalog
       </button>
     </nav>
   </header>
@@ -53,10 +60,10 @@
         <select id="sensor" ng-model="vm.form.sensorSerial" ng-options="s.serial as vm.sensorLabel(s) for s in vm.sensors" ng-change="vm.onSensorChange()" required></select>
 
         <div class="bound-plot span-2">
-          <span class="muted caption">Bound plot</span>
+          <span class="muted caption">Paired garden bed</span>
           <strong>{{vm.boundPlotName()}}</strong>
-          <small class="muted" ng-if="vm.boundPlotId()">Tenant-isolated inside {{vm.activeTenant}}.</small>
-          <small class="muted" ng-if="!vm.boundPlotId()">Unassigned — readings queue until a steward binds this sensor.</small>
+          <small class="muted" ng-if="vm.boundPlotId()">Active in {{vm.coopDisplayName()}}.</small>
+          <small class="muted" ng-if="!vm.boundPlotId()">Unassigned — readings queue until a steward pairs this sensor.</small>
         </div>
 
         <label for="soilHumidity">Soil humidity (%)</label>
@@ -70,7 +77,9 @@
           <label for="auto">Simulate sensor loop</label>
         </div>
 
-        <button class="primary" ng-click="vm.submitReading()" ng-disabled="vm.posting">Send reading</button>
+        <div>
+          <button type="button" class="primary" ng-click="vm.submitReading()" ng-disabled="vm.posting">Send reading</button>
+        </div>
       </div>
     </section>
 
@@ -80,7 +89,7 @@
         <table>
           <thead>
             <tr>
-              <th>Plot</th>
+              <th>Bed</th>
               <th>Steward</th>
               <th>Status</th>
               <th>Notes</th>
@@ -89,18 +98,18 @@
           </thead>
           <tbody>
             <tr ng-repeat="reminder in vm.reminders track by reminder.id">
-              <td>{{vm.relation(reminder, 'plot').name || reminder.plotId}}</td>
-              <td>{{vm.relation(reminder, 'member').displayName || reminder.memberId}}</td>
+              <td>{{vm.relation(reminder, 'plot').name || 'Garden Bed'}}</td>
+              <td>{{vm.relation(reminder, 'member').displayName || 'Steward'}}</td>
               <td>
                 <span class="badge" ng-class="vm.statusClass(reminder.status)">{{reminder.status}}</span>
               </td>
               <td>{{reminder.notes || '\u00A0'}}</td>
               <td>
-                <button class="secondary" ng-click="vm.acknowledge(reminder)" ng-disabled="reminder.status !== 'Active'">Mark watered</button>
+                <button type="button" class="secondary" ng-click="vm.acknowledge(reminder)" ng-disabled="reminder.status !== 'Active'">Mark watered</button>
               </td>
             </tr>
             <tr ng-if="!vm.reminders.length">
-              <td colspan="5" class="muted">No reminders yet for {{vm.activeTenant}}. Watering rhythm is calm.</td>
+              <td colspan="5" class="muted">No reminders yet for {{vm.coopDisplayName()}}. Watering rhythm is calm.</td>
             </tr>
           </tbody>
         </table>
@@ -109,39 +118,31 @@
 
     <section>
       <h2>Recent readings</h2>
-      <p class="muted" ng-if="!vm.currentReadings.length">Pick a sensor with a bound plot to see its latest samples.</p>
+      <p class="muted" ng-if="!vm.currentReadings.length">Pick a sensor paired with a bed to see its latest moisture checks.</p>
       <ul class="muted" ng-if="vm.currentReadings.length" style="padding-left:1.2rem">
         <li ng-repeat="reading in vm.currentReadings track by reading.id">
           {{reading.sampledAt | date:'HH:mm:ss'}} → {{reading.soilHumidity | number:1}}% soil humidity<span ng-if="reading.temperatureC !== null && reading.temperatureC !== undefined">, {{reading.temperatureC | number:1}}°C</span>
         </li>
       </ul>
     </section>
-
-    <section>
-      <h2>Console echo</h2>
-      <div class="log-panel">
-        <p ng-repeat="entry in vm.consoleLog track by $index">{{entry}}</p>
-        <p ng-if="!vm.consoleLog.length" class="muted">Logs appear here as you switch co-ops or post readings.</p>
-      </div>
-    </section>
   </div>
 
   <div ng-if="vm.view === 'admin'" class="view-panel admin-view">
     <section>
-      <h2>Co-op members ([Pii] Phone)</h2>
-      <p class="muted">Member phone numbers are encrypted at rest with tenant-scoped AES-256-GCM keys and decrypted here for authenticated co-op members.</p>
+      <h2>Co-op Members</h2>
+      <p class="muted">Stewards and neighbors currently active in {{vm.coopDisplayName()}}.</p>
       <div class="table-wrapper">
         <table aria-label="Members roster">
           <thead>
             <tr>
               <th scope="col">Member</th>
-              <th scope="col">Phone ([Pii])</th>
+              <th scope="col">Phone</th>
             </tr>
           </thead>
           <tbody>
             <tr ng-repeat="member in vm.members track by member.id">
               <td>{{member.displayName}}</td>
-              <td><code>{{member.phone || '—'}}</code></td>
+              <td>{{member.phone || '—'}}</td>
             </tr>
           </tbody>
         </table>
@@ -156,10 +157,10 @@
             <tr>
               <th scope="col">Serial</th>
               <th scope="col">Display name</th>
-              <th scope="col">Bound plot</th>
+              <th scope="col">Paired bed</th>
               <th scope="col">Capabilities</th>
               <th scope="col">Last seen</th>
-              <th scope="col" style="width:140px">Actions</th>
+              <th scope="col" style="width:160px">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -213,7 +214,7 @@
               <th scope="col">Bed</th>
               <th scope="col">Steward</th>
               <th scope="col">Notes</th>
-              <th scope="col" style="width:180px">Actions</th>
+              <th scope="col" style="width:140px">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -233,28 +234,69 @@
 
   <div ng-if="vm.view === 'discovery'" class="view-panel discovery-view">
     <section>
-      <p class="chapter-kicker">Tenant-isolated Local Discovery</p>
       <h2>Find the harvest by meaning</h2>
-      <p class="muted">Searches only the active co-op's produce listings and vector index.</p>
-      <form class="discovery-form" ng-submit="vm.searchProduce()">
-        <label for="produceQuery">What are you looking for?</label>
-        <div class="search-row">
-          <input id="produceQuery" type="search" ng-model="vm.produceQuery" placeholder="ripe red tomato" required>
-          <button type="submit" class="primary" ng-disabled="vm.searchingProduce || !vm.produceQuery.trim()">Search locally</button>
-        </div>
-      </form>
+      <p class="muted">Describe flavors, pairings, or textures—like 'crisp greens for wraps' or 'sweet glaze for tea'.</p>
+      <search>
+        <form class="discovery-form" ng-submit="vm.searchProduce()">
+          <label for="produceQuery">What are you looking for?</label>
+          <div class="search-row">
+            <input id="produceQuery" type="search" ng-model="vm.produceQuery" placeholder="e.g. ripe red tomato or crisp greens" required>
+            <button type="submit" class="primary" ng-disabled="vm.searchingProduce || !vm.produceQuery.trim()">Find produce</button>
+          </div>
+        </form>
+      </search>
       <p class="muted" ng-if="vm.produceSearchError">{{vm.produceSearchError}}</p>
       <div class="produce-grid" ng-if="vm.produceHits.length">
         <article class="produce-card" ng-repeat="hit in vm.produceHits track by hit.item.id">
           <span class="badge capability">{{hit.item.category}}</span>
           <h3>{{hit.item.name}}</h3>
           <p>{{hit.item.description}}</p>
-          <p class="muted">Semantic match {{hit.score | number:3}}</p>
         </article>
       </div>
     </section>
   </div>
 </main>
+
+<aside class="inspector-rail" aria-label="Koan Inspector" ng-if="vm.showInspector">
+  <div class="inspector-header">
+    <h2>Koan Inspector</h2>
+    <span class="tiny muted">Ch. 03</span>
+  </div>
+
+  <div class="inspector-section">
+    <h3>Chapter 03 · Auth, Multi-Tenancy &amp; [Pii]</h3>
+    <div class="inspector-kv">
+      <div class="inspector-stat">
+        <span class="label">Subject</span>
+        <span class="value">{{vm.activePersona ? vm.activePersona.subject : '—'}}</span>
+      </div>
+      <div class="inspector-stat">
+        <span class="label">[CurrentTenant]</span>
+        <span class="value"><code>{{vm.activeTenant}}</code></span>
+      </div>
+    </div>
+    <ul>
+      <li><strong>Roles:</strong> <code>{{vm.activePersona ? vm.activePersona.roles.join(', ') : '—'}}</code> (enforced by <code>[Authorize]</code> &amp; <code>[RequireRole("steward")]</code>).</li>
+      <li><code>[Pii]</code> on <code>Member.Phone</code> encrypts values at rest using tenant-scoped AES-256-GCM keys and decrypts for authenticated members.</li>
+    </ul>
+  </div>
+
+  <div class="inspector-section" ng-if="vm.produceHits.length">
+    <h3>Latest Search Scores</h3>
+    <ul class="score-list">
+      <li class="score-item" ng-repeat="hit in vm.produceHits track by hit.item.id">
+        <span>{{hit.item.name}}</span>
+        <code>{{hit.score | number:3}}</code>
+      </li>
+    </ul>
+  </div>
+
+  <div class="inspector-section">
+    <h3>Live Event Stream</h3>
+    <pre class="log-panel" role="region" aria-label="Live event stream" tabindex="0"><code>{{vm.consoleLog.length ? vm.consoleLog.join('\n') : 'Logs appear here as you switch co-ops or post readings.'}}</code></pre>
+  </div>
+</aside>
+</div>
 
 <script>
 angular.module('gardenApp', [])
@@ -280,6 +322,7 @@ angular.module('gardenApp', [])
   ];
   vm.activePersona = null;
   vm.activeTenant = 'riverside';
+  vm.showInspector = true;
   vm.plots = [];
   vm.members = [];
   vm.sensors = [];
@@ -297,6 +340,12 @@ angular.module('gardenApp', [])
   vm.produceHits = [];
   vm.produceSearchError = '';
   vm.searchingProduce = false;
+
+  vm.coopDisplayName = function() {
+    if ((vm.activeTenant || '').toLowerCase() === 'hilltop') return 'Hilltop Co-op';
+    if ((vm.activeTenant || '').toLowerCase() === 'riverside') return 'Riverside Co-op';
+    return vm.activeTenant || 'Co-op';
+  };
 
   vm.switchPersona = function(persona) {
     return $http.post('/auth/dev/login', {
