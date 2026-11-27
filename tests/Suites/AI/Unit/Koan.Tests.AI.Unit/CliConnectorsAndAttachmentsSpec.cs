@@ -238,6 +238,105 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
     }
 
     [Fact]
+    public async Task AnthropicCliAdapter_executes_multi_turn_host_tool_envelope_preserving_assistant_tool_call_parts_and_modelUsage()
+    {
+        var exe = CreateDummyExecutable("claude");
+        var capturedRequests = new List<CliProcessRequest>();
+        var callCount = 0;
+
+        var runner = new RecordingCliProcessRunner(req =>
+        {
+            capturedRequests.Add(req);
+            callCount++;
+            if (callCount == 1)
+            {
+                return new CliProcessResult(
+                    ExitCode: 0,
+                    StandardOutput: """
+                        {"type":"result","structured_output":{"tool_calls":[{"name":"produce_collection","arguments_json":"{}"}],"text":""},"usage":{"input_tokens":4,"cache_creation_input_tokens":120,"cache_read_input_tokens":30,"output_tokens":28},"modelUsage":{"claude-haiku-5-5":{"inputTokens":4,"outputTokens":28}}}
+                        """,
+                    StandardError: string.Empty);
+            }
+
+            return new CliProcessResult(
+                ExitCode: 0,
+                StandardOutput: """
+                    {"type":"result","structured_output":{"tool_calls":[],"text":"Crisp Lettuce and Sungold Tomatoes are ready for Market Day."},"usage":{"input_tokens":6,"cache_read_input_tokens":150,"output_tokens":19},"modelUsage":{"claude-haiku-5-5":{"inputTokens":6,"outputTokens":19}}}
+                    """,
+                StandardError: string.Empty);
+        });
+
+        using var adapter = new AnthropicCliAdapter(
+            NullLogger<AnthropicCliAdapter>.Instance,
+            new AnthropicOptions { CliExecutable = exe },
+            runner);
+
+        var tools = new[]
+        {
+            new AiToolDefinition(
+                "produce_collection",
+                "List harvest produce in the active co-op",
+                """{"type":"object","properties":{}}""")
+        };
+
+        var turn1 = await adapter.Chat(new AiChatRequest
+        {
+            Messages =
+            [
+                new AiMessage("system", "You are the Garden Steward."),
+                new AiMessage("user", "Which harvest items are ready?")
+            ],
+            Tools = tools
+        }, TestContext.Current.CancellationToken);
+
+        turn1.FinishReason.Should().Be("tool_calls");
+        turn1.ToolCalls.Should().ContainSingle(c => c.Name == "produce_collection" && c.ArgumentsJson == "{}");
+        turn1.Model.Should().Be("claude-haiku-5-5");
+        turn1.TokensIn.Should().Be(154);
+        turn1.TokensOut.Should().Be(28);
+
+        capturedRequests[0].Arguments.Should().Contain(["--safe-mode", "--strict-mcp-config", "--no-chrome"]);
+        var sysIdx = capturedRequests[0].Arguments.ToList().IndexOf("--system-prompt");
+        capturedRequests[0].Arguments[sysIdx + 1].Should().Contain("RUNTIME TOOL BRIDGE");
+        capturedRequests[0].StandardInput.Should().Contain("produce_collection");
+
+        // Turn 2 mirrors AiAgentRunner: assistant message has empty Content and a "tool-call" part, followed by "tool" result.
+        var assistantToolCallMsg = new AiMessage("assistant", string.Empty)
+        {
+            Parts =
+            [
+                new AiMessagePart
+                {
+                    Type = "tool-call",
+                    Text = "{}",
+                    Data = turn1.ToolCalls![0],
+                    MimeType = "application/json"
+                }
+            ]
+        };
+
+        var turn2 = await adapter.Chat(new AiChatRequest
+        {
+            Messages =
+            [
+                new AiMessage("system", "You are the Garden Steward."),
+                new AiMessage("user", "Which harvest items are ready?"),
+                assistantToolCallMsg,
+                new AiMessage("tool", """[{"id":"crisp-lettuce","name":"Crisp Lettuce"}]""") { Name = "produce_collection", ToolCallId = "call_1" }
+            ],
+            Tools = tools
+        }, TestContext.Current.CancellationToken);
+
+        turn2.FinishReason.Should().Be("stop");
+        turn2.ToolCalls.Should().BeNull();
+        turn2.Text.Should().Be("Crisp Lettuce and Sungold Tomatoes are ready for Market Day.");
+
+        capturedRequests[1].StandardInput.Should().Contain("[assistant]");
+        capturedRequests[1].StandardInput.Should().Contain("[requested host action produce_collection({})]");
+        capturedRequests[1].StandardInput.Should().Contain("[tool:produce_collection]");
+    }
+
+    [Fact]
     public async Task GeminiCliAdapter_passes_stdin_prompt_with_at_file_references_and_cleans_sandbox()
     {
         var exe = CreateDummyExecutable("gemini");

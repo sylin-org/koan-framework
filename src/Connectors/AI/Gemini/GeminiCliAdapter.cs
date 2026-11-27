@@ -25,29 +25,6 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
             AiCapability.Tools
         };
 
-    private const string ToolCallEnvelopeSchemaJson = """
-        {
-          "type": "object",
-          "properties": {
-            "tool_calls": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "name": { "type": "string" },
-                  "arguments_json": { "type": "string" }
-                },
-                "required": ["name", "arguments_json"],
-                "additionalProperties": false
-              }
-            },
-            "text": { "type": "string" }
-          },
-          "required": ["tool_calls", "text"],
-          "additionalProperties": false
-        }
-        """;
-
     private readonly ILogger<GeminiCliAdapter> _logger;
     private readonly GeminiOptions _options;
 
@@ -277,7 +254,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
 
         foreach (var msg in request.Messages)
         {
-            var text = ExtractMessageText(msg);
+            var text = ExtractMessageContent(msg);
             if (string.IsNullOrWhiteSpace(text))
             {
                 continue;
@@ -300,6 +277,10 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
 
         usesJsonSchema = request.Options?.ResponseSchema is JsonElement;
         usesToolEnvelope = !usesJsonSchema && request.Tools is { Count: > 0 };
+        if (usesToolEnvelope)
+        {
+            systemParts.Add(HostToolBridgeSystemDirective);
+        }
 
         var sb = new StringBuilder();
         if (systemParts.Count > 0)
@@ -315,26 +296,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
         }
         else if (usesToolEnvelope && request.Tools is { Count: > 0 })
         {
-            sb.AppendLine("Available tools:");
-            foreach (var tool in request.Tools)
-            {
-                sb.Append("- ").Append(tool.Name);
-                if (!string.IsNullOrWhiteSpace(tool.Description))
-                {
-                    sb.Append(": ").Append(tool.Description);
-                }
-
-                if (!string.IsNullOrWhiteSpace(tool.ParametersSchema))
-                {
-                    sb.Append(" | parameters: ").Append(tool.ParametersSchema);
-                }
-
-                sb.AppendLine();
-            }
-
-            sb.AppendLine("Respond ONLY with valid JSON matching this envelope schema (populate tool_calls if invoking tools, otherwise populate text and leave tool_calls empty):");
-            sb.AppendLine(ToolCallEnvelopeSchemaJson);
-            sb.AppendLine();
+            AppendHostToolsCatalog(sb, request.Tools, includeInlineEnvelopeSchema: true);
         }
         else if (string.Equals(request.Options?.ResponseFormat, "json", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(request.Options?.ResponseFormat, "json_object", StringComparison.OrdinalIgnoreCase))
@@ -424,7 +386,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
             finalText = UnwrapJsonFence(finalText);
         }
 
-        if (usesToolEnvelope && TryParseToolEnvelope(finalText, out var envelopeText, out var toolCalls))
+        if (usesToolEnvelope && TryParseHostToolEnvelope(finalText, out var envelopeText, out var toolCalls))
         {
             return new AiChatResponse
             {
@@ -619,100 +581,6 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
 
         text = null;
         return false;
-    }
-
-    private static bool TryParseToolEnvelope(
-        string text,
-        out string responseText,
-        out IReadOnlyList<AiToolCall>? toolCalls)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(ExtractJsonPayload(text));
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                responseText = text;
-                toolCalls = null;
-                return false;
-            }
-
-            var parsedCalls = new List<AiToolCall>();
-            if (doc.RootElement.TryGetProperty("tool_calls", out var callsEl) &&
-                callsEl.ValueKind == JsonValueKind.Array)
-            {
-                var idx = 0;
-                foreach (var callEl in callsEl.EnumerateArray())
-                {
-                    if (callEl.ValueKind != JsonValueKind.Object)
-                    {
-                        continue;
-                    }
-
-                    var name = callEl.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
-                    if (string.IsNullOrWhiteSpace(name))
-                    {
-                        continue;
-                    }
-
-                    var argsJson = callEl.TryGetProperty("arguments_json", out var argsEl) &&
-                                   argsEl.ValueKind == JsonValueKind.String
-                        ? argsEl.GetString() ?? "{}"
-                        : "{}";
-
-                    parsedCalls.Add(new AiToolCall
-                    {
-                        Id = $"call_{++idx}",
-                        Name = name,
-                        ArgumentsJson = argsJson
-                    });
-                }
-            }
-
-            responseText = doc.RootElement.TryGetProperty("text", out var textEl) &&
-                           textEl.ValueKind == JsonValueKind.String
-                ? textEl.GetString() ?? string.Empty
-                : string.Empty;
-            toolCalls = parsedCalls.Count > 0 ? parsedCalls : null;
-            return true;
-        }
-        catch (JsonException)
-        {
-            responseText = text;
-            toolCalls = null;
-            return false;
-        }
-    }
-
-    private static string ExtractMessageText(AiMessage message)
-    {
-        if (message.Parts is { Count: > 0 })
-        {
-            var sb = new StringBuilder();
-            foreach (var part in message.Parts)
-            {
-                if (part.Type.Equals("text", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(part.Text))
-                {
-                    if (sb.Length > 0) sb.AppendLine();
-                    sb.Append(part.Text);
-                }
-                else if (part.Type.Equals("tool-result", StringComparison.OrdinalIgnoreCase))
-                {
-                    var text = part.Text ?? part.Data?.ToString();
-                    if (!string.IsNullOrWhiteSpace(text))
-                    {
-                        if (sb.Length > 0) sb.AppendLine();
-                        sb.Append(text);
-                    }
-                }
-            }
-
-            if (sb.Length > 0)
-            {
-                return sb.ToString();
-            }
-        }
-
-        return message.Content ?? string.Empty;
     }
 
     private sealed record PreparedInvocation(
