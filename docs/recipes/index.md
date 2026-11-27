@@ -5,7 +5,7 @@ title: "Koan recipes"
 audience: [ai-agents, developers]
 status: current
 last_updated: 2026-11-27
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: generated
   scope: docs/recipes/index.md

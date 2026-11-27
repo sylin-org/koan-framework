@@ -343,9 +343,9 @@ $retiredTerms = [ordered]@{
     'Flow handlers' = 'Use a contributor, Entity lifecycle hook, Communication receiver, or application handler at the owning boundary.'
     'S14.AdapterBench' = 'Only graduated samples belong in public curriculum.'
     '/api/health' = 'Use /health/live and /health/ready.'
-    '0.17.x' = 'Use the stable 1.x line without pinning an exact patch.'
-    'public 0.17.0' = 'Describe the stable 1.0 boundary without a stale package snapshot.'
-    'source-first' = 'Describe the stable 1.0 train and its exact current publication state.'
+    '0.17.x' = 'Use the stable 2.x line without pinning an exact patch.'
+    'public 0.17.0' = 'Describe the stable 2.0 boundary without a stale package snapshot.'
+    'source-first' = 'Describe the stable 2.0 train and its exact current publication state.'
     'Rails for .NET' = 'Describe Koan directly through its own product promise and guarantees.'
     'Ruby on Rails for' = 'Describe Koan directly through its own product promise and guarantees.'
     'Rails move' = 'Describe Koan directly through its own product promise and guarantees.'
@@ -392,7 +392,7 @@ foreach ($entry in $currentTextEntries) {
     if ($entry.Path.EndsWith('.md', [StringComparison]::OrdinalIgnoreCase) -and
         $entry.Path -notin @('docs/reference/product-surface.md', 'docs/reference/package-quality.md') -and
         $content -match '(?i)(?<![\w.])v?0\.(17|18|19)(?:\.\d+|\.x)?(?![\w.])') {
-        $issues.Add("$($entry.Path) presents an older release line as current narrative; write from the stable 1.0 boundary or move the evidence to history.")
+        $issues.Add("$($entry.Path) presents an older release line as current narrative; write from the stable 2.0 boundary or move the evidence to history.")
     }
     if ($entry.Path -match '^\.claude/skills/') {
         foreach ($term in $retiredAgentTerms.Keys) {
@@ -426,17 +426,17 @@ foreach ($entry in $packageCompanionFiles) {
 # ledger's job; these pages must preserve the short intent -> application -> growth journey.
 $frontDoorRequirements = [ordered]@{
     'README.md' = @(': Entity', 'EntityController<Todo>', 'AddKoan()', 'Sylin.Koan.Templates', '[Mcp', 'docs/capabilities/index.md', 'docs/guides/agent-skills.md', 'koan.lock.json')
-    'docs/index.md' = @('Bring an idea', ': Entity', 'what-works.md', 'agents/index.md', '1.0')
+    'docs/index.md' = @('Bring an idea', ': Entity', 'what-works.md', 'agents/index.md', '2.0')
     'docs/getting-started/quickstart.md' = @('Make it real', 'Sylin.Koan.Templates', 'Entity. Controller. Done.', 'AddKoan()')
     'docs/getting-started/adopt-existing-app.md' = @('Bring Koan into the app you already have', 'one Koan line', 'EntityController<Todo>', 'what-works.md')
-    'samples/README.md' = @('Pick an idea. Make it run.', 'FirstUse', 'PulseDesk', 'SnapVault', '1.0')
+    'samples/README.md' = @('Pick an idea. Make it run.', 'FirstUse', 'PulseDesk', 'SnapVault', '2.0')
     'docs/reference/agents/index.md' = @('Agent, meet your app.', 'Sylin.Koan.Mcp', '[Mcp', 'Same Entity. Same data. Same access rules.')
     'docs/architecture/index.md' = @('Small code. Serious architecture.', 'Where Koan shines', 'existing ASP.NET Core', 'what-works.md')
-    'docs/reference/what-works.md' = @('One Entity. A lot of places to go.', '[Mcp', 'product-surface.md', 'Koan 1.0')
-    'llms.txt' = @('1.0', 'Sylin.Koan.Templates', 'AddKoan()', ': Entity', 'product surface')
-    'CLAUDE.md' = @('1.0', 'AddKoan()', ': Entity', 'product-surface.md')
-    '.github/copilot-instructions.md' = @('1.0', 'AddKoan()', ': Entity', 'product-surface.md')
-    'templates/README.md' = @('1.0', 'dotnet new install Sylin.Koan.Templates', 'AddKoan()', ': Entity')
+    'docs/reference/what-works.md' = @('One Entity. A lot of places to go.', '[Mcp', 'product-surface.md', 'Koan 2.0')
+    'llms.txt' = @('2.0', 'Sylin.Koan.Templates', 'AddKoan()', ': Entity', 'product surface')
+    'CLAUDE.md' = @('2.0', 'AddKoan()', ': Entity', 'product-surface.md')
+    '.github/copilot-instructions.md' = @('2.0', 'AddKoan()', ': Entity', 'product-surface.md')
+    'templates/README.md' = @('2.0', 'dotnet new install Sylin.Koan.Templates', 'AddKoan()', ': Entity')
     'docs/reference/product-surface.md' = @('Maturity vocabulary', 'supported-foundation', 'supported-extension', 'verified', 'demonstrated', 'experimental', 'specified', 'unassessed', 'deprecated', 'retired')
 }
 foreach ($path in $frontDoorRequirements.Keys) {

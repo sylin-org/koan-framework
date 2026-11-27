@@ -272,7 +272,7 @@ Invoke-RestMethod http://localhost:5000/.well-known/Koan/facts
 
 ## Evaluate & Next Steps
 
-Koan 1.0 is the stable .NET 10 release train. Capabilities and connectors carry individual maturity assessments—consult the [evaluated product surface](docs/reference/product-surface.md) when choosing a production baseline.
+Koan 2.0 is the stable .NET 10 release train. Capabilities and connectors carry individual maturity assessments—consult the [evaluated product surface](docs/reference/product-surface.md) when choosing a production baseline.
 
 - [Build your first application](docs/getting-started/quickstart.md)
 - [Explore capabilities](docs/capabilities/index.md)

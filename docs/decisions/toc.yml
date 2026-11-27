@@ -636,6 +636,8 @@
       href: BUILD-0072-script-owned-versioning.md
     - name: BUILD-0073 Compatibility posture before announcement
       href: BUILD-0073-compatibility-posture-before-announcement.md
+    - name: BUILD-0074 Advance the Koan release train to 2.0
+      href: BUILD-0074-advance-release-train-to-2-0.md
 - name: Operations (OPS)
   items:
     - name: OPS-0014 Samples port allocation

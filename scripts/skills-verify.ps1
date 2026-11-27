@@ -28,14 +28,14 @@
 
 .EXAMPLE
   pwsh scripts/skills-verify.ps1 -Structure
-  pwsh scripts/skills-verify.ps1 -PackageVersion 1.*
+  pwsh scripts/skills-verify.ps1 -PackageVersion 2.*
 #>
 [CmdletBinding()]
 param(
     # A range, not a fixed version. Each package owns its own version, so pinning one number would
     # verify whatever that number happens to name rather than what a developer resolves today. This
     # matches the reference the template itself emits.
-    [string]$PackageVersion = '1.*',
+    [string]$PackageVersion = '2.*',
     [switch]$Structure
 )
 
@@ -60,6 +60,7 @@ try {
     # the tag. They track the release branch and are therefore verified against the local tree -- they
     # must exist here and ship -- rather than against an immutable revision.
     $channelDocs = @($shelfPath, $recipeIndexPath, $connectorMatrixPath,
+    'llms.txt',
     'docs/capabilities/index.md', 'docs/capabilities/ai.md',
     'docs/capabilities/ai/semantic-search.md', 'docs/capabilities/ai/embedding/portable.md')
     $channelPrefix = 'https://github.com/sylin-org/koan-framework/blob/main/'

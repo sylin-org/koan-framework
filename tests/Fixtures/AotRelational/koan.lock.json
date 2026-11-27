@@ -2,37 +2,37 @@
   "schema": 2,
   "app": {
     "name": "AotRelational",
-    "koan": "1.0",
+    "koan": "2.0",
     "tfm": "net10.0"
   },
   "modules": [
     {
       "id": "Koan.Cache.Abstractions",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Core",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Data.Abstractions",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Data.Connector.Sqlite",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Data.Core",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Data.Relational",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Data.Relational.Abstractions",
-      "version": "1.0"
+      "version": "2.0"
     }
   ],
   "directReferences": [

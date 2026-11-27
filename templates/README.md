@@ -1,6 +1,6 @@
 # Sylin.Koan.Templates
 
-> Koan 1.0 is the stable .NET 10 release train.
+> Koan 2.0 is the stable .NET 10 release train.
 
 Two `dotnet new` paths to a persisted Koan Entity application. The templates choose a proved package family; the
 generated application contains business code and ordinary .NET structure, not framework scaffolding.
@@ -49,8 +49,8 @@ reference priority and uses `.koan/data/Koan.sqlite`; there is no generated `app
 schema script, repository, or version prompt. Add configuration only when the application intends to override a
 derived default.
 
-Each generated project uses the ordinary NuGet major float `1.*`. NuGet selects the latest compatible
-1.x train and cannot cross into a future breaking 2.0 package. The application does not align Koan
+Each generated project uses the ordinary NuGet major float `2.*`. NuGet selects the latest compatible
+2.x train and cannot cross into a future breaking 3.0 package. The application does not align Koan
 packages itself.
 
 ## Inspectability and next steps

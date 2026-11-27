@@ -1,6 +1,6 @@
 {
-  "Sylin.Koan.Mcp": "1.0.143",
-  "Sylin.Koan.Jobs": "1.0.86",
-  "Sylin.Koan.Cache": "1.0.85",
-  "$transitive": "B56A625D1A1C59CD3DFBAF90E07A1A8046212EEBEBE10F8682668CFC555668EE"
+  "Sylin.Koan.Mcp": "2.0.0",
+  "Sylin.Koan.Jobs": "2.0.0",
+  "Sylin.Koan.Cache": "2.0.0",
+  "$transitive": "534CC31945561C9C86BBF6734C313BB195C80D8449D7218B15B3714C9822AE3D"
 }

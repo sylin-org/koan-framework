@@ -5,7 +5,7 @@ title: "Release playbook"
 audience: [maintainers, release-engineers, ai-agents]
 status: current
 last_updated: 2026-08-17
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-22
   status: reviewed
@@ -72,8 +72,8 @@ dotnet run --project tools/Koan.Packaging -- inventory --output artifacts/releas
 It prints one line per package and a summary:
 
 ```
-PLAN|Sylin.Koan.Observability|1.0.1|new
-RELEASE-PLAN|train=1.0|inventory=94|publish=1
+PLAN|Sylin.Koan.Observability|2.0.1|new
+RELEASE-PLAN|train=2.0|inventory=100|publish=1
 ```
 
 `publish=0` means nothing changed and the release will be a no-op.
@@ -102,15 +102,17 @@ sibling and set `versionHeightOffset` to `0` so it starts at the train's `.0`. T
 rejects a packable project that inherits an ancestor `version.json`, so this cannot be missed
 silently.
 
-## Breaking something inside 1.x
+## Breaking something inside 2.x
 
-Freely, for now. **Koan 1.x is the stabilization line and the framework is not announced**, so the published
-1.0.0 packages have no consumers and a removed public member costs nothing. Delete what is not needed; keep the
-surface lean.
+Freely, until announcement (`2.0.0` publication on nuget.org). **Koan 2.x advances past retired 1.0.0
+packages (`BUILD-0074`) and the framework is not yet announced**, so `2.0.0` is not yet depended on externally
+and a removed public member costs nothing. Delete what is not needed; keep the surface lean.
 
-Baseline validation is therefore **off** — `KoanHasPublishedBaseline` in `Directory.Build.targets`. It had been
-comparing every assembly against 1.0.0 and reporting 101 differences, all of them deliberate design from one
-stabilization cycle. Recording those as suppressions would have been bookkeeping for an audience of zero.
+Baseline validation is therefore **off** — `KoanHasPublishedBaseline` in `Directory.Build.targets`. When
+turned on at announcement (`KoanTrainBaselineVersion` = `2.0.0`), Pack compares assemblies against that
+baseline. During 1.x stabilization, comparing against retired 1.0.0 had reported 101 differences, all of
+them deliberate design from one cycle; recording those as suppressions would have been bookkeeping for an
+audience of zero.
 
 Turn it back on at announcement, with `KoanTrainBaselineVersion` set to whatever is published then. From that
 point a removed public member is a real cost, and the suppression flow is the way to record a deliberate one:
@@ -125,10 +127,11 @@ needs no entry at all — `[assembly: TypeForwardedTo(...)]` keeps the name reso
 
 ## Moving the compatibility line
 
-This is the **only** time a human edits a version. Moving `1.0` to `1.1` (additive line) or `2.0`
+This is the **only** time a human edits a version. Moving `2.0` to `2.1` (additive line) or `3.0`
 (breaking line) means changing the `version` field in the root `version.json` **and in every
 project's `version.json`**, and resetting each `versionHeightOffset` to `0` — changing `version`
-restarts NBGV's height lineage, so the old offset would no longer apply.
+restarts NBGV's height lineage, so the old offset would no longer apply (or `-1` if the cutover commit
+itself modifies `pathFilters` inputs such as `Directory.Build.targets`).
 
 Do not trust the arithmetic. Verify before pushing:
 

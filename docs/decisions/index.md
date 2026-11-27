@@ -75,7 +75,8 @@ Storage, variant routing, transform pipeline, and the recipe-based rendering sur
 | ARCH-0132 | [A registry separates a declaration from an inference](ARCH-0132-a-registry-separates-declaration-from-inference.md) | Accepted | A guess is returned, never registered; the derivation taxonomy for process-global state |
 | DATA-0121 | [Which schema drift the framework repairs](DATA-0121-repairable-schema-drift.md) | Accepted | A projected column, and only a projected column, is rebuilt under existing DDL consent |
 | DATA-0122 | [Adapters classify a failure, the framework decides what it earns](DATA-0122-adapters-classify-failures-the-framework-decides.md) | Accepted | Classification by code never message; commit outcome gates retry; the caller asserts idempotency |
-| BUILD-0073 | [Compatibility posture before announcement](BUILD-0073-compatibility-posture-before-announcement.md) | Accepted | 1.x is the stabilization line; baseline validation off until announcement, with a named reversal |
+| BUILD-0073 | [Compatibility posture before announcement](BUILD-0073-compatibility-posture-before-announcement.md) | Accepted | Amended by BUILD-0074; baseline validation off until announcement, with a named reversal |
+| BUILD-0074 | [Advance the Koan release train to 2.0](BUILD-0074-advance-release-train-to-2-0.md) | Accepted | Advances compatibility train and `KoanTrainBaselineVersion` from `1.0` to `2.0` (`[2.0.x, 3.0.0)`) |
 
 ## Greenfield Waves 1–8 (Entity, Compile-Time Shapes, Web/MCP, AI, Providers)
 
