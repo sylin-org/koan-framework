@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Reflection;
+using Koan.AI.Caching;
 
 namespace Koan.AI;
 
@@ -22,19 +24,48 @@ public sealed record JudgeVerdict(
 
 public abstract class AiJudge : IAiWork<(string Candidate, string? Reference), JudgeVerdict>
 {
-    public virtual Task<JudgeVerdict> EvaluateAsync(
+    public virtual async Task<JudgeVerdict> EvaluateAsync(
         string candidate,
         string? reference = null,
         CancellationToken ct = default)
     {
         if (this is AiJudge<string> stringJudge && reference is null)
         {
-            return stringJudge.EvaluateAsync(candidate, ct);
+            return await stringJudge.EvaluateAsync(candidate, ct).ConfigureAwait(false);
         }
 
         var type = GetType();
         var (prompt, passAbove, rejectBelow, escalateUncertain, source, model) = ResolveWorkMetadata(type);
-        return Ai.Judge(
+
+        if (AiCache.TryGetPolicy(type, out var policy))
+        {
+            var modelOrSource = $"{source ?? ""}|{model ?? ""}|{passAbove}|{rejectBelow}|{escalateUncertain}";
+            var cacheKey = AiCache.BuildKey(type, modelOrSource, $"{candidate}\0{reference ?? ""}", prompt);
+            var sw = Stopwatch.StartNew();
+            var (hit, cached) = await AiCache.TryGetAsync<JudgeVerdict>(cacheKey, ct).ConfigureAwait(false);
+            if (hit && cached is not null)
+            {
+                sw.Stop();
+                AiTraceScope.RecordStepStarted(new AiStepReceipt(type.Name, "CacheHit", "cache", cached.Model ?? model, null, null, TimeSpan.Zero, "cache-hit"));
+                AiTraceScope.Record(new AiStepReceipt(type.Name, "CacheHit", "cache", cached.Model ?? model, 0, 0, sw.Elapsed, "cache-hit"));
+                return cached;
+            }
+
+            var fresh = await Ai.Judge(
+                candidate,
+                reference,
+                instruction: prompt,
+                passAbove: passAbove,
+                rejectBelow: rejectBelow,
+                source: source,
+                model: model,
+                escalateUncertain: escalateUncertain,
+                ct: ct).ConfigureAwait(false);
+            await AiCache.SetAsync(cacheKey, fresh, policy, ct).ConfigureAwait(false);
+            return fresh;
+        }
+
+        return await Ai.Judge(
             candidate,
             reference,
             instruction: prompt,
@@ -43,7 +74,7 @@ public abstract class AiJudge : IAiWork<(string Candidate, string? Reference), J
             source: source,
             model: model,
             escalateUncertain: escalateUncertain,
-            ct: ct);
+            ct: ct).ConfigureAwait(false);
     }
 
     internal static (
@@ -79,22 +110,52 @@ public abstract class AiJudge : IAiWork<(string Candidate, string? Reference), J
 
 public abstract class AiJudge<TIn> : AiJudge, IAiWork<TIn, JudgeVerdict>
 {
-    public virtual Task<JudgeVerdict> EvaluateAsync(TIn input, CancellationToken ct = default)
+    public virtual async Task<JudgeVerdict> EvaluateAsync(TIn input, CancellationToken ct = default)
     {
         var type = GetType();
         var (promptTemplate, passAbove, rejectBelow, escalateUncertain, source, model) = ResolveWorkMetadata(type);
         var rendered = AiTemplateRenderer.Render(promptTemplate, input);
         var candidateText = AiTemplateRenderer.FormatInput(input);
-        return Ai.Judge(
+        var instruction = rendered ?? promptTemplate;
+
+        if (AiCache.TryGetPolicy(type, out var policy))
+        {
+            var modelOrSource = $"{source ?? ""}|{model ?? ""}|{passAbove}|{rejectBelow}|{escalateUncertain}";
+            var cacheKey = AiCache.BuildKey(type, modelOrSource, candidateText, instruction);
+            var sw = Stopwatch.StartNew();
+            var (hit, cached) = await AiCache.TryGetAsync<JudgeVerdict>(cacheKey, ct).ConfigureAwait(false);
+            if (hit && cached is not null)
+            {
+                sw.Stop();
+                AiTraceScope.RecordStepStarted(new AiStepReceipt(type.Name, "CacheHit", "cache", cached.Model ?? model, null, null, TimeSpan.Zero, "cache-hit"));
+                AiTraceScope.Record(new AiStepReceipt(type.Name, "CacheHit", "cache", cached.Model ?? model, 0, 0, sw.Elapsed, "cache-hit"));
+                return cached;
+            }
+
+            var fresh = await Ai.Judge(
+                candidateText,
+                reference: null,
+                instruction: instruction,
+                passAbove: passAbove,
+                rejectBelow: rejectBelow,
+                source: source,
+                model: model,
+                escalateUncertain: escalateUncertain,
+                ct: ct).ConfigureAwait(false);
+            await AiCache.SetAsync(cacheKey, fresh, policy, ct).ConfigureAwait(false);
+            return fresh;
+        }
+
+        return await Ai.Judge(
             candidateText,
             reference: null,
-            instruction: rendered ?? promptTemplate,
+            instruction: instruction,
             passAbove: passAbove,
             rejectBelow: rejectBelow,
             source: source,
             model: model,
             escalateUncertain: escalateUncertain,
-            ct: ct);
+            ct: ct).ConfigureAwait(false);
     }
 }
 

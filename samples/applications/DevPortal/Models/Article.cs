@@ -4,6 +4,7 @@ using TimestampAttribute = Koan.Data.Abstractions.Annotations.TimestampAttribute
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Transfers;
+using Koan.Mcp;
 using Koan.Web.OpenGraph;
 
 namespace DevPortal.Models;
@@ -12,6 +13,7 @@ public enum ArticleStatus { Draft, Approved }
 
 public enum PublicationChannel { Preview, Documents, Relational }
 
+[Mcp("Developer portal article", Name = "article")]
 public sealed class Article : Entity, IConfiguredEntity
 {
     [Required, MaxLength(140)] public string Title { get; set; } = string.Empty;
@@ -30,6 +32,7 @@ public sealed class Article : Entity, IConfiguredEntity
         Article.Lifecycle.Transitions(a => a.Status, (ArticleStatus.Draft, ArticleStatus.Approved));
     }
 
+    [Mcp("Approve a draft article for publication")]
     public async Task Approve(CancellationToken ct = default)
     {
         Status = ArticleStatus.Approved;

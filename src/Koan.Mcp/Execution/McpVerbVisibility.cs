@@ -115,5 +115,23 @@ internal sealed class McpVerbVisibility : IDisposable
                || (await services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(_user, null, knowable).ConfigureAwait(false)).Succeeded;
     }
 
+    public async Task<bool> Allows(McpAiWorkTool tool, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(tool);
+        if (_user is null) return true;
+        if (!await AllowsAction(tool.WorkType, tool.GateAction, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        if (tool.InputEntityKeyType is not null &&
+            !await AllowsAction(tool.InputType, EntityAuthorizeActions.Read, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     public void Dispose() => _scope?.Dispose();
 }

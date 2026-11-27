@@ -36,6 +36,7 @@ public sealed class SelfResourceProvider : IMcpResourceProvider
     private readonly IAccessGateCache _gateCache;
     private readonly IOptions<McpServerOptions> _options;
     private readonly IServiceScopeFactory? _scopes;
+    private readonly McpAiWorkRegistry? _aiWorks;
 
     /// <summary>SEC-0011: verbs are listed by the authorization ladder of a fresh scope from <paramref name="scopes"/>,
     /// the decision the endpoint enforces.</summary>
@@ -44,13 +45,15 @@ public sealed class SelfResourceProvider : IMcpResourceProvider
         McpCustomToolRegistry customTools,
         IAccessGateCache gateCache,
         IOptions<McpServerOptions> options,
-        IServiceScopeFactory scopes)
+        IServiceScopeFactory scopes,
+        McpAiWorkRegistry? aiWorks = null)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _customTools = customTools ?? throw new ArgumentNullException(nameof(customTools));
         _gateCache = gateCache ?? throw new ArgumentNullException(nameof(gateCache));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _scopes = scopes; // null only through the obsolete constructor
+        _aiWorks = aiWorks;
     }
 
     [Obsolete("Lists verbs by the compiled gate alone, which skips agent grants, the default decision and added authorization providers. Pass an IServiceScopeFactory (SEC-0011).")]
@@ -59,7 +62,7 @@ public sealed class SelfResourceProvider : IMcpResourceProvider
         McpCustomToolRegistry customTools,
         IAccessGateCache gateCache,
         IOptions<McpServerOptions> options)
-        : this(registry, customTools, gateCache, options, scopes: null!)
+        : this(registry, customTools, gateCache, options, scopes: null!, aiWorks: null)
     {
     }
 
@@ -84,6 +87,18 @@ public sealed class SelfResourceProvider : IMcpResourceProvider
         var visible = EntityProjection.Visible(_registry, _gateCache, visibility, user).GetAwaiter().GetResult();
         var visibleCustomTools = CustomToolProjection.Visible(_customTools, _options.Value, visibility).GetAwaiter().GetResult();
 
+        var visibleAiWorkTools = new List<McpAiWorkTool>();
+        if (_aiWorks is not null)
+        {
+            foreach (var workTool in _aiWorks.Tools.Where(static t => t.IsMcpExposed).OrderBy(static t => t.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                if (visibility.Allows(workTool).GetAwaiter().GetResult())
+                {
+                    visibleAiWorkTools.Add(workTool);
+                }
+            }
+        }
+
         var entities = new JsonArray(visible.Select(v => (JsonNode?)new JsonObject
         {
             ["name"] = v.Registration.DisplayName,
@@ -96,16 +111,24 @@ public sealed class SelfResourceProvider : IMcpResourceProvider
             }).ToArray())
         }).ToArray());
 
-        var customTools = new JsonArray(visibleCustomTools.Select(tool => (JsonNode?)new JsonObject
+        var customToolNodes = visibleCustomTools.Select(tool => (JsonNode?)new JsonObject
         {
             ["name"] = tool.Name,
             ["description"] = tool.Description,
             ["isMutation"] = tool.IsMutation
-        }).ToArray());
+        }).Concat(visibleAiWorkTools.Select(tool => (JsonNode?)new JsonObject
+        {
+            ["name"] = tool.Name,
+            ["description"] = tool.Description,
+            ["isMutation"] = tool.IsMutation
+        })).ToArray();
+
+        var customTools = new JsonArray(customToolNodes);
+        var allCustomNames = visibleCustomTools.Select(t => t.Name).Concat(visibleAiWorkTools.Select(t => t.Name)).ToArray();
 
         var document = new JsonObject
         {
-            ["prose"] = BuildProse(app, visible, visibleCustomTools),
+            ["prose"] = BuildProse(app, visible, allCustomNames),
             ["identity"] = new JsonObject
             {
                 ["name"] = app.Name,
@@ -125,7 +148,7 @@ public sealed class SelfResourceProvider : IMcpResourceProvider
     private static string BuildProse(
         ApplicationIdentitySnapshot app,
         IReadOnlyList<(McpEntityRegistration Registration, IReadOnlyList<McpToolDefinition> Verbs, IReadOnlyList<EntityProjection.Door> Doors)> visible,
-        IReadOnlyList<McpCustomTool> customTools)
+        IReadOnlyList<string> customToolNames)
     {
         var sb = new StringBuilder();
         sb.Append("I'm ").Append(app.Name).Append('.');
@@ -134,7 +157,7 @@ public sealed class SelfResourceProvider : IMcpResourceProvider
             sb.Append(' ').Append(app.Description.TrimEnd('.')).Append('.');
         }
 
-        if (visible.Count == 0 && customTools.Count == 0)
+        if (visible.Count == 0 && customToolNames.Count == 0)
         {
             sb.Append(" There's nothing here you can use yet.");
             return sb.ToString();
@@ -155,10 +178,10 @@ public sealed class SelfResourceProvider : IMcpResourceProvider
               .Append(" records.");
         }
 
-        if (customTools.Count > 0)
+        if (customToolNames.Count > 0)
         {
             sb.Append(" You can use application tools: ")
-              .Append(string.Join(", ", customTools.Select(tool => tool.Name)))
+              .Append(string.Join(", ", customToolNames))
               .Append('.');
         }
 

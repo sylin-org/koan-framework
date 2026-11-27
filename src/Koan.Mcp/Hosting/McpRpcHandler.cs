@@ -27,6 +27,8 @@ public sealed class McpRpcHandler
     private readonly IOptions<McpServerOptions> _serverOptions;
     private readonly Koan.Mcp.CustomTools.McpCustomToolRegistry? _customTools;
     private readonly Koan.Mcp.CustomTools.McpCustomToolInvoker? _customInvoker;
+    private readonly Koan.Mcp.CustomTools.McpAiWorkRegistry? _aiWorks;
+    private readonly McpAiWorkExecutor? _aiWorkExecutor;
     private readonly IReadOnlyList<Koan.Mcp.Resources.IMcpResourceProvider> _resourceProviders;
 
     public McpRpcHandler(
@@ -44,6 +46,8 @@ public sealed class McpRpcHandler
 
         _customTools = services.GetService<Koan.Mcp.CustomTools.McpCustomToolRegistry>();
         _customInvoker = services.GetService<Koan.Mcp.CustomTools.McpCustomToolInvoker>();
+        _aiWorks = services.GetService<Koan.Mcp.CustomTools.McpAiWorkRegistry>();
+        _aiWorkExecutor = services.GetService<McpAiWorkExecutor>();
         _resourceProviders = services.GetServices<Koan.Mcp.Resources.IMcpResourceProvider>().ToArray();
     }
 
@@ -94,10 +98,23 @@ public sealed class McpRpcHandler
         var listed = new List<ToolDescriptor>(exposed.Tools.Count);
         foreach (var tool in exposed.Tools)
         {
-            var callable = _registry.TryGetTool(tool.Name, out var registration, out var definition)
-                ? await visibility.Allows(registration, definition, cancellationToken).ConfigureAwait(false)
-                : _customTools is null || !_customTools.TryGet(tool.Name, out var custom)
-                  || await visibility.Allows(custom, cancellationToken).ConfigureAwait(false);
+            bool callable;
+            if (_registry.TryGetTool(tool.Name, out var registration, out var definition))
+            {
+                callable = await visibility.Allows(registration, definition, cancellationToken).ConfigureAwait(false);
+            }
+            else if (_customTools is not null && _customTools.TryGet(tool.Name, out var custom))
+            {
+                callable = await visibility.Allows(custom, cancellationToken).ConfigureAwait(false);
+            }
+            else if (_aiWorks is not null && _aiWorks.TryGetMcpExposed(tool.Name, out var aiWork))
+            {
+                callable = await visibility.Allows(aiWork, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                callable = true;
+            }
             if (callable) listed.Add(tool);
         }
         return new ToolsListResponse { Tools = listed.ToArray() };
@@ -120,6 +137,14 @@ public sealed class McpRpcHandler
                     .Where(tool => tool.OperationalToolsetKey is not { Length: > 0 } key || _serverOptions.Value.IsOperationalToolsetEnabled(key))
                     .OrderBy(tool => tool.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(ToolDescriptor.FromCustom));
+            }
+
+            if (_aiWorks is not null)
+            {
+                toolsList.AddRange(_aiWorks.Tools
+                    .Where(static tool => tool.IsMcpExposed)
+                    .OrderBy(static tool => tool.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(ToolDescriptor.FromAiWork));
             }
         }
 
@@ -216,6 +241,12 @@ public sealed class McpRpcHandler
                 _logger.LogError(ex, "Custom MCP tool '{Tool}' failed.", parameters.Name);
                 return Koan.Mcp.CustomTools.ToolAnswers.Refused(customTool.Name, new Koan.Web.Controllers.Problem(Microsoft.AspNetCore.Http.StatusCodes.Status500InternalServerError, ex.Message), customTool.IsMutation);
             }
+        }
+
+        if (_aiWorks is not null && _aiWorkExecutor is not null && _aiWorks.TryGetMcpExposed(parameters.Name, out var aiWork))
+        {
+            var workResult = await _aiWorkExecutor.Execute(aiWork, parameters.Arguments, cancellationToken, user).ConfigureAwait(false);
+            return ToCallToolResult(parameters.Name, workResult);
         }
 
         var result = await _executor.Execute(parameters.Name, parameters.Arguments, cancellationToken, user);
@@ -537,6 +568,27 @@ public sealed class McpRpcHandler
                 InputSchema = tool.InputSchema,
                 OutputSchema = tool.OutputSchema,
                 Annotations = BuildAnnotations(Koan.Mcp.CustomTools.ToolName.Title(tool.Name), tool.ReadOnly, tool.Destructive, tool.Idempotent, tool.OpenWorld),
+                Metadata = metadata
+            };
+        }
+
+        public static ToolDescriptor FromAiWork(Koan.Mcp.CustomTools.McpAiWorkTool tool)
+        {
+            var metadata = new JsonObject
+            {
+                ["aiWork"] = true,
+                ["kind"] = tool.Kind.ToString(),
+                ["workType"] = tool.WorkType.Name,
+                ["isMutation"] = tool.IsMutation
+            };
+
+            bool? readOnly = tool.Kind == Koan.Mcp.CustomTools.McpAiWorkKind.Judge ? true : null;
+            return new ToolDescriptor
+            {
+                Name = tool.Name,
+                Description = tool.Description,
+                InputSchema = tool.InputSchema,
+                Annotations = BuildAnnotations(Koan.Mcp.CustomTools.ToolName.Title(tool.Name), readOnly, destructive: null, idempotent: null, openWorld: false),
                 Metadata = metadata
             };
         }

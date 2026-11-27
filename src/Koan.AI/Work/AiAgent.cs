@@ -34,6 +34,21 @@ public abstract class AiAgent : IAiWork<string, string>
 
     internal static int GetMaxSteps(Type agentType)
         => MaxStepsByType.TryGetValue(agentType, out var steps) ? steps : 6;
+
+    public static Task<string> Run(
+        Type agentType,
+        object promptOrInput,
+        ClaimsPrincipal? user = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(agentType);
+        if (!typeof(AiAgent).IsAssignableFrom(agentType) || agentType.IsAbstract)
+        {
+            throw new ArgumentException($"Type '{agentType.Name}' must be a concrete AiAgent.", nameof(agentType));
+        }
+
+        return AiAgentRunner.RunAsync(agentType, promptOrInput, user, ct);
+    }
 }
 
 public static class AiAgentExtensions
@@ -66,14 +81,21 @@ internal static class AiAgentRunner
         Type agentType,
         object promptOrInput,
         ClaimsPrincipal? user,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<AiMessage>? history = null)
     {
         ArgumentNullException.ThrowIfNull(promptOrInput);
 
         var (systemPrompt, userMessage) = BuildPrompts(agentType, promptOrInput);
         var (toolProvider, tools) = await ResolveToolsAsync(agentType, user, ct).ConfigureAwait(false);
 
-        var messages = new List<AiMessage> { new("user", userMessage) };
+        var messages = new List<AiMessage>((history?.Count ?? 0) + 1);
+        if (history is { Count: > 0 })
+        {
+            messages.AddRange(history);
+        }
+
+        messages.Add(new AiMessage("user", userMessage));
         var maxSteps = AiAgent.GetMaxSteps(agentType);
 
         for (var step = 0; step < maxSteps; step++)
@@ -119,6 +141,15 @@ internal static class AiAgentRunner
 
             foreach (var call in response.ToolCalls)
             {
+                AiTraceScope.RecordStepStarted(new AiStepReceipt(
+                    Name: call.Name,
+                    Kind: "Tool",
+                    Provider: "tool-provider",
+                    Model: null,
+                    TokensIn: null,
+                    TokensOut: null,
+                    Latency: TimeSpan.Zero));
+
                 var sw = Stopwatch.StartNew();
                 var result = await toolProvider.ExecuteToolAsync(call.Name, call.ArgumentsJson, user, ct).ConfigureAwait(false);
                 sw.Stop();
@@ -157,9 +188,10 @@ internal static class AiAgentRunner
         Type agentType,
         object promptOrInput,
         ClaimsPrincipal? user,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<AiMessage>? history = null)
     {
-        var text = await RunAsync(agentType, promptOrInput, user, ct).ConfigureAwait(false);
+        var text = await RunAsync(agentType, promptOrInput, user, ct, history).ConfigureAwait(false);
         if (AiShape<TOut>.TryParse(text, out var parsed, out _) && parsed is not null)
         {
             return parsed;

@@ -16,7 +16,7 @@ public enum ReminderStatus
 }
 
 [Access(read: Access.Authenticated, write: Access.Authenticated)]
-[Mcp("Active and acknowledged plot watering reminders", Name = "reminder")]
+[Mcp("Garden bed watering reminder", Name = "reminder")]
 [StreamChanges(Route = "api/garden/reminders/stream")]
 public sealed class Reminder : Entity, IConfiguredEntity
 {
@@ -48,6 +48,15 @@ public sealed class Reminder : Entity, IConfiguredEntity
         Status = ReminderStatus.Acknowledged;
         Notes = notes;
         return this.Save(ct);
+    }
+
+    [Mcp("Acknowledge a watering reminder once the plot has been watered")]
+    public async Task<Reminder> MarkWatered(string? notes = null, CancellationToken ct = default)
+    {
+        Status = ReminderStatus.Acknowledged;
+        Notes = string.IsNullOrWhiteSpace(notes) ? "Watered via Garden Steward." : notes.Trim();
+        await this.Save(ct);
+        return this;
     }
 
     public static void Configure()

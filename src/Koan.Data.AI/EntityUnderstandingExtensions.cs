@@ -16,7 +16,14 @@ namespace Koan.AI;
 
 public static class EntityUnderstandingExtensions
 {
-    private static readonly JsonSerializerOptions ScrubbedWireOptions = CreateScrubbedWireOptions();
+    internal static readonly JsonSerializerOptions ScrubbedWireOptions = CreateScrubbedWireOptions();
+
+    public static EntityGraphAiContext<TEntity> WithRelatives<TEntity>(this TEntity entity)
+        where TEntity : class, IEntity<string>
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        return new EntityGraphAiContext<TEntity>(entity);
+    }
 
     public static Task<T> Understand<T>(
         this IEntity entity,

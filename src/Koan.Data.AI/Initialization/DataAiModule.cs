@@ -657,6 +657,8 @@ public sealed class DataAiModule : KoanModule
     {
         public IEnumerable<Type> GetWorkTypes(IServiceProvider services)
         {
+            yield return typeof(Koan.AI.PlaybookJob);
+
             foreach (var entityType in EmbeddingRegistry.AsyncEntityTypes)
             {
                 if (Koan.Data.Core.Model.EntityShape.TryFor(entityType, out var shape) && shape.KeyType == typeof(string))

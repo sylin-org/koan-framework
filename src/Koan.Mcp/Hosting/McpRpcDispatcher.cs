@@ -36,6 +36,7 @@ public sealed class McpRpcDispatcher
 
     private readonly McpEntityRegistry _registry;
     private readonly Koan.Mcp.CustomTools.McpCustomToolRegistry _customTools;
+    private readonly Koan.Mcp.CustomTools.McpAiWorkRegistry? _aiWorks;
     private readonly IAccessGateCache _gateCache;
     private readonly IOptionsMonitor<McpServerOptions> _options;
     private readonly ILogger<McpRpcDispatcher> _logger;
@@ -45,13 +46,15 @@ public sealed class McpRpcDispatcher
         Koan.Mcp.CustomTools.McpCustomToolRegistry customTools,
         IAccessGateCache gateCache,
         IOptionsMonitor<McpServerOptions> options,
-        ILogger<McpRpcDispatcher> logger)
+        ILogger<McpRpcDispatcher> logger,
+        Koan.Mcp.CustomTools.McpAiWorkRegistry? aiWorks = null)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _customTools = customTools ?? throw new ArgumentNullException(nameof(customTools));
         _gateCache = gateCache ?? throw new ArgumentNullException(nameof(gateCache));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _aiWorks = aiWorks;
     }
 
     /// <summary>
@@ -139,7 +142,9 @@ public sealed class McpRpcDispatcher
             return CreateError(envelope.Id, -32602, "Missing tool name.");
         }
 
-        if (!_registry.TryGetTool(toolName, out _, out _) && !_customTools.TryGet(toolName, out _))
+        if (!_registry.TryGetTool(toolName, out _, out _) &&
+            !_customTools.TryGet(toolName, out _) &&
+            !(_aiWorks?.TryGetMcpExposed(toolName, out _) ?? false))
         {
             return CreateError(envelope.Id, -32602, $"Tool '{toolName}' is not registered.",
                 Koan.Mcp.CustomTools.ToolAnswers.Json(new Koan.Web.Controllers.Problem(Microsoft.AspNetCore.Http.StatusCodes.Status404NotFound, $"No tool here is named '{toolName}'.")));
@@ -189,6 +194,11 @@ public sealed class McpRpcDispatcher
         if (_customTools.TryGet(tool.Name, out var custom))
         {
             return await CustomToolProjection.IsVisible(custom, _options.CurrentValue, visibility, cancellationToken);
+        }
+
+        if (_aiWorks is not null && _aiWorks.TryGetMcpExposed(tool.Name, out var aiWork))
+        {
+            return await visibility.Allows(aiWork, cancellationToken);
         }
 
         return false;

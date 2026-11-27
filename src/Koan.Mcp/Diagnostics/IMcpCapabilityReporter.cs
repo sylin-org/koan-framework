@@ -31,6 +31,7 @@ public sealed class McpCapabilityReporter : IMcpCapabilityReporter
 {
     private readonly McpEntityRegistry _registry;
     private readonly McpCustomToolRegistry? _customTools;
+    private readonly McpAiWorkRegistry? _aiWorks;
     private readonly IOptionsMonitor<McpServerOptions> _options;
     private readonly IServiceScopeFactory? _scopes;
     private readonly IAccessGateCache? _gates;
@@ -41,12 +42,14 @@ public sealed class McpCapabilityReporter : IMcpCapabilityReporter
         IOptionsMonitor<McpServerOptions> options,
         IServiceScopeFactory scopes,
         IAccessGateCache gates,
-        McpCustomToolRegistry? customTools = null)
+        McpCustomToolRegistry? customTools = null,
+        McpAiWorkRegistry? aiWorks = null)
         : this(registry, options)
     {
         _scopes = scopes ?? throw new ArgumentNullException(nameof(scopes));
         _gates = gates ?? throw new ArgumentNullException(nameof(gates));
         _customTools = customTools;
+        _aiWorks = aiWorks;
     }
 
     public McpCapabilityReporter(McpEntityRegistry registry, IOptionsMonitor<McpServerOptions> options)
@@ -74,6 +77,11 @@ public sealed class McpCapabilityReporter : IMcpCapabilityReporter
             }
             else if (_customTools is not null && _customTools.TryGet(tool.Name, out var custom)
                      && await CustomToolProjection.IsVisible(custom, options, visibility, cancellationToken).ConfigureAwait(false))
+            {
+                visible.Add(tool);
+            }
+            else if (_aiWorks is not null && _aiWorks.TryGetMcpExposed(tool.Name, out var aiWork)
+                     && await visibility.Allows(aiWork, cancellationToken).ConfigureAwait(false))
             {
                 visible.Add(tool);
             }
@@ -120,7 +128,19 @@ public sealed class McpCapabilityReporter : IMcpCapabilityReporter
                     RequireAuthentication = options.RequireAuthentication
                 });
 
-        var tools = entityTools.Concat(customTools).ToArray();
+        var aiWorkTools = _aiWorks is null
+            ? Enumerable.Empty<McpCapabilityTool>()
+            : _aiWorks.Tools
+                .Where(static tool => tool.IsMcpExposed)
+                .OrderBy(static tool => tool.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(tool => new McpCapabilityTool
+                {
+                    Name = tool.Name,
+                    Description = tool.Description,
+                    RequireAuthentication = options.RequireAuthentication
+                });
+
+        var tools = entityTools.Concat(customTools).Concat(aiWorkTools).ToArray();
 
         var document = new McpCapabilityDocument
         {

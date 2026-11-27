@@ -17,4 +17,12 @@ public static class AiPlaybook
         ArgumentNullException.ThrowIfNull(run);
         return Ai.Traced(() => run(ct));
     }
+
+    public static IAsyncEnumerable<AiTraceEvent> StreamTrace<TOut>(
+        Func<CancellationToken, Task<TOut>> run,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return Ai.StreamTrace(run, ct);
+    }
 }

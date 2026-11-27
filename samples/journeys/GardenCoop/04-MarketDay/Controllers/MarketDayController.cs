@@ -1,5 +1,6 @@
 using GardenCoop.Models;
 using Koan.AI;
+using Koan.AI.Web;
 using Koan.Data.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -12,8 +13,8 @@ namespace GardenCoop.Controllers;
 [Route("api/garden/market")]
 public sealed class MarketDayController : ControllerBase
 {
-    public sealed record StewardPromptRequest(string Prompt);
-    public sealed record StewardResponse(string Answer, AiReceipt Receipt);
+    public sealed record StewardPromptRequest(string Prompt, string? SessionId = null);
+    public sealed record StewardResponse(string Answer, AiReceipt Receipt, string? SessionId = null);
 
     [HttpPost("prepare/{produceId}")]
     public async Task<ActionResult<AiTraced<HarvestPackage>>> PrepareListing(
@@ -37,9 +38,23 @@ public sealed class MarketDayController : ControllerBase
             {
                 Status = StatusCodes.Status503ServiceUnavailable,
                 Title = "No generative AI runtime is active yet",
-                Detail = $"{ex.Message} Set GEMINI_API_KEY (includes Nano Banana poster generation), OPENAI_API_KEY, or start local Ollama / ComfyUI and retry."
+                Detail = $"{ex.Message} Set GEMINI_API_KEY (includes Nano Banana poster generation), OPENAI_API_KEY, ANTHROPIC_API_KEY, sign in to Claude/Codex/Gemini CLI, or start local Ollama / ComfyUI and retry."
             });
         }
+    }
+
+    [HttpGet("prepare/{produceId}/stream")]
+    public async Task<IActionResult> PrepareListingStream(
+        [FromRoute] string produceId,
+        CancellationToken ct = default)
+    {
+        var produce = await Produce.Get(produceId, ct);
+        if (produce is null)
+        {
+            return NotFound($"Produce '{produceId}' was not found in this co-op.");
+        }
+
+        return this.StreamAiTrace(token => HarvestListingStudio.Run(produce, token), ct);
     }
 
     [HttpPost("steward")]
@@ -54,8 +69,11 @@ public sealed class MarketDayController : ControllerBase
 
         try
         {
-            var traced = await GardenSteward.AskTraced(request.Prompt, User, ct);
-            return Ok(new StewardResponse(traced.Value, traced.Receipt));
+            var sessionId = string.IsNullOrWhiteSpace(request.SessionId) ? null : request.SessionId.Trim();
+            var traced = sessionId is null
+                ? await GardenSteward.AskTraced(request.Prompt, User, ct)
+                : await GardenSteward.InSession(sessionId).AskTraced(request.Prompt, User, ct);
+            return Ok(new StewardResponse(traced.Value, traced.Receipt, sessionId));
         }
         catch (InvalidOperationException ex)
         {
@@ -63,7 +81,7 @@ public sealed class MarketDayController : ControllerBase
             {
                 Status = StatusCodes.Status503ServiceUnavailable,
                 Title = "No chat/tool AI runtime is active yet",
-                Detail = $"{ex.Message} Set GEMINI_API_KEY, OPENAI_API_KEY, or start local Ollama and retry."
+                Detail = $"{ex.Message} Set GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, sign in to Claude/Codex/Gemini CLI, or start local Ollama and retry."
             });
         }
     }

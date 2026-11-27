@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Koan.AI.Caching;
 using Koan.AI.Context;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
@@ -60,6 +61,14 @@ public static class Ai
     public static Task<AiTraced<T>> Traced<T>(Func<Task<T>> operation)
         => AiTraceScope.RunAsync(operation);
 
+    /// <summary>
+    /// Execute an async AI workflow while streaming live step-started, step-completed, and final completion events.
+    /// </summary>
+    public static IAsyncEnumerable<AiTraceEvent> StreamTrace<T>(
+        Func<CancellationToken, Task<T>> operation,
+        CancellationToken ct = default)
+        => AiTraceScope.StreamAsync(operation, ct);
+
     // ========================================================================
     // Understand (input/media -> typed & validated object with 1 repair retry)
     // ========================================================================
@@ -68,7 +77,7 @@ public static class Ai
     /// Extract and validate a strongly typed object <typeparamref name="T"/> from text input using
     /// compiled <see cref="AiShape{T}"/> JSON Schema constraints and one bounded repair retry.
     /// </summary>
-    public static Task<T> Understand<T>(
+    public static async Task<T> Understand<T>(
         string input,
         string? instruction = null,
         ChatOptions? options = null,
@@ -90,8 +99,32 @@ public static class Ai
             ResponseSchemaName = options?.ResponseSchemaName ?? AiShape<T>.SchemaName
         };
 
+        if (AiCache.TryGetPolicy(typeof(T), out var cachePolicy) &&
+            options?.Tools is not { Count: > 0 } &&
+            options?.Messages is not { Count: > 0 } &&
+            options?.Attachments is not { Count: > 0 })
+        {
+            var (scopeSource, _) = AiCategoryScope.ResolveMerged("Chat", options?.Source);
+            var modelOrSource = $"{scopeSource ?? ""}|{options?.Model ?? ""}|{options?.SystemPrompt ?? ""}|{options?.Temperature}";
+            var cacheKey = AiCache.BuildKey(typeof(T), modelOrSource, input, effectiveInstruction);
+            var sw = Stopwatch.StartNew();
+            var (hit, cached) = await AiCache.TryGetAsync<T>(cacheKey, ct).ConfigureAwait(false);
+            if (hit && cached is not null)
+            {
+                sw.Stop();
+                var stepName = $"Understand<{typeof(T).Name}>";
+                AiTraceScope.RecordStepStarted(new AiStepReceipt(stepName, "CacheHit", "cache", options?.Model, null, null, TimeSpan.Zero, "cache-hit"));
+                AiTraceScope.Record(new AiStepReceipt(stepName, "CacheHit", "cache", options?.Model, 0, 0, sw.Elapsed, "cache-hit"));
+                return cached;
+            }
+
+            var fresh = await ExecuteUnderstandWithRepairAsync<T>(BuildChatRequest(input, chatOptions), ct).ConfigureAwait(false);
+            await AiCache.SetAsync(cacheKey, fresh, cachePolicy, ct).ConfigureAwait(false);
+            return fresh;
+        }
+
         var request = BuildChatRequest(input, chatOptions);
-        return ExecuteUnderstandWithRepairAsync<T>(request, ct);
+        return await ExecuteUnderstandWithRepairAsync<T>(request, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -231,6 +264,15 @@ public static class Ai
 
         if (TryFindAdapter<IEvaluatorAdapter>(AiCapability.Evaluate, source, out var evaluator) && evaluator is not null)
         {
+            AiTraceScope.RecordStepStarted(new AiStepReceipt(
+                Name: "Judge",
+                Kind: "Evaluate",
+                Provider: evaluator.Id,
+                Model: model,
+                TokensIn: null,
+                TokensOut: null,
+                Latency: TimeSpan.Zero));
+
             var sw = Stopwatch.StartNew();
             var eval = await evaluator.Evaluate(new EvaluateRequest
             {
@@ -269,6 +311,15 @@ public static class Ai
             TryFindAdapter<IRerankAdapter>(AiCapability.Rerank, source, out var reranker) &&
             reranker is not null)
         {
+            AiTraceScope.RecordStepStarted(new AiStepReceipt(
+                Name: "Judge",
+                Kind: "Rerank",
+                Provider: reranker.Id,
+                Model: model,
+                TokensIn: null,
+                TokensOut: null,
+                Latency: TimeSpan.Zero));
+
             var sw = Stopwatch.StartNew();
             var rerank = await reranker.Rerank(new RerankRequest
             {
@@ -671,6 +722,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine, options?.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Imagine", "Imagine", adapter.Id, options?.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Imagine(new ImagineRequest
         {
             Prompt = prompt,
@@ -714,6 +766,7 @@ public static class Ai
     {
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Imagine", "Imagine", adapter.Id, null, null, null, TimeSpan.Zero));
         var response = await adapter.Imagine(new ImagineRequest { Prompt = prompt }, ct).ConfigureAwait(false);
         sw.Stop();
 
@@ -739,6 +792,7 @@ public static class Ai
     {
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine, options.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Imagine", "Imagine", adapter.Id, options.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Imagine(new ImagineRequest
         {
             Prompt = prompt,
@@ -785,6 +839,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, null, null, null, TimeSpan.Zero));
         var response = await adapter.Transcribe(new TranscribeRequest { Audio = audio }, ct).ConfigureAwait(false);
         sw.Stop();
         AiTraceScope.Record(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, response.Model, null, null, sw.Elapsed));
@@ -801,6 +856,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe, options.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, options.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Transcribe(new TranscribeRequest
         {
             Audio = audio,
@@ -826,6 +882,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, null, null, null, TimeSpan.Zero));
         var response = await adapter.Transcribe(new TranscribeRequest { Audio = audio }, ct).ConfigureAwait(false);
         sw.Stop();
         AiTraceScope.Record(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, response.Model, null, null, sw.Elapsed));
@@ -851,6 +908,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe, options.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, options.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Transcribe(new TranscribeRequest
         {
             Audio = audio,
@@ -932,6 +990,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak, options?.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Speak", "Speak", adapter.Id, options?.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Speak(new SpeakRequest
         {
             Text = text,
@@ -972,6 +1031,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Speak", "Speak", adapter.Id, null, null, null, TimeSpan.Zero));
         var response = await adapter.Speak(new SpeakRequest { Text = text }, ct).ConfigureAwait(false);
         sw.Stop();
         AiTraceScope.Record(new AiStepReceipt("Speak", "Speak", adapter.Id, response.Model, null, null, sw.Elapsed));
@@ -997,6 +1057,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak, options.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Speak", "Speak", adapter.Id, options.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Speak(new SpeakRequest
         {
             Text = text,
@@ -1283,6 +1344,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Rerank", "Rerank", adapter.Id, null, null, null, TimeSpan.Zero));
         var response = await adapter.Rerank(new RerankRequest
         {
             Query = query,
@@ -1306,6 +1368,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank, options.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Rerank", "Rerank", adapter.Id, options.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Rerank(new RerankRequest
         {
             Query = query,
@@ -1333,6 +1396,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Rerank", "Rerank", adapter.Id, null, null, null, TimeSpan.Zero));
         var response = await adapter.Rerank(new RerankRequest
         {
             Query = query,
@@ -1362,6 +1426,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank, options.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Rerank", "Rerank", adapter.Id, options.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Rerank(new RerankRequest
         {
             Query = query,
@@ -1560,6 +1625,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Edit", "Edit", adapter.Id, null, null, null, TimeSpan.Zero));
         var response = await adapter.Edit(new EditRequest
         {
             Image = image,
@@ -1582,6 +1648,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit, options.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Edit", "Edit", adapter.Id, options.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Edit(new EditRequest
         {
             Image = image,
@@ -1609,6 +1676,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Edit", "Edit", adapter.Id, null, null, null, TimeSpan.Zero));
         var response = await adapter.Edit(new EditRequest
         {
             Image = image,
@@ -1638,6 +1706,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit, options.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Edit", "Edit", adapter.Id, options.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Edit(new EditRequest
         {
             Image = image,
@@ -1674,6 +1743,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Render", "Render", adapter.Id, null, null, null, TimeSpan.Zero));
         var response = await adapter.Render(new RenderRequest { Prompt = prompt }, ct).ConfigureAwait(false);
         sw.Stop();
         AiTraceScope.Record(new AiStepReceipt("Render", "Render", adapter.Id, response.Model, null, null, sw.Elapsed));
@@ -1690,6 +1760,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render, options.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Render", "Render", adapter.Id, options.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Render(new RenderRequest
         {
             Prompt = prompt,
@@ -1720,6 +1791,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Render", "Render", adapter.Id, null, null, null, TimeSpan.Zero));
         var response = await adapter.Render(new RenderRequest { Prompt = prompt }, ct).ConfigureAwait(false);
         sw.Stop();
         AiTraceScope.Record(new AiStepReceipt("Render", "Render", adapter.Id, response.Model, null, null, sw.Elapsed));
@@ -1748,6 +1820,7 @@ public static class Ai
 
         var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render, options.Source);
+        AiTraceScope.RecordStepStarted(new AiStepReceipt("Render", "Render", adapter.Id, options.Model, null, null, TimeSpan.Zero));
         var response = await adapter.Render(new RenderRequest
         {
             Prompt = prompt,
@@ -1878,6 +1951,15 @@ public static class Ai
         string stepName,
         CancellationToken ct)
     {
+        AiTraceScope.RecordStepStarted(new AiStepReceipt(
+            Name: stepName,
+            Kind: stepName,
+            Provider: request.Route?.Source,
+            Model: request.Model,
+            TokensIn: null,
+            TokensOut: null,
+            Latency: TimeSpan.Zero));
+
         var sw = Stopwatch.StartNew();
         var response = await Resolve().Prompt(request, ct).ConfigureAwait(false);
         sw.Stop();
@@ -1898,6 +1980,16 @@ public static class Ai
         AiEmbeddingsRequest request,
         CancellationToken ct)
     {
+        AiTraceScope.RecordStepStarted(new AiStepReceipt(
+            Name: "Embed",
+            Kind: "Embed",
+            Provider: null,
+            Model: request.Model,
+            TokensIn: null,
+            TokensOut: null,
+            Latency: TimeSpan.Zero,
+            Note: $"count={request.Input.Count}"));
+
         var sw = Stopwatch.StartNew();
         var response = await Resolve().Embed(request, ct).ConfigureAwait(false);
         sw.Stop();
@@ -2198,6 +2290,16 @@ public static class Ai
         {
             return system1Verdict;
         }
+
+        AiTraceScope.RecordStepStarted(new AiStepReceipt(
+            Name: "Judge",
+            Kind: "JudgeEscalation",
+            Provider: chatAdapter?.Id,
+            Model: model,
+            TokensIn: null,
+            TokensOut: null,
+            Latency: TimeSpan.Zero,
+            Note: $"system1={system1Verdict.Confidence:F3}"));
 
         var sw = Stopwatch.StartNew();
         var prompt = BuildJudgePrompt(candidate, reference, instruction);

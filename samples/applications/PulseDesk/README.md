@@ -10,13 +10,15 @@ PulseDesk is a complete multi-tenant B2B support operations desk built on Koan 1
 
 ## Run locally
 
+Run [`start.bat`](start.bat) on Windows or:
+
 ```powershell
 dotnet run --project samples/applications/PulseDesk
 ```
 
-Open `http://localhost:5000` in your browser to use the **Interactive Koan Dev Ribbon** (persona/tenant switcher, live SSE stream indicator, AI receipt & `/.well-known/Koan/facts` drawer, and `/mcp/explorer` link).
+Open `http://localhost:5000` in your browser to use the **Interactive Koan Dev Ribbon** (persona/tenant switcher, live **AI Runtime Selector** powered by `/ai/sources` & `/ai/sources/select`, live SSE stream indicator, AI receipt & `/.well-known/Koan/facts` drawer, and `/mcp/explorer` link).
 
-> **Note on chat inference:** Local embeddings (`all-MiniLM-L6-v2` via ONNX), `SqliteVec` vector search, SQLite persistence, DuckDB analytics, Canon intake, `[Pii]` encryption, SSE, and MCP work offline out of the box. Running `SupportTriage` chat/judge steps live requires an active chat provider (for example Ollama running locally, or configuring OpenAI, Anthropic, or Gemini in `appsettings.json` / user secrets). The automated suite exercises the full `SupportTriage` playbook deterministically via `AddInMemoryAi(...)`.
+> **Note on chat inference:** Local embeddings (`all-MiniLM-L6-v2` via ONNX), `SqliteVec` vector search, SQLite persistence, DuckDB analytics, Canon intake, `[Pii]` encryption, SSE, and MCP work offline out of the box. Running `SupportTriage` chat/judge steps live uses any active Cloud API (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`), local subscription CLI (`claude`, `codex`, `gemini`), or local `Ollama` runtime discovered by `/ai/sources`. The automated suite exercises the full `SupportTriage` playbook deterministically via `AddInMemoryAi(...)`.
 
 ## Explore the surface
 
@@ -24,8 +26,9 @@ Open `http://localhost:5000` in your browser to use the **Interactive Koan Dev R
 2. **Canon customer intake**: `POST /api/canon/customer` with `{"email":" Alice@Acme.COM ","name":"Alice Chen","phone":"+1 (415) 555-0199","planTier":"Enterprise"}`.
 3. **Semantic ticket search**: `GET /api/tickets/search?q=eu-west%20webhook%20timeout&topK=5`.
 4. **Live SSE**: `curl.exe -N http://localhost:5000/api/tickets/stream`.
-5. **Traced AI triage**: `POST /api/ops/tickets/{id}/triage`.
-6. **Composition facts & MCP**: `GET /.well-known/Koan/facts` and `/mcp/explorer`.
+5. **Traced & streamed AI triage**: `POST /api/ops/tickets/{id}/triage` or `GET /api/ops/tickets/{id}/triage/stream` (`Ai.StreamTrace` SSE).
+6. **Live AI runtime selector**: `GET /ai/sources` and `POST /ai/sources/select`.
+7. **Composition facts & MCP**: `GET /.well-known/Koan/facts`, `/mcp/explorer`, and `POST /mcp` (`support_triage` playbook tool + `ticket_*` / `customer_*` entity tools).
 
 ---
 
