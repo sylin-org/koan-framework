@@ -247,7 +247,7 @@ foreach ($connector in $Connectors) {
 
         $publishArgs = @(
             'publish', $project, '-c', $Configuration, '-r', $Rid,
-            '-p:KoanAot=true', "-p:Connector=$buildConnector", '-o', $outDir
+            '-p:KoanAot=true', '-p:NuGetAudit=false', "-p:Connector=$buildConnector", '-o', $outDir
         )
         if ($cell.Contains('PublishArgs')) { $publishArgs += $cell.PublishArgs }
         if ($IsWindows) { $publishArgs += '-p:IlcUseEnvironmentalTools=true' }
