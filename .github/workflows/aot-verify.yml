@@ -1,6 +1,6 @@
 name: aot-verify
 
-# Publishes the AotRelational sample under NativeAOT and runs the binary, because a green solution
+# Publishes the AotRelational fixture (tests/Fixtures/AotRelational) under NativeAOT and runs the binary, because a green solution
 # build and a green test run say nothing about whether an AOT-published application starts: ILC
 # forbids things the JIT allows. That gap has already cost five weeks. ARCH-0093 certified the single
 # binary on 2026-07-17, the mapping compiler began ordering properties by MemberInfo.MetadataToken on

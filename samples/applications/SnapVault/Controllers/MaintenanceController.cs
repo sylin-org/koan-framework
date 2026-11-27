@@ -1,10 +1,13 @@
+using System.Linq.Expressions;
+using System.Text.Json;
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core;
 using Koan.Media.Web.Routing;
 using Koan.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using SnapVault.Initialization;
 using SnapVault.Models;
-using System.Text.Json;
 
 namespace SnapVault.Controllers;
 
@@ -23,13 +26,6 @@ public sealed class MaintenanceController : ControllerBase
 
     public MaintenanceController(ILogger<MaintenanceController> logger) => _logger = logger;
 
-    /// <summary>
-    /// Storage stats for the settings page. Computed from the entities' own <c>Size</c> (the stored byte count),
-    /// tenant-scoped and provider-agnostic — no filesystem walk, no assumption of the Local connector's on-disk
-    /// layout. The response maps <c>coldTierGB</c> to stored originals,
-    /// <c>warmTierGB</c> = the <see cref="MediaDerivation"/> render cache, <c>hotTierGB</c> = 0. <c>cacheEntries</c>
-    /// / <c>cacheSizeMB</c> report that render cache.
-    /// </summary>
     [HttpGet("stats")]
     public async Task<ActionResult<StorageStats>> GetStats(CancellationToken ct = default)
     {
@@ -42,8 +38,8 @@ public sealed class MaintenanceController : ControllerBase
         return Ok(new StorageStats
         {
             HotTierGB = 0,
-            WarmTierGB = Math.Round(derivationBytes / BytesPerGB, 2),        // the on-demand render cache
-            ColdTierGB = Math.Round(originalBytes / BytesPerGB, 2),          // the stored originals
+            WarmTierGB = Math.Round(derivationBytes / BytesPerGB, 2),
+            ColdTierGB = Math.Round(originalBytes / BytesPerGB, 2),
             TotalGB = Math.Round((originalBytes + derivationBytes) / BytesPerGB, 2),
             PhotoCount = photos.Count,
             CacheEntries = derivations.Count,
@@ -51,13 +47,6 @@ public sealed class MaintenanceController : ControllerBase
         });
     }
 
-    /// <summary>
-    /// Wipe the studio's repository — DESTRUCTIVE. Streams NDJSON progress (<c>{ percentage, message }</c> per line;
-    /// the SPA reads <c>percentage</c>/<c>message</c>). Deletes the current tenant's entities in dependency order,
-    /// each photo record via <c>Remove</c> — the per-photo AfterRemove hook reclaims the original blob, evicts
-    /// cached renders, and prunes collections (the deleted derivative types no longer exist). Per-item failures are logged
-    /// and skipped, never fatal. Errors are reported as a generic message (never raw exception text on the wire).
-    /// </summary>
     [HttpPost("wipe-repository")]
     public async Task WipeRepository(CancellationToken ct = default)
     {
@@ -74,19 +63,11 @@ public sealed class MaintenanceController : ControllerBase
         {
             await Progress(0, "Starting repository wipe…");
 
-            // 1. Collections FIRST (0→5%). Deleting them before the photos means the per-photo AfterRemove hook's
-            // collection-prune scan (Collection.All) finds an empty set — no O(photos × collections) save storm.
-            var collections = await Collection.All(ct);
-            foreach (var collection in collections)
-            {
-                try { await collection.Remove(ct); } catch (Exception ex) { _logger.LogWarning(ex, "Wipe: failed to delete collection {CollectionId}", collection.Id); }
-            }
-            await Progress(5, $"Deleted {collections.Count} collection(s)");
+            // 1. Collections first so per-photo AfterRemove finds an empty set.
+            var collectionsDeleted = await WipeAllAsync<Collection>(ct);
+            await Progress(5, $"Deleted {collectionsDeleted} collection(s)");
 
-            // 2. Photos (5→60%). Just Remove the record — the AfterRemove hook now reclaims the original blob (plus
-            // evicts cached renders + prunes collections) on every delete path, so the wipe no longer needs its own
-            // blob delete. This is the whole point of the unique-key fix: blob reclamation is one structural home,
-            // not a per-caller step remembered here.
+            // 2. Photos (per-item Remove fires AfterRemove to reclaim original blobs + derivations).
             var photos = await PhotoAsset.All(ct);
             var totalPhotos = photos.Count;
             var deletedPhotos = 0;
@@ -94,7 +75,7 @@ public sealed class MaintenanceController : ControllerBase
             {
                 try
                 {
-                    await photo.Remove(ct);     // record → AfterRemove cleanup (original blob + render eviction + collection pruning)
+                    await photo.Remove(ct);
                     deletedPhotos++;
                 }
                 catch (Exception ex) { _logger.LogWarning(ex, "Wipe: failed to delete photo {PhotoId}", photo.Id); }
@@ -105,29 +86,15 @@ public sealed class MaintenanceController : ControllerBase
             }
             await Progress(60, $"Deleted {deletedPhotos} photo(s)");
 
-            // 3. Events (60→70%).
-            var events = await Event.All(ct);
-            foreach (var evt in events)
-            {
-                try { await evt.Remove(ct); } catch (Exception ex) { _logger.LogWarning(ex, "Wipe: failed to delete event {EventId}", evt.Id); }
-            }
-            await Progress(70, $"Deleted {events.Count} event(s)");
+            // 3-5. Hookless tenant-scoped entity sweeps.
+            var eventsDeleted = await WipeAllAsync<Event>(ct);
+            await Progress(70, $"Deleted {eventsDeleted} event(s)");
 
-            // 4. Background job records (70→85%).
-            var jobs = await PhotoProcessingJob.All(ct);
-            foreach (var job in jobs)
-            {
-                try { await job.Remove(ct); } catch (Exception ex) { _logger.LogWarning(ex, "Wipe: failed to delete job {JobId}", job.Id); }
-            }
-            await Progress(85, $"Deleted {jobs.Count} job(s)");
+            var jobsDeleted = await WipeAllAsync<PhotoProcessingJob>(ct);
+            await Progress(85, $"Deleted {jobsDeleted} job(s)");
 
-            // 5. Session + render-cache mop-up (85→92%): PhotoSetSession snapshots and any MediaDerivation rows the
-            // per-photo eviction didn't reach (a source-less render, or one whose photo delete failed above).
-            var sessions = await PhotoSetSession.All(ct);
-            foreach (var session in sessions)
-            {
-                try { await session.Remove(ct); } catch (Exception ex) { _logger.LogWarning(ex, "Wipe: failed to delete session {SessionId}", session.Id); }
-            }
+            await WipeAllAsync<PhotoSetSession>(ct);
+
             var leftoverDerivations = await MediaDerivation.All(ct);
             foreach (var derivation in leftoverDerivations)
             {
@@ -136,31 +103,49 @@ public sealed class MaintenanceController : ControllerBase
             }
             await Progress(92, "Cleared sessions and render cache");
 
-            // Studio guest-lifecycle rows are [HostScoped] and keyed by
-            // StudioTenantId, NOT the ambient tenant axis, so they need the resolved studio id — cleared when a
-            // studio tenant is resolved (the operator carrier / a test's Tenant.Use); skipped for the tenant-less
-            // dev-trust operator. Memberships (the operator's own seat) and the tamper-evident
-            // ClientAccessClosureReceipt (IAmbientExempt operational trail) rows are deliberately left intact.
+            // [HostScoped] guest-lifecycle rows keyed explicitly by StudioTenantId.
             var studioTenantId = Tenant.Current?.Id;
             if (!string.IsNullOrEmpty(studioTenantId))
             {
-                var grants = await GalleryGrant.Query(g => g.StudioTenantId == studioTenantId, ct);
-                foreach (var g in grants) { try { await g.Remove(ct); } catch (Exception ex) { _logger.LogWarning(ex, "Wipe: failed to delete grant {GrantId}", g.Id); } }
-                var proofSelections = await ProofSelection.Query(p => p.StudioTenantId == studioTenantId, ct);
-                foreach (var s in proofSelections) { try { await s.Remove(ct); } catch (Exception ex) { _logger.LogWarning(ex, "Wipe: failed to delete selection {SelectionId}", s.Id); } }
+                var grants = await WipeWhereAsync<GalleryGrant>(g => g.StudioTenantId == studioTenantId, ct);
+                var selections = await WipeWhereAsync<ProofSelection>(p => p.StudioTenantId == studioTenantId, ct);
                 _logger.LogWarning("Wipe: cleared {Grants} grants and {Selections} selections for studio {Studio}",
-                    grants.Count, proofSelections.Count, studioTenantId);
+                    grants, selections, studioTenantId);
             }
 
             await Progress(100, "Repository wiped successfully");
             _logger.LogWarning("Repository wiped: {Photos} photos, {Events} events, {Collections} collections, {Jobs} jobs",
-                deletedPhotos, events.Count, collections.Count, jobs.Count);
+                deletedPhotos, eventsDeleted, collectionsDeleted, jobsDeleted);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Repository wipe failed");
-            await Progress(-1, "Error: the wipe did not complete. See the server logs.");   // sanitized — no raw exception text
+            await Progress(-1, "Error: the wipe did not complete. See the server logs.");
         }
+    }
+
+    private async Task<long> WipeAllAsync<TEntity>(CancellationToken ct)
+        where TEntity : class, IEntity<string>
+    {
+        try { return await Data<TEntity, string>.RemoveAll(RemoveStrategy.Optimized, ct); }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Wipe: failed to remove all {Entity}", typeof(TEntity).Name);
+            return 0;
+        }
+    }
+
+    private async Task<int> WipeWhereAsync<TEntity>(Expression<Func<TEntity, bool>> predicate, CancellationToken ct)
+        where TEntity : class, IEntity<string>
+    {
+        var items = await Data<TEntity, string>.Query(predicate, ct);
+        var removed = 0;
+        foreach (var item in items)
+        {
+            try { if (await Data<TEntity, string>.Delete(item.Id, ct)) removed++; }
+            catch (Exception ex) { _logger.LogWarning(ex, "Wipe: failed to delete {Entity} {Id}", typeof(TEntity).Name, item.Id); }
+        }
+        return removed;
     }
 }
 

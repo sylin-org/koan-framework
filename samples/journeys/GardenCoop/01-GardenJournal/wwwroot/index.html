@@ -711,14 +711,32 @@ angular.module('gardenApp', [])
       });
   };
 
+  let reminderStream = null;
+
+  vm.connectReminderStream = function() {
+    if (typeof EventSource === 'undefined' || reminderStream) return;
+    reminderStream = new EventSource(apiRoot + '/reminders/stream');
+    reminderStream.onmessage = function() {
+      vm.loadReminders();
+    };
+    reminderStream.addEventListener('change', function() {
+      vm.loadReminders();
+    });
+  };
+
   vm.init = function() {
     vm.refreshAdmin()
-      .then(function() { return vm.loadReminders(); });
+      .then(function() { return vm.loadReminders(); })
+      .then(function() { vm.connectReminderStream(); });
   };
 
   vm.$onDestroy = function() {
     if (autoTimer) {
       $interval.cancel(autoTimer);
+    }
+    if (reminderStream) {
+      reminderStream.close();
+      reminderStream = null;
     }
   };
 

@@ -86,41 +86,31 @@ the `Entity.Ai` gateway delivers type-scoped `Search`, `SearchScored`, and `Embe
 Entity kind, and `Media.Ai.Embed(media)` remains the explicit one-off transformation. AI inference
 and vector storage are separate provider choices even when one application workflow uses both.
 
-## Inspectable prompts
+## Declarative AI work and typed outputs
 
-Prompt composition is an inert, immutable value operation. It does not activate AI, Data, or a provider:
-
-```csharp
-using Koan.AI.Prompt;
-
-var prompt = Prompt.Create(p => p
-    .System("You assist the order operations team.")
-    .Instruct("Summarize order {orderId} for {audience}.")
-    .Constrain("Use one sentence.")
-    .Default("audience", "the morning reviewer"));
-
-var summary = await Client.Chat(prompt, new { orderId = order.Id });
-```
-
-`Prompt.Parse`, `Prompt.Create`, `Resolve`, `UnresolvedVariables`, and `With` are in-memory semantics carried by
-`Sylin.Koan.AI`.
-
-When prompts must be ordinary editable application data, add `Sylin.Koan.AI.Prompt` plus a Data provider:
+Declare AI judges, tool-calling agents, structured understanding targets, and composed playbooks directly over
+domain types using `[Prompt("...")]` and `AiWork` primitives (`AiJudge`, `AiAgent`, `AiPlaybook`, and
+`Ai.Understand<T>`):
 
 ```csharp
-await new PromptEntry
-{
-    Name = "order-summary",
-    Version = 1,
-    Status = PromptStatus.Active,
-    Content = "Summarize order {orderId}."
-}.Save();
+using Koan.AI;
 
-var persisted = await PromptCatalog.Load("order-summary");
+[Prompt("Evaluate whether support ticket '{Subject}' is safe customer correspondence.")]
+[AiEvaluator(PassAbove = 0.75, RejectBelow = 0.25)]
+public sealed class SafetyGate : AiJudge<Ticket>;
+
+[Prompt("Draft a concise triage summary and reply for the support ticket.")]
+public sealed record DraftReply(string Summary, string CustomerMessage);
+
+var verdict = await SafetyGate.Judge(ticket, ct);
+var draft = await ticket.Understand<DraftReply>(ct: ct);
 ```
 
-The catalog resolves latest-active or an exact version. It does not supply random A/B assignment, rollout stickiness,
-approval workflows, or a management UI.
+Compose multi-step workflows in `AiPlaybook<TIn, TOut>` and execute them with `AiPlaybook.RunTraced(...)` to capture
+step-level provider, model, token, and latency receipts (`AiReceipt`).
+
+> **Note:** Prompt composition value helpers (`Prompt.Create`, `Prompt.Parse`) remain available under `Koan.AI.Prompt`
+> inside `Sylin.Koan.AI`. Database-persisted prompt catalogs are not part of the current surface.
 
 ## Multiple providers and explicit routing
 

@@ -3,8 +3,19 @@
 ### The five locally stored produce listings
 GET {{host}}/api/garden/produce
 
-### The meaningful result: tomatoes rank first
-GET {{host}}/api/garden/produce/search?q=ripe%20red%20tomato&k=3
+### The meaningful result: tomatoes rank first via built-in EntityReadController<Produce>.Search
+GET {{host}}/api/garden/produce/search?q=ripe%20red%20tomato&topK=3
+
+### Governed MCP tools (includes produce_semantic_search)
+POST {{host}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/list"
+}
 
 ### Operator-visible composition and provider decisions
 GET {{host}}/.well-known/Koan/facts

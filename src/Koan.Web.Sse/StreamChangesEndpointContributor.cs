@@ -181,7 +181,7 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
     {
         for (var baseType = controllerType.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
-            if (baseType.IsGenericType && baseType.GetGenericTypeDefinition() == typeof(EntityController<>))
+            if (baseType.IsGenericType && baseType.GetGenericTypeDefinition() == typeof(EntityReadController<>))
             {
                 var entity = baseType.GetGenericArguments()[0];
                 return entity.IsGenericParameter ? null : entity;

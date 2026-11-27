@@ -46,12 +46,13 @@ public sealed class GardenCoopC02Fixture : IAsyncLifetime
                     ["Koan:Data:Sqlite:ConnectionString"] = $"Data Source={database}",
                     ["Koan:Ai:Onnx:ModelPath"] = "models/model_quantized.onnx",
                     ["Koan:Ai:Onnx:ModelName"] = "all-MiniLM-L6-v2",
+                    ["Koan:Mcp:EnableStreamableHttpTransport"] = "true",
                     ["Logging:LogLevel:Default"] = "Warning"
                 }))
                 .ConfigureServices(services =>
                 {
                     services.AddKoan();
-                    services.AddKoanControllersFrom<ProduceSearchController>();
+                    services.AddKoanControllersFrom<ProduceController>();
                 })
                 .Configure(_ => { }))
             .Build();

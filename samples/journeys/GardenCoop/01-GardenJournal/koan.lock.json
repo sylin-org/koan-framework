@@ -61,6 +61,10 @@
     {
       "id": "Koan.Web.OpenApi",
       "version": "1.0"
+    },
+    {
+      "id": "Koan.Web.Sse",
+      "version": "1.0"
     }
   ],
   "directReferences": [
@@ -87,6 +91,10 @@
     {
       "kind": "project",
       "id": "Koan.Web.OpenApi"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Web.Sse"
     }
   ]
 }

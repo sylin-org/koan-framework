@@ -1,8 +1,9 @@
+using System.ComponentModel.DataAnnotations;
+using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
-using System.ComponentModel.DataAnnotations;
 
 namespace GardenCoop.Models;
 
@@ -16,7 +17,7 @@ public enum SensorCapabilities
     GpsLocation = 8
 }
 
-public sealed class Sensor : Entity<string>
+public sealed class Sensor : Entity<string>, IConfiguredEntity
 {
     public string Serial => Id;
 
@@ -50,7 +51,7 @@ public sealed class Sensor : Entity<string>
         }.Save(ct);
     }
 
-    internal static void ConfigureLifecycle()
+    public static void Configure()
     {
         Sensor.Lifecycle.AfterUpsert(async ctx =>
         {

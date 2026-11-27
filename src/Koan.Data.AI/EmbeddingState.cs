@@ -32,11 +32,12 @@ internal class EmbeddingState<TEntity> : Entity
     public string? Model { get; set; }
 
     /// <summary>
-    /// Creates ID for EmbeddingState: "embed:{entityType}:{entityId}"
+    /// Creates ID for EmbeddingState: "embed:{entityType}:{entityId}" (plus active scope dimensions when scoped)
     /// </summary>
     public static string MakeId(string entityId)
     {
-        var entityType = typeof(TEntity).Name;
-        return $"embed:{entityType}:{entityId}";
+        var baseId = $"embed:{typeof(TEntity).Name}:{entityId}";
+        var scope = EmbeddingScopeKey.For<EmbeddingState<TEntity>>();
+        return scope.Length == 0 ? baseId : $"{baseId}:{scope}";
     }
 }

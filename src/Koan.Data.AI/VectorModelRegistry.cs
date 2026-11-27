@@ -1,3 +1,5 @@
+using Koan.Core.Hosting.App;
+using Koan.Core.Scope;
 using Koan.Data.Core.Model;
 
 namespace Koan.Data.AI;
@@ -22,7 +24,41 @@ internal sealed class VectorModelRegistry<TEntity> : Entity
     /// <summary>The distinct embedding models that have produced vectors in this (entity, partition) index.</summary>
     public List<string> Models { get; set; } = new();
 
-    /// <summary>ID: "vmr:{entityType}:{partition}".</summary>
+    /// <summary>ID: "vmr:{entityType}:{partition}" (plus active scope dimensions when scoped).</summary>
     public static string MakeId(string? partition)
-        => $"vmr:{typeof(TEntity).Name}:{partition ?? string.Empty}";
+    {
+        var baseId = $"vmr:{typeof(TEntity).Name}:{partition ?? string.Empty}";
+        var scope = EmbeddingScopeKey.For<VectorModelRegistry<TEntity>>();
+        return scope.Length == 0 ? baseId : $"{baseId}:{scope}";
+    }
+}
+
+internal static class EmbeddingScopeKey
+{
+    public static string For<T>() where T : class
+    {
+        if (AppHost.Current?.GetService(typeof(ScopePlan)) is not ScopePlan plan || plan.IsEmpty)
+        {
+            return string.Empty;
+        }
+
+        var subject = plan.For(typeof(T));
+        if (subject.IsEmpty)
+        {
+            return string.Empty;
+        }
+
+        List<string>? parts = null;
+        foreach (var dimension in subject.Dimensions)
+        {
+            var current = dimension.Read();
+            if (current.Kind == ScopeValueKind.Concrete && current.Value is { Length: > 0 } value)
+            {
+                parts ??= [];
+                parts.Add($"{dimension.Id}={value}");
+            }
+        }
+
+        return parts is { Count: > 0 } ? string.Join(";", parts) : string.Empty;
+    }
 }

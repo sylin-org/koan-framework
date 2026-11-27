@@ -22,7 +22,6 @@ Their structure should answer what a reader is trying to learn before it exposes
 ```text
 samples/
   FirstUse/                 # shortest complete product result
-  GoldenJourney/            # growth of the FirstUse application
   fundamentals/             # one concern in isolation
     LocalChecklist/
     TaskGraph/
@@ -30,8 +29,13 @@ samples/
     GardenCoop/
       01-GardenJournal/
       02-LocalDiscovery/
+      03-MultiCoop/
+      04-MarketDay/
   applications/             # complete, business-shaped applications
+    CustomerCanon/
     DevPortal/
+    PulseDesk/
+    SnapVault/
 ```
 
 Numbers are allowed only when order carries product meaning. A journey chapter must be a strict superset

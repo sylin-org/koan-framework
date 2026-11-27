@@ -39,8 +39,22 @@ public static partial class DataAxis
     /// <param name="contextB">The second context value — must be mutually invisible to <paramref name="contextA"/>.</param>
     /// <param name="ct">A cancellation token threaded through the data operations.</param>
     /// <exception cref="DataAxisLeakDetectedException">A check observed a cross-context leak.</exception>
+    public static Task AssertNoLeak<TEntity, TKey>(
+        Func<string, IDisposable> withContext,
+        string contextA = "axis-a",
+        string contextB = "axis-b",
+        CancellationToken ct = default)
+        where TEntity : Entity<TKey>, new()
+        where TKey : notnull
+        => AssertNoLeak<TEntity, TKey>(withContext, static () => new TEntity(), contextA, contextB, ct);
+
+    /// <summary>
+    /// Overload of <see cref="AssertNoLeak{TEntity,TKey}(Func{string, IDisposable}, string, string, CancellationToken)"/>
+    /// that accepts a factory for entities with required members or validation rules.
+    /// </summary>
     public static async Task AssertNoLeak<TEntity, TKey>(
         Func<string, IDisposable> withContext,
+        Func<TEntity> create,
         string contextA = "axis-a",
         string contextB = "axis-b",
         CancellationToken ct = default)
@@ -48,6 +62,7 @@ public static partial class DataAxis
         where TKey : notnull
     {
         ArgumentNullException.ThrowIfNull(withContext);
+        ArgumentNullException.ThrowIfNull(create);
         if (string.Equals(contextA, contextB, StringComparison.Ordinal))
             throw new ArgumentException("AssertNoLeak needs two DISTINCT context values to prove isolation.", nameof(contextB));
 
@@ -58,11 +73,11 @@ public static partial class DataAxis
         TKey a1, a2, b1;
         using (withContext(contextA))
         {
-            a1 = (await Data<TEntity, TKey>.Upsert(new TEntity(), ct)).Id;
-            a2 = (await Data<TEntity, TKey>.Upsert(new TEntity(), ct)).Id;
+            a1 = (await Data<TEntity, TKey>.Upsert(create(), ct)).Id;
+            a2 = (await Data<TEntity, TKey>.Upsert(create(), ct)).Id;
         }
         using (withContext(contextB))
-            b1 = (await Data<TEntity, TKey>.Upsert(new TEntity(), ct)).Id;
+            b1 = (await Data<TEntity, TKey>.Upsert(create(), ct)).Id;
 
         try
         {
@@ -88,7 +103,8 @@ public static partial class DataAxis
             {
                 using (withContext(contextA))
                 {
-                    var hijack = new TEntity { Id = b1 };
+                    var hijack = create();
+                    hijack.Id = b1;
                     var tookOver = false;
                     try { await Data<TEntity, TKey>.Upsert(hijack, ct); tookOver = true; }
                     catch (InvalidOperationException ex) when (ex.Message.Contains("cross-scope", StringComparison.OrdinalIgnoreCase))
@@ -141,7 +157,7 @@ public static partial class DataAxis
             // 7. SCOPED batch Delete over a MIX of ids — the batch applies the single Delete's visibility rule (DATA-0124):
             //    only A's row is deleted, and B's id is not dispatched and reports Missing.
             TKey a3;
-            using (withContext(contextA)) a3 = (await Data<TEntity, TKey>.Upsert(new TEntity(), ct)).Id;
+            using (withContext(contextA)) a3 = (await Data<TEntity, TKey>.Upsert(create(), ct)).Id;
             using (withContext(contextA))
             {
                 var batch = await Data<TEntity, TKey>.Batch().Delete(b1).Delete(a3).Save(ct: ct);
@@ -162,7 +178,7 @@ public static partial class DataAxis
 
             // 9. SCOPED RemoveAll — a DISTINCT facade path from DeleteAll; re-create A's rows, then RemoveAll under A
             //    wipes only A's; B untouched.
-            using (withContext(contextA)) { await Data<TEntity, TKey>.Upsert(new TEntity(), ct); await Data<TEntity, TKey>.Upsert(new TEntity(), ct); }
+            using (withContext(contextA)) { await Data<TEntity, TKey>.Upsert(create(), ct); await Data<TEntity, TKey>.Upsert(create(), ct); }
             using (withContext(contextA)) await Data<TEntity, TKey>.RemoveAll(RemoveStrategy.Safe, ct);
             using (withContext(contextA)) AssertSameIds<TEntity, TKey>("scoped RemoveAll", await Data<TEntity, TKey>.All(ct));
             using (withContext(contextB)) AssertSameIds<TEntity, TKey>("scoped RemoveAll", await Data<TEntity, TKey>.All(ct), b1);

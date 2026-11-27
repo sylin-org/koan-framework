@@ -260,9 +260,10 @@
       </form>
       <p class="muted" ng-if="vm.produceSearchError">{{vm.produceSearchError}}</p>
       <div class="produce-grid" ng-if="vm.produceHits.length">
-        <article class="produce-card" ng-repeat="hit in vm.produceHits track by hit.id">
-          <span class="badge capability">{{hit.category}}</span>
-          <h3>{{hit.name}}</h3>
+        <article class="produce-card" ng-repeat="hit in vm.produceHits track by hit.item.id">
+          <span class="badge capability">{{hit.item.category}}</span>
+          <h3>{{hit.item.name}}</h3>
+          <p>{{hit.item.description}}</p>
           <p class="muted">Semantic match {{hit.score | number:3}}</p>
         </article>
       </div>
@@ -325,7 +326,7 @@ angular.module('gardenApp', [])
     vm.searchingProduce = true;
     vm.produceSearched = true;
     vm.produceSearchError = '';
-    $http.get(apiRoot + '/produce/search', { params: { q: query } })
+    $http.get(apiRoot + '/produce/search', { params: { q: query, topK: 3 } })
       .then(function(res) {
         vm.produceHits = res.data || [];
         vm.log('Local discovery found ' + vm.produceHits.length + ' produce match(es).');
@@ -767,14 +768,32 @@ angular.module('gardenApp', [])
       });
   };
 
+  let reminderStream = null;
+
+  vm.connectReminderStream = function() {
+    if (typeof EventSource === 'undefined' || reminderStream) return;
+    reminderStream = new EventSource(apiRoot + '/reminders/stream');
+    reminderStream.onmessage = function() {
+      vm.loadReminders();
+    };
+    reminderStream.addEventListener('change', function() {
+      vm.loadReminders();
+    });
+  };
+
   vm.init = function() {
     vm.refreshAdmin()
-      .then(function() { return vm.loadReminders(); });
+      .then(function() { return vm.loadReminders(); })
+      .then(function() { vm.connectReminderStream(); });
   };
 
   vm.$onDestroy = function() {
     if (autoTimer) {
       $interval.cancel(autoTimer);
+    }
+    if (reminderStream) {
+      reminderStream.close();
+      reminderStream = null;
     }
   };
 

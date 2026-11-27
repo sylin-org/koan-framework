@@ -22,7 +22,7 @@ public sealed class DataAxisLeakException(IReadOnlyList<DataAxisLeak> leaks, str
 }
 
 /// <summary>
-/// Thrown by <see cref="DataAxis.AssertNoLeak{TEntity,TKey}"/> (ARCH-0101 §10) when a check observes a cross-context
+/// Thrown by <see cref="DataAxis.AssertNoLeak{TEntity,TKey}(Func{string, IDisposable}, string, string, CancellationToken)"/> (ARCH-0101 §10) when a check observes a cross-context
 /// leak — a read, get-by-id, cache hit, async-hop, or scoped delete that crossed the axis boundary. Names the failed
 /// check and the entity so the proof failure is self-explanatory.
 /// </summary>

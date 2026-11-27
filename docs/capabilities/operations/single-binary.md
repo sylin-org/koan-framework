@@ -61,7 +61,7 @@ the result an offline self-contained bundle instead.
 - **Build and decision guide:** [ship a runtime-self-contained artifact](../../recipes/ship-a-single-binary.md)
 - **Publish contract:** [NativeAOT guide](../../guides/nativeaot-howto.md)
 - **Runnable exemplar:**
-  [AOT relational sample](https://github.com/sylin-org/koan-framework/blob/main/samples/fundamentals/AotRelational/AotRelational.csproj)
+  [AOT relational fixture](https://github.com/sylin-org/koan-framework/blob/main/tests/Fixtures/AotRelational/AotRelational.csproj)
 - **Offline bundle variant:** [portable embeddings](../ai/embedding/portable.md)
 
 Run the published executable in CI and exercise a real Entity journey. A project property nobody

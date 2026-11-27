@@ -9,8 +9,6 @@
 
   <ItemGroup>
     <!-- Koan Framework -->
-    <ProjectReference Include="..\..\..\src\Koan.Core\Koan.Core.csproj" />
-    <ProjectReference Include="..\..\..\src\Koan.Data.Core\Koan.Data.Core.csproj" />
     <ProjectReference Include="..\..\..\src\Koan.Web\Koan.Web.csproj" />
     <ProjectReference Include="..\..\..\src\Koan.Web.Extensions\Koan.Web.Extensions.csproj" />
     <!-- Upload progress is a Server-Sent Events projection of the durable Jobs ledger. -->
@@ -26,19 +24,20 @@
     <ProjectReference Include="..\..\..\src\Connectors\Data\Sqlite\Koan.Data.Connector.Sqlite.csproj" />
 
     <!-- On-demand media recipes served from one access-scoped original. -->
-    <ProjectReference Include="..\..\..\src\Koan.Media.Core\Koan.Media.Core.csproj" />
     <ProjectReference Include="..\..\..\src\Koan.Media.Web\Koan.Media.Web.csproj" />
 
     <!-- Storage -->
-    <ProjectReference Include="..\..\..\src\Koan.Storage\Koan.Storage.csproj" />
     <ProjectReference Include="..\..\..\src\Connectors\Storage\Local\Koan.Storage.Connector.Local.csproj" />
 
-    <!-- AI/vector semantics. Add provider connector references when enrichment is desired. -->
+    <!-- AI/vector semantics + plug-and-play multi-provider connectors (inactive until configured). -->
     <ProjectReference Include="..\..\..\src\Koan.AI\Koan.AI.csproj" />
     <ProjectReference Include="..\..\..\src\Koan.Data.AI\Koan.Data.AI.csproj" />
-
-    <ProjectReference Include="..\..\..\src\Koan.Data.Vector\Koan.Data.Vector.csproj" />
-    <ProjectReference Include="..\..\..\src\Koan.Data.Vector.Abstractions\Koan.Data.Vector.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\src\Connectors\AI\Ollama\Koan.AI.Connector.Ollama.csproj" />
+    <ProjectReference Include="..\..\..\src\Connectors\AI\OpenAI\Koan.AI.Connector.OpenAI.csproj" />
+    <ProjectReference Include="..\..\..\src\Connectors\AI\Anthropic\Koan.AI.Connector.Anthropic.csproj" />
+    <ProjectReference Include="..\..\..\src\Connectors\AI\Gemini\Koan.AI.Connector.Gemini.csproj" />
+    <ProjectReference Include="..\..\..\src\Connectors\AI\ComfyUi\Koan.AI.Connector.ComfyUi.csproj" />
+    <ProjectReference Include="..\..\..\src\Connectors\AI\Onnx\Koan.AI.Connector.Onnx.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -48,6 +47,10 @@
     <!-- Cookie authentication and a zero-configuration Development sign-in provider. -->
     <ProjectReference Include="..\..\..\src\Koan.Web.Auth\Koan.Web.Auth.csproj" />
     <ProjectReference Include="..\..\..\src\Connectors\Web\Auth\Test\Koan.Web.Auth.Connector.Test.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\analysis-catalog.json" />
   </ItemGroup>
 
   <ItemGroup>

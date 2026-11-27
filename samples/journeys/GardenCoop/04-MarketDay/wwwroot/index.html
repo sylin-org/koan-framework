@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en" ng-app="gardenApp">
+<head>
+  <meta charset="utf-8">
+  <title>Garden Cooperative Journal • Chapter 4</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/modern-normalize@3.0.1/modern-normalize.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chota@0.9.2/dist/chota.min.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.3/angular.min.js"></script>
+</head>
+<body ng-controller="GardenController as vm">
+<main>
+  <header>
+    <h1>Garden Cooperative Journal</h1>
+    <p>Chapter 4 brings agentic Market Day AI playbooks, generated media posters, and DuckDB analytics to every co-op.</p>
+
+    <div class="persona-bar" aria-label="Persona and Co-op Switcher">
+      <div>
+        <strong ng-if="vm.activePersona">{{vm.activePersona.label}}</strong>
+        <span class="muted" ng-if="!vm.activePersona">Signing in…</span>
+        <span class="badge capability" ng-if="vm.activeTenant">Co-op: {{vm.activeTenant}}</span>
+      </div>
+      <div class="persona-actions">
+        <button type="button"
+                class="persona-btn"
+                ng-repeat="persona in vm.personas track by persona.key"
+                ng-class="{ 'active': vm.activePersona && vm.activePersona.key === persona.key }"
+                ng-click="vm.switchPersona(persona)">
+          {{persona.label}}
+        </button>
+      </div>
+    </div>
+
+    <nav class="view-tabs" aria-label="View toggle">
+      <button type="button" ng-class="{ 'active': vm.view === 'market' }" ng-click="vm.setView('market')">
+        Market Day Studio
+      </button>
+      <button type="button" ng-class="{ 'active': vm.view === 'dashboard' }" ng-click="vm.setView('dashboard')">
+        Dashboard
+      </button>
+      <button type="button" ng-class="{ 'active': vm.view === 'admin' }" ng-click="vm.setView('admin')">
+        Admin
+      </button>
+      <button type="button" ng-class="{ 'active': vm.view === 'discovery' }" ng-click="vm.setView('discovery')">
+        Local discovery
+      </button>
+    </nav>
+  </header>
+
+  <div ng-if="vm.view === 'market'" class="view-panel">
+    <section>
+      <p class="chapter-kicker">New in Chapter 4 • HarvestListingStudio Playbook</p>
+      <h2>Market Day Studio</h2>
+      <p class="muted">Select a co-op harvest item to extract a structured <code>MarketListing</code>, verify grounding, render a <code>ProducePoster</code> into <code>Koan.Media</code>, and inspect the traced <code>AiReceipt</code>.</p>
+      <div class="form-grid">
+        <label for="marketProduce">Harvest item</label>
+        <select id="marketProduce" ng-model="vm.selectedProduceId" ng-options="p.id as (p.name + ' (' + p.category + ')') for p in vm.produceList"></select>
+
+        <div class="actions span-2">
+          <button type="button" class="primary" ng-click="vm.prepareListing()" ng-disabled="vm.preparingMarket || !vm.selectedProduceId">
+            <span ng-if="!vm.preparingMarket">Generate Listing + Poster</span>
+            <span ng-if="vm.preparingMarket">Running HarvestListingStudio…</span>
+          </button>
+        </div>
+      </div>
+
+      <p class="muted" ng-if="vm.marketError">{{vm.marketError}}</p>
+
+      <div class="market-result" ng-if="vm.marketPackage">
+        <div>
+          <span class="badge capability">Grounding: {{vm.marketPackage.value.grounding.disposition}} ({{vm.marketPackage.value.grounding.confidence | number:2}})</span>
+          <h3>{{vm.marketPackage.value.listing.headline}}</h3>
+          <p>{{vm.marketPackage.value.listing.story}}</p>
+          <p><strong>Suggested price:</strong> ${{vm.marketPackage.value.listing.suggestedPriceUsd | number:2}}</p>
+          <p ng-if="vm.marketPackage.value.listing.pairingIdeas.length">
+            <strong>Pairings:</strong> {{vm.marketPackage.value.listing.pairingIdeas.join(', ')}}
+          </p>
+          <div class="log-panel" style="margin-top:0.75rem">
+            <p><strong>AiReceipt</strong> • provider={{vm.marketPackage.receipt.provider || 'auto'}} • tokens={{vm.marketPackage.receipt.tokensIn}}→{{vm.marketPackage.receipt.tokensOut}}</p>
+            <p ng-repeat="step in vm.marketPackage.receipt.steps track by $index">
+              [{{step.kind}}] {{step.name}} ({{step.provider || '—'}} / {{step.model || '—'}})
+            </p>
+          </div>
+        </div>
+        <div>
+          <img class="poster-preview"
+               ng-if="vm.marketPackage.value.posterId"
+               ng-src="/media/{{vm.marketPackage.value.posterId}}"
+               alt="Generated Market Day poster">
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <p class="chapter-kicker">GardenSteward • Governed MCP Agent</p>
+      <h2>Ask Garden Steward</h2>
+      <p class="muted"><code>GardenSteward</code> reasons over live plots, moisture readings, reminders, and produce via governed MCP tools.</p>
+      <form class="discovery-form" ng-submit="vm.askSteward()">
+        <div class="search-row">
+          <input type="text" ng-model="vm.stewardPrompt" placeholder="Which beds need watering before Market Day?" required>
+          <button type="submit" class="primary" ng-disabled="vm.askingSteward || !vm.stewardPrompt.trim()">
+            <span ng-if="!vm.askingSteward">Ask Steward</span>
+            <span ng-if="vm.askingSteward">Thinking…</span>
+          </button>
+        </div>
+      </form>
+      <p class="muted" ng-if="vm.stewardError">{{vm.stewardError}}</p>
+      <div class="bound-plot" ng-if="vm.stewardReply">
+        <span class="caption">Garden Steward response</span>
+        <p style="margin:0.25rem 0">{{vm.stewardReply.answer}}</p>
+        <small class="muted" ng-if="vm.stewardReply.receipt && vm.stewardReply.receipt.steps.length">
+          Steps: {{vm.stewardReply.receipt.steps.length}} (tokens {{vm.stewardReply.receipt.tokensIn}}→{{vm.stewardReply.receipt.tokensOut}})
+        </small>
+      </div>
+    </section>
+
+    <section>
+      <p class="chapter-kicker">Koan.Data.Analytics • DuckDB</p>
+      <h2>Moisture Analytics Summary</h2>
+      <p class="muted">Declared on <code>Reading.Configure()</code> via <code>Analytics.Question&lt;Reading&gt;</code>.</p>
+      <button type="button" class="secondary" ng-click="vm.loadAnalytics()">Refresh Moisture Summary</button>
+      <div class="table-wrapper" style="margin-top:0.75rem" ng-if="vm.analyticsRows.length">
+        <table>
+          <thead>
+            <tr>
+              <th>Plot Id</th>
+              <th>Average Soil Humidity (%)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr ng-repeat="row in vm.analyticsRows track by $index">
+              <td>{{row.plotId || row.PlotId || 'Unassigned'}}</td>
+              <td>{{(row.average_SoilHumidity || row.Average_SoilHumidity) | number:1}}%</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div ng-if="vm.view === 'dashboard'" class="view-panel">
+    <section>
+      <h2>Post a reading</h2>
+      <div class="form-grid">
+        <label for="sensor">Sensor</label>
+        <select id="sensor" ng-model="vm.form.sensorSerial" ng-options="s.serial as vm.sensorLabel(s) for s in vm.sensors" ng-change="vm.onSensorChange()" required></select>
+
+        <div class="bound-plot span-2">
+          <span class="muted caption">Bound plot</span>
+          <strong>{{vm.boundPlotName()}}</strong>
+          <small class="muted" ng-if="vm.boundPlotId()">Tenant-isolated inside {{vm.activeTenant}}.</small>
+        </div>
+
+        <label for="soilHumidity">Soil humidity (%)</label>
+        <input id="soilHumidity" type="number" ng-model="vm.form.soilHumidity" min="0" max="100" step="0.1" required>
+
+        <label for="temperature">Temperature (°C)</label>
+        <input id="temperature" type="number" ng-model="vm.form.temperatureC" min="-20" max="60" step="0.1">
+
+        <div class="toggle">
+          <input id="auto" type="checkbox" ng-model="vm.auto.enabled" ng-change="vm.toggleAuto()" aria-label="Toggle sensor simulation">
+          <label for="auto">Simulate sensor loop</label>
+        </div>
+
+        <button class="primary" ng-click="vm.submitReading()" ng-disabled="vm.posting">Send reading</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Reminder board</h2>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Plot</th>
+              <th>Steward</th>
+              <th>Status</th>
+              <th>Notes</th>
+              <th style="width:160px">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr ng-repeat="reminder in vm.reminders track by reminder.id">
+              <td>{{vm.relation(reminder, 'plot').name || reminder.plotId}}</td>
+              <td>{{vm.relation(reminder, 'member').displayName || reminder.memberId}}</td>
+              <td><span class="badge" ng-class="vm.statusClass(reminder.status)">{{reminder.status}}</span></td>
+              <td>{{reminder.notes || '\u00A0'}}</td>
+              <td><button class="secondary" ng-click="vm.acknowledge(reminder)" ng-disabled="reminder.status !== 'Active'">Mark watered</button></td>
+            </tr>
+            <tr ng-if="!vm.reminders.length">
+              <td colspan="5" class="muted">No reminders yet for {{vm.activeTenant}}.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Recent readings</h2>
+      <ul class="muted" ng-if="vm.currentReadings.length" style="padding-left:1.2rem">
+        <li ng-repeat="reading in vm.currentReadings track by reading.id">
+          {{reading.sampledAt | date:'HH:mm:ss'}} → {{reading.soilHumidity | number:1}}% soil humidity<span ng-if="reading.temperatureC !== null && reading.temperatureC !== undefined">, {{reading.temperatureC | number:1}}°C</span>
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Console echo</h2>
+      <div class="log-panel">
+        <p ng-repeat="entry in vm.consoleLog track by $index">{{entry}}</p>
+      </div>
+    </section>
+  </div>
+
+  <div ng-if="vm.view === 'admin'" class="view-panel admin-view">
+    <section>
+      <h2>Co-op members ([Pii] Phone)</h2>
+      <div class="table-wrapper">
+        <table>
+          <thead><tr><th>Member</th><th>Phone ([Pii])</th></tr></thead>
+          <tbody>
+            <tr ng-repeat="member in vm.members track by member.id">
+              <td>{{member.displayName}}</td>
+              <td><code>{{member.phone || '—'}}</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Sensor roster</h2>
+      <div class="table-wrapper">
+        <table>
+          <thead><tr><th>Serial</th><th>Display name</th><th>Bound plot</th><th>Capabilities</th><th>Actions</th></tr></thead>
+          <tbody>
+            <tr ng-repeat="sensor in vm.sensors track by sensor.id">
+              <td><code>{{sensor.serial}}</code></td>
+              <td><input type="text" ng-model="sensor._editDisplayName" class="inline-input"></td>
+              <td><select ng-model="sensor._editPlotId" ng-options="p.id as p.name for p in vm.plots"><option value="">Unassigned</option></select></td>
+              <td><span class="badge capability" ng-repeat="label in vm.capabilityBadges(sensor) track by $index">{{label}}</span></td>
+              <td class="actions">
+                <button type="button" class="primary" ng-click="vm.saveSensor(sensor)" ng-disabled="!vm.isSensorDirty(sensor)">Save</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div ng-if="vm.view === 'discovery'" class="view-panel discovery-view">
+    <section>
+      <h2>Find the harvest by meaning</h2>
+      <form class="discovery-form" ng-submit="vm.searchProduce()">
+        <div class="search-row">
+          <input type="search" ng-model="vm.produceQuery" placeholder="ripe red tomato" required>
+          <button type="submit" class="primary" ng-disabled="vm.searchingProduce || !vm.produceQuery.trim()">Search locally</button>
+        </div>
+      </form>
+      <div class="produce-grid" ng-if="vm.produceHits.length">
+        <article class="produce-card" ng-repeat="hit in vm.produceHits track by hit.item.id">
+          <span class="badge capability">{{hit.item.category}}</span>
+          <h3>{{hit.item.name}}</h3>
+          <p>{{hit.item.description}}</p>
+          <p class="muted">Semantic match {{hit.score | number:3}}</p>
+        </article>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+angular.module('gardenApp', [])
+.controller('GardenController', function($http, $interval, $filter) {
+  const vm = this;
+  const apiRoot = '/api/garden';
+  let autoTimer = null;
+  let autoIndex = 0;
+  let reminderStream = null;
+  const capabilityLabels = [
+    { flag: 1, label: 'Soil humidity' },
+    { flag: 2, label: 'Air humidity' },
+    { flag: 4, label: 'Temperature' },
+    { flag: 8, label: 'GPS location' }
+  ];
+
+  vm.personas = [
+    { key: 'riley-riverside', label: 'Riley (Riverside Steward)', subject: 'riley', name: 'Riley', tenantId: 'riverside', roles: ['steward', 'member'] },
+    { key: 'mara-riverside', label: 'Mara (Riverside Member)', subject: 'mara', name: 'Mara', tenantId: 'riverside', roles: ['member'] },
+    { key: 'devon-hilltop', label: 'Devon (Hilltop Steward)', subject: 'devon', name: 'Devon', tenantId: 'hilltop', roles: ['steward', 'member'] },
+    { key: 'admin-riverside', label: 'Coordinator (Riverside)', subject: 'admin', name: 'Coordinator', tenantId: 'riverside', roles: ['steward', 'admin'] },
+    { key: 'admin-hilltop', label: 'Coordinator (Hilltop)', subject: 'admin', name: 'Coordinator', tenantId: 'hilltop', roles: ['steward', 'admin'] }
+  ];
+  vm.activePersona = null;
+  vm.activeTenant = 'riverside';
+  vm.view = 'market';
+  vm.plots = [];
+  vm.members = [];
+  vm.sensors = [];
+  vm.reminders = [];
+  vm.currentReadings = [];
+  vm.produceList = [];
+  vm.selectedProduceId = null;
+  vm.marketPackage = null;
+  vm.marketError = '';
+  vm.preparingMarket = false;
+  vm.stewardPrompt = 'Which harvest items and plots are ready for Market Day?';
+  vm.stewardReply = null;
+  vm.stewardError = '';
+  vm.askingSteward = false;
+  vm.analyticsRows = [];
+  vm.consoleLog = [];
+  vm.form = { sensorSerial: null, soilHumidity: 18.0, temperatureC: 26.0 };
+  vm.auto = { enabled: false };
+  vm.produceQuery = 'ripe red produce from the vine';
+  vm.produceHits = [];
+  vm.searchingProduce = false;
+
+  vm.switchPersona = function(persona) {
+    return $http.post('/auth/dev/login', {
+      subject: persona.subject,
+      name: persona.name,
+      roles: persona.roles,
+      tenantId: persona.tenantId
+    }).then(function() {
+      vm.activePersona = persona;
+      vm.activeTenant = persona.tenantId;
+      $http.defaults.headers.common['X-Koan-Tenant'] = persona.tenantId;
+      vm.marketPackage = null;
+      vm.stewardReply = null;
+      vm.produceHits = [];
+      vm.log('Signed in as ' + persona.label + ' [' + persona.tenantId + '].');
+      return vm.refreshAll();
+    });
+  };
+
+  vm.refreshAll = function() {
+    return vm.loadMembers()
+      .then(function() { return vm.loadPlots(); })
+      .then(function() { return vm.loadSensors(); })
+      .then(function() { return vm.loadReminders(); })
+      .then(function() { return vm.loadProduce(); })
+      .then(function() { return vm.loadAnalytics(); });
+  };
+
+  vm.setView = function(view) { vm.view = view; };
+
+  vm.loadProduce = function() {
+    return $http.get(apiRoot + '/produce').then(function(res) {
+      vm.produceList = res.data || [];
+      vm.selectedProduceId = vm.produceList.length ? vm.produceList[0].id : null;
+    });
+  };
+
+  vm.prepareListing = function() {
+    if (!vm.selectedProduceId || vm.preparingMarket) return;
+    vm.preparingMarket = true;
+    vm.marketError = '';
+    $http.post(apiRoot + '/market/prepare/' + encodeURIComponent(vm.selectedProduceId))
+      .then(function(res) {
+        vm.marketPackage = res.data;
+        vm.log('HarvestListingStudio prepared ' + vm.selectedProduceId + ' (poster=' + (res.data.value && res.data.value.posterId) + ').');
+      })
+      .catch(function(err) {
+        vm.marketError = 'Market studio error (' + (err && err.status) + '): ' + ((err && err.data && err.data.title) || 'configure an AI chat/image provider or use test host.');
+      })
+      .finally(function() { vm.preparingMarket = false; });
+  };
+
+  vm.askSteward = function() {
+    const prompt = (vm.stewardPrompt || '').trim();
+    if (!prompt || vm.askingSteward) return;
+    vm.askingSteward = true;
+    vm.stewardError = '';
+    $http.post(apiRoot + '/market/steward', { prompt: prompt })
+      .then(function(res) {
+        vm.stewardReply = res.data;
+        vm.log('GardenSteward answered prompt.');
+      })
+      .catch(function(err) {
+        vm.stewardError = 'GardenSteward unavailable (' + (err && err.status) + ').';
+      })
+      .finally(function() { vm.askingSteward = false; });
+  };
+
+  vm.loadAnalytics = function() {
+    return $http.get(apiRoot + '/analytics/readings/garden.reading.moisture-by-plot')
+      .then(function(res) { vm.analyticsRows = (res.data && res.data.rows) || []; })
+      .catch(function() { vm.analyticsRows = []; });
+  };
+
+  vm.searchProduce = function() {
+    const query = (vm.produceQuery || '').trim();
+    if (!query || vm.searchingProduce) return;
+    vm.searchingProduce = true;
+    $http.get(apiRoot + '/produce/search', { params: { q: query, topK: 3 } })
+      .then(function(res) { vm.produceHits = res.data || []; })
+      .finally(function() { vm.searchingProduce = false; });
+  };
+
+  vm.statusClass = function(status) {
+    if (!status) return 'badge';
+    const key = status.toLowerCase();
+    if (key === 'active') return 'badge active';
+    if (key === 'acknowledged') return 'badge acknowledged';
+    return 'badge idle';
+  };
+
+  vm.relation = function(model, key) {
+    if (!model) return {};
+    return (model.relations && model.relations[key]) || (model._relations && model._relations[key]) || {};
+  };
+
+  vm.log = function(message) {
+    const stamp = $filter('date')(new Date(), 'HH:mm:ss');
+    vm.consoleLog.unshift(stamp + '  ' + message);
+    if (vm.consoleLog.length > 120) vm.consoleLog.length = 120;
+  };
+
+  vm.capabilityBadges = function(sensor) {
+    if (!sensor) return [];
+    const value = sensor.capabilities || 0;
+    const labels = capabilityLabels.filter(function(e) { return (value & e.flag) === e.flag; }).map(function(e) { return e.label; });
+    return labels.length ? labels : ['None'];
+  };
+
+  vm.boundPlotForSensor = function(sensor) {
+    if (!sensor) return null;
+    const rel = vm.relation(sensor, 'plot');
+    if (rel && rel.name) return { id: sensor.plotId, name: rel.name };
+    const fallback = vm.plots.find(function(p) { return p.id === sensor.plotId; });
+    return fallback ? { id: fallback.id, name: fallback.name } : (sensor.plotId ? { id: sensor.plotId, name: '' } : null);
+  };
+
+  vm.boundPlotId = function() {
+    const plot = vm.boundPlotForSensor(vm.selectedSensor());
+    return plot ? plot.id : null;
+  };
+
+  vm.boundPlotName = function() {
+    const plot = vm.boundPlotForSensor(vm.selectedSensor());
+    return plot ? (plot.name || 'Unnamed plot') : 'Unassigned';
+  };
+
+  vm.sensorLabel = function(sensor) {
+    if (!sensor) return '';
+    const plot = vm.boundPlotForSensor(sensor);
+    return (sensor.displayName || sensor.serial) + (plot && plot.name ? ' • ' + plot.name : '');
+  };
+
+  vm.selectedSensor = function() {
+    return vm.form.sensorSerial ? (vm.sensors.find(function(s) { return s.serial === vm.form.sensorSerial; }) || null) : null;
+  };
+
+  vm.isSensorDirty = function(sensor) {
+    if (!sensor) return false;
+    return ((sensor._editDisplayName || '').trim() !== ((sensor.displayName || '').trim() || sensor.serial))
+      || ((sensor._editPlotId || null) !== (sensor.plotId || null));
+  };
+
+  vm.saveSensor = function(sensor) {
+    if (!sensor || !vm.isSensorDirty(sensor)) return;
+    $http.post(apiRoot + '/sensors', {
+      id: sensor.id, serial: sensor.serial,
+      displayName: (sensor._editDisplayName || '').trim() || sensor.serial,
+      plotId: sensor._editPlotId || null,
+      capabilities: sensor.capabilities, lastSeenAt: sensor.lastSeenAt
+    }).then(function() { return vm.loadSensors(); }).then(function() { vm.loadReminders(); });
+  };
+
+  vm.onSensorChange = function() {
+    const plotId = vm.boundPlotId();
+    if (plotId) vm.loadRecent(plotId); else vm.currentReadings = [];
+  };
+
+  vm.loadMembers = function() { return $http.get(apiRoot + '/members?sort=displayName').then(function(r) { vm.members = r.data || []; }); };
+  vm.loadPlots = function() { return $http.get(apiRoot + '/plots?with=member&sort=name').then(function(r) { vm.plots = r.data || []; }); };
+  vm.loadSensors = function() {
+    return $http.get(apiRoot + '/sensors?with=plot&sort=serial').then(function(r) {
+      vm.sensors = (r.data || []).map(function(s) { s._editDisplayName = s.displayName || s.serial; s._editPlotId = s.plotId || null; return s; });
+      vm.form.sensorSerial = vm.sensors.length ? vm.sensors[0].serial : null;
+      vm.onSensorChange();
+    });
+  };
+  vm.loadReminders = function() { return $http.get(apiRoot + '/reminders?with=plot,member&sort=plotId').then(function(r) { vm.reminders = r.data || []; }); };
+  vm.loadRecent = function(plotId) {
+    $http.get(apiRoot + '/readings/recent/' + encodeURIComponent(plotId) + '?take=6').then(function(r) { vm.currentReadings = r.data || []; });
+  };
+
+  vm.submitReading = function() {
+    if (!vm.form.sensorSerial) return;
+    vm.posting = true;
+    $http.post(apiRoot + '/readings', {
+      sensorSerial: vm.form.sensorSerial,
+      soilHumidity: vm.form.soilHumidity,
+      temperatureC: vm.form.temperatureC,
+      sampledAt: new Date().toISOString()
+    }).then(function() {
+      vm.loadReminders();
+      if (vm.boundPlotId()) vm.loadRecent(vm.boundPlotId());
+    }).finally(function() { vm.posting = false; });
+  };
+
+  vm.acknowledge = function(reminder) {
+    if (!reminder || reminder.status !== 'Active') return;
+    $http.post(apiRoot + '/reminders', {
+      id: reminder.id, plotId: reminder.plotId, memberId: reminder.memberId,
+      status: 'Acknowledged', notes: 'Watering done by hand.'
+    }).then(function() { vm.loadReminders(); });
+  };
+
+  vm.toggleAuto = function() {
+    if (vm.auto.enabled && !autoTimer) { autoTimer = $interval(vm.simulateSensor, 8000); vm.simulateSensor(); }
+    else if (!vm.auto.enabled && autoTimer) { $interval.cancel(autoTimer); autoTimer = null; }
+  };
+
+  vm.simulateSensor = function() {
+    if (!vm.sensors.length) return;
+    const sensor = vm.sensors[autoIndex % vm.sensors.length];
+    autoIndex = (autoIndex + 1) % vm.sensors.length;
+    const plot = vm.boundPlotForSensor(sensor);
+    if (!plot || !plot.id) return;
+    $http.post(apiRoot + '/readings', {
+      sensorSerial: sensor.serial,
+      soilHumidity: (plot.name || '').toLowerCase().includes('3') ? 16.0 : 28.0,
+      temperatureC: 24.5,
+      sampledAt: new Date().toISOString()
+    }).then(function() { vm.loadReminders(); });
+  };
+
+  vm.connectReminderStream = function() {
+    if (typeof EventSource === 'undefined' || reminderStream) return;
+    reminderStream = new EventSource(apiRoot + '/reminders/stream');
+    reminderStream.onmessage = function() { vm.loadReminders(); };
+    reminderStream.addEventListener('change', function() { vm.loadReminders(); });
+  };
+
+  vm.init = function() {
+    vm.switchPersona(vm.personas[0]).then(function() { vm.connectReminderStream(); });
+  };
+
+  vm.$onDestroy = function() {
+    if (autoTimer) $interval.cancel(autoTimer);
+    if (reminderStream) { reminderStream.close(); reminderStream = null; }
+  };
+
+  vm.init();
+});
+</script>
+</body>
+</html>

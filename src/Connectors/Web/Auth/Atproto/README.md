@@ -227,7 +227,7 @@ override exists. A fixture handle still resolves through the real DID directory
 and must appear in that DID document's `alsoKnownAs`. Normal public handles use
 SDK DNS/HTTPS resolution. The special `http://localhost` client ID must contain
 one IP-loopback `redirect_uri` with the canonical callback path and one `scope`
-query value equal to the declared upper bound. See `samples/AtprotoIdentity`.
+query value equal to the declared upper bound. See `tests/Fixtures/AtprotoIdentity`.
 
 An inactive reference supplies availability without initiating network traffic or
 touching session storage. Incorrect client/issuer/endpoint settings fail with a

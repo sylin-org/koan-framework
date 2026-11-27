@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace SnapVault.Controllers;
 
 // Request bodies for the studio mutation surface. Property names are PascalCase; Koan.Web's
@@ -7,6 +9,7 @@ namespace SnapVault.Controllers;
 /// <summary>Set a photo's rating from zero to five.</summary>
 public sealed class RateRequest
 {
+    [Range(0, 5)]
     public int Rating { get; set; }
 }
 
@@ -26,6 +29,7 @@ public sealed class RegenerateAIAnalysisRequest
 /// <summary>Rename a collection.</summary>
 public sealed class RenameCollectionRequest
 {
+    [Required]
     public string? Name { get; set; }
 }
 

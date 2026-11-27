@@ -1,7 +1,7 @@
 {
-  "Sylin.Koan.AI": "1.0.41",
+  "Sylin.Koan.AI": "1.0.42",
   "Sylin.Koan.Core": "1.0.57",
-  "Sylin.Koan.Data.Core": "1.0.175",
-  "Sylin.Koan.Web": "1.0.148",
-  "$transitive": "A129F734DD37C92D9A5471B680384A3444D44FC311AE868CDF94B9B7F37B14D4"
+  "Sylin.Koan.Data.Core": "1.0.176",
+  "Sylin.Koan.Web": "1.0.149",
+  "$transitive": "101285CE8CA35F8A4917F98393C9ED9F93909AD3800668E7D195CAD0CDCDE483"
 }

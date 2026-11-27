@@ -1,14 +1,19 @@
+using System.ComponentModel.DataAnnotations;
+using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
-using System.ComponentModel.DataAnnotations;
+using Koan.Data.Core.Sorting;
 
 namespace GardenCoop.Models;
 
-public sealed class Reading : Entity
+public sealed class Reading : Entity, IConfiguredEntity
 {
+    public const int WindowSize = 8;
+    public const double DrySoilThreshold = 20.0;
+
     public string? SensorSerial { get; set; }
 
     [Parent(typeof(Sensor))]
@@ -24,16 +29,17 @@ public sealed class Reading : Entity
 
     public DateTimeOffset SampledAt { get; set; } = DateTimeOffset.UtcNow;
 
-    public static async Task<Reading[]> Recent(string plotId, int take = 20, CancellationToken ct = default)
+    public static async Task<Reading[]> Recent(string plotId, int take = WindowSize, CancellationToken ct = default)
     {
-        var items = await Reading.Query(r => r.PlotId == plotId, ct);
-        return items
-            .OrderByDescending(r => r.SampledAt)
-            .Take(take)
-            .ToArray();
+        var boundedTake = Math.Clamp(take, 1, 100);
+        var query = QueryDefinition.All
+            .WithSort<Reading>("-SampledAt")
+            .WithPagination(1, boundedTake);
+        var items = await Reading.Query(r => r.PlotId == plotId, query, ct);
+        return items.ToArray();
     }
 
-    internal static void ConfigureLifecycle()
+    public static void Configure()
     {
         Reading.Lifecycle
             .BeforeUpsert(async ctx =>
@@ -61,6 +67,51 @@ public sealed class Reading : Entity
                 }
 
                 return EntityLifecycleResult.Proceed();
+            })
+            .AfterUpsert(async ctx =>
+            {
+                var reading = ctx.Current;
+                var ct = ctx.CancellationToken;
+
+                var plotId = reading.PlotId;
+                if (string.IsNullOrWhiteSpace(plotId))
+                {
+                    var sensor = await Sensor.Get(reading.SensorId, ct);
+                    var serial = sensor?.Id ?? "unknown";
+                    Console.WriteLine($"[Journal] Reading {reading.Id} arrived for sensor {serial}, but no plot binding exists yet.");
+                    return;
+                }
+
+                var recent = await Reading.Recent(plotId, WindowSize, ct);
+                if (recent.Length == 0)
+                {
+                    return;
+                }
+
+                var average = recent.Average(r => r.SoilHumidity);
+                var active = await Reminder.ActiveForPlot(plotId, ct);
+
+                if (average < DrySoilThreshold)
+                {
+                    if (active is null)
+                    {
+                        var plot = await Plot.Get(plotId, ct);
+                        if (plot is null)
+                        {
+                            return;
+                        }
+
+                        await new Reminder
+                        {
+                            PlotId = plotId,
+                            MemberId = plot.MemberId
+                        }.Activate($"Low soil humidity (avg={average:F1}) – consider watering today.", ct);
+                    }
+                }
+                else if (active is not null)
+                {
+                    await active.Acknowledge("Soil humidity back above threshold.", ct);
+                }
             });
     }
 }

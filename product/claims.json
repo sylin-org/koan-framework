@@ -76,7 +76,8 @@
         "tests/Suites/Data/Connector.Sqlite",
         "tests/Suites/Web/AdapterSurface/Koan.Web.AdapterSurface.Sqlite.Tests",
         "samples/FirstUse",
-        "samples/GoldenJourney"
+        "samples/applications/PulseDesk",
+        "tests/Suites/Samples/Koan.Samples.FirstUse.Tests"
       ]
     },
     {
@@ -407,7 +408,9 @@
       "evidence": [
         "tests/Suites/AI/Unit/Koan.Tests.AI.Unit",
         "tests/Suites/AI/ProviderActivation/Koan.AI.ProviderActivation.Tests",
-        "docs/initiatives/koan-v1/work-items/r13/R13-15-ai-runtime-provider-promotion.md"
+        "docs/initiatives/koan-v1/work-items/r13/R13-15-ai-runtime-provider-promotion.md",
+        "samples/applications/PulseDesk",
+        "tests/Suites/Samples/Koan.Samples.PulseDesk.Tests"
       ]
     },
     {
@@ -647,7 +650,10 @@
       "evidence": [
         "tests/Suites/Tenancy/Koan.Tenancy.Tests",
         "tests/Suites/Tenancy/Koan.Tenancy.Web.Tests",
-        "tests/Suites/Integration/Identity/Koan.Identity.Tests"
+        "tests/Suites/Integration/Identity/Koan.Identity.Tests",
+        "tests/Suites/Samples/Koan.Samples.GardenCoop.C03.Tests",
+        "tests/Suites/Samples/Koan.Samples.GardenCoop.C04.Tests",
+        "tests/Suites/Samples/Koan.Samples.PulseDesk.Tests"
       ]
     },
     {
@@ -851,7 +857,7 @@
         "templates/README.md",
         "tools/Koan.Packaging/README.md",
         "samples/FirstUse/README.md",
-        "samples/GoldenJourney/README.md"
+        "samples/journeys/GardenCoop/README.md"
       ],
       "evidence": [
         "tests/PackageConsumers/AppJson",

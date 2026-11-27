@@ -1,13 +1,16 @@
 # GardenCoop — grow one useful application
 
-GardenCoop is Koan's capability-addition journey. It starts with a real cooperative need and grows by
-adding one business-visible capability at a time. It is not a sequence of disconnected feature demos.
+GardenCoop is Koan's capability-addition journey. It starts with a real cooperative need and grows by adding one business-visible capability at a time. It is not a sequence of disconnected feature demos.
 
-| Chapter | Preserved result | New result | Added capability |
+| Chapter | Preserved result | New result | Added packages / capabilities |
 |---|---|---|---|
-| [01 — Garden Journal](01-GardenJournal/README.md) | — | A dry reading creates one watering reminder; recovery acknowledges it | Entity lifecycle, SQLite, Web, facts |
-| [02 — Local Discovery](02-LocalDiscovery/README.md) | Complete garden journal | Natural-language produce discovery, entirely local | Entity embeddings, ONNX, sqlite-vec |
+| [01 — Garden Journal](01-GardenJournal/README.md) | — | A dry reading creates one watering reminder; recovery acknowledges it and streams changes live | `Koan.Data.Core`, `Koan.Data.Connector.Sqlite`, `Koan.Web`, `Koan.Web.Sse` (`IConfiguredEntity`, `QueryDefinition`, `[StreamChanges]`, 4-tier controllers) |
+| [02 — Local Discovery](02-LocalDiscovery/README.md) | Complete garden journal + SSE | Natural-language produce discovery, entirely local, plus governed MCP tools | + `Koan.Data.AI`, `Koan.AI.Connector.Onnx`, `Koan.Data.Vector.Connector.SqliteVec`, `Koan.Mcp` (`[Embed]`, `[Mcp]`, 1-line `EntityReadController<Produce>.Search`) |
+| [03 — Multi-Co-op](03-MultiCoop/README.md) | Complete journal + local semantic discovery + MCP | Two isolated co-ops (`riverside`, `hilltop`), dev persona switching, role gates, and encrypted `[Pii]` | + `Koan.Tenancy`, `Koan.Tenancy.Web`, `Koan.Identity`, `Koan.Identity.Tenancy`, `Koan.Identity.Web`, `Koan.Web.Auth`, `Koan.Classification` |
+| [04 — Market Day](04-MarketDay/README.md) | Multi-co-op journal + semantic discovery + `[Pii]` | Agentic Market Day studio (`AiPlaybook`, `AiImage`, `AiAgent`), `Koan.Media` poster storage, DuckDB analytics, and AI connectors | + `Koan.AI`, `Koan.AI.Web`, `Koan.Media.Core`, `Koan.Media.Web`, `Koan.Storage`, `Koan.Storage.Connector.Local`, `Koan.Data.Analytics`, `Koan.Data.Analytics.Web`, `Koan.Data.Connector.DuckDb`, `Koan.AI.Connector.{Ollama,OpenAI,Gemini,ComfyUi}` |
 
-Each chapter is independently runnable and testable. A later chapter graduates only when its cumulative
-contract proves every earlier business result before proving the new one. That makes capability growth
-visible as meaningful, small steps: references add mechanics; application code adds business intent.
+Each chapter is independently runnable and testable. A later chapter graduates only when its cumulative contract proves every earlier business result before proving the new one. That makes capability growth visible as meaningful, small steps: references add mechanics; application code adds business intent.
+
+---
+
+**Working with a coding agent?** [AGENTS.md](../../../AGENTS.md) at the repository root orients any agent to Koan's application grammar, the evidence an application produces about itself, and the capability map.

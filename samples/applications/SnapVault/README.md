@@ -1,11 +1,12 @@
 # SnapVault — a local photo studio that grows with you
 
 SnapVault accepts a photo, durably organizes it into a daily event, serves the original and gallery recipes,
-and can grant one known durable client access to that event without exposing the rest of the studio.
+grants known durable clients scoped proofing access to one event, and scales cleanly from zero-config local storage
+to multi-provider AI vision, embeddings, reranking, and artistic restyling.
 
 ## Run it
 
-From a new Koan checkout:
+From a new Koan checkout, run [`start.bat`](start.bat) or:
 
 ```powershell
 dotnet run --project samples/applications/SnapVault
@@ -22,28 +23,28 @@ Events. Refreshing or restarting the application does not turn that work into an
 ## Read the business in the code
 
 - [`Program.cs`](Program.cs) is the standard `AddKoan().AsWebApi()` host plus the SPA fallback.
-- [`PhotoAsset`](Models/PhotoAsset.cs) declares the stored photo, media source, embedding, relationships, and
-  event-scoped access rules.
-- [`PhotoProcessingJob`](Models/PhotoProcessingJob.cs) is the durable, studio-carrying unit of ingest work.
-- [`PhotoProcessingService`](Services/PhotoProcessingService.cs) owns the photo-specific ingest and enrichment
-  decisions.
-- [`PhotosController`](Controllers/PhotosController.cs) owns upload and photo-specific HTTP; ordinary Entity reads
-  come from `EntityController<PhotoAsset>`.
+- [`PhotoAsset`](Models/PhotoAsset.cs) declares the stored photo, media source, embedding, relationships,
+  `IConfiguredEntity` structural `AfterRemove` cleanup, typed `PhotoCritique` vision output, and `PhotoRestyle : AiImage<PhotoAsset>` workload.
+- [`PhotoProcessingJob`](Models/PhotoProcessingJob.cs) is the durable, studio-carrying unit of ingest and reanalysis work.
+- [`PhotoProcessingService`](Services/PhotoProcessingService.cs) owns upload ingest, EXIF extraction, typed `Ai.Understand<PhotoCritique>`, `PhotoRestyle` generation, and batched vector search with optional `Ai.Rerank`.
+- [`AnalysisCatalog`](Services/AI/AnalysisCatalog.cs) loads the embedded [`analysis-catalog.json`](Resources/analysis-catalog.json) definitions and idempotently seeds `AnalysisStyle` rows once.
+- [`PhotosController`](Controllers/PhotosController.cs) extends `EntityReadController<PhotoAsset>` (read-only CRUD; writes flow through `/upload`, `/bulk/delete`, `/favorite`, `/rate`, and `/restyle`).
 - [`PhotoRecipes`](Media/PhotoRecipes.cs) names the gallery transformations served on demand.
 
-That is the intended division: application code says photo studio; Koan owns provider election, persistence,
-tenant context, durable execution, media plumbing, access filtering, health, and runtime explanation.
+## Zero-code multi-provider AI switching
 
-## Optional enrichment
+`SnapVault.csproj` references six Koan AI provider connectors out of the box—all non-blocking on `/health/ready`
+until configured or discovered:
 
-The application contains AI-analysis and semantic-search behavior, but the local composition deliberately does
-not select an AI or vector backend. An unavailable AI provider is an explicit, retryable enrichment state; it
-does not make an otherwise valid photo fail ingest.
+- **Ollama** (`Koan.AI.Connector.Ollama`) — auto-discovered local vision, chat, and embeddings (`nomic-embed-text`).
+- **OpenAI** (`Koan.AI.Connector.OpenAI`) — set `OPENAI_API_KEY` (or `Koan:Ai:OpenAi:ApiKey`) for GPT vision, strict JSON Schema, embeddings, and `gpt-image-1` restyling.
+- **Anthropic** (`Koan.AI.Connector.Anthropic`) — set `ANTHROPIC_API_KEY` for Claude vision and structured `PhotoCritique`.
+- **Gemini** (`Koan.AI.Connector.Gemini`) — set `GEMINI_API_KEY` for Gemini vision, embeddings, and Nano Banana (`gemini-2.5-flash-image`) `POST /api/photos/{id}/restyle`.
+- **ComfyUI** (`Koan.AI.Connector.ComfyUi`) — local node-graph image generation and restyling via `POST /api/photos/{id}/restyle`.
+- **ONNX** (`Koan.AI.Connector.Onnx`) — set `Koan:Ai:Onnx:ModelPath` (and optional `EvaluatorModelPath`) for in-process embeddings and `Ai.Rerank` search refinement.
 
-To enable enrichment, reference an eligible Koan AI connector and vector connector in `SnapVault.csproj`, then
-configure those providers using their connector documentation. If a referenced provider participates at runtime,
-Koan reports it as an application dependency and exposes its health and correction. Package presence alone does
-not make an unused external service readiness-critical.
+An unavailable AI provider never fails ingest or blocks readiness: uploads always complete with storage, EXIF, and
+recipes, and enrichment can be run or restyled later.
 
 ## Inspect the running application
 
@@ -52,10 +53,9 @@ Use [`requests.http`](requests.http), or inspect these directly:
 - `GET /health/ready` — whether the selected runtime composition can serve work.
 - `GET /.well-known/Koan/facts` — elected providers, capabilities, guarantees, and corrections.
 - `GET /api/photos/stats` — the current studio totals.
+- `GET /api/analysis-styles/active` — active seeded analysis styles.
+- `POST /api/photos/{id}/restyle` — editorial restyle via `PhotoRestyle : AiImage<PhotoAsset>`.
 - `GET /media/{photoId}` and `GET /media/{photoId}/gallery` — the original and recipe under the current validated request context.
-
-Startup reporting tells the same story: SQLite and local storage are the default local mechanisms, Jobs owns
-durable processing, and optional providers appear only when they actually participate.
 
 ## Honest boundaries
 
