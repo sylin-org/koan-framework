@@ -85,10 +85,20 @@ function Invoke-NuGetPush([string] $Path, [bool] $IsSymbol) {
     }
     if (-not $IsSymbol) { $arguments.Add('--no-symbols') }
 
-    & dotnet @arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "NuGet push failed for '$([IO.Path]::GetFileName($Path))'."
+    $maxAttempts = 3
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        & dotnet @arguments
+        if ($LASTEXITCODE -eq 0) { return }
+
+        if ($attempt -lt $maxAttempts) {
+            $delaySeconds = 5 * $attempt
+            Write-Warning ("NuGet push attempt {0}/{1} failed for '{2}' (exit {3}); retrying in {4}s..." -f `
+                $attempt, $maxAttempts, [IO.Path]::GetFileName($Path), $LASTEXITCODE, $delaySeconds)
+            Start-Sleep -Seconds $delaySeconds
+        }
     }
+
+    throw "NuGet push failed for '$([IO.Path]::GetFileName($Path))' after $maxAttempts attempts."
 }
 
 foreach ($push in $pushes) {

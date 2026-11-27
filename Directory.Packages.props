@@ -69,7 +69,6 @@
     <PackageVersion Include="MongoDB.Driver" Version="3.10.0" />
     <PackageVersion Include="FirebirdSql.Data.FirebirdClient" Version="10.3.4" />
     <PackageVersion Include="MySqlConnector" Version="2.6.1" />
-    <PackageVersion Include="Nerdbank.GitVersioning" Version="3.10.91" />
     <PackageVersion Include="Npgsql" Version="10.0.3" />
     <PackageVersion Include="MetadataExtractor" Version="2.9.3" />
     <PackageVersion Include="NSubstitute" Version="6.0.0" />

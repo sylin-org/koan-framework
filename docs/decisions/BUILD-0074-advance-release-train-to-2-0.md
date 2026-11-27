@@ -5,6 +5,7 @@ domain: Operations
 status: Accepted
 date: 2026-11-27
 title: Advance the Koan release train to 2.0
+amended_by: BUILD-0075
 amends:
   - BUILD-0073
 related:
@@ -16,9 +17,14 @@ related:
   - ARCH-0148
   - ARCH-0085
   - ARCH-0125
+  - BUILD-0075
 ---
 
 # BUILD-0074: Advance the Koan release train to 2.0
+
+> **Amended by [BUILD-0075](BUILD-0075-stateless-provenance-per-package-releases.md).** Release train
+> `2.0` (`[2.0.x, 3.0.0)`) remains in force; per-project `version.json` and `dependency-versions.json`
+> files are replaced by root `/version.json` and NuGet-provenance release planning.
 
 ## Context
 

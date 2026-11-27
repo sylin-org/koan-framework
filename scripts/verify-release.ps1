@@ -222,6 +222,36 @@ try {
         throw 'Package consumer did not report success.'
     }
 
+    if ($publishing.Contains('Sylin.Koan.Templates')) {
+        $templateVersion = $planned['Sylin.Koan.Templates']
+        $templatePackage = Join-Path $feedPath "Sylin.Koan.Templates.$templateVersion.nupkg"
+        if (-not (Test-Path -LiteralPath $templatePackage -PathType Leaf)) {
+            throw "Planned template package '$templatePackage' is missing."
+        }
+
+        $templateHome = Join-Path $tempRoot 'template-home'
+        $templateApp = Join-Path $tempRoot 'template-smoke-web'
+        New-Item -ItemType Directory -Path $templateHome, $templateApp -Force | Out-Null
+
+        $savedCliHome = $env:DOTNET_CLI_HOME
+        $savedSkipFirst = $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE
+        try {
+            $env:DOTNET_CLI_HOME = $templateHome
+            $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+            Invoke-DotNet @('new', 'install', $templatePackage) $tempRoot
+            Invoke-DotNet @('new', 'koan-web', '--output', $templateApp, '--name', 'TemplateSmokeWeb') $tempRoot
+            if (-not (Test-Path -LiteralPath (Join-Path $templateApp 'TemplateSmokeWeb.csproj') -PathType Leaf) -or
+                -not (Test-Path -LiteralPath (Join-Path $templateApp 'Program.cs') -PathType Leaf)) {
+                throw 'Template smoke check failed: expected .csproj and Program.cs were not scaffolded.'
+            }
+            Write-Host "VERIFY|TEMPLATE-SMOKE|Sylin.Koan.Templates.$templateVersion|PASS"
+        }
+        finally {
+            $env:DOTNET_CLI_HOME = $savedCliHome
+            $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = $savedSkipFirst
+        }
+    }
+
     Write-Host "VERIFY|OK|composed=$($resolved.Count)|booted=Sylin.Koan.App|staged=$($actualFeed.Count)"
 }
 finally {

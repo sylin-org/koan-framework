@@ -4,198 +4,112 @@ domain: framework
 title: "Release playbook"
 audience: [maintainers, release-engineers, ai-agents]
 status: current
-last_updated: 2026-08-17
+last_updated: 2026-11-27
 framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-22
+  date_last_tested: 2026-11-27
   status: reviewed
-  scope: front matter normalized against the docs lint; prose not re-verified
+  scope: stateless NuGet-provenance release pipeline (BUILD-0075)
 ---
 
 # Release playbook
 
-`main` is the published state. Fast-forward `main` from `dev` and Koan publishes whatever changed
-since the last release — nothing more, nothing less.
+`main` is the published state. Pushing or merging into `main` runs the **Release** workflow, which
+computes each package's version statelessly from what already exists on `nuget.org` plus the Git DAG
+— shipping what changed and leaving unchanged packages untouched.
 
 ## The one rule
 
-**You never set a version.** Each packable project owns a `version.json` and its patch comes from the
-commits that touched it. A release is a set difference: every project's computed version, minus the
-versions nuget.org already has. Change code, merge to `dev`, fast-forward `main`.
+**You never set or stamp a version.** Root `version.json` holds only the shared compatibility train
+(`"version": "2.0"`). During a release, `Koan.Packaging plan-release` queries `nuget.org` for each
+package's latest `2.0.*` version and its `<repository commit="..." />` stamp, diffs `publishedCommit..HEAD`,
+propagates bumps across the topological dependency DAG once, and generates `package-versions.g.props`
+for MSBuild.
 
-A merge that changed no packable source publishes nothing and is a green no-op.
+A push to `main` that changed no packable source produces `publish=0` and is a green no-op.
 
 ## Prerequisites
 
-- Repository secret `NUGET_API_KEY` holds the nuget.org push key. Only the final publish job receives it.
-- `main` and `dev` carry the "Koan release trust boundary" ruleset: no deletion, no force-push,
-  linear history required.
-- Work reaches `main` only by fast-forward from `dev`.
+- **NuGet OIDC (preferred)** via `vars.NUGET_USER` + NuGet Trusted Publishing policy on `release.yml`
+  under environment `nuget-production`, **or** fallback secret `NUGET_API_KEY`. Only the isolated
+  `publish` job receives credentials.
+- `main` requires linear or PR-reviewed merge history (no fast-forward-only `dev` branch trap needed;
+  any merge commit's Git DAG ancestry diffs accurately).
 
-## Release
+## Release or dry-run
 
-```powershell
-git checkout main
-git merge --ff-only dev
-git push origin main
-```
+- **Automatic release:** merge to `main`.
+- **Dry-run (plan, build, pack, and clean-room verify without pushing):** run **Release** via
+  `workflow_dispatch` with `dry_run=true`.
 
-Then watch the **Release** workflow. Never publish from a workstation.
+Never publish from a workstation.
 
-If `--ff-only` refuses, `main` and `dev` have diverged — see [Recovery](#recovery).
+## Know what will ship, before pushing
 
-## Carry dependency fixes forward (stamp-dependents)
-
-Compat-band floors stamp at pack time with the referenced package's version, and a package's NBGV
-version advances only when commits touch its own directory. So a fix to a shared package (Core,
-Data.Abstractions) does not reach consumers through unchanged dependents until those dependents
-re-stamp and re-advance. Before planning a release that includes a shared-package change:
-
-```powershell
-dotnet run --project tools/Koan.Packaging -- stamp-dependents
-# commit the rewritten dependency-versions.json files, then re-run until it reports 0 stamped
-```
-
-`plan-release` refuses to produce a plan that would strand a direct dependent behind a new floor,
-naming each stale package. First adoption of the stamp file advances the whole train once; after
-that, only packages whose dependency closure actually moved.
-
-## Know what will ship, before you push
-
-The plan is reproducible locally and touches nothing:
+Compute the exact plan locally — queries `nuget.org` read-only and touches no source files:
 
 ```powershell
 dotnet run --project tools/Koan.Packaging -- inventory --output artifacts/release/inventory.json
-./scripts/plan-release.ps1 -InventoryPath artifacts/release/inventory.json -OutputPath artifacts/release/release-plan.json
+./scripts/plan-release.ps1 `
+  -InventoryPath artifacts/release/inventory.json `
+  -OutputPath artifacts/release/release-plan.json `
+  -PropsPath artifacts/release/package-versions.g.props `
+  -MarkdownPath artifacts/release/release-summary.md
 ```
 
-It prints one line per package and a summary:
+Pass `-Offline` to simulate an empty NuGet feed (`2.0.0` across all packages). Each line reports:
 
-```
-PLAN|Sylin.Koan.Observability|2.0.1|new
+```text
+PLAN|Sylin.Koan.AI.Connector.ComfyUi|2.0.1|new|source-changed
 RELEASE-PLAN|train=2.0|inventory=100|publish=1
 ```
-
-`publish=0` means nothing changed and the release will be a no-op.
 
 ## What the workflow does
 
 | Step | Script | Proves | Marker |
 |---|---|---|---|
-| Guard | — | the pushed commit is reachable from `origin/dev` | step fails otherwise |
-| Plan | `plan-release.ps1` | each version, and which are absent from nuget.org | `RELEASE-PLAN\|train=…\|publish=N` |
-| Pack | `pack-release.ps1` | only the changed set builds and packs | `PACK\|PACKED\|N` |
-| Prove | `verify-release.ps1` | a package-only app restores from the feed **plus** nuget.org, builds, and runs | `VERIFY\|OK\|resolved=…\|staged=…` |
-| Publish | `publish-release.ps1` | the planned packages reach nuget.org, dependencies first | `PUBLISH\|DONE\|N` |
+| Plan | `plan-release.ps1` | queries NuGet `.nuspec` provenance, diffs Git DAG, emits `release-plan.json` + `package-versions.g.props` + Markdown summary | `RELEASE-PLAN\|train=…\|publish=N` |
+| Pack | `pack-release.ps1` | builds `Koan.sln` once with `KoanReleaseVersionsProps`, packs only changed packages (`--no-build` for solution libraries) | `PACK\|PACKED\|N` |
+| Prove | `verify-release.ps1` | package-only consumer (`tests/PackageConsumers/AppJson`) restores from staged feed **plus** `nuget.org`, builds, runs; verifies `Sylin.Koan.Templates` with `dotnet new install` + `dotnet new koan-web` when staged | `VERIFY\|OK\|composed=…\|staged=…` |
+| Publish | `publish-release.ps1` | pushes `.nupkg` + `.snupkg` in dependency order with `--skip-duplicate` and transient retry; tags and creates a GitHub Release | `PUBLISH\|DONE\|N` |
 
-The publish job runs separately so the credential never exists in the environment that built the
-packages. **Nothing is published unless every earlier step passed.**
-
-An unchanged package is never rebuilt. The build stamps the current commit into the assembly, so
-rebuilding unchanged sources at a later commit would produce different bytes under an already
-published version — see [ARCH-0125](../decisions/ARCH-0125-per-project-package-versions.md).
+The `publish` job runs separately with `environment: nuget-production` so credentials never exist
+where code compiled. If a push fails partway through, re-running against the partial NuGet state
+self-heals automatically: pushed packages see `publish=false` and lagging dependents advance once.
 
 ## Adding a new package
 
-A new packable project needs its own `version.json` before it can join the inventory. Copy one from a
-sibling and set `versionHeightOffset` to `0` so it starts at the train's `.0`. The packaging tool
-rejects a packable project that inherits an ancestor `version.json`, so this cannot be missed
-silently.
+Place the packable `.csproj` under `src/`, `packaging/`, or top-level `templates/`. Do **not** add a
+per-project `version.json` or `dependency-versions.json` (`RepositoryInspector` rejects them). The
+package inherits train `2.0` from root `version.json`, starts at `2.0.0` on first release, and
+receives automatic `<KoanPublishedBaselineVersion>` API compatibility checking on subsequent releases.
 
-## Breaking something inside 2.x
+## API compatibility baseline (`BUILD-0073` & `BUILD-0075`)
 
-Freely, until announcement (`2.0.0` publication on nuget.org). **Koan 2.x advances past retired 1.0.0
-packages (`BUILD-0074`) and the framework is not yet announced**, so `2.0.0` is not yet depended on externally
-and a removed public member costs nothing. Delete what is not needed; keep the surface lean.
+`KoanHasPublishedBaseline` in `Directory.Build.targets` stays `false` for fast local builds. At
+release pack time, `package-versions.g.props` sets `<KoanPublishedBaselineVersion>` automatically to
+each assembly package's latest `2.0.*` version already published on `nuget.org` (leaving it empty
+for initial `2.0.0` publications). SDK `EnablePackageValidation` activates per package automatically
+with no manual post-announcement flag flip.
 
-Baseline validation is therefore **off** — `KoanHasPublishedBaseline` in `Directory.Build.targets`. When
-turned on at announcement (`KoanTrainBaselineVersion` = `2.0.0`), Pack compares assemblies against that
-baseline. During 1.x stabilization, comparing against retired 1.0.0 had reported 101 differences, all of
-them deliberate design from one cycle; recording those as suppressions would have been bookkeeping for an
-audience of zero.
-
-Turn it back on at announcement, with `KoanTrainBaselineVersion` set to whatever is published then. From that
-point a removed public member is a real cost, and the suppression flow is the way to record a deliberate one:
+To generate a deliberate suppression if an exception is ever approved:
 
 ```powershell
-dotnet pack Koan.sln -c Debug -p:ApiCompatGenerateSuppressionFile=true
+dotnet pack Koan.sln -c Release -p:KoanReleaseVersionsProps=artifacts/release/package-versions.g.props -p:ApiCompatGenerateSuppressionFile=true
 ```
 
-Two things to know before relying on it. It runs at **pack** and never at build, so a removed member leaves a
-green solution and an unshippable package unless CI packs deliberately. And a type that merely moves assemblies
-needs no entry at all — `[assembly: TypeForwardedTo(...)]` keeps the name resolving.
+## Moving the compatibility line (`2.0` -> `2.1` or `3.0`)
 
-## Moving the compatibility line
-
-This is the **only** time a human edits a version. Moving `2.0` to `2.1` (additive line) or `3.0`
-(breaking line) means changing the `version` field in the root `version.json` **and in every
-project's `version.json`**, and resetting each `versionHeightOffset` to `0` — changing `version`
-restarts NBGV's height lineage, so the old offset would no longer apply (or `-1` if the cutover commit
-itself modifies `pathFilters` inputs such as `Directory.Build.targets`).
-
-Do not trust the arithmetic. Verify before pushing:
-
-```powershell
-dotnet nbgv get-version -p src/Koan.Core --public-release=true
-dotnet nbgv get-version -p src/Koan.AI  --public-release=true
-```
-
-Every project must report the new `X.Y.0`. Then advance `KoanTrainBaselineVersion` in
-`Directory.Build.targets` to the last fully published version before preparing the new train.
-
-## Recovery
-
-| Failure | Meaning | Do this |
-|---|---|---|
-| `--ff-only` refuses, or the guard step fails | `main` is not reachable from `dev` — someone merged instead of fast-forwarding, or committed on `main` | Reset `main` to `dev`. Archive first: `git tag archive/main-<date> origin/main && git push origin --tags` |
-| Plan fails | a project's version is off-train, or NBGV cannot resolve it | Fix on `dev`; check the project's `version.json` |
-| Pack fails | ordinary build failure in a changed project | Fix on `dev` and merge again |
-| Prove fails | the real signal: a package does not resolve, or the app does not run | Fix on `dev`. Common cause: a dependency range that excludes an already published package |
-| Publish fails | usually transient registry or credential trouble | Rerun **only** the publish job. `--skip-duplicate` makes whatever already landed a no-op |
-
-Failures before the publish step cost nothing — no package has been pushed. A partially completed
-publish is safe to rerun: no version is ever republished.
-
-If a released package is wrong, **fix forward**. Never delete, re-push, or reuse a published version.
+Update `"version"` in the single root `version.json` and `<KoanReleaseTrain>` in `Directory.Build.props`
+and `templates/Directory.Build.props`, then update `KoanTrainBaselineVersion` in `Directory.Build.targets`.
+There are no per-project `version.json` files to update.
 
 ## Never
 
-- Never hand-edit a package version, or set `<Version>` in a project file.
-- Never commit directly on `main`. It only ever fast-forwards from `dev`.
-- Never force-push `main` or `dev`; the ruleset blocks it, and it would break version height.
+- Never hand-edit a package version, set `<Version>` in a project `.csproj`, or commit per-project `version.json` files.
 - Never publish from a workstation.
-- Never move or reuse a published version.
+- Never move or reuse a published package version — always fix forward.
 
-## Confirm a release landed
-
-```powershell
-curl -sI https://api.nuget.org/v3-flatcontainer/sylin.koan.observability/1.0.1/sylin.koan.observability.1.0.1.nupkg
-```
-
-`HTTP 200` means the version **exists**. Expect roughly five minutes between a successful push and
-that probe turning green while nuget.org validates the package; a `404` in that window is normal.
-
-Existence and installability propagate separately, and this trips people up:
-
-| Probe | Answers | Lags |
-|---|---|---|
-| the package URL above | does this version exist? | ~5 min after push |
-| `dotnet add package` / `dotnet new install` | can a consumer resolve it? | longer — needs the search and registration indexes |
-
-So immediately after a release, `dotnet new install <package>` can still hand you the previous
-version while the direct probe says 200. That is propagation, not a failed publish. Wait, or ask for
-the exact version with `::<version>`.
-
-`plan-release.ps1` deliberately uses the existence probe. It answers "has this version been
-published?", which is what prevents republishing; resolving through the search index would risk
-pushing over a version that exists but is not yet indexed.
-
-See [Package versioning](versioning.md), [Packaging](packaging.md), and
-[ARCH-0125](../decisions/ARCH-0125-per-project-package-versions.md).
-
-## Package trust
-
-Koan publishes packages without a publisher signature. The release workflow builds only from the
-fast-forwarded `main` commit, proves the exact planned feed through a package-only consumer, and
-hands that certified feed to the isolated publication job. NuGet.org adds its repository signature
-after publication.
+See [Package versioning](versioning.md), [Packaging](packaging.md),
+[ARCH-0125](../decisions/ARCH-0125-per-project-package-versions.md), and
+[BUILD-0075](../decisions/BUILD-0075-stateless-provenance-per-package-releases.md).

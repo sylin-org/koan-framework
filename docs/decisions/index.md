@@ -76,7 +76,8 @@ Storage, variant routing, transform pipeline, and the recipe-based rendering sur
 | DATA-0121 | [Which schema drift the framework repairs](DATA-0121-repairable-schema-drift.md) | Accepted | A projected column, and only a projected column, is rebuilt under existing DDL consent |
 | DATA-0122 | [Adapters classify a failure, the framework decides what it earns](DATA-0122-adapters-classify-failures-the-framework-decides.md) | Accepted | Classification by code never message; commit outcome gates retry; the caller asserts idempotency |
 | BUILD-0073 | [Compatibility posture before announcement](BUILD-0073-compatibility-posture-before-announcement.md) | Accepted | Amended by BUILD-0074; baseline validation off until announcement, with a named reversal |
-| BUILD-0074 | [Advance the Koan release train to 2.0](BUILD-0074-advance-release-train-to-2-0.md) | Accepted | Advances compatibility train and `KoanTrainBaselineVersion` from `1.0` to `2.0` (`[2.0.x, 3.0.0)`) |
+| BUILD-0074 | [Advance the Koan release train to 2.0](BUILD-0074-advance-release-train-to-2-0.md) | Accepted | Amended by BUILD-0075; advances compatibility train and `KoanTrainBaselineVersion` from `1.0` to `2.0` (`[2.0.x, 3.0.0)`) |
+| BUILD-0075 | [Stateless NuGet-provenance per-package releases](BUILD-0075-stateless-provenance-per-package-releases.md) | Accepted | Retires per-project `version.json`, `dependency-versions.json`, `nbgv`, and `stamp-dependents` in favor of `ReleasePlanner` + `package-versions.g.props` |
 
 ## Greenfield Waves 1–8 (Entity, Compile-Time Shapes, Web/MCP, AI, Providers)
 

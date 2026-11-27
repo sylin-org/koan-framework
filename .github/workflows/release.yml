@@ -1,12 +1,19 @@
 name: Release
 
-# `main` is the published state. Merging `dev` into `main` releases whatever changed since the last
-# release, and nothing else: each package owns its version, so a merge that changed no packable
-# source produces an empty plan and publishes nothing.
+# `main` is the published state. Pushing/merging to `main` releases whatever changed since the last
+# published package on NuGet, derived directly from NuGet `.nuspec` commit provenance and the Git
+# DAG — zero per-project `version.json` files or synthetic stamp commits required.
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run build, plan, pack, and clean-room verification without publishing
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: koan-nuget-publication
@@ -19,9 +26,13 @@ jobs:
   certify:
     name: Plan, pack, and prove
     runs-on: ubuntu-24.04
+    outputs:
+      publish_count: ${{ steps.release-plan.outputs.package-count }}
+      train: ${{ steps.release-plan.outputs.train }}
+      head_short: ${{ steps.release-plan.outputs.head-short }}
 
     steps:
-      - name: Check out the pushed commit
+      - name: Check out the commit with full history
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -31,31 +42,18 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Require a fast-forward of dev
-        shell: pwsh
-        run: |
-          # Package versions come from commit height, so main must contain exactly dev's commits.
-          # A merge commit on main is not reachable from dev and would compute different heights for
-          # the same sources, so this one check enforces the fast-forward rule.
-          git fetch --no-tags origin +refs/heads/dev:refs/remotes/origin/dev
-          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch origin/dev.' }
-          git merge-base --is-ancestor $env:GITHUB_SHA origin/dev
-          if ($LASTEXITCODE -ne 0) {
-            throw "Commit '$env:GITHUB_SHA' is not reachable from origin/dev. Fast-forward main from dev."
-          }
-
-      - name: Restore local tools
-        run: dotnet tool restore
-
       - name: Compile the package inventory
         run: dotnet run --project tools/Koan.Packaging -- inventory --output artifacts/release/inventory.json
 
-      - name: Plan the release
+      - name: Plan the release from NuGet provenance
         shell: pwsh
         run: |
           ./scripts/plan-release.ps1 `
             -InventoryPath artifacts/release/inventory.json `
-            -OutputPath artifacts/release/release-plan.json
+            -OutputPath artifacts/release/release-plan.json `
+            -PropsPath artifacts/release/package-versions.g.props `
+            -MarkdownPath artifacts/release/release-summary.md
+          Get-Content -LiteralPath artifacts/release/release-summary.md -Raw | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
 
       - name: Pack what changed
         shell: pwsh
@@ -63,6 +61,7 @@ jobs:
           ./scripts/pack-release.ps1 `
             -PlanPath artifacts/release/release-plan.json `
             -OutputDirectory artifacts/release/feed `
+            -PropsPath artifacts/release/package-versions.g.props `
             -Configuration Release
 
       - name: Record release plan state
@@ -71,8 +70,11 @@ jobs:
         run: |
           $plan = Get-Content -LiteralPath artifacts/release/release-plan.json -Raw | ConvertFrom-Json
           $count = @($plan.packages | Where-Object { $_.publish }).Count
+          $shortSha = ([string]$plan.headCommit).Substring(0, [Math]::Min(10, ([string]$plan.headCommit).Length))
           "package-count=$count" >> $env:GITHUB_OUTPUT
-          Write-Host "RELEASE|PACKAGES|$count"
+          "train=$($plan.train)" >> $env:GITHUB_OUTPUT
+          "head-short=$shortSha" >> $env:GITHUB_OUTPUT
+          Write-Host "RELEASE|PACKAGES|$count|TRAIN|$($plan.train)"
 
       - name: Prove the release through a package-only application
         shell: pwsh
@@ -93,15 +95,21 @@ jobs:
   publish:
     name: Publish
     needs: certify
+    if: ${{ needs.certify.outputs.publish_count != '0' && inputs.dry_run != true }}
     runs-on: ubuntu-24.04
+    environment: nuget-production
+    permissions:
+      contents: write
+      id-token: write
 
-    # A separate job so the credential never exists in the environment that built the packages.
-    # If a push is interrupted, rerun this job: --skip-duplicate makes whatever already landed a
-    # no-op, and no version is ever republished.
+    # Separate job so credentials never exist in the build environment. Supports keyless NuGet OIDC
+    # (when vars.NUGET_USER is configured) or secrets.NUGET_API_KEY fallback.
 
     steps:
-      - name: Check out the pushed commit
+      - name: Check out the commit
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
 
       - name: Download the certified release
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -114,11 +122,50 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Publish the planned packages
+      - name: Publish the planned packages and create release receipt
         shell: pwsh
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_USER: ${{ vars.NUGET_USER }}
+          FALLBACK_NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TRAIN: ${{ needs.certify.outputs.train }}
+          HEAD_SHORT: ${{ needs.certify.outputs.head_short }}
         run: |
+          $apiKey = $env:FALLBACK_NUGET_API_KEY
+          if (-not [string]::IsNullOrWhiteSpace($env:NUGET_USER)) {
+              Write-Host "Exchanging GitHub OIDC token for short-lived NuGet API key for '$($env:NUGET_USER)'..."
+              $oidc = Invoke-RestMethod `
+                  -Uri "$($env:ACTIONS_ID_TOKEN_REQUEST_URL)&audience=https://www.nuget.org" `
+                  -Headers @{ Authorization = "bearer $($env:ACTIONS_ID_TOKEN_REQUEST_TOKEN)" }
+              if ([string]::IsNullOrWhiteSpace($oidc.value)) {
+                  throw 'Failed to acquire GitHub OIDC token for nuget.org.'
+              }
+              $exchangeBody = @{ username = $env:NUGET_USER; tokenType = 'ApiKey' } | ConvertTo-Json -Compress
+              $tokenResponse = Invoke-RestMethod `
+                  -Method Post `
+                  -Uri 'https://www.nuget.org/api/v2/token' `
+                  -Headers @{ Authorization = "Bearer $($oidc.value)"; Accept = 'application/json' } `
+                  -ContentType 'application/json' `
+                  -Body $exchangeBody
+              $apiKey = [string]$tokenResponse.apiKey
+              if ([string]::IsNullOrWhiteSpace($apiKey)) {
+                  throw 'NuGet OIDC token exchange succeeded HTTP-wise but returned no apiKey.'
+              }
+              Write-Host "::add-mask::$apiKey"
+          }
+          if ([string]::IsNullOrWhiteSpace($apiKey)) {
+              throw 'Configure vars.NUGET_USER (NuGet Trusted Publishing OIDC) or secrets.NUGET_API_KEY.'
+          }
+
+          $env:NUGET_API_KEY = $apiKey
           ./scripts/publish-release.ps1 `
             -PlanPath artifacts/release/release-plan.json `
             -FeedDirectory artifacts/release/feed
+
+          $tag = "release/v$($env:RELEASE_TRAIN)-$($env:HEAD_SHORT)"
+          $title = "Koan $($env:RELEASE_TRAIN) ($($env:HEAD_SHORT))"
+          Get-Content -LiteralPath artifacts/release/release-summary.md -Raw | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          gh release create $tag `
+            --target $env:GITHUB_SHA `
+            --title $title `
+            --notes-file artifacts/release/release-summary.md

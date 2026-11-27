@@ -9,7 +9,7 @@ namespace Koan.Packaging.Tests;
 public sealed class RepositoryInspectorVersionOwnershipTests
 {
     [Theory]
-    [InlineData("1.0", 1, 0)]
+    [InlineData("2.0", 2, 0)]
     [InlineData("12.34", 12, 34)]
     public void CanonicalReleaseTrainIsAccepted(string value, int major, int minor)
     {
@@ -20,11 +20,11 @@ public sealed class RepositoryInspectorVersionOwnershipTests
     }
 
     [Theory]
-    [InlineData("1.0.1")]
-    [InlineData("1.0-beta")]
-    [InlineData("1")]
-    [InlineData(" 1.0")]
-    [InlineData("01.0")]
+    [InlineData("2.0.1")]
+    [InlineData("2.0-beta")]
+    [InlineData("2")]
+    [InlineData(" 2.0")]
+    [InlineData("02.0")]
     [InlineData("")]
     public void NonCanonicalReleaseTrainIsRejected(string value)
     {
@@ -34,9 +34,9 @@ public sealed class RepositoryInspectorVersionOwnershipTests
     }
 
     [Fact]
-    public async Task InventoryAcceptsAProjectOwnedVersion()
+    public async Task InventoryAcceptsRootOnlyReleaseTrain()
     {
-        using var repository = TestRepository.Create(rootVersion: "1.0", projectVersion: "1.0");
+        using var repository = TestRepository.Create(rootVersion: "2.0", projectVersion: null);
         var inspector = new RepositoryInspector(repository.Root, new ProcessRunner());
 
         var package = Assert.Single(await inspector.DiscoverPackagesAsync(CancellationToken.None));
@@ -45,22 +45,21 @@ public sealed class RepositoryInspectorVersionOwnershipTests
     }
 
     [Fact]
-    public async Task InventoryRejectsAProjectWithoutItsOwnVersionOwner()
+    public async Task InventoryRejectsPerProjectVersionFile()
     {
-        // Inheriting an ancestor version.json would tie the package's patch number to commits that
-        // never touched it, which is exactly what per-project ownership exists to prevent.
-        using var repository = TestRepository.Create(rootVersion: "1.0", projectVersion: null);
+        // BUILD-0075: per-package versions live on NuGet provenance, never in per-project version.json files.
+        using var repository = TestRepository.Create(rootVersion: "2.0", projectVersion: "2.0");
         var inspector = new RepositoryInspector(repository.Root, new ProcessRunner());
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             inspector.DiscoverPackagesAsync(CancellationToken.None));
 
         Assert.Contains("src/Example/version.json", error.Message, StringComparison.Ordinal);
-        Assert.Contains("owns its own version", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("BUILD-0075", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public async Task InventoryRequiresAnAncestorVersionOwner()
+    public async Task InventoryRequiresRootReleaseTrainFile()
     {
         using var repository = TestRepository.Create(rootVersion: null, projectVersion: null);
         var inspector = new RepositoryInspector(repository.Root, new ProcessRunner());
@@ -70,7 +69,7 @@ public sealed class RepositoryInspectorVersionOwnershipTests
 
         Assert.Contains(TestRepository.PackageId, error.Message, StringComparison.Ordinal);
         Assert.Contains("repository root", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("version owner", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("version.json", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -130,8 +129,7 @@ public sealed class RepositoryInspectorVersionOwnershipTests
             if (version is null) return;
             File.WriteAllText(Path.Combine(directory, ReleaseTrain.FileName), $$"""
                 {
-                  "version": "{{version}}",
-                  "pathFilters": ["."]
+                  "version": "{{version}}"
                 }
                 """ + Environment.NewLine);
         }

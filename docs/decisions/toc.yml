@@ -638,6 +638,8 @@
       href: BUILD-0073-compatibility-posture-before-announcement.md
     - name: BUILD-0074 Advance the Koan release train to 2.0
       href: BUILD-0074-advance-release-train-to-2-0.md
+    - name: BUILD-0075 Stateless NuGet-provenance per-package releases
+      href: BUILD-0075-stateless-provenance-per-package-releases.md
 - name: Operations (OPS)
   items:
     - name: OPS-0014 Samples port allocation

@@ -1,8 +1,0 @@
-{
-  "Sylin.Koan.Core": "2.0.0",
-  "Sylin.Koan.Communication": "2.0.0",
-  "Sylin.Koan.Data.Abstractions": "2.0.0",
-  "Sylin.Koan.Data.Core": "2.0.0",
-  "Sylin.Koan.Data.Connector.Json": "2.0.0",
-  "$transitive": "DB6B24F3F1E17616C9FB1E0310463BF5778AB3E1128D36DE3236DA19DFE3B6BD"
-}

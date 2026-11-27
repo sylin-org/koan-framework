@@ -3,7 +3,7 @@
   <!-- Content-only `dotnet new` template pack: ships the koan-web and koan-console templates.
        It compiles nothing — the project files under koan-web/ and koan-console/ are template
        SOURCES, copied verbatim by the templating engine. Isolated from the repo-root build
-       props (see Directory.Build.props in this folder); versions with the framework via NBGV. -->
+       props (see Directory.Build.props in this folder); release versions flow via KoanReleaseVersionsProps. -->
   <PropertyGroup>
     <PackageType>Template</PackageType>
     <PackageId>Sylin.Koan.Templates</PackageId>
@@ -15,6 +15,7 @@
     <PackageProjectUrl>https://github.com/sylin-org/Koan-framework</PackageProjectUrl>
     <RepositoryUrl>https://github.com/sylin-org/Koan-framework.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
 
@@ -38,10 +39,6 @@
     <!-- This content-only pack intentionally does not import the root build policy. Keep the
          canonical mascot explicit here; there is still one source asset for the repository. -->
     <None Include="..\icon.png" Pack="true" PackagePath="\" Link="icon.png" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Nerdbank.GitVersioning" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>

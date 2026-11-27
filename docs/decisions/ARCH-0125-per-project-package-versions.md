@@ -5,13 +5,20 @@ domain: Architecture
 status: Accepted
 date: 2026-08-17
 title: Each package owns its version on one shared compatibility train
+amended_by: BUILD-0075
 related:
   - ARCH-0085
   - ARCH-0110
   - ARCH-0124
+  - BUILD-0075
 ---
 
 # ARCH-0125: Each package owns its version on one shared compatibility train
+
+> **Amended by [BUILD-0075](BUILD-0075-stateless-provenance-per-package-releases.md).** Per-package
+> independent versioning on the shared train remains the rule, while per-project `version.json`,
+> `dependency-versions.json`, `stamp-dependents`, and `Nerdbank.GitVersioning` are retired in favor of
+> stateless NuGet `.nuspec` provenance planning (`Koan.Packaging plan-release`).
 
 ## Outcome
 

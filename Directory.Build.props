@@ -1,14 +1,16 @@
 <Project>
-  <!-- ARCH-0124: every active package inherits the repository's single NBGV release train. -->
+  <!-- BUILD-0075: every active package shares the repository release train while owning its own published version on NuGet. -->
 
   <PropertyGroup>
+    <KoanReleaseTrain Condition="'$(KoanReleaseTrain)' == ''">2.0</KoanReleaseTrain>
+    <Version Condition="'$(Version)' == ''">$(KoanReleaseTrain).0</Version>
     <!-- Generate XML docs for all projects to support API documentation. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Suppress missing XML comment warnings to keep builds clean while docs evolve. -->
     <NoWarn>$(NoWarn);1591</NoWarn>
     <!-- CI-friendly builds (SourceLink, deterministic PDBs) -->
   <ContinuousIntegrationBuild Condition="'$(ContinuousIntegrationBuild)' == ''">true</ContinuousIntegrationBuild>
-  <!-- Scratch scaffolds under tmp/ are outside the release train: no SourceLink, no NBGV,
+  <!-- Scratch scaffolds under tmp/ are outside the release train: no SourceLink,
        no CPM - they restore against the public feed exactly like a user's project would. -->
   <_KoanScratchRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)tmp'))</_KoanScratchRoot>
   <!-- SourceLink/Repo metadata -->
@@ -60,10 +62,6 @@
   <AssemblyMetadata Include="KoanModuleIdentity" Value="$(KoanModuleIdentity)" />
   <!-- SourceLink for better debugging experience on NuGet -->
   <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="All" />
-  <!-- Nerdbank.GitVersioning is the single version source. Version / AssemblyVersion /
-       FileVersion are computed from the root version.json release line plus git commit height.
-       PrivateAssets=all so it never flows to consumers. -->
-  <PackageReference Include="Nerdbank.GitVersioning" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
   <!-- Canonical package presentation: one package-owned README and one repository-owned mascot. -->

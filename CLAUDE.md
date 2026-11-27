@@ -101,14 +101,15 @@ finite Entity collections and lazy streams.
 Koan 2.0 is the stable .NET 10 release train.
 
 Koan 2.x is the compatibility train. Every active packable project sits on it and owns its own
-version, so a package advances only when its own sources — or a shared build input — change. Public
-surface remains pre-announcement until `2.0.0` is published on nuget.org (BUILD-0073, BUILD-0074).
+published version on NuGet, derived statelessly from NuGet `.nuspec` commit provenance and the Git
+DAG so a package advances only when its own sources, a shared build input, or one of its dependencies
+changes ([BUILD-0075](docs/decisions/BUILD-0075-stateless-provenance-per-package-releases.md)).
 Bounded dependency ranges, not matching version numbers, keep a package mix coherent. The generated
 `docs/reference/product-surface.md` projects that inventory and remains the authority for capability
 maturity and evidence; maturity labels do not select package publication.
 
-Never hand-edit a package version. Releasing is a fast-forward of `main` from `dev`, which publishes
-only the packages whose versions are absent from nuget.org; follow
+Never hand-edit a package version. Merging to `main` (or running `Release` workflow dispatch) releases
+only the packages changed since what `nuget.org` already holds; follow
 [the release playbook](docs/engineering/nuget-publishing.md).
 
 ## Module authoring

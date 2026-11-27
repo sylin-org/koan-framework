@@ -6,6 +6,8 @@ param(
     [Parameter(Mandatory)]
     [string] $OutputDirectory,
 
+    [string] $PropsPath = '',
+
     [ValidateNotNullOrEmpty()]
     [string] $Configuration = 'Release'
 )
@@ -13,10 +15,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# Packs only what the plan marks for publication. Packing an unchanged package would be pointless
-# work and actively misleading: the build stamps the current commit into the assembly, so an
-# unchanged package rebuilt at a later commit is a different artifact wearing an already published
-# version. Not building it is what makes "no change, no new package" true rather than aspirational.
+# Builds the solution ONCE in parallel with KoanReleaseVersionsProps, then packs only changed packages
+# with --no-build (keeping content-only Templates separate because it lives outside Koan.sln).
+# Unchanged packages are never packed so published bytes stay immutable on NuGet.
 
 function Get-AbsolutePath([string] $Path) {
     if ([IO.Path]::IsPathFullyQualified($Path)) { return [IO.Path]::GetFullPath($Path) }
@@ -30,6 +31,15 @@ if (-not (Test-Path -LiteralPath $planFile -PathType Leaf)) {
     throw "Release plan '$planFile' does not exist."
 }
 
+$propsFile = if ([string]::IsNullOrWhiteSpace($PropsPath)) {
+    Join-Path (Split-Path -Parent $planFile) 'package-versions.g.props'
+} else {
+    Get-AbsolutePath $PropsPath
+}
+if (-not (Test-Path -LiteralPath $propsFile -PathType Leaf)) {
+    throw "Release versions props file '$propsFile' does not exist. Generate it via plan-release --props."
+}
+
 $plan = Get-Content -LiteralPath $planFile -Raw | ConvertFrom-Json
 $selected = @(@($plan.packages) | Where-Object { $_.publish })
 
@@ -41,13 +51,27 @@ if ($existing.Count -ne 0) {
 
 if ($selected.Count -eq 0) {
     Write-Host 'PACK|NOTHING-TO-DO|no package changed since the published train'
-    Write-Host "PACK|PACKED|0"
+    Write-Host 'PACK|PACKED|0'
     return
+}
+
+$hasSolutionProjects = @($selected | Where-Object { ([string]$_.projectPath).Replace('\', '/') -notmatch '^templates/' }).Count -gt 0
+if ($hasSolutionProjects) {
+    Write-Host "BUILD|Koan.sln|$Configuration"
+    & dotnet build (Join-Path $repository 'Koan.sln') `
+        --configuration $Configuration `
+        "-p:PublicRelease=true" `
+        "-p:KoanReleaseVersionsProps=$propsFile" `
+        '-p:NuGetAudit=false' `
+        --nologo
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Solution build failed prior to release pack.'
+    }
 }
 
 foreach ($package in $selected) {
     $packageId = [string]$package.packageId
-    $relativeProject = [string]$package.projectPath
+    $relativeProject = ([string]$package.projectPath).Replace('\', '/')
     if ([string]::IsNullOrWhiteSpace($relativeProject)) {
         throw "Package '$packageId' has no projectPath."
     }
@@ -63,12 +87,21 @@ foreach ($package in $selected) {
         throw "Project '$relativeProject' for '$packageId' does not exist."
     }
 
+    $packArgs = [Collections.Generic.List[string]]@(
+        'pack', $project,
+        '--configuration', $Configuration,
+        '--output', $outputPath,
+        '-p:PublicRelease=true',
+        "-p:KoanReleaseVersionsProps=$propsFile",
+        '-p:NuGetAudit=false',
+        '--nologo'
+    )
+    if ($relativeProject -notmatch '^templates/') {
+        $packArgs.Add('--no-build')
+    }
+
     Write-Host "PACK|$packageId|$($package.version)"
-    & dotnet pack $project `
-        --configuration $Configuration `
-        --output $outputPath `
-        --property:PublicRelease=true `
-        --nologo
+    & dotnet @packArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Packing '$packageId' failed."
     }
