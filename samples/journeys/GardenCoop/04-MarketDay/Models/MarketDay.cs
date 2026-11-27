@@ -30,7 +30,8 @@ public sealed record MarketListing(
 public sealed record HarvestPackage(
     MarketListing Listing,
     JudgeVerdict Grounding,
-    string? PosterId);
+    string? PosterId,
+    string? PosterRoutingNote = null);
 
 [Mcp("Prepare a Market Day harvest listing, grounding check, and poster for a produce item")]
 public sealed class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
@@ -44,6 +45,7 @@ public sealed class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
         var check = await listing.Story.Verify(against: produce.Description, ct: ct);
 
         string? posterId = null;
+        string? posterRoutingNote = null;
         try
         {
             var poster = await ProducePoster.Render(produce, ct).SaveTo(new PosterAsset
@@ -57,9 +59,10 @@ public sealed class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
         catch (InvalidOperationException)
         {
             // Text-only runtimes (e.g. Ollama without ComfyUI/Gemini/OpenAI) still complete listing + ONNX grounding.
+            posterRoutingNote = "Active AI Brain handles Understand & Verify, while Imagine requires an ImageOut provider (set GEMINI_API_KEY for Nano Banana, OPENAI_API_KEY for gpt-image-1, or start ComfyUI on :8188 — Koan routes Imagine automatically with zero code changes).";
         }
 
-        return new HarvestPackage(listing, check, posterId);
+        return new HarvestPackage(listing, check, posterId, posterRoutingNote);
     }
 }
 

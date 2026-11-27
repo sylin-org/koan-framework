@@ -36,9 +36,13 @@
       <div class="ai-runtime-header">
         <div class="ai-runtime-summary">
           <strong>AI Runtime</strong>
-          <span class="badge capability" ng-if="vm.aiSources.activeChatSource">AI Brain (Ai): {{vm.aiSources.activeChatSource}}</span>
-          <span class="badge capability" ng-if="vm.activeImagineSource()">Poster Engine (Ai.Imagine): {{vm.activeImagineSource()}}</span>
-          <span class="badge capability" ng-if="vm.aiSources.activeEmbedSource">Embed: {{vm.aiSources.activeEmbedSource}}</span>
+          <span class="badge capability" ng-if="vm.aiSources.activeChatSource">AI Brain (Ai): {{vm.endpointLabelById(vm.aiSources.activeChatSource)}}</span>
+          <span class="badge capability" ng-if="vm.activeUnderstandSource()">Understand: {{vm.endpointLabelById(vm.activeUnderstandSource())}}{{vm.isUnderstandPinned() ? ' (pinned)' : ' (auto)'}}</span>
+          <span class="badge capability" ng-if="vm.aiSources.endpoints.length">Verify (Judge): {{vm.activeVerifySource() ? vm.endpointLabelById(vm.activeVerifySource()) : 'System-2 fallback'}}</span>
+          <span class="badge capability" ng-if="vm.aiSources.endpoints.length">
+            Poster (Ai.Imagine): {{vm.activeImagineSource() ? (vm.imagineEndpointLabel({ id: vm.activeImagineSource(), name: vm.activeImagineSource() }) + (vm.isImaginePinned() ? ' (pinned)' : ' (auto)')) : 'awaiting ImageOut runtime'}}
+          </span>
+          <span class="badge capability" ng-if="vm.aiSources.activeEmbedSource">Embed: {{vm.endpointLabelById(vm.aiSources.activeEmbedSource)}}</span>
           <span class="muted tiny" ng-if="!vm.aiSources.endpoints.length">Probing startup AI endpoints…</span>
         </div>
         <div class="actions">
@@ -66,9 +70,31 @@
         </div>
       </div>
 
-      <div class="ai-runtime-row" ng-if="vm.imagineEndpoints().length">
+      <div class="ai-runtime-row" ng-if="vm.understandEndpoints().length">
+        <span class="ai-runtime-row-label">Understand (Ai.Understand)</span>
+        <div class="ai-runtime-pills" ng-if="vm.understandEndpoints().length > 1">
+          <button type="button"
+                  class="runtime-pill"
+                  ng-repeat="ep in vm.understandEndpoints() track by ep.id"
+                  ng-class="{ 'active': vm.isUnderstandActive(ep) }"
+                  ng-disabled="vm.selectingAiSource"
+                  ng-click="vm.selectUnderstandSource(ep)"
+                  title="Pin structured Understand&lt;T&gt; extraction to {{vm.endpointLabel(ep)}}">
+            <span>{{vm.endpointLabel(ep)}} ✓</span>
+            <span class="caps">{{vm.isUnderstandActive(ep) ? (vm.isUnderstandPinned() ? 'pinned' : 'follows Brain') : 'JsonSchema'}}</span>
+          </button>
+        </div>
+        <div class="ai-runtime-pills" ng-if="vm.understandEndpoints().length === 1">
+          <span class="runtime-pill passive">
+            <span>Follows AI Brain ({{vm.endpointLabelById(vm.activeUnderstandSource())}}) ✓</span>
+            <span class="caps">(JsonSchema)</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="ai-runtime-row" ng-if="vm.aiSources.endpoints.length">
         <span class="ai-runtime-row-label">Poster (Ai.Imagine)</span>
-        <div class="ai-runtime-pills">
+        <div class="ai-runtime-pills" ng-if="vm.imagineEndpoints().length">
           <button type="button"
                   class="runtime-pill"
                   ng-repeat="ep in vm.imagineEndpoints() track by ep.id"
@@ -77,8 +103,16 @@
                   ng-click="vm.selectImagineSource(ep)"
                   title="{{ep.detail || (ep.name + ' (Imagine)')}}">
             <span>{{vm.imagineEndpointLabel(ep)}} ✓</span>
-            <span class="caps">(Imagine)</span>
+            <span class="caps">{{vm.isImagineActive(ep) ? (vm.isImaginePinned() ? 'pinned' : 'auto') : 'Imagine'}}</span>
           </button>
+        </div>
+        <div class="ai-runtime-pills" ng-if="!vm.imagineEndpoints().length">
+          <span class="muted tiny">No ImageOut runtime active — active AI Brain doesn't generate images</span>
+          <span class="runtime-pill unready"
+                ng-repeat="ep in vm.unreadyImagineEndpoints() track by ep.id"
+                title="{{ep.detail || ep.setupHint || 'Not configured'}}">
+            <span>{{vm.imagineEndpointLabel(ep)}} ({{ep.setupHint || 'not configured'}})</span>
+          </span>
         </div>
       </div>
 
@@ -178,6 +212,13 @@
                ng-if="vm.marketPackage.value.posterId"
                ng-src="/media/{{vm.marketPackage.value.posterId}}"
                alt="Generated Market Day poster">
+          <div class="bound-plot" ng-if="!vm.marketPackage.value.posterId">
+            <span class="caption">Multi-Provider Verb Routing</span>
+            <strong>Each AI verb routes to the best provider automatically</strong>
+            <p class="tiny" style="margin:0.25rem 0 0;"><code>Understand&lt;MarketListing&gt;</code> → {{vm.endpointLabelById(vm.activeUnderstandSource()) || vm.marketPackage.receipt.provider || 'active chat provider'}}</p>
+            <p class="tiny" style="margin:0.15rem 0 0;"><code>Verify</code> → <code>{{vm.activeVerifySource() || 'onnx'}}</code> (with System-2 escalation if borderline)</p>
+            <p class="tiny muted" style="margin:0.25rem 0 0;"><code>ProducePoster (Ai.Imagine)</code> → {{vm.marketPackage.value.posterRoutingNote || 'No ImageOut provider active yet.'}}</p>
+          </div>
         </div>
       </div>
     </section>
@@ -262,7 +303,7 @@
           <span class="caption">You</span>
           <p style="margin:0 0 0.35rem">{{turn.prompt}}</p>
           <span class="caption">Garden Steward</span>
-          <p style="margin:0.15rem 0">{{turn.answer}}</p>
+          <p style="margin:0.15rem 0; white-space:pre-line">{{turn.answer}}</p>
           <small class="muted" ng-if="turn.receipt && turn.receipt.steps && turn.receipt.steps.length">
             Provider={{turn.receipt.provider || 'auto'}} · Steps={{turn.receipt.steps.length}} · Tokens={{turn.receipt.tokensIn}}→{{turn.receipt.tokensOut}}
           </small>
@@ -498,8 +539,10 @@ angular.module('gardenApp', [])
     if (!ep) return '';
     const id = (ep.id || '').toLowerCase();
     const map = {
+      'anthropic-cli': 'Claude CLI',
       'claude': 'Claude CLI',
       'claude-cli': 'Claude CLI',
+      'openai-cli': 'Codex CLI',
       'codex': 'Codex CLI',
       'codex-cli': 'Codex CLI',
       'gemini-cli': 'Gemini CLI',
@@ -512,6 +555,14 @@ angular.module('gardenApp', [])
       'onnx': 'Onnx (Embed/JEV)'
     };
     return map[id] || ep.name || ep.id;
+  };
+
+  vm.endpointLabelById = function(id) {
+    if (!id) return '';
+    const match = (vm.aiSources.endpoints || []).find(function(ep) {
+      return (ep.id || '').toLowerCase() === id.toLowerCase();
+    });
+    return match ? vm.endpointLabel(match) : vm.endpointLabel({ id: id, name: id });
   };
 
   vm.imagineEndpointLabel = function(ep) {
@@ -546,23 +597,76 @@ angular.module('gardenApp', [])
     return caps.some(function(c) { return (c || '').toLowerCase() === 'chat'; });
   };
 
+  vm.supportsJsonSchema = function(ep) {
+    const caps = (ep && ep.capabilities) || [];
+    return caps.some(function(c) {
+      const lower = (c || '').toLowerCase();
+      return lower === 'jsonschema' || lower === 'understand';
+    });
+  };
+
   vm.supportsImagine = function(ep) {
     const caps = (ep && ep.capabilities) || [];
     return caps.some(function(c) { return (c || '').toLowerCase() === 'imagine'; });
+  };
+
+  vm.supportsEvaluate = function(ep) {
+    const caps = (ep && ep.capabilities) || [];
+    return caps.some(function(c) {
+      const lower = (c || '').toLowerCase();
+      return lower === 'evaluate' || lower === 'judge';
+    });
   };
 
   vm.chatEndpoints = function() {
     return vm.functionalEndpoints().filter(vm.supportsChat);
   };
 
+  vm.understandEndpoints = function() {
+    const schemaEps = vm.functionalEndpoints().filter(vm.supportsJsonSchema);
+    return schemaEps.length ? schemaEps : vm.chatEndpoints();
+  };
+
   vm.imagineEndpoints = function() {
     return vm.functionalEndpoints().filter(vm.supportsImagine);
+  };
+
+  vm.unreadyImagineEndpoints = function() {
+    return vm.unreadyEndpoints().filter(vm.supportsImagine);
   };
 
   vm.passiveEndpoints = function() {
     return vm.functionalEndpoints().filter(function(ep) {
       return !vm.supportsChat(ep) && !vm.supportsImagine(ep);
     });
+  };
+
+  vm.activeUnderstandSource = function() {
+    const sel = vm.aiSources.capabilitySelections || {};
+    return sel.JsonSchema || sel.Understand || vm.aiSources.activeChatSource || null;
+  };
+
+  vm.isUnderstandPinned = function() {
+    const sel = vm.aiSources.capabilitySelections || {};
+    return !!(sel.JsonSchema || sel.Understand);
+  };
+
+  vm.isUnderstandActive = function(ep) {
+    if (!ep) return false;
+    const active = vm.activeUnderstandSource();
+    return !!(active && active.toLowerCase() === (ep.id || '').toLowerCase());
+  };
+
+  vm.activeVerifySource = function() {
+    const sel = vm.aiSources.capabilitySelections || {};
+    if (sel.Evaluate || sel.Judge) return sel.Evaluate || sel.Judge;
+    const evalEp = vm.functionalEndpoints().find(vm.supportsEvaluate);
+    return evalEp ? evalEp.id : null;
+  };
+
+  vm.isImaginePinned = function() {
+    const sel = vm.aiSources.capabilitySelections || {};
+    return !!(sel.Imagine || sel.Image);
   };
 
   vm.isEndpointActive = function(ep) {
@@ -610,6 +714,21 @@ angular.module('gardenApp', [])
       })
       .catch(function(err) {
         vm.aiSourceError = (err && err.data && err.data.detail) || ('Unable to select ' + ep.id);
+      })
+      .finally(function() { vm.selectingAiSource = false; });
+  };
+
+  vm.selectUnderstandSource = function(ep) {
+    if (!ep || vm.selectingAiSource) return;
+    vm.selectingAiSource = true;
+    vm.aiSourceError = '';
+    $http.post('/ai/sources/select', { source: ep.id, capability: 'Understand' })
+      .then(function(res) {
+        vm.aiSources = res.data || vm.aiSources;
+        vm.log('Pinned Understand (Ai.Understand) to ' + vm.endpointLabel(ep) + ' (' + ep.id + ').');
+      })
+      .catch(function(err) {
+        vm.aiSourceError = (err && err.data && err.data.detail) || ('Unable to select ' + ep.id + ' for Understand');
       })
       .finally(function() { vm.selectingAiSource = false; });
   };

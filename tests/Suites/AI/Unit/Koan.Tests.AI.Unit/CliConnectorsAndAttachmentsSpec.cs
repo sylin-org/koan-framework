@@ -548,6 +548,131 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         llm.Calls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task Global_Chat_only_source_selection_routes_Understand_to_Claude_Evaluate_to_Onnx_and_Imagine_to_NanoBanana_automatically()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddAi();
+        await using var sp = services.BuildServiceProvider();
+
+        var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        var anthropicCli = new StubChatAdapter(
+            "anthropic-cli",
+            """{"verdict":"ready","confidence":0.96}""",
+            [AiCapability.Chat, AiCapability.JsonSchema, AiCapability.Tools]);
+        var onnx = new StubEvaluatorAdapter("onnx", score: 0.92, reason: "Verified grounded.");
+        var gemini = new StubChatAndImagineAdapter(
+            "gemini",
+            """{"verdict":"gemini-chat","confidence":0.50}""",
+            pngBytes);
+
+        var adapters = sp.GetRequiredService<InMemoryAdapterRegistry>();
+        adapters.Add(anthropicCli);
+        adapters.Add(onnx);
+        adapters.Add(gemini);
+
+        var sources = sp.GetRequiredService<IAiSourceRegistry>();
+        sources.RegisterSource(new AiSourceDefinition
+        {
+            Name = "anthropic-cli",
+            Provider = "anthropic-cli",
+            Priority = 32,
+            Origin = "cli",
+            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
+            {
+                [AiCapability.Chat] = new() { Model = "claude-sonnet-4-5" },
+                [AiCapability.JsonSchema] = new() { Model = "claude-sonnet-4-5" },
+                [AiCapability.Tools] = new() { Model = "claude-sonnet-4-5" }
+            },
+            Members = [new AiMemberDefinition { Name = "anthropic-cli::local", ConnectionString = "cli://claude", Order = 0 }]
+        });
+        sources.RegisterSource(new AiSourceDefinition
+        {
+            Name = "onnx",
+            Provider = "onnx",
+            Priority = 60,
+            Origin = "inproc",
+            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
+            {
+                [AiCapability.Evaluate] = new() { Model = "minilm-judge" }
+            },
+            Members = [new AiMemberDefinition { Name = "onnx::inproc", ConnectionString = "inproc://onnx", Order = 0 }]
+        });
+        sources.RegisterSource(new AiSourceDefinition
+        {
+            Name = "gemini",
+            Provider = "gemini",
+            Priority = 50,
+            Origin = "explicit-config",
+            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
+            {
+                [AiCapability.Chat] = new() { Model = "gemini-2.5-flash" },
+                [AiCapability.JsonSchema] = new() { Model = "gemini-2.5-flash" },
+                [AiCapability.Imagine] = new() { Model = "gemini-2.5-flash-image" }
+            },
+            Members = [new AiMemberDefinition { Name = "gemini::primary", ConnectionString = "https://generativelanguage.googleapis.com", Order = 0 }]
+        });
+
+        var catalog = sp.GetRequiredService<IAiEndpointCatalog>();
+        catalog.Register(new AiEndpointDescriptor(
+            Id: "anthropic-cli",
+            Name: "Claude CLI",
+            ProviderFamily: "anthropic",
+            Transport: "cli",
+            State: AiEndpointState.Functional,
+            Version: "2.1.0",
+            Capabilities: [AiCapability.Chat, AiCapability.JsonSchema, AiCapability.Tools],
+            BaselinePriority: 32));
+        catalog.Register(new AiEndpointDescriptor(
+            Id: "onnx",
+            Name: "Onnx",
+            ProviderFamily: "onnx",
+            Transport: "local-onnx",
+            State: AiEndpointState.Functional,
+            Version: "1.0",
+            Capabilities: [AiCapability.Evaluate],
+            BaselinePriority: 60));
+        catalog.Register(new AiEndpointDescriptor(
+            Id: "gemini",
+            Name: "Gemini Cloud",
+            ProviderFamily: "gemini",
+            Transport: "http",
+            State: AiEndpointState.Functional,
+            Version: "2.5",
+            Capabilities: [AiCapability.Chat, AiCapability.JsonSchema, AiCapability.Imagine],
+            BaselinePriority: 50));
+
+        AppHost.Current = sp;
+
+        Ai.Sources.Select("anthropic-cli");
+
+        var ct = TestContext.Current.CancellationToken;
+        var traced = await Ai.Traced(async () =>
+        {
+            var verdict = await Ai.Understand<StructuredVerdict>("Check item", ct: ct);
+            var judge = await Ai.Judge("candidate", "reference", ct: ct);
+            var artifact = await Ai.ImagineArtifact(" chalkboard poster ", ct: ct);
+            return (verdict, judge, artifact);
+        });
+
+        traced.Value.verdict.Verdict.Should().Be("ready");
+        traced.Value.verdict.Confidence.Should().BeApproximately(0.96, 0.001);
+        anthropicCli.Calls.Should().Be(1);
+        gemini.ChatCalls.Should().Be(0);
+
+        traced.Value.judge.Disposition.Should().Be(JudgeDisposition.Passed);
+        traced.Value.judge.Confidence.Should().BeApproximately(0.92, 0.001);
+        onnx.Calls.Should().Be(1);
+
+        traced.Value.artifact.Data.Should().Equal(pngBytes);
+        gemini.ImagineCalls.Should().Be(1);
+
+        traced.Receipt.Steps.Select(s => s.Provider).Distinct()
+            .Should().BeEquivalentTo(["anthropic-cli", "onnx", "gemini"]);
+    }
+
     private static AiSourceDefinition CreateChatSource(string id, int priority) => new()
     {
         Name = id,
@@ -562,15 +687,16 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         Members = [new AiMemberDefinition { Name = $"{id}::primary", ConnectionString = $"https://{id}.example.test", Order = 0 }]
     };
 
-    private sealed class StubChatAdapter(string id, string replyText) : IChatAdapter
+    private sealed class StubChatAdapter(string id, string replyText, IEnumerable<string>? capabilities = null) : IChatAdapter
     {
         public int Calls { get; private set; }
         public string Id { get; } = id;
         public string Name => Id;
         public string Type => Id;
         public IAiModelManager? ModelManager => null;
-        public IReadOnlySet<string> Capabilities { get; } =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Chat, AiCapability.JsonSchema };
+        public IReadOnlySet<string> Capabilities { get; } = capabilities is not null
+            ? new HashSet<string>(capabilities, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Chat, AiCapability.JsonSchema };
 
         public bool CanServe(AiChatRequest request) => true;
 
@@ -597,6 +723,56 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         {
             var resp = await Chat(request, ct);
             yield return new AiChatChunk { DeltaText = resp.Text, Index = 0, Model = resp.Model, AdapterId = Id };
+        }
+    }
+
+    private sealed class StubChatAndImagineAdapter(string id, string replyText, byte[] pngBytes) : IChatAdapter, IImagineAdapter
+    {
+        public int ChatCalls { get; private set; }
+        public int ImagineCalls { get; private set; }
+        public string Id { get; } = id;
+        public string Name => Id;
+        public string Type => Id;
+        public IAiModelManager? ModelManager => null;
+        public IReadOnlySet<string> Capabilities { get; } =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Chat, AiCapability.JsonSchema, AiCapability.Imagine };
+
+        public bool CanServe(AiChatRequest request) => true;
+
+        public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
+
+        public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
+        {
+            ChatCalls++;
+            return Task.FromResult(new AiChatResponse
+            {
+                Text = replyText,
+                FinishReason = "stop",
+                AdapterId = Id,
+                Model = request.Model ?? $"{Id}-model",
+                TokensIn = 5,
+                TokensOut = 4
+            });
+        }
+
+        public async IAsyncEnumerable<AiChatChunk> Stream(
+            AiChatRequest request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            var resp = await Chat(request, ct);
+            yield return new AiChatChunk { DeltaText = resp.Text, Index = 0, Model = resp.Model, AdapterId = Id };
+        }
+
+        public Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
+        {
+            ImagineCalls++;
+            return Task.FromResult(new ImagineResponse
+            {
+                Image = pngBytes,
+                Format = ImageFormat.Png,
+                Model = request.Model ?? "gemini-2.5-flash-image"
+            });
         }
     }
 
