@@ -19,7 +19,7 @@
         <p>Neighborhood garden beds, steward directory, and seasonal harvest catalog.</p>
       </div>
       <button type="button" class="inspector-toggle" ng-click="vm.showInspector = !vm.showInspector" aria-expanded="{{vm.showInspector}}">
-        {{vm.showInspector ? 'Hide Koan Inspector' : 'Show Koan Inspector'}}
+        {{vm.showInspector ? 'Hide Side Rail' : 'Show Side Rail'}}
       </button>
     </div>
 
@@ -257,43 +257,77 @@
   </div>
 </main>
 
-<aside class="inspector-rail" aria-label="Koan Inspector" ng-if="vm.showInspector">
-  <div class="inspector-header">
-    <h2>Koan Inspector</h2>
-    <span class="tiny muted">Ch. 03</span>
-  </div>
+<aside class="inspector-rail" aria-label="Configuration and Backend Activity" ng-if="vm.showInspector">
+  <div class="rail-config-pane">
+    <div class="rail-pane-header">
+      <h2>Configuration · Session &amp; Co-op</h2>
+      <span class="rail-chapter-tag">Ch. 03</span>
+    </div>
 
-  <div class="inspector-section">
-    <h3>Chapter 03 · Auth, Multi-Tenancy &amp; [Pii]</h3>
-    <div class="inspector-kv">
-      <div class="inspector-stat">
-        <span class="label">Subject</span>
-        <span class="value">{{vm.activePersona ? vm.activePersona.subject : '—'}}</span>
+    <div class="rail-section">
+      <p style="margin:0;">Active member: <strong>{{vm.activePersona ? vm.activePersona.name : '—'}}</strong> · <strong>{{vm.coopDisplayName()}}</strong></p>
+
+      <div class="rail-badge-row">
+        <span class="rail-badge">Beds: {{vm.plots.length}}</span>
+        <span class="rail-badge">Active reminders: {{vm.activeReminderCount()}}</span>
       </div>
-      <div class="inspector-stat">
-        <span class="label">[CurrentTenant]</span>
-        <span class="value"><code>{{vm.activeTenant}}</code></span>
+
+      <div class="rail-actions">
+        <div class="toggle">
+          <input id="rail-auto" type="checkbox" ng-model="vm.auto.enabled" ng-change="vm.toggleAuto()" aria-label="Toggle sensor simulation from rail">
+          <label for="rail-auto">Simulate sensor loop</label>
+        </div>
+        <button type="button" class="rail-btn" ng-click="vm.reconnectReminderStream()">Reconnect Stream</button>
       </div>
     </div>
-    <ul>
-      <li><strong>Roles:</strong> <code>{{vm.activePersona ? vm.activePersona.roles.join(', ') : '—'}}</code> (enforced by <code>[Authorize]</code> &amp; <code>[RequireRole("steward")]</code>).</li>
-      <li><code>[Pii]</code> on <code>Member.Phone</code> encrypts values at rest using tenant-scoped AES-256-GCM keys and decrypts for authenticated members.</li>
-    </ul>
   </div>
 
-  <div class="inspector-section" ng-if="vm.produceHits.length">
-    <h3>Latest Search Scores</h3>
-    <ul class="score-list">
-      <li class="score-item" ng-repeat="hit in vm.produceHits track by hit.item.id">
-        <span>{{hit.item.name}}</span>
-        <code>{{hit.score | number:3}}</code>
-      </li>
-    </ul>
-  </div>
+  <div class="rail-backend-pane">
+    <div class="rail-pane-header">
+      <h2>Backend Activity</h2>
+      <span class="rail-chapter-tag">Ch. 03</span>
+    </div>
 
-  <div class="inspector-section">
-    <h3>Live Event Stream</h3>
-    <pre class="log-panel" role="region" aria-label="Live event stream" tabindex="0"><code>{{vm.consoleLog.length ? vm.consoleLog.join('\n') : 'Logs appear here as you switch co-ops or post readings.'}}</code></pre>
+    <div class="rail-section">
+      <h3 class="rail-kicker">Active Tenant &amp; Auth State</h3>
+      <div class="inspector-kv">
+        <div class="inspector-stat">
+          <span class="label">Subject</span>
+          <span class="value">{{vm.activePersona ? vm.activePersona.subject : '—'}}</span>
+        </div>
+        <div class="inspector-stat">
+          <span class="label">[CurrentTenant]</span>
+          <span class="value"><code>{{vm.activeTenant}}</code></span>
+        </div>
+      </div>
+      <p style="margin:8px 0 0;"><strong>Roles:</strong> <code>{{vm.activePersona ? vm.activePersona.roles.join(', ') : '—'}}</code></p>
+    </div>
+
+    <div class="rail-section" ng-if="vm.produceHits.length">
+      <h3 class="rail-kicker">Produce.Search Vector Scores</h3>
+      <ul class="score-list">
+        <li class="score-item" ng-repeat="hit in vm.produceHits track by hit.item.id">
+          <span>{{hit.item.name}}</span>
+          <code>{{hit.score | number:3}}</code>
+        </li>
+      </ul>
+    </div>
+
+    <div class="rail-section">
+      <details open>
+        <summary>Under the Hood · Koan Mechanics</summary>
+        <ul>
+          <li>Enforced by <code>[Authorize]</code>, <code>[RequireRole("steward")]</code>, and <code>[CurrentTenant]</code>.</li>
+          <li><code>[Pii]</code> on <code>Member.Phone</code> encrypts values at rest using tenant-scoped AES-256-GCM keys and decrypts for authenticated members.</li>
+          <li><code>Produce.Search</code> isolates vector hits strictly inside <code>{{vm.activeTenant}}</code>.</li>
+        </ul>
+      </details>
+    </div>
+
+    <div class="rail-section">
+      <h3 class="rail-kicker">Live Backend Event Stream</h3>
+      <pre class="log-panel" role="region" aria-label="Live event stream" tabindex="0"><code>{{vm.consoleLog.length ? vm.consoleLog.join('\n') : 'Logs appear here as you switch co-ops or post readings.'}}</code></pre>
+    </div>
   </div>
 </aside>
 </div>
@@ -345,6 +379,10 @@ angular.module('gardenApp', [])
     if ((vm.activeTenant || '').toLowerCase() === 'hilltop') return 'Hilltop Co-op';
     if ((vm.activeTenant || '').toLowerCase() === 'riverside') return 'Riverside Co-op';
     return vm.activeTenant || 'Co-op';
+  };
+
+  vm.activeReminderCount = function() {
+    return (vm.reminders || []).filter(function(r) { return r.status === 'Active'; }).length;
   };
 
   vm.switchPersona = function(persona) {
@@ -619,6 +657,12 @@ angular.module('gardenApp', [])
     reminderStream = new EventSource(apiRoot + '/reminders/stream');
     reminderStream.onmessage = function() { vm.loadReminders(); };
     reminderStream.addEventListener('change', function() { vm.loadReminders(); });
+  };
+
+  vm.reconnectReminderStream = function() {
+    if (reminderStream) { reminderStream.close(); reminderStream = null; }
+    vm.connectReminderStream();
+    vm.log('[' + vm.activeTenant + '] Reconnected live reminder SSE stream.');
   };
 
   vm.init = function() {
