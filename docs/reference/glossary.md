@@ -4,7 +4,7 @@ domain: framework
 title: "Glossary"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-07-15
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-07-15
@@ -21,11 +21,11 @@ defining type so you can confirm the contract for yourself.
 ## Core model
 
 **Entity** — A domain object that *is* your data-access surface. You inherit
-`Entity<TEntity>` (string id, GUID v7 generated on first read) or `Entity<TEntity, TKey>`
-for a custom key, and you get static conveniences (`Get` / `All` / `Query`) and instance
-verbs (`Save` / `Remove`) without writing a repository. The entity, not a service layer,
-is the unit of persistence. Defined by
-[`Entity<TEntity, TKey>` / `Entity<TEntity>`](../../src/Koan.Data.Core/Model/Entity.cs).
+`Entity` (string id, GUID v7 generated on first read) or `Entity<TKey>` solely for an explicit,
+non-string key type (such as `Entity<int>` or `Entity<Guid>`), and you get static conveniences
+(`Get` / `All` / `Query`) and instance verbs (`Save` / `Remove`) without writing a repository. The
+entity, not a service layer, is the unit of persistence. Defined by
+[`Entity` / `Entity<TKey>`](../../src/Koan.Data.Core/Model/Entity.cs).
 
 **Environment snapshot** — The immutable process/runtime snapshot Koan exposes statically so code can
 read environment, container/CI/orchestration mode, session id, and application identity without

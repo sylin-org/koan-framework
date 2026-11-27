@@ -3,7 +3,7 @@ type: REFERENCE
 domain: cache
 audience: [developers, architects]
 status: current
-last_updated: 2026-08-06
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-06
@@ -18,7 +18,7 @@ Storage topology, policy materialization, peer invalidation, health, and startup
 
 ```csharp
 [Cacheable(300)]
-public sealed class Todo : Entity<Todo>
+public class Todo : Entity
 {
     public string Title { get; set; } = "";
 }
@@ -56,16 +56,16 @@ Koan does not silently select a different store or weaken network reach.
 
 ```csharp
 using Koan.Cache.Abstractions.Policies;   // Cacheable
-using Koan.Data.Core.Model;               // Entity<T>
+using Koan.Data.Core.Model;               // Entity
 
 [Cacheable(300)]
-public sealed class Todo : Entity<Todo>;
+public class Todo : Entity;
 
 [Cacheable(600, L1TtlSeconds = 60)]
-public sealed class Product : Entity<Product>;
+public class Product : Entity;
 
 [Cacheable(60, AllowStaleForSeconds = 10)]
-public sealed class HotKey : Entity<HotKey>;
+public class HotKey : Entity;
 ```
 
 The default policy is layered, read-through, partition-aware, tagged by Entity type, and configured to

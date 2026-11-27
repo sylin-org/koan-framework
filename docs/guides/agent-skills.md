@@ -72,7 +72,7 @@ Start with the developer's sentence. Show the proposed stack as three short part
 - **Preserved** — routes, data, security, and topology that will not change.
 
 Then build one working vertical slice. Prefer Koan's recognizable pieces: one `AddKoan()` composition
-point, an `Entity<T>` domain model, expressive Entity operations, and `EntityController<T>` when an
+point, an `Entity` domain model, expressive Entity operations, and `EntityController<T>` when an
 HTTP surface is wanted. References declare intent; Koan composes the pieces.
 
 The same approach scales from a tiny local application to MongoDB or PostgreSQL, authentication and

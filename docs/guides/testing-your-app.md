@@ -20,12 +20,38 @@ class per entity, and a battery of conformance specs runs through a real compile
 entity declares the trait) cache coherence and embedding. You write one method; the batteries arrive
 by inheritance and gate themselves on what the entity declares.
 
+## Three-line host and AI testing (`KoanTestHost`, `InMemoryAiAdapter`, `AssertAi`)
+
+For application integration tests that do not inherit `EntityConformanceSpecs<T>`, boot a real
+`AddKoan()` host in three lines with `KoanTestHost`:
+
+```csharp
+using Koan.AI;
+using Koan.AI.Testing;
+using Koan.Testing;
+using Koan.Testing.Integration;
+
+await using var host = await KoanTestHost.StartAsync(services =>
+    services.AddInMemoryAi(ai => ai
+        .Stub<InvoiceSummary>(new InvoiceSummary("Acme", 120m))
+        .StubJudge(0.95, "grounded in invoice text")));
+
+var user = KoanTestHost.CreatePrincipal("alice", roles: ["editor"], tenantId: "acme");
+var traced = await Ai.Traced(() => Ai.Understand<InvoiceSummary>("Invoice from Acme for $120"));
+await AssertAi.GroundedAsync(traced.Value.Vendor, "Invoice from Acme for $120");
+AssertAi.WithinBudget(traced, maxSteps: 2, maxLatency: TimeSpan.FromSeconds(2));
+```
+
+- `KoanTestHost.StartAsync()` boots `KoanIntegrationHost` with `AddKoan()`, pushes `AppHost.PushScope` for the async test flow, and cleans up on `await using` disposal.
+- `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) implements `IChatAdapter`, `IEmbedAdapter`, `IEvaluatorAdapter`, `IRerankAdapter`, `IImagineAdapter`, `IEditAdapter`, `ISpeakAdapter`, `ITranscribeAdapter`, and `IOcrAdapter` with deterministic typed stubs (`Stub<T>`, `StubChat`, `StubJudge`, `StubEmbed`, `StubImage`) — no API keys or local model servers required.
+- `AssertAi` (`Passed`, `Rejected`, `GroundedAsync`, `WithinBudget`) asserts judge verdicts, groundedness via `Verify`, and traced step/token/latency budgets.
+
 ## One class per entity
 
 ```csharp
 using Koan.Testing;
 
-public sealed class AnimeConformance : EntityConformanceSpecs<Anime>
+public class AnimeConformance : EntityConformanceSpecs<Anime>
 {
     protected override Anime NewValid() => new() { Title = "Cowboy Bebop" };
 }
@@ -80,11 +106,11 @@ edit the generated manifest.`
 | `QueryPushdown_agrees_with_reference_evaluator` | the adapter's filter results match the shipped in-memory oracle (the bug is always the adapter, never the oracle) | `query.filter` capability |
 | `Partition_isolates_writes` | a write in one partition is invisible in another | always |
 | `Cacheable_invalidates_on_delete` | a delete is never served from a stale cache | `[Cacheable]` |
-| `Embedding_does_not_break_the_save_path` | declaring `[Embedding]` never blocks the write | `[Embedding]` |
+| `Embedding_does_not_break_the_save_path` | declaring `[Embed]` never blocks the write | `[Embed]` |
 
 ## Two rules
 
-1. **Let Koan own host isolation.** Each battery binds static `Entity<T>` operations to its own real
+1. **Let Koan own host isolation.** Each battery binds static `Entity` operations to its own real
    host through an async-flow scope. Independent conformance classes can follow normal xUnit
    scheduling; no assembly-level parallelization switch is required. If tests deliberately share one
    external database, queue, or container, coordinate that resource explicitly.

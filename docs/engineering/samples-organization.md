@@ -68,7 +68,7 @@ dead, duplicate, or speculative samples are deleted instead of archived in the a
 
 ## Application code standard
 
-Prefer intent-to-code expressions: `Entity<T>`, `EntityController<T>`, Entity capability rings, ordinary
+Prefer intent-to-code expressions: `Entity` (or `Entity<TKey>` for non-string keys), `EntityController<T>`, Entity capability rings, ordinary
 attributes, and standard .NET configuration. References state capability intent. Application modules are
 earned only when the application owns real composition, startup data, or reporting policy. Provider selection,
 middleware order, discovery, and repeated mechanics belong at framework chokepoints.

@@ -55,7 +55,7 @@ The primary token is the first route parameter (the entity id); the resolver is
 uniformly `T.Get(id)`. Any further segments (the decorative SEO `{slug}`) are matched
 and discarded, so `/work/{id}/{slug}`, `/work/{id}`, and a request like
 `/work/{id}/anything` all resolve off the same id. The entity type must be a `Koan`
-entity (`T : Entity<T>`).
+entity (`T : Entity`).
 
 Card registrations belong to the composing host. The registry retains the resolver and selectors for the request path,
 so they should not close over a service provider, scope, runtime service, options snapshot, adapter, or disposable. Use `id => T.Get(id)` so Entity resolution selects the active Koan

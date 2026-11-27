@@ -4,7 +4,7 @@ domain: framework
 title: "Koan Capability Map"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-08-30
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-19
@@ -72,7 +72,7 @@ without one — they are installable and documented, but nothing has been promis
 |---|---|
 | `Sylin.Koan.Storage.Connector.S3` — **not assessed** | Remote object storage; its own README calls it shelved — prefer the local path |
 | `Sylin.Koan.Cache.Adapter.Redis` — **not assessed** | The only shared cache; the durable local adapter is assessed |
-| `Sylin.Koan.Data.AI` — **not assessed** | Owns `[Embedding]` and the `Entity.Ai` gateway — type-scoped semantic search and embed — which the search-by-meaning recipe teaches as the shortest path to vector indexing |
+| `Sylin.Koan.Data.AI` — **not assessed** | Owns `[Embed]` / `[Embedding]` and the `Entity.Ai` gateway — type-scoped semantic search and embed — which the search-by-meaning recipe teaches as the shortest path to vector indexing |
 | `Sylin.Koan.Data.Vector.Connector.PgVector` — **not assessed** | Reuses an application's PostgreSQL service for exact vector search when the `vector` extension is available |
 | `Sylin.Koan.Data.Vector.Connector.MongoAtlasVector` — **not assessed** | Reuses an application's Atlas deployment for exact vector search without adding another service |
 
@@ -200,17 +200,17 @@ LM Studio, ONNX, llama.cpp, ComfyUI) and hosted frontier providers (OpenAI, Anth
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| Model operations | `Sylin.Koan.AI` | **one AI connector** from the rows below | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/ai/index.md) |
+| Model operations (`Ai` facade, `AiAgent`, `AiPlaybook`, `AiJudge`, `AiImage`) | `Sylin.Koan.AI` | **one AI connector** from the rows below | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/ai/index.md) |
 | Ollama | `Sylin.Koan.AI.Connector.Ollama` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Ollama/README.md) |
 | LM Studio | `Sylin.Koan.AI.Connector.LMStudio` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/LMStudio/README.md) |
-| ONNX (in-process) | `Sylin.Koan.AI.Connector.Onnx` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Onnx/README.md) |
+| ONNX (in-process embeddings, System-1 `Judge`, `Rerank`) | `Sylin.Koan.AI.Connector.Onnx` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Onnx/README.md) |
 | llama.cpp (llama-server) | `Sylin.Koan.AI.Connector.LlamaCpp` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/LlamaCpp/README.md) |
-| OpenAI (chat, streaming, embeddings, vision, tools, JSON schema, image generation & editing) | `Sylin.Koan.AI.Connector.OpenAI` | **an OpenAI API key** (`OPENAI_API_KEY` or `Koan:Ai:OpenAI:ApiKey`) | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/OpenAI/README.md) |
-| Anthropic Claude (chat, streaming, vision, PDF, tools, JSON schema) | `Sylin.Koan.AI.Connector.Anthropic` | **an Anthropic API key** (`ANTHROPIC_API_KEY` or `Koan:Ai:Anthropic:ApiKey`) | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Anthropic/README.md) |
-| Google Gemini & Nano Banana (chat, streaming, embeddings, vision, audio, PDF, tools, JSON schema, image generation & editing) | `Sylin.Koan.AI.Connector.Gemini` | **a Gemini API key** (`GEMINI_API_KEY`, `GOOGLE_API_KEY`, or `Koan:Ai:Gemini:ApiKey`) | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Gemini/README.md) |
+| OpenAI & Codex CLI (chat, streaming, embeddings, vision, PDF, tools, JSON schema, `Imagine`/`Edit`, transcribe, speak) | `Sylin.Koan.AI.Connector.OpenAI` | **an OpenAI API key** (`OPENAI_API_KEY` or `Koan:Ai:OpenAI:ApiKey`) **or** authenticated `codex` CLI outside Production | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/OpenAI/README.md) |
+| Anthropic Claude & Claude CLI (chat, streaming, vision, PDF, tools, JSON schema) | `Sylin.Koan.AI.Connector.Anthropic` | **an Anthropic API key** (`ANTHROPIC_API_KEY` or `Koan:Ai:Anthropic:ApiKey`) **or** authenticated `claude` CLI outside Production | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Anthropic/README.md) |
+| Google Gemini, Nano Banana & Gemini/Agy CLI (chat, streaming, embeddings, vision, audio, PDF, tools, JSON schema, `Imagine`/`Edit`) | `Sylin.Koan.AI.Connector.Gemini` | **a Gemini API key** (`GEMINI_API_KEY`, `GOOGLE_API_KEY`, or `Koan:Ai:Gemini:ApiKey`) **or** authenticated `gemini`/`agy` CLI outside Production | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Gemini/README.md) |
 | ComfyUI (local workflow image generation & editing) | `Sylin.Koan.AI.Connector.ComfyUi` | **a reachable ComfyUI instance** (local port 8188 or configured endpoint) | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/ComfyUi/README.md) |
-| HTTP projection for AI operations | `Sylin.Koan.AI.Web` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Web/README.md) |
-| `[Embedding]` on an Entity, and `Entity.Ai` search/embed operations | `Sylin.Koan.Data.AI` — **not assessed** | **an AI connector** to compute embeddings and **a vector connector** to store them | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.AI/README.md) |
+| HTTP/SSE projection for AI operations & live traces | `Sylin.Koan.AI.Web` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Web/README.md) |
+| `[Embed]` / `[Embedding]` on an Entity, and `Entity.Ai` search/embed operations | `Sylin.Koan.Data.AI` — **not assessed** | **an AI connector** to compute embeddings and **a vector connector** to store them | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.AI/README.md) |
 | Entity vector semantics | `Sylin.Koan.Data.Vector` | **one vector connector** from the rows below | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.Vector.Abstractions/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/ai/vector.md) |
 | In-memory vector index | `Sylin.Koan.Data.Vector.Connector.InMemory` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Data/Vector/InMemory/README.md) |
 | Durable local vector index | `Sylin.Koan.Data.Vector.Connector.SqliteVec` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Data/Vector/SqliteVec/README.md) |
@@ -224,9 +224,9 @@ LM Studio, ONNX, llama.cpp, ComfyUI) and hosted frontier providers (OpenAI, Anth
 | Elasticsearch vectors | `Sylin.Koan.Data.Vector.Connector.ElasticSearch` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Data/Vector/ElasticSearch/README.md) |
 | OpenSearch vectors | `Sylin.Koan.Data.Vector.Connector.OpenSearch` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Data/Vector/OpenSearch/README.md) |
 
-`[Embedding]` and the `Entity.Ai` gateway live in `Sylin.Koan.Data.AI`, and nothing else brings it in. Reference it
+`[Embed]` (or `[Embedding]`) and the `Entity.Ai` gateway live in `Sylin.Koan.Data.AI`, and nothing else brings it in. Reference it
 explicitly whenever an Entity save should produce a vector — the AI connector and the vector store do
-not supply it on their own.
+not supply it on their own. Pin default or per-verb providers through `Koan:Providers:Ai` / `Koan:Providers:Ai.<Verb>`.
 
 [AI and vector recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/ai-vector-howto.md)
 
@@ -234,7 +234,7 @@ not supply it on their own.
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| MCP tools and resources over Entities | `Sylin.Koan.Mcp` | — | [Agent-native recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/mcp-agent-native-howto.md) · [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Mcp/README.md) |
+| MCP tools and resources over Entities, domain-verb methods, and `AiPlaybook`/`AiAgent` (`[Mcp]`) | `Sylin.Koan.Mcp` | — | [Agent-native recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/mcp-agent-native-howto.md) · [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Mcp/README.md) |
 | Remote HTTP/SSE transport | `Sylin.Koan.Mcp` | — | [HTTP/SSE recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/mcp-http-sse-howto.md) |
 | An agent reads any address of the application as itself, and every failure is one `Problem` | `Sylin.Koan.Mcp` | `Sylin.Koan.Web` | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Mcp/README.md#reading-by-address) |
 | Human MCP console | `Sylin.Koan.Mcp.Explorer` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/agents/index.md) |

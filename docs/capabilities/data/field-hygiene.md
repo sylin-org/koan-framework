@@ -4,7 +4,7 @@ domain: data
 title: "Field hygiene"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-26
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-26
@@ -45,7 +45,7 @@ using Koan.Data.Core;                    // Save/Query extensions
 using Koan.Data.Core.Model;              // Entity
 using Koan.Data.Abstractions.Annotations; // [Trim] / [Lowercase] / [Uppercase]
 
-public sealed class Contact : Entity
+public class Contact : Entity
 {
     [Trim, Lowercase] public string Email { get; set; } = "";
     [Trim] public string DisplayName { get; set; } = "";

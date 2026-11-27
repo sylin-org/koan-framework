@@ -53,7 +53,7 @@ If the idea leans on meaning rather than keywords, add the search trio now:
 ```powershell
 dotnet add package Sylin.Koan.AI.Connector.Onnx          # embeddings, in-process
 dotnet add package Sylin.Koan.Data.Vector.Connector.SqliteVec
-dotnet add package Sylin.Koan.Data.AI                    # owns [Embedding]
+dotnet add package Sylin.Koan.Data.AI                    # owns [Embed]
 ```
 
 > **Owned flow:** vector spaces have a dedicated authority -
@@ -63,19 +63,24 @@ dotnet add package Sylin.Koan.Data.AI                    # owns [Embedding]
 The entity file, complete - usings included, because symbol origins are where time goes missing:
 
 ```csharp
-using Koan.Data.AI.Attributes;
-using Koan.Data.Core.Model;
+using Koan.Data.Abstractions.Annotations; // [Lexical]
+using Koan.Data.AI.Attributes;            // [Embed]
+using Koan.Data.Core.Model;               // Entity
 
 namespace KitchenPrep;
 
-// saves index themselves - vectors land beside the SQLite file
-[Embedding(Template = "{Title}. {Notes}")]
-public sealed class PrepTask : Entity
+// saves index themselves - vectors land beside the SQLite file; [Lexical] adds FTS5 keyword search
+[Embed("{Title}. {Notes}")]
+public class PrepTask : Entity
 {
+    [Lexical]
     public string Title { get; set; } = "";
+    [Lexical]
     public string Notes { get; set; } = "";
 }
 ```
+
+If you need zero-key LLM calls during prototyping, the Anthropic, OpenAI, and Gemini connectors also support local subscription CLIs (`claude`, `codex`, `agy`/`gemini`) in development alongside Cloud API keys, selectable via the `Koan:Providers` switchboard (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`). For structured extraction (`Ai.Understand<T>`), verification (`Verify` System-1/2 cascade), image generation (`AiImage`), or multi-step tool agents (`AiAgent` + `InSession`, `AiPlaybook`), add `Sylin.Koan.AI` and a provider connector.
 
 > **Tip:** To test a single-file `.NET 10` spike before creating a project, you can also run a single `app.cs` file directly with `dotnet run app.cs` (see [samples/quickstart](../../samples/quickstart/README.md)). And when your prototype needs quick persona switching during local testing, `Sylin.Koan.Web.Auth` exposes zero-config Dev Persona endpoints (`/auth/dev`, `/auth/dev/login`, `/auth/dev/logout`) automatically in `Development` (and returns `404` in `Production`).
 
@@ -141,7 +146,7 @@ open them before writing anything:
 
 | Pattern | Where it already works |
 |---|---|
-| An entity that indexes meaning (`[Embedding]`) | [GardenCoop ch. 2 - `Models/Produce.cs`](../../samples/journeys/GardenCoop/02-LocalDiscovery/Models/Produce.cs) |
+| An entity that indexes meaning (`[Embed]`) | [GardenCoop ch. 2 - `Models/Produce.cs`](../../samples/journeys/GardenCoop/02-LocalDiscovery/Models/Produce.cs) |
 | Seeding through ordinary saves (reset-by-rerun) | [LocalChecklist - `Program.cs`](../../samples/fundamentals/LocalChecklist/Program.cs) |
 | The local search UI over the same origin | [GardenCoop ch. 2 - `wwwroot/index.html`](../../samples/journeys/GardenCoop/02-LocalDiscovery/wwwroot/index.html) |
 | A semantic search controller (`EntityReadController<Produce>` `/search`) | [GardenCoop ch. 2 - `Controllers/GardenControllers.cs`](../../samples/journeys/GardenCoop/02-LocalDiscovery/Controllers/GardenControllers.cs) |

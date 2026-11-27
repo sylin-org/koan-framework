@@ -28,7 +28,7 @@ travel with application assets and connector-native libraries. The framework wir
 > Verified 2026-08-21 on the pinned .NET 10.0.302 SDK with 10.0.10 runtime packs, on **win-x64 only**:
 > [GardenCoop Chapter 1](../../samples/journeys/GardenCoop/01-GardenJournal/) (SQLite + Web) publishes to a native
 > win-x64 executable and serves its reminders endpoint with `/health/ready` green, and
-> [AotRelational](../../tests/Fixtures/AotRelational/) writes and reads through `Entity<T>` against **SQLite,
+> [AotRelational](../../tests/Fixtures/AotRelational/) writes and reads through `Entity` against **SQLite,
 > PostgreSQL, CockroachDB, MySQL and SQL Server** containers.
 
 ## Diagnostic commands
@@ -186,8 +186,20 @@ Resolve such paths against `AppContext.BaseDirectory` (the exe's directory), nev
   steps, `-r linux-arm64`); cross-compiling from x64 needs the aarch64 cross toolchain or a
   `buildx`/arm64 builder.
 
-(All four `[Embedding]` text strategies — `Template`, `Properties`/`AllStrings`, and `FullJson` —
-are AOT-clean: text is built by reflection over names + string ops, and `FullJson` uses Newtonsoft.)
+- **Compiled Entity and AI shapes.** Koan's source generator emits compiled `EntityShape<T>` metadata and registers `AiAgent`/`AiJudge`/`AiPlaybook` descriptors into `AiWorkRegistry` at module initialization so NativeAOT runs Entity operations, prompts, and `[Tools<T>]` bindings without late-bound attribute scanning.
+- **Compile-time diagnostics (`KOAN001`–`KOAN009`).** Roslyn analyzers validate Entity and AI declarations before publish, catching trimming and composition hazards early:
+  - `KOAN001`: `[Index]` and `[Lexical]` cannot be applied to `[Classified]`, `[IgnoreStorage]`, or `[NotMapped]` properties.
+  - `KOAN002`: `[Classified]` requires a readable and writable non-`init` `string` property.
+  - `KOAN003`: `[Parent]` target type must implement `IEntity`.
+  - `KOAN004`: `[Timestamp]` and `[Parent]` cannot be combined with `[IgnoreStorage]`, `[NotMapped]`, or `[Classified]`.
+  - `KOAN005`: `[Understand<T>]` requires an accessible writable non-`init` property assignable from `T`.
+  - `KOAN006`: `[Classified]` properties cannot be referenced in `[Prompt]` templates or prompt interpolations without `[AllowClassifiedAi]`.
+  - `KOAN007`: `[Understand<T>]` cannot target `object`/`dynamic` or declare public readable `object`/`dynamic` properties.
+  - `KOAN008`: `[Tools<T>]` target entities implementing `IEntity` must carry `[Mcp]` (or `[McpEntity]`).
+  - `KOAN009`: `[Prompt]` and `[Embed]`/`[Embedding]` templates must reference valid public readable properties on their target type.
+
+(All four `[Embed]` text strategies — `Template`, `Properties`/`AllStrings`, and `FullJson` —
+are AOT-clean: text is built over compiled shape metadata + string ops, and `FullJson` uses Newtonsoft.)
 
 ## 6. Reproduce and verify
 

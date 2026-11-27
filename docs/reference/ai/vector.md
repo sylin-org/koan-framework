@@ -4,17 +4,44 @@ domain: ai
 title: "Store and search Entity vectors"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-08-29
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-07-28
+  date_last_tested: 2026-11-27
   status: verified
-  scope: source-owned vector spaces, complete points, bounded search, policy, and capability correction
+  scope: source-owned and provider-derived vector spaces, complete points, bounded search, policy, and capability correction
 ---
 
 # Store and search Entity vectors
 
-Declare the vector decision once, then use ordinary Entity-centered terminals.
+Declare vector intent once, then use ordinary Entity-centered terminals.
+
+For most Entity search scenarios, decorate the model with `[Embed]` (`Sylin.Koan.Data.AI`) and let
+Koan derive the vector space dimensions from the active embedding provider:
+
+```csharp
+using Koan.Data.AI.Attributes;
+
+public class Media : Entity
+{
+    [Embed]
+    public string Title { get; set; } = "";
+    public string Genre { get; set; } = "";
+}
+```
+
+When `[Embed]` omits `Dimensions`, `Sylin.Koan.Data.AI` resolves the width through layered defaults:
+
+1. `[Embed(Dimensions = ...)]` on the Entity (most local);
+2. `Koan:Ai:Embed:Dimensions` in configuration;
+3. the elected embedding adapter's reported capability dimension (for example `onnx` reporting `384`),
+   or a single startup width probe (`Ai.Embed`) cached per model.
+
+When no layer supplies a width, no space is derived and the Vector pillar reports the corrective
+remedy instead of guessing a dimension.
+
+When the application must declare explicit space settings manually, bind them on `AddKoan` and call
+`Vector<T>` directly:
 
 ```csharp
 builder.Services.AddKoan(koan =>
@@ -38,9 +65,11 @@ VectorSearchResult<string> related = await Vector<Media>.Search(
 ```
 
 `Vector<T>.Search` is the primitive — it returns matches with similarities and leaves loading to you.
-When the outcome is simply "entities like this phrase", the `Entity.Ai` gateway composes embed, search,
-and load in one call: `Media.Ai.Search("science fiction", s => s.Top(20), ct)` — see
-[Semantic search](../../capabilities/ai/semantic-search.md).
+When the outcome is simply "entities like this phrase", the `Entity.Ai` gateway composes `Ai.Embed`,
+`Vector<T>.Search`, and entity loading in one call: `Media.Ai.Search("science fiction", s => s.Top(20), ct)` —
+see [Semantic search](../../capabilities/ai/semantic-search.md). For exact keyword ranking over declared
+text properties on SQLite or PostgreSQL, use `[Lexical]` and `Entity.Lexical.Search(...)` from
+`Sylin.Koan.Data.Core` — see [Entity data](../data/index.md#search-declared-text).
 
 `Name`, `Dimensions`, `Metric`, and `Visibility` are immutable source-owned decisions. Koan binds them before adapter
 creation, applies source access and lifecycle policy at the first execution boundary, and gives the selected adapter one

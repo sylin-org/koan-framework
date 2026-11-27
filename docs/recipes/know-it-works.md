@@ -75,6 +75,8 @@ var service = host.GetRequiredService<MyApplicationService>();
 
 `KoanTestHost.StartAsync()` starts `KoanIntegrationHost` with `AddKoan()`, binds the ambient `AppHost.Current` scope for the async test flow, and disposes it cleanly when the test finishes.
 
+For AI-powered flows, add `InMemoryAiAdapter` (from `Sylin.Koan.AI`) and `AssertAi` (from `Sylin.Koan.Testing`) to stub `Understand<T>`, `Verify`/`Judge`, `Embed`, and image/speech calls without network keys, and assert groundedness or token/step budgets (`AssertAi.Passed`, `AssertAi.GroundedAsync`, `AssertAi.WithinBudget`).
+
 Add `Sylin.Koan.Testing.Containers` when a claim needs the real backing service, and
 `Sylin.Koan.Observability` when traces have a destination.
 

@@ -61,7 +61,7 @@ runtime-registration call.
 ```csharp
 using Koan.Canon;
 
-public sealed class Customer : CanonEntity<Customer>
+public class Customer : CanonEntity
 {
     [MatchKey]
     public string Email { get; set; } = "";
@@ -90,7 +90,7 @@ Trimming, casing, defaults: override one virtual on the model. It runs first in 
 user validators and before match keys are evaluated — so identity always sees prepared values:
 
 ```csharp
-public sealed class Customer : CanonEntity<Customer>
+public class Customer : CanonEntity
 {
     // ... properties above ...
 
@@ -124,7 +124,7 @@ contributor. Discovery is automatic:
 ```csharp
 using Koan.Canon;
 
-public sealed class CustomerValidation : ICanonPipelineContributor<Customer>
+public class CustomerValidation : ICanonPipelineContributor<Customer>
 {
     public CanonPipelinePhase Phase => CanonPipelinePhase.Validation;
 

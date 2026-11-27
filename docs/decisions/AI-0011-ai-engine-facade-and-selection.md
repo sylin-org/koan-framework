@@ -3,6 +3,9 @@
 Status: Accepted
 Date: 2025-08-21
 Owners: Koan AI
+amended_by: AI-0043
+
+> **Amended by [AI-0043](AI-0043-declarative-ai-work-verbs-and-system1-system2-judge-cascade.md) (2026-11-27):** `Client.*` and `Engine.*` facades are retired in favor of the `Ai` static facade, `AiShape<T>`, and the declarative `IAiWork<TIn, TOut>` verb family.
 
 ## Context
 

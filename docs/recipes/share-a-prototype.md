@@ -42,7 +42,7 @@ theoretical:
 
 ```csharp
 [Access(Access.Read, Access.Write)]     // who may read and write PrepTask at all
-public sealed class PrepTask : Entity;
+public class PrepTask : Entity;
 ```
 
 These are the same rules MCP tools and jobs will inherit later - declaring them now is the

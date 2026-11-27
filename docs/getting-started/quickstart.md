@@ -4,29 +4,29 @@ domain: core
 title: "Build your first Koan application"
 audience: [developers, ai-agents]
 status: current
-last_updated: 2026-07-23
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-07-21
+  date_last_tested: 2026-11-27
   status: passed
-  scope: public template install, SQLite-backed REST create/read, and runtime facts
+  scope: single-file app.cs and public template install, SQLite-backed REST create/read, and runtime facts
 ---
 
 # Build your first Koan application
 
-Five minutes. One Entity. One Controller. A real API that keeps its data.
+Thirty seconds. One Entity. One Controller. A real API that keeps its data.
 
 This is the application you are about to run:
 
 ```csharp
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }
 }
 
 [Route("api/todos")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;
 ```
 
 That is the intent. Koan brings the persisted, queryable HTTP API.
@@ -34,6 +34,14 @@ That is the intent. Koan brings the persisted, queryable HTTP API.
 ## Make it real
 
 You need the .NET 10 SDK.
+
+Start from the zero-`.csproj` single-file quickstart:
+
+```powershell
+dotnet run samples/quickstart/app.cs -- --urls http://localhost:5000
+```
+
+Or scaffold a full project from the template package:
 
 ```powershell
 dotnet new install Sylin.Koan.Templates
@@ -84,14 +92,16 @@ The response shows what Koan found, what it selected, and why. For quick operati
 
 Keep the Entity. Add only what the application needs:
 
-- [Change or expand its data](../reference/data/index.md).
+- [Change or expand its data](../reference/data/index.md), or switch providers with `Koan:Providers`.
 - [Give it identity and tenant boundaries](../reference/identity/index.md).
 - [Add jobs, events, or messaging](../reference/work/index.md).
-- [Add AI and semantic search](../reference/ai/index.md).
-- [Let an agent discover and work with it](../reference/agents/index.md).
+- [Add AI, semantic search (`[Embed]`), playbooks, and agents](../reference/ai/index.md).
+- [Let an agent discover and work with it (`[Mcp]`)](../reference/agents/index.md).
 
 Or open a complete, runnable story in the [sample portfolio](../../samples/README.md). The
-[FirstUse application](../../samples/FirstUse/README.md) is the smallest complete example.
+[FirstUse application](../../samples/FirstUse/README.md) is the smallest multi-file example, and
+[GardenCoop Market Day](../../samples/journeys/GardenCoop/04-MarketDay/README.md) showcases the full
+agentic, media, and analytics stack with zero required API keys.
 
 Already have an ASP.NET Core application? [Bring Koan into one boundary](adopt-existing-app.md)
 without replacing what already works.

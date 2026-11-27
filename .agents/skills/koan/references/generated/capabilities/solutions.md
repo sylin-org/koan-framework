@@ -4,7 +4,7 @@ domain: core
 title: "Solution compositions"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-23
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   status: not-yet-tested
@@ -46,7 +46,7 @@ before writing unfamiliar code; it owns configuration, working syntax, and provi
 | Receipt field | Composition |
 |---|---|
 | Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.Mcp` |
-| Entity vocabulary | `[Access]` + `[McpEntity]` on `Approval : Entity`; `ApprovalsController : EntityController<Approval>` |
+| Entity vocabulary | `[Access]` + `[Mcp]` on `Approval : Entity`; `ApprovalsController : EntityController<Approval>` |
 | Runtime dependencies | one local SQLite file; STDIO needs no network service, remote MCP needs authenticated HTTP |
 | Inherited constraints | store parity; exposure is not authorization; MCP and HTTP must share access, tenant, and lifecycle policy |
 | Proof | save/read through HTTP; inspect caller-visible MCP operations; assert SQLite won; deny one forbidden mutation |
@@ -75,7 +75,7 @@ Build path: [store and expose](../recipes/store-and-expose.md) +
 | Receipt field | Composition |
 |---|---|
 | Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.AI` · `Sylin.Koan.AI.Connector.Onnx` · `Sylin.Koan.Data.AI` · `Sylin.Koan.Data.Vector` · `Sylin.Koan.Data.Vector.Connector.SqliteVec` |
-| Entity vocabulary | `[Embedding] KnowledgeItem : Entity`; ordinary saves index; `EntityController<KnowledgeItem>` automatically projects `GET /api/.../search?q=`, or a custom controller can use `KnowledgeItem.Ai.Search` / `Client.Embed` + `Vector<KnowledgeItem>.Search` |
+| Entity vocabulary | `[Embed]` on `KnowledgeItem : Entity`; ordinary saves index; `EntityController<KnowledgeItem>` automatically projects `GET /api/.../search?q=`, or a custom controller can use `KnowledgeItem.Ai.Search` / `Ai.Embed` + `Vector<KnowledgeItem>.Search` |
 | Runtime dependencies | ONNX model and vocabulary files beside the executable; local SQLite data and vector files; no model or vector service |
 | Inherited constraints | indexing and querying use the same model and dimensions; model/version change requires re-indexing; old rows are not indexed retroactively |
 | Proof | save clearly different items and assert a known neighbour ranks first; prove ONNX and sqlite-vec won; missing model files fail clearly |

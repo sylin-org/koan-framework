@@ -4,7 +4,7 @@ domain: communication
 title: "Raise occurrences and send Entity snapshots"
 audience: [developers, architects, operators, ai-agents]
 status: current
-last_updated: 2026-10-30
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-07-16
@@ -32,17 +32,17 @@ Define an Entity and business-named handlers. Koan discovers both classes:
 ```csharp
 using Koan.Core;                       // AddKoan()
 using Koan.Data.Core;                  // Save/Query extensions
-using Koan.Data.Core.Model;            // Entity<T>
+using Koan.Data.Core.Model;            // Entity
 using Koan.Communication;              // Events, Raise, EventGateway
 
-public sealed class Order : Entity<Order>
+public class Order : Entity
 {
     public bool Ready { get; set; }
 }
 
-public sealed record OrderApproved;
+public record OrderApproved;
 
-public sealed class RecordApproval : IHandleEntityEvent<Order, OrderApproved>
+public class RecordApproval : IHandleEntityEvent<Order, OrderApproved>
 {
     public Task Handle(
         Order order,
@@ -54,7 +54,7 @@ public sealed class RecordApproval : IHandleEntityEvent<Order, OrderApproved>
     }
 }
 
-public sealed class ImportOrder : IReceiveEntity<Order>
+public class ImportOrder : IReceiveEntity<Order>
 {
     public bool Where(Order order) => order.Ready;
 
@@ -85,7 +85,7 @@ Supply a value when the occurrence has additional business details:
 
 ```csharp
 [EventDetailsRequired]
-public sealed record ApprovalRejected(string Reason);
+public record ApprovalRejected(string Reason);
 
 await order.Events.Raise(new ApprovalRejected("Credit limit"), ct);
 ```
@@ -123,7 +123,7 @@ the occurrences published by `Events.Raise<TEvent>()` above.
 ```csharp
 using Koan.Core;                       // AddKoan()
 using Koan.Data.Core;                  // Save/Query extensions
-using Koan.Data.Core.Model;            // Entity<T>
+using Koan.Data.Core.Model;            // Entity
 using Koan.Communication;              // Events, Raise, EventGateway
 
 Note.EventGateway.On<NoteCreated>((note, occurrence, ct) =>

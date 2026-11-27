@@ -4,7 +4,7 @@ domain: core
 title: "Compose and inspect an application"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-07-17
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-07-17
@@ -48,7 +48,7 @@ A functional Koan assembly contributes one domain-named `KoanModule` only when i
 one-time startup work, or reporting:
 
 ```csharp
-public sealed class BillingModule : KoanModule
+public class BillingModule : KoanModule
 {
     public override void Register(IServiceCollection services)
         => services.AddSingleton<InvoicePolicy>();

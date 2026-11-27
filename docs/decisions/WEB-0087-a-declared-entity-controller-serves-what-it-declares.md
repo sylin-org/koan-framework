@@ -13,7 +13,7 @@ related:
   - WEB-0086
   - SEC-0004
   - WEB-0073
-amended_by: DATA-0170, WEB-0089, WEB-0090
+amended_by: DATA-0170, WEB-0089, WEB-0090, WEB-0092
 ---
 
 # WEB-0087: A declared entity controller serves what it declares, and each operation declares what it writes, takes and hooks
@@ -26,6 +26,8 @@ amended_by: DATA-0170, WEB-0089, WEB-0090
 >
 > **Amended by [WEB-0090](WEB-0090-a-declared-read-ignores-the-words-it-does-not-take.md) (2026-11-10): a `GET` or `HEAD` drops a query word its operation does not take, for every sender,**
 > rather than refusing it as §6 has it; a write still refuses one, naming it.
+>
+> **Amended by [WEB-0092](WEB-0092-four-tier-single-generic-entity-controllers-and-governed-mcp-verbs.md) (2026-11-27): single-generic controller tiers (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, `EntityController<T>`) replace `EntityReadController<TEntity, TKey>`, unify `[StreamChanges]` SSE discovery, and replace `[McpEntity]` with `[Mcp]`.**
 
 ## Context
 

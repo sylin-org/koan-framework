@@ -8,9 +8,12 @@ title: Protocol verbs resolve through AI sources; an explicit source is never we
 related:
   - AI-0015
   - AI-0039
+amended_by: ARCH-0148
 ---
 
 # AI-0041: Protocol verbs resolve through AI sources; an explicit source is never weakened
+
+> **Amended by [ARCH-0148](ARCH-0148-universal-koan-providers-switchboard-and-per-verb-routing.md) (2026-11-27):** unqualified default selection via `Koan:Providers:Ai` binds only capabilities that the default source supports, delegating unsupported capabilities (such as `Evaluate` and `Imagine`) to capable adapters; explicit or per-capability sources remain strict.
 
 ## Context
 

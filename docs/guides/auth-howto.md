@@ -186,7 +186,7 @@ automatically under `AddKoan()`, and needs no signing secret. To mint a token in
 one issuer contract:
 
 ```csharp
-public sealed class SyncTrigger(IIssuer issuer)
+public class SyncTrigger(IIssuer issuer)
 {
     public string TokenForBilling() => issuer.Issue(
         new TrustClaims { Subject = "billing-svc", Roles = ["service"] },

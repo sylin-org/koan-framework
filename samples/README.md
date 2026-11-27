@@ -17,11 +17,22 @@ dotnet run samples/quickstart/app.cs
 
 ### Entity. Controller. Agent.
 
-[FirstUse](FirstUse/README.md) turns one `Approval` model—with a one-line controller and one agent
-declaration—into persisted data, an HTTP API, optimistic concurrency (`ETag` / `If-Match`), live SSE updates, and a governed MCP tool. Start here for the smallest complete expression of Koan.
+[FirstUse](FirstUse/README.md) turns one `Approval` model—with a one-line controller and one `[Mcp]`
+declaration—into persisted data, an HTTP API, optimistic concurrency (`ETag` / `If-Match`), live SSE updates, and a governed MCP tool. Start here for the smallest multi-file expression of Koan.
 
 ```powershell
 dotnet run --project samples/FirstUse
+```
+
+### Full-stack Agentic Market Day (`GardenCoop` Ch. 04)
+
+[GardenCoop Market Day](journeys/GardenCoop/04-MarketDay/README.md) runs with zero Docker and zero
+required API keys—automatically discovering any signed-in `claude`, `codex`, or `agy` (`gemini`)
+CLI alongside in-process `ONNX` (embeddings + System-1 grounding), `SqliteVec`, `DuckDB` analytics,
+`Koan.Media`, `AiPlaybook`, `AiImage`, `AiAgent`, and a live `Koan:Providers` switchboard.
+
+```powershell
+dotnet run --project samples/journeys/GardenCoop/04-MarketDay
 ```
 
 ### Flagship B2B Agentic Ops Desk
@@ -43,9 +54,9 @@ application learn something new without losing what already worked:
 | Chapter | What it adds | Run this |
 |---|---|---|
 | 01 — Garden Journal | Entity lifecycle, SQLite, Web, and runtime facts | [Garden Journal](journeys/GardenCoop/01-GardenJournal/README.md) |
-| 02 — Local Discovery | Local ONNX embeddings and `SqliteVec` semantic search | [Local Discovery](journeys/GardenCoop/02-LocalDiscovery/README.md) |
-| 03 — Multi-Coop | Tenant isolation across cooperative plots and sensors | [Multi-Coop](journeys/GardenCoop/03-MultiCoop/README.md) |
-| 04 — Market Day | Harvest scheduling, orders, and durable fulfillment | [Market Day](journeys/GardenCoop/04-MarketDay/README.md) |
+| 02 — Local Discovery | Local ONNX `[Embed]` + `[Lexical]` discovery and governed `[Mcp]` tools | [Local Discovery](journeys/GardenCoop/02-LocalDiscovery/README.md) |
+| 03 — Multi-Co-op | Tenant isolation (`[CurrentTenant]`) and role-based `[Access]` gates across REST & MCP | [Multi-Co-op](journeys/GardenCoop/03-MultiCoop/README.md) |
+| 04 — Market Day | Agentic Market Day studio (`AiPlaybook`, `AiImage`, `AiAgent`), `Koan.Media` poster storage, DuckDB analytics, and live Cloud/CLI/local AI switchboard | [Market Day](journeys/GardenCoop/04-MarketDay/README.md) |
 
 ## Reference applications & focused bites
 

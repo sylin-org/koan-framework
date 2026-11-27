@@ -3,7 +3,7 @@ type: REFERENCE
 domain: media
 title: "Serve named media derivatives"
 audience: [developers, architects, support-engineers, ai-agents]
-last_updated: 2026-07-18
+last_updated: 2026-11-27
 framework_version: v1.0.0
 status: current
 validation:
@@ -37,7 +37,7 @@ builder.Services.AddKoan();
 var app = builder.Build();
 await app.RunAsync();
 
-public sealed class Photo : MediaEntity<Photo>;
+public class Photo : MediaEntity;
 
 public static class PhotoRecipes
 {
@@ -49,14 +49,14 @@ public static class PhotoRecipes
 }
 ```
 
-The resulting useful surface is `GET /media/{photoId}/card`. The only concrete `MediaEntity<T>` becomes the default
+The resulting useful surface is `GET /media/{photoId}/card`. The only concrete `MediaEntity` becomes the default
 source; no application registration helper, rendering controller, or recipe loop is required.
 
 ## Package responsibilities
 
 | Package | Owns |
 |---|---|
-| `Sylin.Koan.Media.Core` | `MediaEntity<TEntity>`, recipe contracts, recipe discovery/configuration, startup validation/facts, image engine |
+| `Sylin.Koan.Media.Core` | `MediaEntity`, recipe contracts, recipe discovery/configuration, startup validation/facts, image engine |
 | `Sylin.Koan.Media.Web` | Entity source, recipe controller, request bounds, format negotiation, HTTP diagnostics |
 
 `Sylin.Koan.Media.Web` brings `Sylin.Koan.Media.Core` transitively. Applications still reference concrete Data
@@ -64,7 +64,7 @@ and Storage providers appropriate to their environment.
 
 ## Entity-backed originals
 
-`MediaEntity<TEntity>` composes Koan Data and Storage:
+`MediaEntity` composes Koan Data and Storage:
 
 ```csharp
 var uploaded = await Photo.Upload(stream, "original.jpg", "image/jpeg", ct: ct);
@@ -211,10 +211,10 @@ Routes are currently fixed under `/media`.
 
 ## Source and derivative behavior
 
-Exactly one concrete `MediaEntity<T>` is selected automatically for the bare route. With several media Entity types,
+Exactly one concrete `MediaEntity` is selected automatically for the bare route. With several media Entity types,
 `AddMediaSource<Photo>()` expresses the required choice; a custom `IMediaSource` owns non-Entity routing. Zero or
 several candidates without an override reject host startup with that correction. `MediaEntitySource<TEntity>` resolves
-through `Entity<TEntity,string>.Get` before derivative lookup; warm results cannot bypass active tenant or access
+through `Data<TEntity, string>.Get` before derivative lookup; warm results cannot bypass active tenant or access
 filters.
 
 The default source persists completed derivatives as separate framework-owned `MediaDerivation` records keyed

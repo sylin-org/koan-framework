@@ -53,7 +53,7 @@ dotnet add package Sylin.Koan.Data.Connector.Sqlite   # the record store (usuall
 Declare questions where the entity lives:
 
 ```csharp
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     static Todo()
     {

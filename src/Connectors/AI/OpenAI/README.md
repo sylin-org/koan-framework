@@ -1,9 +1,12 @@
 # Sylin.Koan.AI.Connector.OpenAI
 
-OpenAI and OpenAI-compatible cloud frontier provider for Koan AI: chat, streaming, embeddings, vision, PDF input, tool calling, strict JSON Schema (`Ai.Understand<T>`), image generation/editing, audio transcription, and text-to-speech.
+OpenAI and OpenAI-compatible provider for Koan AI with dual Cloud HTTP (`openai`) and local Codex
+subscription CLI (`openai-cli` via `codex`) endpoints: chat, streaming, embeddings, sandboxed
+`AiAttachment` (`Vision` & `PdfIn`), tool calling, strict JSON Schema (`Ai.Understand<T>`), image
+generation & editing (`IImagineAdapter` / `IEditAdapter`), audio transcription, and text-to-speech.
 
-The generated [product surface](../../../../docs/reference/product-surface.md) owns support maturity;
-this page owns OpenAI setup and limits.
+The generated [product surface](../../../../docs/reference/product-surface.md) owns support
+disposition; this page owns OpenAI setup and limits.
 
 ## Install
 
@@ -28,11 +31,16 @@ Console.WriteLine(await Ai.Chat("Summarize this release in one sentence."));
 
 ## Exact configuration
 
-Set `OPENAI_API_KEY` in the environment, or configure `Koan:Ai:OpenAI`:
+Set `OPENAI_API_KEY` in the environment, authenticate the local Codex CLI (`codex login`), or
+configure `Koan:Ai:OpenAI`:
 
 ```json
 {
   "Koan": {
+    "Providers": {
+      "Ai": "openai",
+      "Ai.Imagine": "openai"
+    },
     "Ai": {
       "OpenAI": {
         "ApiKey": "sk-...",
@@ -57,21 +65,36 @@ Set `OPENAI_API_KEY` in the environment, or configure `Koan:Ai:OpenAI`:
 }
 ```
 
-Compatible endpoints (OpenRouter `https://openrouter.ai/api`, Groq, Azure OpenAI, vLLM) are supported via `Koan:Ai:OpenAI:BaseUrl` or `ConnectionStrings:OpenAI`.
+Compatible endpoints (OpenRouter `https://openrouter.ai/api`, Groq, Azure OpenAI, vLLM) are supported
+via `Koan:Ai:OpenAI:BaseUrl` or `ConnectionStrings:OpenAI`.
 
-When `Transport` is `"auto"` or `"cli"` (and allowed outside Production or via `AllowCliInProduction`), Koan also probes the local Codex CLI (`codex`) and registers `openai-cli` (`Priority = 31`) for `Chat`, `Streaming`, `Vision`, `PdfIn`, `JsonSchema`, and `Tools` when authenticated (`~/.codex/auth.json` or `OPENAI_API_KEY`).
+### Dual Cloud + CLI endpoints and `Koan:Providers` routing
+
+- **Cloud HTTP (`openai`, Priority 52):** activates when `ApiKey` (config or `OPENAI_API_KEY`), a
+  custom `BaseUrl`, or `ConnectionStrings:OpenAI` is present.
+- **Local Codex CLI (`openai-cli`, Priority 31):** when `Transport` is `"auto"` or `"cli"` (outside
+  Production unless `AllowCliInProduction` is `true`), Koan probes `codex` and activates `openai-cli`
+  when authenticated (`~/.codex/auth.json` or `OPENAI_API_KEY`) for `Chat`, `Streaming`, `Vision`,
+  `PdfIn`, `JsonSchema`, `Tools`, and `Imagine` (`IImagineAdapter`).
+- **Sandboxed attachments:** when `AiAttachment` (`Vision` or `PdfIn`) payloads route to
+  `openai-cli`, `CliAttachmentSandbox` materializes them into an isolated temp directory outside the
+  repository and removes them on disposal.
+- **Provider pinning:** pin `"openai"` or `"openai-cli"` globally via `Koan:Providers:Ai` or per
+  verb via `Koan:Providers:Ai.Imagine` / `Koan:Providers:Ai.Understand`, or switch live via
+  `Ai.Sources.Select(...)` / `POST /ai/sources/select`.
 
 ## Runtime contract
 
 - Startup performs zero blocking network calls.
-- When `ApiKey` (config or `OPENAI_API_KEY`), a custom `BaseUrl`, or `ConnectionStrings:OpenAI` is present, the provider activates and publishes source `openai` (`Priority = 52`).
-- When the Codex CLI is installed and authenticated, `openai-cli` activates at `CliPriority` (`31`); media/embedding capabilities remain on `openai`.
-- Endpoint states (`openai` and `openai-cli`) are published to `IAiEndpointCatalog` for `/ai/sources` inspection.
-- When none is configured, the provider logs `inactive (reason=api-key-not-configured)` and leaves routing to other configured providers.
-- Cancellation, authentication, and HTTP errors propagate directly to the caller.
+- Endpoint states (`openai` and `openai-cli`) are published to `IAiEndpointCatalog` for
+  `Ai.Sources.All()` and `GET /ai/sources` inspection.
+- When neither Cloud credentials nor an authenticated CLI is available, the provider logs inactive
+  and leaves routing to other configured providers.
+- Cancellation, authentication, CLI subprocess, and HTTP errors propagate directly to the caller.
 
 ## Boundaries
 
-The provider does not manufacture API credentials, retry failed requests, or guarantee non-OpenAI proxies implement every media endpoint beyond `/v1/chat/completions` and `/v1/embeddings`.
+The provider does not manufacture API credentials, retry failed requests, or guarantee non-OpenAI
+proxies implement every media endpoint beyond `/v1/chat/completions` and `/v1/embeddings`.
 
 See [TECHNICAL.md](./TECHNICAL.md) for wire mapping and capability details.

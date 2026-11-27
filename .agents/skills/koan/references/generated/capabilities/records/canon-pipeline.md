@@ -4,7 +4,7 @@ domain: canon
 title: "Canon pipeline"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-25
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-26
@@ -100,7 +100,7 @@ _ = await Person.Canon.Hold.Recover(stageId, h =>                        // one 
 
 ```csharp
 [JobAction("RecoverOnboarding", Schedule = "00:30:00")]
-public sealed class OnboardingRecovery : Entity, IKoanJob<OnboardingRecovery>
+public class OnboardingRecovery : Entity, IKoanJob<OnboardingRecovery>
 {
     public static async Task Execute(OnboardingRecovery job, JobContext ctx, CancellationToken ct)
         => _ = await Person.Canon.Hold.Recover(CanonPipelinePhase.Intake, ct);
@@ -139,7 +139,7 @@ Every canonical model can prepare its own arrivals by overriding one virtual —
 front of Validation, before user validators and before identity keys are matched:
 
 ```csharp
-public sealed class Person : CanonEntity
+public class Person : CanonEntity
 {
     public override Person OnIntake(Person candidate)
     {

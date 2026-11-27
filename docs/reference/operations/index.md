@@ -4,7 +4,7 @@ domain: operations
 title: "Testing and operations"
 audience: [developers, operators, support-engineers, ai-agents]
 status: current
-last_updated: 2026-07-22
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-07-22
@@ -22,7 +22,7 @@ and correct failures without reconstructing composition from logs or source code
 Reference `Sylin.Koan.Testing` and express a valid Entity fixture:
 
 ```csharp
-public sealed class TodoConformance : EntityConformanceSpecs<Todo>
+public class TodoConformance : EntityConformanceSpecs<Todo>
 {
     protected override Todo NewValid() => new() { Title = "A valid business example" };
 }

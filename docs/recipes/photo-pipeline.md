@@ -47,7 +47,7 @@ The Entity owns its media and declares where the bytes live and what represents 
 
 ```csharp
 [StorageBinding(Profile = "cold", Container = "photos")]
-[Embedding(
+[Embed(
     Policy = EmbeddingPolicy.AllStrings,
     Async = true,
     Model = "nomic-embed-text",
@@ -88,7 +88,7 @@ Ingest is a job with named actions, reporting progress into the Jobs ledger:
 ```csharp
 [JobAction(Ingest, Timeout = "00:15:00", MaxAttempts = 3)]
 [JobAction(Reanalyze, Timeout = "00:10:00", MaxAttempts = 3)]
-public sealed class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
+public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
 {
     public static async Task Execute(PhotoProcessingJob job, JobContext ctx, CancellationToken ct)
     {

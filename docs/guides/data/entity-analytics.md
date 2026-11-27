@@ -46,7 +46,7 @@ nothing happens.
 Declare in the entity's own static initializer, so the vocabulary ships with the type that owns it:
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public class Todo : Entity
 {
     static Todo()
     {
@@ -237,14 +237,14 @@ silent wrong numbers are eliminated *by construction* — the vocabulary is the 
 
 ## The controller door
 
-Analytics doors ride the entity's own controller. Derive from `AnalyticsController<TEntity, TKey>`
-and give it a route — the inherited Entity surface (auth seam, `EntityAccess` constraints, WEB-0068
+Analytics doors ride the entity's own controller. Derive from `AnalyticsController<TEntity>`
+(or `AnalyticsController<TEntity, TKey>` for custom key types) and give it a route — the inherited Entity surface (auth seam, `EntityAccess` constraints, WEB-0068
 filters, transformers, capability headers, OpenAPI) governs everything, and the analytics doors are
 added on top:
 
 ```csharp
 [Route("analytics/todos")]
-public sealed class TodoAnalyticsController : AnalyticsController<Todo, Guid>;
+public class TodoAnalyticsController : AnalyticsController<Todo>;
 ```
 
 That one line exposes, gated exactly like the entity:

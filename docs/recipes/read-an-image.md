@@ -43,13 +43,33 @@ dotnet add package Sylin.Koan.AI
 dotnet add package Sylin.Koan.AI.Connector.Ollama
 ```
 
+To use a cloud provider or a zero-key local subscription CLI (`claude`, `codex`, `agy`/`gemini`) in development instead of Ollama, reference `Sylin.Koan.AI.Connector.Anthropic`, `Sylin.Koan.AI.Connector.OpenAI`, or `Sylin.Koan.AI.Connector.Gemini` and select it under `Koan:Providers:Ai` (or `Koan:Providers:Ai.Imagine` for image generation with `AiImage`).
+
 Point the categories at models that can do the job:
 
 ```json
-{ "Koan": { "Ai": {
-  "Chat": { "Model": "qwen2.5vl" },
-  "Ocr":  { "Via": "Chat" }
-} } }
+{
+  "Koan": {
+    "Providers": {
+      "Ai": "ollama"
+    },
+    "Ai": {
+      "Chat": { "Model": "qwen2.5vl" },
+      "Ocr":  { "Via": "Chat" }
+    }
+  }
+}
+```
+
+Extract structured fields directly from image bytes with `Ai.Understand<T>` (or `await photo.Understand<ReceiptSummary>(ct)` on a `MediaEntity`), and verify groundedness with `Verify`:
+
+```csharp
+using Koan.AI;
+
+public record ReceiptSummary(string Merchant, decimal Total, string Currency);
+
+var summary = await Ai.Understand<ReceiptSummary>(imageBytes, "image/jpeg", "Extract merchant and total.", ct: ct);
+var check = await summary.Merchant.Verify(receiptText, ct: ct);
 ```
 
 `Ocr` accepts `Source`, `Model`, `Via`, and `Fallback` independently — set `Model` here when the OCR

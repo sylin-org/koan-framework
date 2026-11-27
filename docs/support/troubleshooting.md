@@ -4,7 +4,7 @@ domain: troubleshooting
 title: "Koan troubleshooting"
 audience: [developers, support-engineers, ai-agents]
 status: current
-last_updated: 2026-07-19
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-07-19
@@ -118,18 +118,22 @@ input validation, backups, and deployment controls. See
 
 ## AI or vector work is unavailable
 
-The startup report distinguishes a referenced provider, an inactive automatic candidate, and
-rejected explicit configuration. Verify the selected provider at its own health endpoint. Configure
-one supported placement form; do not set both an endpoint list and its connection-string
-alternative. Koan AI does not claim a universal application budget, retry, rate-limit, or
+The startup report and `GET /ai/sources` (or `Ai.Sources.All()`) distinguish active Cloud, CLI, and
+local endpoints from unauthenticated or unreachable candidates. Verify a local server at its own
+health endpoint, or confirm CLI login / API key configuration for hosted providers. Configure one
+supported placement form; do not set both an endpoint list and its connection-string alternative.
+Check `Koan:Providers:Ai` (or `Koan:Providers:Ai.<Verb>`) if a specific capability routed to an
+unexpected provider. Koan AI does not claim a universal application budget, retry, rate-limit, or
 provider-fallback policy—those belong to the selected provider or the application's resilience
 boundary.
 
-For Entity indexing, declare `[Embedding]` and save normally. With asynchronous embedding,
-persistence completion and vector completion are separate facts. Inspect the embedding ledger and
-`Koan.Data.AI` logs before treating a vector as available. For a backfill, inspect the
-`EmbeddingMigrator.ReEmbed` result; partial failure does not roll back successful vector writes.
-See the [AI reference](../reference/ai/index.md).
+For Entity indexing, declare `[Embed]` (or `[Embedding]`) and save normally. When `Dimensions` is
+omitted, Koan derives the vector width from `Koan:Ai:Embed:Dimensions`, the elected embedding
+adapter, or a single startup width probe. With asynchronous embedding, persistence completion and
+vector completion are separate facts. Inspect the embedding ledger and `Koan.Data.AI` logs before
+treating a vector as available. For a backfill, inspect the `EmbeddingMigrator.ReEmbed` result;
+partial failure does not roll back successful vector writes. See the
+[AI reference](../reference/ai/index.md).
 
 ## Escalate with evidence
 

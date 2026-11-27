@@ -4,7 +4,7 @@ domain: jobs
 title: "Run retryable background work"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-08-27
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-07-22
@@ -23,7 +23,7 @@ declare a queue, worker, repository, or discovery attribute.
 Reference `Sylin.Koan.Jobs`, keep `AddKoan()`, and implement one discovered work type:
 
 ```csharp
-public sealed class SendDigest : Entity<SendDigest>, IKoanJob<SendDigest>
+public class SendDigest : Entity, IKoanJob<SendDigest>
 {
     public string AccountId { get; set; } = "";
 

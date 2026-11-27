@@ -68,7 +68,7 @@ Useful intent verbs include:
 ```csharp
 using Koan.Media;
 
-public sealed class Photo : MediaEntity<Photo>
+public class Photo : MediaEntity
 {
     public string AlbumId { get; set; } = "";
 }
@@ -140,7 +140,7 @@ named recipes may negotiate among their allowed/producible formats.
 `MediaEntitySource<Photo>` resolves the source through the Entity data path before derivative lookup. Active
 tenant and access restrictions therefore gate both a cold render and a stored warm result.
 
-One concrete `MediaEntity<T>` is selected automatically. If the application defines several media Entity types,
+One concrete `MediaEntity` is selected automatically. If the application defines several media Entity types,
 select the owner of the bare route with `builder.Services.AddMediaSource<Photo>()`; a custom `IMediaSource` is the
 equivalent non-Entity override.
 

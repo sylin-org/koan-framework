@@ -61,7 +61,7 @@ With no data adapter referenced, jobs run in-memory (fast, ephemeral). Add a dat
 
 ## 1. Your first job
 
-**Concept.** A job is an `Entity<T>` that implements `IKoanJob<T>` and provides one static `Execute` method. The entity carries the data; `Execute` does the work.
+**Concept.** A job is an `Entity` that implements `IKoanJob<T>` and provides one static `Execute` method. The entity carries the data; `Execute` does the work.
 
 **Recipe.** Declare the entity, implement `Execute`, call `.Job.Submit()`.
 
@@ -71,7 +71,7 @@ With no data adapter referenced, jobs run in-memory (fast, ephemeral). Add a dat
 using Koan.Data.Core.Model;
 using Koan.Jobs;
 
-public sealed class ThumbnailJob : Entity<ThumbnailJob>, IKoanJob<ThumbnailJob>
+public class ThumbnailJob : Entity, IKoanJob<ThumbnailJob>
 {
     public string SourceUrl { get; set; } = "";
     public string? ThumbUrl { get; set; }
@@ -122,7 +122,7 @@ public static class Stage     // typed tokens — symbol-checked, stored by name
     public const string Publish = nameof(Publish);
 }
 
-public sealed class PresetPackage : Entity<PresetPackage>, IKoanJob<PresetPackage>
+public class PresetPackage : Entity, IKoanJob<PresetPackage>
 {
     public string Source { get; set; } = "";
     public string? Raw { get; set; }
@@ -158,7 +158,7 @@ A single-action job (§1) simply ignores `ctx.Action`. Need a service inside the
 
 ```csharp
 [JobChain(Stage.Fetch, Stage.Parse, Stage.Mint, Stage.Publish)]
-public sealed class PresetPackage : Entity<PresetPackage>, IKoanJob<PresetPackage>
+public class PresetPackage : Entity, IKoanJob<PresetPackage>
 {
     // Fetch sets pkg.Raw → Parse reads pkg.Raw, sets pkg.Parsed → Mint → Publish
 }
@@ -200,7 +200,7 @@ case Stage.Fetch:
 [JobAction(Stage.Fetch,   Timeout = "00:10:00", MaxAttempts = 5, OnFailure = OnFailure.Abort,
                           Lane = "upstream", MaxConcurrency = 4)]
 [JobAction(Stage.Publish, Timeout = "00:00:30", MaxAttempts = 1)]
-public sealed class PresetPackage : Entity<PresetPackage>, IKoanJob<PresetPackage> { … }
+public class PresetPackage : Entity, IKoanJob<PresetPackage> { … }
 ```
 
 - **`Timeout`** — the handler is cancelled (cooperatively, via `ct`) if it runs too long.
@@ -225,7 +225,7 @@ public sealed class PresetPackage : Entity<PresetPackage>, IKoanJob<PresetPackag
 
 ```csharp
 [JobIdempotent(nameof(Source), nameof(Version))]
-public sealed class PresetPackage : Entity<PresetPackage>, IKoanJob<PresetPackage>
+public class PresetPackage : Entity, IKoanJob<PresetPackage>
 {
     public string Source { get; set; } = "";
     public int Version { get; set; }
@@ -248,7 +248,7 @@ Submit the same item with the same `(Source, Version, action)` twice and only on
 
 ```csharp
 [JobGate(nameof(Host))]   // the resource these jobs contend for
-public sealed class FetchJob : Entity<FetchJob>, IKoanJob<FetchJob>
+public class FetchJob : Entity, IKoanJob<FetchJob>
 {
     public string Host { get; set; } = "";
 
@@ -273,7 +273,7 @@ Once one job hits the 429 and calls `Backoff`, every other job for the same `Hos
 
 ```csharp
 [JobGate(nameof(ResolveHostGate))]
-public sealed class Mirror : Entity<Mirror>, IKoanJob<Mirror>
+public class Mirror : Entity, IKoanJob<Mirror>
 {
     public string PackageId { get; set; } = "";
 
@@ -308,7 +308,7 @@ The resolved key is frozen onto the job exactly like a property gate, so dispatc
 [JobAction("NightlySweep", Schedule = "0 2 * * *")] // cron — daily at 02:00 UTC
 [JobAction("Warm",         Schedule = "@boot")]      // once at startup
 [JobAction("Pump",         Schedule = "@continuous")]// again as soon as the last run settled
-public sealed class Maintenance : Entity<Maintenance>, IKoanJob<Maintenance> { … }
+public class Maintenance : Entity, IKoanJob<Maintenance> { … }
 ```
 
 **Code-first twin.** The same grammar registers at host-configuration time through the type gateway —
@@ -405,7 +405,7 @@ fix isn't a faster engine—it's a coarser **unit of work**: make the **window**
 **Sample.**
 
 ```csharp
-public sealed class ImportWindow : Entity<ImportWindow>, IKoanJob<ImportWindow>
+public class ImportWindow : Entity, IKoanJob<ImportWindow>
 {
     public const string Pull = nameof(Pull);
     public string Source { get; set; } = "";
@@ -480,7 +480,7 @@ reaping and archiving (JOBS-0010).
 
 ```csharp
 [JobPersistence(JobPersistenceMode.InMemory)]   // keep this high-churn job ephemeral
-public sealed class PingJob : Entity<PingJob>, IKoanJob<PingJob> { … }
+public class PingJob : Entity, IKoanJob<PingJob> { … }
 ```
 
 `Auto` (default) follows your adapters; `InMemory` keeps a job's queue state volatile even when a store is present (the orchestration is ephemeral—handy for a torrent of fire-and-forget work you don't want touching the database); `DataStore` insists on durability. The in-memory ledger keeps settled jobs for status and history reads only up to `JobsOptions.InMemoryTerminalCapacity` (4096 by default), evicting the one that settled first; queued and running jobs are never evicted. Mixed tiers coexist in one app: durable and in-memory jobs run side by side, and a cooperative gate (§6) set by one is honored by the other—so a 429 backoff still protects a shared host across tiers.
@@ -709,15 +709,15 @@ Everything a handler needs arrives on `ctx`:
 ## 14. Quick reference
 
 ```csharp
-// Usings for everything below: Koan.Data.Core.Model (Entity<>, IKoanJob<>), Koan.Jobs (attributes, JobContext)
+// Usings for everything below: Koan.Data.Core.Model (Entity, IKoanJob<>), Koan.Jobs (attributes, JobContext)
 
 // Author
-public sealed class MyJob : Entity<MyJob>, IKoanJob<MyJob>
+public class MyJob : Entity, IKoanJob<MyJob>
 {
     public static Task Execute(MyJob job, JobContext ctx, CancellationToken ct) => …;
 }
 
-// Ledger row (what Query/WithStatus return) — JobRecord : Entity<JobRecord>, so Id is a string
+// Ledger row (what Query/WithStatus return) — JobRecord : Entity, so Id is a string
 // Key fields: WorkType, WorkId, Action, Status (JobStatus), Attempt, VisibleAt, Owner,
 //             ProgressFraction/Message, LastError, FirstSubmittedAt, Transitions
 

@@ -77,6 +77,17 @@ Storage, variant routing, transform pipeline, and the recipe-based rendering sur
 | DATA-0122 | [Adapters classify a failure, the framework decides what it earns](DATA-0122-adapters-classify-failures-the-framework-decides.md) | Accepted | Classification by code never message; commit outcome gates retry; the caller asserts idempotency |
 | BUILD-0073 | [Compatibility posture before announcement](BUILD-0073-compatibility-posture-before-announcement.md) | Accepted | 1.x is the stabilization line; baseline validation off until announcement, with a named reversal |
 
+## Greenfield Waves 1–8 (Entity, Compile-Time Shapes, Web/MCP, AI, Providers)
+
+| ID | Title | Status | Scope |
+|----|-------|--------|-------|
+| DATA-0172 | [Retire CRTP Entity<TEntity> in favor of plain Entity, Entity<TKey>, and C# 14 extension members](DATA-0172-retire-crtp-entity-of-t-for-plain-entity-and-csharp-14-extensions.md) | Accepted | Plain `Entity`, `MediaEntity`, `StorageEntity`, `CanonEntity`, `Entity<TKey>`, `IConfiguredEntity`, C# 14 `extension<TEntity>(TEntity)` members, and `EntityShape<TEntity>` dispatch |
+| ARCH-0147 | [Compile-time EntityShape<T>, AiWorkRegistry, Roslyn analyzers KOAN001-KOAN009, and NativeAOT readiness](ARCH-0147-compile-time-shapes-analyzers-and-nativeaot-readiness.md) | Accepted | Compiled entity/AI shapes, `KOAN001`–`KOAN009` build-time analyzers, and NativeAOT single-binary readiness |
+| WEB-0092 | [Four-tier single-generic entity controllers, unified [StreamChanges] SSE discovery, and governed [Mcp] verbs](WEB-0092-four-tier-single-generic-entity-controllers-and-governed-mcp-verbs.md) | Accepted | `EntityReadController<T>` / `EntityWriteController<T>` / `EntityBulkController<T>` / `EntityController<T>`, unified `[StreamChanges]`, and governed `[Mcp]` verbs |
+| AI-0043 | [Declarative AI work verbs, Ai static facade, AiShape<T>, and System-1/System-2 Judge cascade](AI-0043-declarative-ai-work-verbs-and-system1-system2-judge-cascade.md) | Accepted | `Ai` facade, `IAiWork<TIn, TOut>`, `Understand<T>`, `AiJudge`/`Verify` System-1 `Onnx` to System-2 cascade, `AiImage`/`AiSpeech`, `AiAgent`, `AiPlaybook`, `[AiCache]`, and `StreamAiTrace` |
+| AI-0044 | [Dual Cloud HTTP and sandboxed subscription CLI AI adapters with zero-token discovery and host-tool bridging](AI-0044-dual-cloud-and-subscription-cli-adapters-with-sandboxed-attachments.md) | Accepted | `CliAdapterBase` (`openai-cli`, `anthropic-cli`, `gemini-cli`), `CliExecutableResolver`, `CliReadinessProbe`, `CliAttachmentSandbox`, `HostToolBridgeSystemDirective`, `/ai/sources`, and `Ai.Sources` |
+| ARCH-0148 | [Universal Koan:Providers configuration switchboard and capability-aware per-verb AI routing](ARCH-0148-universal-koan-providers-switchboard-and-per-verb-routing.md) | Accepted | `Koan:Providers` cross-pillar switchboard, capability-namespaced AI overrides, and capability-aware fallback |
+
 ## Authoring Principles
 
 1. Decision first – lead with the outcome, then rationale.

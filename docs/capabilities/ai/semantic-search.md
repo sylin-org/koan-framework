@@ -4,32 +4,31 @@ domain: ai
 title: "Semantic search"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-28
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-08-24
+  date_last_tested: 2026-11-27
   status: passed
-  scope: docs/capabilities/ai/semantic-search.md - cold-executed on the Ollama path against published
-    packages (feed probe): attribute-only save→embed→SqliteVec, ranked search over HTTP both
-    directions with clear separation, composition via facts, corrective failure naming a missing model
+  scope: docs/capabilities/ai/semantic-search.md - [Embed], provider-derived vector dimensions, Entity.Ai, and [Lexical]
 ---
 
 # Semantic search
 
 Index entities by what they *mean* and query them by intent - "something quick before the game"
-finds the right chores without a keyword in common.
+finds the right chores without a keyword in common. (For ranked word/phrase search on SQLite or
+PostgreSQL without an embedding model, use `[Lexical]` and `Entity.Lexical.Search(...)` from
+`Sylin.Koan.Data.Core`.)
 
 ## You need
 
 | Piece | Package | Note |
 |---|---|---|
-| The `[Embedding]` attribute and save-time indexing | `Sylin.Koan.Data.AI` | nothing else brings it in |
-| One embedding AI connector | `Sylin.Koan.AI.Connector.Ollama` (local model server), `Sylin.Koan.AI.Connector.Onnx` (portable in-process), `Sylin.Koan.AI.Connector.OpenAI`, or `Sylin.Koan.AI.Connector.Gemini` | the source that produces embeddings; without it, first save throws "No source found with capability 'Embedding'" |
-| One embedding-capable adapter | scale table below | in-process, no service |
-| One vector store | scale table below | pairs with your data store's engine where possible |
-| One vector store connector | e.g. `Sylin.Koan.Data.Vector.Connector.InMemory` (probe) or SqliteVec | without it, first save throws "No vector adapter is available" |
+| `[Embed]` (or `[Embedding]`) and save-time indexing | `Sylin.Koan.Data.AI` | nothing else brings it in |
+| One embedding AI connector | `Sylin.Koan.AI.Connector.Onnx` (portable in-process), `Sylin.Koan.AI.Connector.Ollama` (local model server), `Sylin.Koan.AI.Connector.OpenAI`, or `Sylin.Koan.AI.Connector.Gemini` | produces embeddings; without it, first save throws "No source found with capability 'Embedding'" |
+| One vector store connector | `Sylin.Koan.Data.Vector.Connector.SqliteVec` (durable local), `Sylin.Koan.Data.Vector.Connector.InMemory` (ephemeral), or an external vector connector | stores vectors; without it, first save throws "No vector adapter is available" |
 
-Verified against: `Sylin.Koan.Data.AI` 1.0.11 or newer, `Sylin.Koan.Data.Vector.Connector.SqliteVec` 1.0.6 or newer, `Sylin.Koan.AI.Connector.Onnx` 1.0.4 or newer, `Sylin.Koan.AI.Connector.Ollama` 1.0.8 or newer (patch releases compatible).
+Verified against: `Sylin.Koan.Data.AI`, `Sylin.Koan.Data.Vector.Connector.SqliteVec`,
+`Sylin.Koan.AI.Connector.Onnx`, and `Sylin.Koan.AI.Connector.Ollama` on the 1.x release line.
 
 > **Discovery fails soft at boot, hard at first save.** If the model runtime is unreachable during
 > startup, composition logs a warning and continues; the wall appears at your first Entity save as
@@ -39,9 +38,10 @@ Verified against: `Sylin.Koan.Data.AI` 1.0.11 or newer, `Sylin.Koan.Data.Vector.
 ## The constraint box
 
 > **One model, everywhere.** The same embedding model and its dimensions must serve both the
-> stored vectors and every query. The width is measured from your first indexed document; mixing
-> models between indexing and search invalidates results silently. Pick from the table, then stay
-> with it until you are ready to re-index.
+> stored vectors and every query. When `[Embed]` omits `Dimensions`, Koan derives the vector width
+> automatically from `Koan:Ai:Embed:Dimensions`, the elected embedding adapter (such as `onnx` at
+> 384), or a single startup width probe. Mixing models between indexing and search invalidates
+> results silently. Pick from the table, then stay with it until you are ready to re-index.
 >
 > A *dimension* mismatch on a durable store is caught loudly at first write — SqliteVec validates
 > the space shape and refuses with the expected dimensions and metric. The silent case is the
@@ -53,15 +53,16 @@ Verified against: `Sylin.Koan.Data.AI` 1.0.11 or newer, `Sylin.Koan.Data.Vector.
 |---|---|---|
 | Portable offline bundle | [embedding/portable](embedding/portable.md) | in-process ONNX; model and vocabulary sidecars ride with the app; air-gap friendly |
 | Local with a model server | Ollama connector | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Ollama/README.md) - Koan discovers a local Ollama automatically, but discovery has a short readiness timeout: if the service answers slowly, configure the endpoint explicitly (`Koan:Ai:Ollama:Endpoints`, per the README) and keep the served embedding model consistent |
-| Hosted / remote | OpenAI or Gemini connector | [OpenAI](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/OpenAI/README.md) · [Gemini](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Gemini/README.md) — activates when `OPENAI_API_KEY` or `GEMINI_API_KEY` (or `Koan:Ai:{Provider}:ApiKey`) is configured; keep the embedding model (`Embed:Model`) consistent across indexing and queries |
+| Hosted / remote | OpenAI or Gemini connector | [OpenAI](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/OpenAI/README.md) · [Gemini](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Gemini/README.md) — activates when `OPENAI_API_KEY` or `GEMINI_API_KEY` (or `Koan:Ai:{Provider}:ApiKey`) is configured; keep the embedding model consistent across indexing and queries |
 
 ## Do not, at this level
 
 - Do not mix embedding models or dimensions between the indexing path and the query path - the
   index invalidates silently.
-- Do not add vector-space wiring lambdas "to be safe" - attribute-only composition is the
-  supported path; if saves report "no declared space", the owned flow above owns the fix.
-- Do not hand-write embedding pipelines beside `Client.Embed`.
+- Do not add vector-space wiring lambdas "to be safe" - `[Embed]` attribute composition with
+  provider-derived dimensions is the supported path; use explicit `Dimensions` only when an offline
+  probe cannot run.
+- Do not hand-write embedding pipelines beside `Ai.Embed`.
 
 ## The type-scoped shortcut: `Entity.Ai`
 
@@ -74,9 +75,16 @@ using Koan.Core;                       // AddKoan()
 using Koan.Data.Core;                  // Save/Query extensions
 using Koan.Data.Core.Model;            // Entity
 using Koan.Data.AI;                    // the gateway lives here
-using Koan.Data.AI.Attributes;         // [Embedding]
+using Koan.Data.AI.Attributes;         // [Embed] / [Embedding]
 
-// Save as usual - the [Embedding] attribute indexes it (see above).
+[Embed("{Name}: {Description}")]
+public class Produce : Entity
+{
+    public string Name { get; set; } = "";
+    public string Description { get; set; } = "";
+}
+
+// Save as usual - [Embed] indexes it automatically.
 await new Produce { Name = "Cherry tomatoes", Description = "sweet, quick" }.Save(ct);
 
 // Search by meaning - embeds the query, finds nearest vectors, loads the entities.
@@ -96,24 +104,21 @@ var similar = await produce.Similar(limit: 10);
 The declaration lambda carries `Top`, `Threshold`, and `Partition`; omit it for the defaults
 (top 10, no threshold).
 
-The gateway is bound to the same `[Embedding]` declaration as indexing — model, source and
-dimensions route automatically, so the one-model constraint above is enforced by construction.
-`Search` is convention-first (works without the attribute); the attribute remains the authority
-for indexing behavior. Usings: `Koan.Data.AI` for the gateway; your model's regular usings.
+The gateway is bound to the same `[Embed]` declaration as indexing — model, source, and
+provider-derived dimensions route automatically, so the one-model constraint above is enforced by
+construction. `Search` is convention-first (works without the attribute); `[Embed]` remains the
+authority for save-time indexing.
 
-When `Sylin.Koan.Web` is present, `EntityController<T>` also automatically exposes `GET /api/.../search?q=...&topK=10` (enforcing `[Access]` read rules on every hit), and when `Sylin.Koan.Mcp` is present, `[McpEntity]` automatically exposes `{entity}_semantic_search` for agents.
-
-> **Feed boundary.** Published packages 1.0.13–1.0.23 spell the gateway
-> `Produce.AI.Search(query, limit: 10)` with a static `Produce.AI.Similar(produce)`. From
-> **1.0.24** the `.Ai` spelling, the `s => s.Top(...)` declaration, and the instance
-> `produce.Similar(...)` verb are the delivered surface.
+When `Sylin.Koan.Web` is present, `EntityController<T>` also automatically exposes `GET /api/.../search?q=...&topK=10`
+(enforcing `[Access]` read rules on every hit), and when `Sylin.Koan.Mcp` is present, `[Mcp]` Entities
+automatically project `{entity}_semantic_search` for agents.
 
 ## Leaves
 
 - **Pasteable build:** [search-by-meaning](../../recipes/search-by-meaning.md) - install, attribute,
   query endpoint, provider limits
 - **Runnable exemplar:** GardenCoop chapter 2 - entity with
-  [Embedding](https://github.com/sylin-org/koan-framework/blob/main/samples/journeys/GardenCoop/02-LocalDiscovery/Models/Produce.cs),
+  [Embed/Embedding](https://github.com/sylin-org/koan-framework/blob/main/samples/journeys/GardenCoop/02-LocalDiscovery/Models/Produce.cs),
   [search controller](https://github.com/sylin-org/koan-framework/blob/main/samples/journeys/GardenCoop/02-LocalDiscovery/Controllers/GardenControllers.cs),
   [search page](https://github.com/sylin-org/koan-framework/blob/main/samples/journeys/GardenCoop/02-LocalDiscovery/wwwroot/index.html)
 - **Deep contract:** [AI and vector search how-to](../../guides/ai-vector-howto.md)

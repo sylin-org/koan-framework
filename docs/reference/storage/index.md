@@ -3,7 +3,7 @@ type: REFERENCE
 domain: storage
 title: "Store Entity-owned bytes"
 audience: [developers, architects, ai-agents]
-last_updated: 2026-07-17
+last_updated: 2026-11-27
 framework_version: v1.0.0
 status: current
 validation:
@@ -43,7 +43,7 @@ using Koan.Storage;
 using Koan.Storage.Model;
 
 [StorageBinding("main")]
-public sealed class Document : StorageEntity<Document>;
+public class Document : StorageEntity;
 
 var document = await Document.CreateTextFile("readme.txt", "Hello");
 var text = await document.ReadAllText();
@@ -54,7 +54,7 @@ both the provider and the Storage runtime, so that reference is the whole regist
 
 ## Entity operations
 
-`StorageEntity<TEntity>` supplies the common lifecycle:
+`StorageEntity` supplies the common lifecycle:
 
 ```csharp
 var binary = await Document.Create("report.pdf", bytes, "application/pdf");
@@ -74,7 +74,7 @@ Tiering remains business-readable when the target is another bound model:
 
 ```csharp
 [StorageBinding("archive", "documents")]
-public sealed class ArchivedDocument : StorageEntity<ArchivedDocument>;
+public class ArchivedDocument : StorageEntity;
 
 var copy = await document.CopyTo<ArchivedDocument>();
 var moved = await document.MoveTo<ArchivedDocument>();
@@ -122,7 +122,7 @@ supported path.
 Inject `IStorageService` for multi-model workflows:
 
 ```csharp
-public sealed class ExportWriter(IStorageService storage)
+public class ExportWriter(IStorageService storage)
 {
     public Task<StorageObject> Write(string key, Stream content, CancellationToken ct)
         => storage.Put("exports", "exports", key, content, "application/zip", ct);

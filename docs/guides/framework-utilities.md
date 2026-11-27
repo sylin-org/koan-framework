@@ -387,7 +387,7 @@ and its own logging and lifecycle choices.
 
 ### Entity Static Methods Pattern
 
-**Location**: Throughout `Entity<T>` and `Entity<T, TKey>` classes
+**Location**: Throughout `Entity` and `Entity<TKey>` classes
 **Pattern**: Static factory methods on entity classes
 **Guidance**: [Data capability](../reference/data/index.md)
 
@@ -473,7 +473,7 @@ using (EntityContext.Partition("tenant/7")) { /* throws ArgumentException — wo
 **ADR**: [JOBS-0005](../decisions/JOBS-0005-job-orchestrator-rebuild.md) · **Authoring guide**: [Background Jobs How-To](jobs-howto.md)
 
 **Purpose**: Durable, edge + level-triggered background work with a single orchestrator concern and a
-ledger-as-truth model. A job is a normal `Entity<T>` carrying its own behavior — no queues, workers, or
+ledger-as-truth model. A job is a normal `Entity` carrying its own behavior — no queues, workers, or
 repositories to wire. The same job code runs unchanged across tiers; the infrastructure you reference
 (a durable data adapter, multiple nodes, a Communication connector) decides durability and scale, never correctness.
 
@@ -481,7 +481,7 @@ repositories to wire. The same job code runs unchanged across tiers; the infrast
 
 ```csharp
 // Define: behavior co-located with the entity
-public sealed class SendEmail : Entity<SendEmail>, IKoanJob<SendEmail>
+public class SendEmail : Entity, IKoanJob<SendEmail>
 {
     public string To { get; set; } = "";
     public static async Task Execute(SendEmail job, JobContext ctx, CancellationToken ct) { /* … */ }

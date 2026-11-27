@@ -4,10 +4,10 @@ domain: core
 title: "Get started with Koan agent prompts"
 audience: [developers, ai-agents]
 status: current
-last_updated: 2026-08-22
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-08-22
+  date_last_tested: 2026-11-27
   status: passed
   scope: skill activation paths (Claude Code plugin, Codex, Cursor, Gemini CLI), recipe-index routing, and the semantic-search walkthrough against a fresh koan-web template
 ---
@@ -65,15 +65,15 @@ What happens next, in order:
    working code, and provider limits.
 2. **References.** Three packages join (`Sylin.Koan.AI.Connector.Onnx`, `.SqliteVec`,
    `Sylin.Koan.Data.AI`) - copied verbatim from the map, never invented.
-3. **Code.** One attribute on the entity, one method on the controller you already have:
+3. **Code.** One attribute on the entity, one built-in search surface:
 
 ```csharp
-[Embedding(Template = "{Title}. {Notes}")]
-public sealed class Todo : Entity { /* ... */ }
+[Embed("{Title}. {Notes}")]
+public class Todo : Entity { /* ... */ }
 
-[HttpGet("search")]
-public async Task<IActionResult> Find(string q, CancellationToken ct)
-    => Ok(await Vector<Todo>.Search(await Koan.AI.Client.Embed(q, ct), topK: 10));
+// Direct Entity search:
+var matches = await Todo.Ai.Search(q, s => s.Top(10), ct);
+// Or automatically exposed via EntityController<Todo> at GET /api/todos/search?q=...
 ```
 
 4. **Proof.** The skill requires evidence over assertion. Expect the agent to build, start the
@@ -111,7 +111,9 @@ change - the recipes are public pages linked from each capability row in the
 
 ## Boundaries
 
-Koan's AI connectors are local-first (Ollama, LM Studio, in-process ONNX); hosted frontier-model
-connectors do not exist yet. Capabilities marked unassessed carry no guarantees. The agent writes
+Koan's AI runtime supports local-first providers (`Onnx`, `Ollama`, `LMStudio`, `LlamaCpp`, `ComfyUi`),
+zero-key signed-in subscription CLIs (`claude`, `codex`, `agy` / `gemini`), and hosted frontier
+connectors (`OpenAI`, `Anthropic`, `Gemini`), switchable through `Koan:Providers:Ai` and
+`Koan:Providers:Ai.Imagine`. Capabilities marked unassessed carry no guarantees. The agent writes
 your business logic; you review small diffs in business language - that division of labor is the
 point.

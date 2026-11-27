@@ -4,7 +4,7 @@ domain: identity
 title: "Identity and isolation"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-07-22
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-07-22
@@ -63,7 +63,7 @@ Use one access declaration for the Entity operations projected through HTTP and 
 
 ```csharp
 [Access(read: "authenticated", write: "owner", remove: "is:admin")]
-public sealed class Memo : Entity<Memo>
+public class Memo : Entity
 {
     public string OwnerId { get; set; } = "";
     public string Body { get; set; } = "";

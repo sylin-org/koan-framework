@@ -3,9 +3,12 @@
 > **Superseded in part by [ARCH-0116](ARCH-0116-one-module-lifecycle.md) (2026-07-17).** Source
 > generation remains, but initializer and auto-registrar catalogs were removed; module activation is
 > represented only by semantic module descriptors.
+>
+> **Amended by [ARCH-0147](ARCH-0147-compile-time-shapes-analyzers-and-nativeaot-readiness.md) (2026-11-27):** `RegistrySourceGenerator` also registers `IConfiguredEntity`, `AiWorkRegistry`, and `AiPlaybook` descriptors, paired with `EntityAnnotationAnalyzer` (`KOAN001`–`KOAN009`).
 
 Status: Accepted  
 Date: 2025-11-12
+amended_by: ARCH-0147
 
 ## Contract
 

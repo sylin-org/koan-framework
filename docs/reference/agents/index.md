@@ -4,12 +4,12 @@ domain: mcp
 title: "Agents"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-07-23
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-07-22
+  date_last_tested: 2026-11-27
   status: verified
-  scope: governed MCP Entity, tool, resource, and transport entry points
+  scope: governed MCP Entity, domain-verb, AI work, tool, resource, and transport entry points
 ---
 
 # Agent, meet your app.
@@ -24,8 +24,8 @@ dotnet add package Sylin.Koan.Mcp
 ```diff
 +using Koan.Mcp;
 +
-+[McpEntity(Name = "Todo", Description = "Work the team intends to finish")]
- public sealed class Todo : Entity;
++[Mcp("Work the team intends to finish")]
+ public class Todo : Entity;
 ```
 
 **That's it.**
@@ -41,15 +41,50 @@ host stays exactly as it is—the package reference brings MCP into the applicat
 ## One idea, every doorway
 
 ```csharp
-[McpEntity(Name = "Todo", Description = "Work the team intends to finish")]
-public sealed class Todo : Entity;
+[Mcp("Work the team intends to finish")]
+public class Todo : Entity;
 
 [Route("api/todos")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;
 ```
 
 A Todo created by an agent is immediately visible through the HTTP API. A Todo created through HTTP
 is immediately available to the agent. Both reach the same model and the same application policy.
+
+## Expose domain verbs and AI work
+
+`[Mcp]` works in three places across the same governed pipeline:
+
+1. **On an `Entity` class** — `[Mcp("...")]` (concise alias for `[McpEntity]` defaulting to tool
+   exposure) projects Entity CRUD, query, and `[Embed]` semantic search tools.
+2. **On a domain-verb `Entity` instance method** — mark a business method on an `[Mcp]` entity to
+   project a typed tool that loads the target entity by `id`, enforces `[Access]`, runs the method,
+   and returns the updated entity:
+
+```csharp
+[Mcp("Garden bed watering reminder", Name = "reminder")]
+public class Reminder : Entity
+{
+    public string Notes { get; set; } = "";
+
+    [Mcp("Acknowledge a watering reminder once the plot has been watered")]
+    public Task<Reminder> MarkWatered(string? notes = null, CancellationToken ct = default)
+        => Acknowledge(notes ?? "Watered.", ct);
+}
+```
+
+3. **On an `AiPlaybook<TIn, TOut>`, `AiAgent`, or `AiJudge`** — decorate an `IAiWork` type with
+   `[Mcp("...")]` to project it as an MCP tool (for example `harvest_listing_studio`), sharing the
+   same schema and `[Access]` gate:
+
+```csharp
+[Mcp("Prepare a Market Day harvest listing, grounding check, and poster for a produce item")]
+public class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
+{
+    public override Task<HarvestPackage> ExecuteAsync(Produce produce, CancellationToken ct = default)
+        => Run(produce, ct);
+}
+```
 
 ## The magic respects your walls
 
@@ -57,7 +92,9 @@ An agent sees only what you deliberately expose and what its identity may use.
 
 | Write this | The agent gets |
 |---|---|
-| `[McpEntity]` | The applicable Entity operations and schema |
+| `[Mcp("...")]` (or `[McpEntity]`) on an Entity | The applicable Entity operations and schema |
+| `[Mcp("...")]` on an Entity instance method | One typed domain-verb tool (`{entity}_{method}`, e.g. `reminder_mark_watered`) |
+| `[Mcp("...")]` on `AiPlaybook<TIn, TOut>` / `AiAgent` / `AiJudge` | That AI workflow exposed as a typed MCP tool |
 | `[Access(...)]` and `EntityAccess<T>` | The same gate and row boundaries used by other Entity surfaces |
 | `[Tool]` on a controller or action | That route as a tool: one definition, with the same input, gate, refusals and effect |
 | `[McpTool]` | One business action with no route |

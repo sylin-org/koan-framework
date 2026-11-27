@@ -64,11 +64,11 @@ Koan assemblies only.
 ```jsonc
 {
   "schema": 2,
-  "app": { "name": "Koan.FirstUse", "koan": "0.20", "tfm": "net10.0" },
+  "app": { "name": "Koan.FirstUse", "koan": "1.0", "tfm": "net10.0" },
   "modules": [
-    { "id": "Koan.Communication", "version": "0.20" },
-    { "id": "Koan.Core", "version": "0.20" },
-    { "id": "Koan.Data.Connector.Sqlite", "version": "0.20" }
+    { "id": "Koan.Communication", "version": "1.0" },
+    { "id": "Koan.Core", "version": "1.0" },
+    { "id": "Koan.Data.Connector.Sqlite", "version": "1.0" }
   ],
   "directReferences": [
     { "kind": "project", "id": "Koan.Data.Connector.Sqlite" },
@@ -87,8 +87,8 @@ otherwise churn it on every build) so a diff means a *real* composition change, 
 ```jsonc
 {
   "schema": 2,
-  "app": { "name": "Koan.FirstUse", "koan": "0.20", "tfm": "net10.0" },
-  "modules": [ { "id": "Koan.Core", "version": "0.20" } /* … */ ],
+  "app": { "name": "Koan.FirstUse", "koan": "1.0", "tfm": "net10.0" },
+  "modules": [ { "id": "Koan.Core", "version": "1.0" } /* … */ ],
   "elections": { "data:default": { "adapter": "sqlite", "via": "entity-attribute" } },
   "configKeys": [ "Koan:Data:Sqlite:ConnectionString" ],
   "entities": [ { "type": "Approval", "traits": [] } ]
@@ -158,7 +158,7 @@ fact prose, timestamps, sessions, correlation IDs, configuration values, or busi
   `/.well-known/Koan/aggregates` when you need the distinct, live per-Entity aggregate capability
   view.
 - **Entities** reflect what was resolved by boot (entity configs populate lazily on first
-  `Entity<T>` access), so the list is typically what the app touched during startup.
+  `Entity` access), so the list is typically what the app touched during startup.
 - The resolved twin and the boot-line comparison need a content root, so they apply to host-based apps
   (`WebApplication` / generic `Host`) in development (`ContentRootPath` = the project directory). The
   build-time `koan.lock.json` is produced for supported package applications and Koan's executable

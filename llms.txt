@@ -15,7 +15,7 @@ https://github.com/sylin-org/koan-framework/blob/main/. A pinned tag hides every
 
 ## Canonical application grammar
 
-Install and create:
+Install and create (or run single-file `dotnet run samples/quickstart/app.cs`):
 
     dotnet new install Sylin.Koan.Templates
     dotnet new koan-web -o TodoApi
@@ -31,9 +31,9 @@ Host:
 
 Entity and HTTP projection:
 
-    public sealed class Todo : Entity;
+    public class Todo : Entity;
     [Route("api/todos")]
-    public sealed class TodosController : EntityController<Todo>;
+    public class TodosController : EntityController<Todo>;
 
 Entity operations:
 
@@ -42,11 +42,12 @@ Entity operations:
     var open = await Todo.Query(item => !item.Done);
     await todo.Remove();
 
-References make capabilities available. AddKoan() compiles referenced semantic modules once. A
-capability elects providers and rejects unsupported configured intent with a corrective explanation.
-Provider registration, endpoint mapping, and the plumbing around ordinary Entity operations all
-belong to that compilation, so application code states business intent and nothing else. Where a
-capability genuinely needs an escape hatch, that capability documents it.
+References make capabilities available. AddKoan() compiles referenced semantic modules, `EntityShape<T>`,
+and `AiWorkRegistry` once (supporting NativeAOT and checked by `KOAN001`–`KOAN009` analyzers). A capability
+elects providers (honoring `Koan:Providers` overrides) and rejects unsupported configured intent with a
+corrective explanation. Provider registration, endpoint mapping, and the plumbing around ordinary Entity
+operations all belong to that compilation, so application code states business intent and nothing else.
+Where a capability genuinely needs an escape hatch, that capability documents it.
 
 ## Intent-to-document map
 
@@ -60,8 +61,8 @@ capability genuinely needs an escape hatch, that capability documents it.
   `koan-explain` for read-only explanation; `koan-upgrade` for framework migration;
   `koan-create-adapter` to extend the framework with a new connector)
 - Engineer or migrate an application with an agent: docs/guides/agent-application-engineering.md
-- Foundation/composition/configuration: docs/reference/core/index.md
-- Entity persistence/query/providers: docs/reference/data/index.md (`IConfiguredEntity`, `[Required]`, `[Version]` optimistic concurrency)
+- Foundation/composition/configuration (`Koan:Providers` switchboard): docs/reference/core/index.md
+- Entity persistence/query/providers: docs/reference/data/index.md (`IConfiguredEntity`, `[Required]`, `[Version]` optimistic concurrency, `[Lexical]` search)
 - Entity document encoding, create-only writes, conditional replacement, and deferred routes: src/Koan.Data.Core/README.md
 - MongoDB index adoption and provider diagnostics: docs/reference/data/adapter-diagnostics.md
 - Typed HTTP updates and writable-member admission: docs/guides/patch-capabilities-howto.md
@@ -70,23 +71,24 @@ capability genuinely needs an escape hatch, that capability documents it.
 - Let agents ask declared analytics questions (MCP): docs/guides/data/entity-analytics.md#agents
 - Move the active default Entity database: docs/guides/data/default-route-cutover.md
 - HTTP/API/OpenAPI/SSE: docs/reference/web/index.md (`EntityReadController<T>` / `EntityWriteController<T>` / `EntityBulkController<T>` / `EntityController<T>`, `Sylin.Koan.Web.Forms`)
-- Authentication/authorization/tenancy: docs/reference/identity/index.md
+- Authentication/authorization/tenancy (`[Access]`, `[CurrentTenant]`, `[Pii]`): docs/reference/identity/index.md
 - Jobs/Events/Transport: docs/reference/work/index.md
 - Jobs: docs/reference/jobs/index.md
 - Cache fill/removal ordering and consistency limits: docs/reference/data/cache.md
 - OpenGraph rendering and controller outcomes: docs/guides/opengraph-howto.md
 - Entity events and snapshot transport: docs/reference/communication/index.md
-- Cache/Storage/Media: docs/reference/state-content/index.md
-- AI/model operations: docs/reference/ai/index.md
-- Entity embeddings and vector search: docs/reference/ai/vector.md
-- MCP/agent tools/resources/transports: docs/reference/agents/index.md
+- Cache/Storage/Media (`MediaEntity`, `AiImage<T>.Render(...).SaveTo(...)`): docs/reference/state-content/index.md
+- AI/model operations (`Understand<T>()`, `Verify()`, `AiJudge<T>`, `AiImage<T>`, `AiAgent`, `AiPlaybook<TIn, TOut>`, dual Cloud HTTP + CLI `claude`/`codex`/`agy`, `Koan:Providers:Ai` & `Ai.Imagine`, `AiReceipt`): docs/reference/ai/index.md
+- Entity embeddings (`[Embed]`), `Entity.Ai.Search`, and vector search: docs/reference/ai/vector.md, docs/capabilities/ai/semantic-search.md
+- MCP/agent tools/resources/transports (`[Mcp]` on Entities, domain-verb methods, `AiPlaybook`, and `AiAgent`): docs/reference/agents/index.md, docs/capabilities/agents/entity-mcp.md
 - Canonical Entity pipelines: docs/reference/canon/index.md
 - Testing/health/facts/diagnostics: docs/reference/operations/index.md (`KoanTestHost.StartAsync()`)
+- NativeAOT (`EntityShape<T>`, `AiWorkRegistry`, `KOAN001`–`KOAN009`): docs/reference/operations/native-aot.md, docs/guides/nativeaot-howto.md
 - OpenTelemetry export: docs/reference/operations/observability.md
 - External infrastructure boundary: docs/reference/operations/external-topology.md
 - Architecture and adoption decisions: docs/architecture/index.md
 - Supported claims and package IDs: docs/reference/product-surface.md
-- Complete executable examples: samples/README.md
+- Complete executable examples: samples/README.md, samples/journeys/GardenCoop/04-MarketDay/README.md, samples/applications/PulseDesk/README.md
 
 ## Page contract
 
@@ -111,6 +113,7 @@ greenfield path.
 - /.well-known/Koan/facts and koan://facts project the same redacted runtime decisions.
 - koan://entities and koan://self describe the agent-visible surface.
 - koan.lock.json records referenced-module composition and drift.
+- AiReceipt records per-step AI provider, model, token, and latency telemetry.
 
 ## Source precedence and safety
 

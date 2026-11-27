@@ -5,6 +5,7 @@ domain: Architecture
 status: Accepted
 date: 2026-07-13
 title: Entity language admission, facets, and responsibility boundaries
+amended_by: DATA-0172
 ---
 
 # ARCH-0106: Entity language admission, facets, and responsibility boundaries
@@ -13,6 +14,8 @@ title: Entity language admission, facets, and responsibility boundaries
 > decision's Entity admission and module-facet rules but supersedes its lifecycle/event/messaging and
 > compatibility posture. Persistence hooks are `Lifecycle`; `Events` and `Transport` are distinct
 > Entity intents over one Communication pillar; greenfield replacement does not presume aliases.
+>
+> **Amended by [DATA-0172](DATA-0172-retire-crtp-entity-of-t-for-plain-entity-and-csharp-14-extensions.md) (2026-11-27):** `Entity<T>` CRTP inheritance is retired in favor of plain `Entity` / `Entity<TKey>` and C# 14 `extension<TEntity>(TEntity)` static and instance members; the admission contract and C# 14 facet rules stand.
 
 ## Context
 

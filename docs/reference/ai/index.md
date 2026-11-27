@@ -4,27 +4,26 @@ domain: ai
 title: "Add model-powered operations"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-08-29
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-07-18
+  date_last_tested: 2026-11-27
   status: demonstrated
-  scope: AI runtime, prompt semantics, local provider composition, and HTTP projection
+  scope: Wave 8 Ai facade, declarative IAiWork verbs, dual Cloud/CLI endpoints, Koan:Providers switchboard, and HTTP/SSE projection
 ---
 
 # Add model-powered operations
 
-Use Koan AI when application code needs chat, embedding, OCR, image generation, speech, reranking, or another
-declared capability—while referenced providers own native protocol and model mechanics. `AddKoan()` compiles the
-provider topology and reports which providers and sources became active.
-
-> **Maturity:** The provider-neutral runtime/contracts and the Ollama, LM Studio, llama.cpp, and ONNX providers are supported
-> within the capability and deployment boundaries below. Prompt persistence and the HTTP projection
-> remain separately demonstrated surfaces.
+Use Koan AI when application code needs chat, structured extraction, evaluation, embedding, OCR,
+image generation, speech, reranking, or multi-step agents and playbooks — while referenced providers
+own native protocol, CLI subprocess, and model mechanics. `AddKoan()` compiles the provider topology,
+probes available local and CLI runtimes, and reports which sources became active.
 
 ## Shortest path
 
-Install the runtime and one provider. Ollama is the smallest conventional local example:
+Install `Sylin.Koan.AI` and one or more AI connectors. Local Ollama, in-process ONNX, and local
+subscription CLIs (`claude`, `codex`, `gemini` / `agy`) work without API keys; Cloud HTTP endpoints
+activate when an API key is configured:
 
 ```powershell
 dotnet add package Sylin.Koan.AI
@@ -41,11 +40,11 @@ builder.Services.AddKoan();
 using var app = builder.Build();
 await app.StartAsync();
 
-Console.WriteLine(await Client.Chat("Summarize today's orders."));
+Console.WriteLine(await Ai.Chat("Summarize today's orders."));
 ```
 
-With Ollama listening on its conventional endpoint, no provider registration or configuration is required. If the
-runtime is elsewhere, declare that exact placement:
+With Ollama listening on its conventional endpoint (or an authenticated CLI in Development), no
+provider registration or manual endpoint wiring is required. To pin an explicit Ollama placement:
 
 ```json
 {
@@ -60,78 +59,224 @@ runtime is elsewhere, declare that exact placement:
 }
 ```
 
-`ConnectionStrings:Ollama` is the single-endpoint alternative. Configuring both forms is corrective startup failure,
-not precedence guessing. See each provider package for its native runtime and model boundaries.
+`ConnectionStrings:Ollama` is the single-endpoint alternative. Configuring both forms fails startup
+with a corrective error rather than guessing precedence.
 
-## Business-facing operations
+## The `Ai` facade
 
-`Client` is the application facade:
+`Ai` (`Koan.AI.Ai`) is the application entry point across text, structured extraction, evaluation,
+embeddings, vision, speech, and generative media:
 
 ```csharp
-string answer = await Client.Chat("Which orders need attention?");
-float[] embedding = await Client.Embed("priority customer escalation");
+string answer = await Ai.Chat("Which orders need attention?", ct);
+float[] vector = await Ai.Embed("priority customer escalation", ct);
 
-await foreach (var delta in Client.Stream("Explain the fulfillment delay."))
+await foreach (var delta in Ai.Stream("Explain the fulfillment delay.", ct))
     Console.Write(delta);
+
+var draft = await Ai.Understand<DraftReply>(ticketNotes, ct: ct);
+var verdict = await draft.CustomerMessage.Verify(against: ticketNotes, ct: ct);
+
+byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial illustration", ct);
 ```
 
-Other operations include OCR, image generation/editing, transcription, speech, description, classification,
-structured extraction, reranking, translation, moderation, and video rendering. Availability depends on an active
-provider that declares and implements the requested capability. Koan fails an unsupported operation; it does not
-pretend every referenced provider supports every verb.
+Additional verbs on `Ai` include `ChatResult`, `ImagineArtifact`, `Edit`, `Speak` / `SpeakArtifact`,
+`Transcribe`, `Ocr`, `Describe`, `Classify`, `Rerank`, `Translate`, `Moderate`, and `Render`.
+Availability depends on an active source advertising that capability; Koan fails unsupported verbs
+correctively rather than faking support.
 
 For Entity-aware embeddings and nearest-neighbor retrieval, continue to
-[Vector search](vector.md). `[Embedding]` adds vector synchronization to ordinary Entity saves;
-the `Entity.Ai` gateway delivers type-scoped `Search`, `SearchScored`, and `Embed` to every
-Entity kind, and `Media.Ai.Embed(media)` remains the explicit one-off transformation. AI inference
-and vector storage are separate provider choices even when one application workflow uses both.
+[Vector search](vector.md). `[Embed]` adds automatic vector synchronization to Entity saves,
+`Entity.Ai` provides type-scoped `Search`, `SearchScored`, and `Embed`, and `[Lexical]` /
+`Entity.Lexical.Search` provides keyword ranking on SQLite and PostgreSQL.
 
-## Declarative AI work and typed outputs
+## Sandboxed multimodal attachments (`AiAttachment`)
 
-Declare AI judges, tool-calling agents, structured understanding targets, and composed playbooks directly over
-domain types using `[Prompt("...")]` and `AiWork` primitives (`AiJudge`, `AiAgent`, `AiPlaybook`, and
-`Ai.Understand<T>`):
+Pass images, PDFs, audio, or text payloads uniformly through `AiAttachment`:
+
+```csharp
+var photo = AiAttachment.FromFile("receipt.png");
+var doc = AiAttachment.FromBytes(pdfBytes, "application/pdf", "invoice.pdf");
+
+string summary = await Ai.Chat("Extract total and vendor.", [photo, doc], ct: ct);
+var invoice = await Ai.Understand<InvoiceSummary>("Parse this invoice.", [doc], ct: ct);
+```
+
+Entities backed by `MediaEntity` (`Sylin.Koan.Media.Core`) or `IStorageObject` (`Sylin.Koan.Storage`)
+also expose `.ToAttachment(ct)` and `.Understand<T>(ct)` via `Sylin.Koan.Data.AI`.
+
+When a request with `Vision` or `PdfIn` attachments routes to a local CLI adapter (`openai-cli`,
+`anthropic-cli`, `gemini-cli`), `CliAttachmentSandbox` materializes attachments into an isolated
+temporary directory outside the repository, passes safe sandbox paths to the CLI subprocess, and
+deletes the temporary directory on disposal.
+
+## Declarative AI work (`IAiWork<TIn, TOut>`)
+
+Declare typed extraction targets, judges, image/speech generators, tool-calling agents, and
+playbooks as ordinary C# types using `[Prompt("...")]` and `Ai` work base classes:
+
+### Typed understanding and `[AiCache]`
+
+`Ai.Understand<T>` (and `entity.Understand<T>`) projects a compiled JSON Schema (`AiShape<T>`),
+validates the result against data annotations and `IValidatedAiOutput`, and runs one bounded repair
+retry if validation fails. Add `[AiCache(seconds)]` to cache deterministic `Understand<T>` or
+`AiJudge` results:
 
 ```csharp
 using Koan.AI;
 
-[Prompt("Evaluate whether support ticket '{Subject}' is safe customer correspondence.")]
-[AiEvaluator(PassAbove = 0.75, RejectBelow = 0.25)]
-public sealed class SafetyGate : AiJudge<Ticket>;
-
+[AiCache(300)]
 [Prompt("Draft a concise triage summary and reply for the support ticket.")]
-public sealed record DraftReply(string Summary, string CustomerMessage);
+public record DraftReply(string Summary, string CustomerMessage);
 
-var verdict = await SafetyGate.Judge(ticket, ct);
-var draft = await ticket.Understand<DraftReply>(ct: ct);
+var draft = await Ai.Understand<DraftReply>(ticketBody, ct: ct);
+var fromEntity = await ticket.Understand<DraftReply>(ct: ct);
 ```
 
-Compose multi-step workflows in `AiPlaybook<TIn, TOut>` and execute them with `AiPlaybook.RunTraced(...)` to capture
-step-level provider, model, token, and latency receipts (`AiReceipt`).
+### Grounded evaluation (`AiJudge` and `.Verify(against:)`)
 
-> **Note:** Prompt composition value helpers (`Prompt.Create`, `Prompt.Parse`) remain available under `Koan.AI.Prompt`
-> inside `Sylin.Koan.AI`. Database-persisted prompt catalogs are not part of the current surface.
-
-## Multiple providers and explicit routing
-
-Providers contribute adapters and logical sources to one compiled runtime plan. When one eligible route is obvious,
-Koan uses it. Applications can constrain a category through configuration or an explicit call scope when multiple
-routes express materially different intent:
+Evaluate outputs with `Ai.Judge(...)`, the fluent `candidate.Verify(against: reference)` helper, or
+declarative `AiJudge` / `AiJudge<TIn>` classes:
 
 ```csharp
-using (Client.Scope(chat: "ollama"))
+[Prompt("Evaluate whether support ticket '{Subject}' is safe customer correspondence.")]
+[AiEvaluator(PassAbove = 0.75, RejectBelow = 0.25)]
+public class SafetyGate : AiJudge<Ticket>;
+
+JudgeVerdict gate = await SafetyGate.Judge(ticket, ct);
+JudgeVerdict grounding = await draft.CustomerMessage.Verify(against: ticket.Description, ct: ct);
+// grounding.Disposition: Passed | Rejected | Uncertain
+```
+
+When an in-process ONNX adapter (`Sylin.Koan.AI.Connector.Onnx`) is active, `Ai.Judge` runs local
+System-1 evaluation first (using a configured cross-encoder `EvaluatorModelPath`, or bi-encoder
+Joint-Embedding Verification over the loaded embedding session). If System-1 returns
+`JudgeDisposition.Uncertain` and `EscalateUncertain` is enabled (the default), Koan automatically
+escalates to System-2 structured LLM evaluation when a Chat adapter is active.
+
+### Media generation (`AiImage<T>`, `AiSpeech<T>`, and `.SaveTo(...)`)
+
+Declare reusable image and speech generators and persist artifacts straight into a `MediaEntity`:
+
+```csharp
+[Prompt("Vibrant farmer's market illustration for {Name}: {Description}")]
+[AiMedia(AspectRatio = "16:9")]
+public class ProducePoster : AiImage<Produce>;
+
+PosterAsset saved = await ProducePoster.Render(produce, ct).SaveTo(new PosterAsset
 {
-    var answer = await Client.Chat("Keep this request on the local chat source.");
+    Name = $"{produce.Id}.png",
+    Title = produce.Name
+}, ct);
+```
+
+`Ai.ImagineArtifact(...)` and `AiSpeech<T>.Speak(...)` follow the same `AiMediaArtifact` /
+`.SaveTo<TMedia>(...)` pattern.
+
+### Tool-calling agents (`AiAgent`, `[Tools<...>]`, `.InSession(...)`)
+
+Bind an `AiAgent` to governed Entity tools (supplied by `Sylin.Koan.Mcp` via `IAiToolProvider`)
+and run bounded multi-step loops with optional `AiSession` persistence:
+
+```csharp
+[Tools<Plot, Reminder, Produce>]
+[Prompt("You are the Garden Steward. Answer member questions using live garden state.")]
+public class GardenSteward : AiAgent, IConfiguredAi
+{
+    public static void Configure() => MaxSteps<GardenSteward>(6);
+}
+
+string reply = await GardenSteward.Ask("Which beds need watering?", User, ct);
+AiTraced<string> traced = await GardenSteward.InSession(sessionId).AskTraced(prompt, User, ct);
+```
+
+Agents execute tools through the same `[Access]` and tenant gates as external MCP clients.
+
+### Playbooks and live tracing (`AiPlaybook<TIn, TOut>`, `Ai.Traced`, `StreamAiTrace`)
+
+Compose multi-step workflows in `AiPlaybook<TIn, TOut>` and capture step-level provider, model,
+token, and latency receipts (`AiReceipt`), or stream live progress over SSE via `Sylin.Koan.AI.Web`:
+
+```csharp
+[Mcp("Prepare a harvest listing, grounding check, and poster")]
+public class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
+{
+    public override Task<HarvestPackage> ExecuteAsync(Produce produce, CancellationToken ct = default)
+        => Run(produce, ct);
+
+    public static async Task<HarvestPackage> Run(Produce produce, CancellationToken ct = default)
+    {
+        var listing = await produce.Understand<MarketListing>(ct: ct);
+        var check = await listing.Story.Verify(against: produce.Description, ct: ct);
+        var poster = await ProducePoster.Render(produce, ct).SaveTo<PosterAsset>(ct: ct);
+        return new HarvestPackage(listing, check, poster.Id);
+    }
+}
+
+AiTraced<HarvestPackage> traced = await AiPlaybook.RunTraced(
+    token => HarvestListingStudio.Run(produce, token), ct);
+
+// In an ASP.NET Core controller (Sylin.Koan.AI.Web):
+// return this.StreamAiTrace(token => HarvestListingStudio.Run(produce, token), ct);
+```
+
+## Connectors: Cloud HTTP, local CLI, and local engines
+
+| Package | Endpoint(s) | Capabilities & activation |
+|---|---|---|
+| `Sylin.Koan.AI.Connector.OpenAI` | `openai` (Priority 52) + `openai-cli` via `codex` (Priority 31) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, Embed, `Imagine`/`Edit`, Transcribe, Speak (`codex` supports Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, `Imagine`) |
+| `Sylin.Koan.AI.Connector.Anthropic` | `anthropic` (Priority 51) + `anthropic-cli` via `claude` (Priority 32) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools |
+| `Sylin.Koan.AI.Connector.Gemini` | `gemini` (Priority 50) + `gemini-cli` via `gemini` or `agy` (Priority 30) | Chat, Streaming, Vision, AudioIn, PdfIn, JsonSchema, Tools, Embed, Nano Banana `Imagine`/`Edit` (`gemini`/`agy` CLI supports Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, `Imagine`) |
+| `Sylin.Koan.AI.Connector.ComfyUi` | `comfyui` (Priority 55) | Local workflow `Imagine` and `Edit`; auto-probes port `8188` |
+| `Sylin.Koan.AI.Connector.Onnx` | `onnx` (Priority 60) | In-process `Embed`, System-1 `Evaluate`, and `Rerank`; requires `Koan:Ai:Onnx:ModelPath` |
+| `Sylin.Koan.AI.Connector.Ollama` | `ollama` | Local/container `Chat`, `Streaming`, `Embed`, `Vision`, `Tools`, `JsonSchema`, model management |
+| `Sylin.Koan.AI.Connector.LMStudio` | `lmstudio` | Local LM Studio OpenAI-compatible `Chat`, `Streaming`, `Embed` |
+| `Sylin.Koan.AI.Connector.LlamaCpp` | `llamacpp` | Local `llama-server` `Chat`, `Streaming`, `Embed` |
+
+CLI endpoints (`openai-cli`, `anthropic-cli`, `gemini-cli`) are gated in Production unless
+`AllowCliInProduction = true` (or `Transport = "cli"`). When `Transport = "auto"` (default),
+authenticated local CLIs activate automatically outside Production so developers can run with zero
+API keys.
+
+## Routing and the `Koan:Providers` switchboard
+
+Pin a default AI source or per-verb overrides in configuration using the unified `Koan:Providers`
+switchboard (both dotted `Ai.Imagine` and nested `Ai:Imagine` forms are supported):
+
+```json
+{
+  "Koan": {
+    "Providers": {
+      "Ai": "anthropic-cli",
+      "Ai.Understand": "openai",
+      "Ai.Imagine": "gemini",
+      "Ai.Judge": "onnx"
+    }
+  }
 }
 ```
 
-Explicit source/model/endpoint intent wins. Koan does not promise automatic retry, provider fallback, budget
+Inspect and switch active sources at runtime through `Ai.Sources` or per async call flow with
+`Ai.Scope`:
+
+```csharp
+var endpoints = Ai.Sources.All();       // all Cloud, CLI, and local endpoints + states
+Ai.Sources.Select("gemini", "Imagine"); // pin Imagine to gemini at runtime
+Ai.Sources.Reset();                     // restore baseline priorities and clear overrides
+
+using (Ai.Scope(chat: "ollama", imagine: "comfyui"))
+{
+    var answer = await Ai.Chat("Keep this request local.");
+}
+```
+
+Explicit source/model/endpoint intent wins. Koan does not promise automatic retry, budget
 enforcement, rate limiting, or cost routing unless a separately documented capability implements it.
 
 ### Operate a changing source catalog
 
-Ordinary applications should keep automatic composition. When an application genuinely owns a runtime endpoint
-catalog, resolve `IAiSourceControl` and inspect before applying:
+When an application manages runtime endpoint catalogs directly, resolve `IAiSourceControl` and
+inspect before applying:
 
 ```csharp
 var inspection = await sourceControl.InspectAsync(new AiSourceCandidate
@@ -144,44 +289,33 @@ if (inspection.Available)
     sourceControl.Apply(candidateSource);
 ```
 
-`Enable`, `Disable`, and `Remove` change routing immediately. Applying a same-origin source replaces it and resets
-health; late probes from the previous revision are discarded. Provider packages own inspection grammar. A provider
-that does not implement inspection is rejected with the package/configuration correction rather than a guessed
-generic probe.
+## HTTP projection (`Sylin.Koan.AI.Web`)
 
-## HTTP projection
+Add `Sylin.Koan.AI.Web` and keep the same `AddKoan()` bootstrap. The reference exposes:
 
-To expose the same runtime through HTTP, add the Web projection:
+- `GET /ai/health`, `GET /ai/adapters`, `GET /ai/models`, `GET /ai/capabilities`
+- `GET /ai/sources` and `POST /ai/sources/select` (runtime Cloud/CLI/local endpoint discovery and live selection)
+- `POST /ai/chat`, `POST /ai/chat/stream`, `POST /ai/embeddings`, `POST /ai/ocr`, and adapter model-management routes
+- `this.StreamAiTrace(...)` on `ControllerBase` for streaming `AiTraceEvent` progress over SSE
 
-```powershell
-dotnet add package Sylin.Koan.AI.Web
-```
-
-Keep the same `AddKoan()` bootstrap. The reference exposes `/ai/health`, `/ai/adapters`, `/ai/models`,
-`/ai/capabilities`, `/ai/chat`, `/ai/chat/stream`, `/ai/embeddings`, `/ai/ocr`, and explicit provider model-management
-routes.
-
-The projection adds no authorization, quotas, retry policy, CORS policy, or universal error translation. Compose
-those through their owning Koan/ASP.NET Core concerns before exposing AI routes outside a trusted boundary.
+The projection adds no authorization, quotas, retry policy, CORS policy, or universal error
+translation. Compose those through ASP.NET Core / Koan Web policies before exposing AI routes
+outside a trusted boundary.
 
 ## Startup and failures
 
-- A referenced but automatically undiscovered local provider is normal inactivity. Invalid explicit placement fails
-  startup.
-- `Client.IsAvailable` and `Client.TryResolve()` are optional host probes. Required operations without a live host fail
-  correctively.
-- Provider HTTP/model failures and cancellation remain visible to the caller.
-- AI startup reporting projects the compiled provider/source decision. Framework health reports source-member state;
-  `/ai/health` reports whether the HTTP projection has an active provider.
-- Provider credentials, prompts, model output, and embeddings may be sensitive. Koan AI does not automatically redact,
-  authorize, or encrypt application content.
+- A referenced but unreachable local or unauthenticated CLI provider stays cleanly inactive. Invalid
+  explicit placement fails startup.
+- `Ai.IsAvailable` and `Ai.TryResolve()` are optional host probes. Required operations without an
+  active capable source fail correctively.
+- Provider HTTP, CLI subprocess, and cancellation failures remain visible to the caller.
+- `Koan:Ai` never automatically redacts, authorizes, or encrypts prompts, attachments, or outputs.
 
 ## Related reading
 
 - [Entity data](../data/index.md)
 - [Vector search](vector.md)
 - [MCP and agent-facing surfaces](../agents/index.md)
-- [GardenCoop local discovery sample](../../../samples/journeys/GardenCoop/02-LocalDiscovery/)
-- [Ollama package](../../../src/Connectors/AI/Ollama/README.md)
-- [LM Studio package](../../../src/Connectors/AI/LMStudio/README.md)
-- [ONNX package](../../../src/Connectors/AI/Onnx/README.md)
+- [GardenCoop Market Day sample](../../../samples/journeys/GardenCoop/04-MarketDay/README.md)
+- [OpenAI package](../../../src/Connectors/AI/OpenAI/README.md) · [Anthropic package](../../../src/Connectors/AI/Anthropic/README.md) · [Gemini package](../../../src/Connectors/AI/Gemini/README.md)
+- [ComfyUI package](../../../src/Connectors/AI/ComfyUi/README.md) · [ONNX package](../../../src/Connectors/AI/Onnx/README.md) · [Ollama package](../../../src/Connectors/AI/Ollama/README.md)

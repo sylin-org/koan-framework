@@ -4,7 +4,7 @@ domain: web
 title: "Entity HTTP API"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-24
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-24
@@ -45,7 +45,7 @@ Every verb is a face of the same governed write/read pipeline — none of them b
 | `PUT /api/todos/{id}` | **Replace by id** — route id wins; a body id that disagrees fails `409 web.put.idMismatch` | added by [WEB-0073](../../decisions/WEB-0073-entity-controller-governed-put.md); the body's id is normalized at the JSON level (the entity constructor assigns an id at bind time) |
 | `PATCH /api/todos/{id}` | **Delta** — content type picks the dialect: `application/merge-patch+json` (RFC 7396, `null` clears), `application/json-patch+json` (RFC 6902 ops), or plain `application/json` (partial; `null` sets null) | one action dispatches by media type |
 | `DELETE /api/todos/{id}` | Remove | |
-| `GET /api/todos/search?q=...` | Semantic similarity search | automatically active when the Entity declares `[Embedding]` and `Sylin.Koan.Data.AI` is referenced |
+| `GET /api/todos/search?q=...` | Semantic similarity search | automatically active when the Entity declares `[Embed]` (or `[Embedding]`) and `Sylin.Koan.Data.AI` is referenced |
 
 Properties marked `[Required]`, `[MaxLength]`, or `[Range]` are validated automatically on writes (`400` `Problem`), and a `[Version]` property projects `ETag` / `If-Match` optimistic concurrency (`412` on mismatch).
 

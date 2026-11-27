@@ -66,13 +66,16 @@ dotnet add package Sylin.Koan.Data.Vector.Connector.SqliteVec
 **not assessed**.
 
 ```csharp
-using Koan.Data.AI.Attributes;   // [Embedding] lives here
+using Koan.Data.Abstractions.Annotations; // [Lexical] lives here
+using Koan.Data.AI.Attributes;            // [Embed] lives here
 using Koan.Data.Core.Model;
 
-[Embedding(Template = "{Title}. {Body}")]
-public sealed class Article : Entity
+[Embed("{Title}. {Body}")]
+public class Article : Entity
 {
+    [Lexical]
     public string Title { get; set; } = "";
+    [Lexical]
     public string Body { get; set; } = "";
 }
 ```
@@ -80,11 +83,13 @@ public sealed class Article : Entity
 To exercise the flow over HTTP, expose the Entity controller with one line — saves trigger
 embedding automatically, and `EntityController<Article>` automatically exposes
 `GET /api/articles/search?q=...&topK=10` (plus `article_semantic_search` in MCP when `Sylin.Koan.Mcp`
-and `[McpEntity]` are active) with `[Access]` read rules enforced on every hit:
+and `[Mcp]` are active) with `[Access]` read rules enforced on every hit. Adding `[Lexical]` on
+`Title` and `Body` maintains an FTS5/tsvector index alongside the vectors for `Article.Lexical.Search(...)`
+and `Article.Lexical.Find(...)`:
 
 ```csharp
 [Route("api/articles")]
-public sealed class ArticlesController : EntityController<Article>;
+public class ArticlesController : EntityController<Article>;
 ```
 
 The template *is* the retrieval contract: it decides what "similar" means. Choose the fields a reader
@@ -93,7 +98,7 @@ would match on; leave out identifiers and boilerplate.
 For a model with many fields, take everything and subtract instead — and move the work off the save:
 
 ```csharp
-[Embedding(
+[Embed(
     Policy = EmbeddingPolicy.AllStrings,
     Async = true,
     Model = "nomic-embed-text",
@@ -115,10 +120,18 @@ model asked to embed fails at the provider. This is the single most common way a
 addition breaks:
 
 ```json
-{ "Koan": { "Ai": {
-  "Chat":  { "Model": "qwen2.5vl" },
-  "Embed": { "Model": "nomic-embed-text" }
-} } }
+{
+  "Koan": {
+    "Providers": {
+      "Ai": "ollama",
+      "Vector": "sqlitevec"
+    },
+    "Ai": {
+      "Chat":  { "Model": "qwen2.5vl" },
+      "Embed": { "Model": "nomic-embed-text" }
+    }
+  }
+}
 ```
 
 Each category takes `Source`, `Model`, `Via`, and `Fallback` independently.
@@ -132,9 +145,9 @@ using Microsoft.AspNetCore.Mvc;
 
 [ApiController]
 [Route("api/articles/custom-search")]
-public sealed class ArticleSearchController : ControllerBase
+public class ArticleSearchController : ControllerBase
 {
-    public sealed record Hit(string Id, string Title, double Score);
+    public record Hit(string Id, string Title, double Score);
 
     [HttpGet]
     public async Task<ActionResult<IEnumerable<Hit>>> Search(
@@ -158,15 +171,15 @@ form below is the path this page verified against the feed. The long form also s
 you need the vector execution receipt or the raw match list:
 
 ```csharp
-using Koan.AI;           // Client.Embed lives here
+using Koan.AI;           // Ai.Embed lives here
 using Koan.Data.Vector;  // Vector<T>.Search lives here
 using Microsoft.AspNetCore.Mvc;
 
 [ApiController]
 [Route("api/articles/raw-search")]
-public sealed class ArticleRawSearchController : ControllerBase
+public class ArticleRawSearchController : ControllerBase
 {
-    public sealed record Hit(string Id, string Title, double Score);
+    public record Hit(string Id, string Title, double Score);
 
     [HttpGet]
     public async Task<ActionResult<IEnumerable<Hit>>> Search(
@@ -177,7 +190,7 @@ public sealed class ArticleRawSearchController : ControllerBase
         if (string.IsNullOrWhiteSpace(q))
             return BadRequest("Query parameter 'q' is required.");
 
-        var queryVector = await Client.Embed(q, ct);
+        var queryVector = await Ai.Embed(q, ct);
         var matches = await Vector<Article>.Search(
             queryVector,
             search => search.Top(Math.Clamp(k, 1, 20)),
@@ -194,7 +207,7 @@ public sealed class ArticleRawSearchController : ControllerBase
 }
 ```
 
-This controller is the same `Client.Embed` + `Vector<T>.Search` shape used by the compiled
+This controller is the same `Ai.Embed` + `Vector<T>.Search` shape used by the compiled
 [GardenCoop search controller](https://github.com/sylin-org/koan-framework/blob/main/samples/journeys/GardenCoop/02-LocalDiscovery/Controllers/GardenControllers.cs).
 
 Depth: [AI and vector how-to](../guides/ai-vector-howto.md).
@@ -212,7 +225,7 @@ Depth: [AI and vector how-to](../guides/ai-vector-howto.md).
 ## Boundaries
 
 - Referencing these packages does not acquire a model artifact or provision an index.
-- `[Embedding]` governs saves from that point on. **Rows already saved are not embedded** — re-embedding
+- `[Embed]` governs saves from that point on. **Rows already saved are not embedded** — re-embedding
   existing data is separate work.
 - Dimensions belong to the model. Changing the embedding model invalidates the existing index.
 
