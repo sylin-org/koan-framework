@@ -1,4 +1,3 @@
-using GardenCoop.Initialization;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Microsoft.AspNetCore.Builder;

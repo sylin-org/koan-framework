@@ -13,216 +13,103 @@ public static class GardenSeeder
     public const string RiversideTenantId = "riverside";
     public const string HilltopTenantId = "hilltop";
 
+    private static readonly (string Id, string Name)[] Tenants =
+        [(RiversideTenantId, "Riverside Co-op"), (HilltopTenantId, "Hilltop Co-op")];
+
+    private static readonly (string Id, string DisplayName)[] Identities =
+    [
+        ("riley", "Riley (Riverside)"),
+        ("mara", "Mara (Riverside)"),
+        ("devon", "Devon (Hilltop)"),
+        ("admin", "Co-op Coordinator")
+    ];
+
+    private static readonly (string TenantId, string IdentityId, string[] Roles)[] Memberships =
+    [
+        (RiversideTenantId, "riley", ["steward", "member"]),
+        (RiversideTenantId, "mara", ["member"]),
+        (HilltopTenantId, "devon", ["steward", "member"]),
+        (RiversideTenantId, "admin", ["steward", "admin"]),
+        (HilltopTenantId, "admin", ["steward", "admin"])
+    ];
+
     public static async Task EnsureSampleData(ILogger logger, CancellationToken ct = default)
     {
         using (Tenant.None())
-        {
             await EnsureTenantsAndIdentities(logger, ct);
-        }
 
-        using (Tenant.Use(RiversideTenantId))
-        {
-            if (await Plot.Count == 0)
-            {
-                await SeedRiverside(logger, ct);
-            }
-        }
+        await SeedCoop(RiversideTenantId, "Riverside Co-op", logger, ct,
+            [("Riley", "+1-555-0101"), ("Mara", "+1-555-0102"), ("Sage", "+1-555-0103")],
+            [("Bed 1", 0, "Morning sun—herbs and lettuces."), ("Bed 2", 1, "Shade tolerant greens; rotate weekly."), ("Bed 3", 2, "Tomatoes + peppers; dries out fastest.")],
+            [("riverside-sensor-1", "Riverside Sensor 1", 0, -4), ("riverside-sensor-2", "Riverside Sensor 2", 1, -3), ("riverside-sensor-3", "Riverside Sensor 3", 2, -1)],
+            [(0, 28.5, 23.8, -4), (2, 18.0, 26.1, -2), (2, 17.2, 25.7, -1)]);
 
-        using (Tenant.Use(HilltopTenantId))
-        {
-            if (await Plot.Count == 0)
-            {
-                await SeedHilltop(logger, ct);
-            }
-        }
+        await SeedCoop(HilltopTenantId, "Hilltop Co-op", logger, ct,
+            [("Devon", "+1-555-0201"), ("Nora", "+1-555-0202")],
+            [("Terrace A", 0, "South-facing sweet corn and basil."), ("Terrace B", 1, "Raised strawberry beds.")],
+            [("hilltop-sensor-1", "Hilltop Sensor 1", 0, -2), ("hilltop-sensor-2", "Hilltop Sensor 2", 1, -1)],
+            [(0, 31.4, 22.0, -2), (1, 29.0, 21.5, -1)]);
     }
 
     private static async Task EnsureTenantsAndIdentities(ILogger logger, CancellationToken ct)
     {
-        if (await TenantRecord.Get(RiversideTenantId, ct) is null)
+        foreach (var (id, name) in Tenants)
         {
-            await new TenantRecord
-            {
-                Id = RiversideTenantId,
-                Code = RiversideTenantId,
-                Name = "Riverside Co-op"
-            }.Save(ct);
+            if (await TenantRecord.Get(id, ct) is null)
+                await new TenantRecord { Id = id, Code = id, Name = name }.Save(ct);
         }
 
-        if (await TenantRecord.Get(HilltopTenantId, ct) is null)
+        foreach (var (id, displayName) in Identities)
         {
-            await new TenantRecord
-            {
-                Id = HilltopTenantId,
-                Code = HilltopTenantId,
-                Name = "Hilltop Co-op"
-            }.Save(ct);
+            if (await Koan.Identity.Identity.Get(id, ct) is null)
+                await new Koan.Identity.Identity { Id = id, DisplayName = displayName, Status = IdentityStatus.Active }.Save(ct);
+
+            var keyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
+            var linkId = ExternalIdentityLink.KeyFor(id, "dev", keyHash);
+            if (await ExternalIdentityLink.Get(linkId, ct) is null)
+                await new ExternalIdentityLink { Id = linkId, IdentityId = id, Provider = "dev", ProviderKeyHash = keyHash }.Save(ct);
         }
 
-        await EnsureIdentity("riley", "Riley (Riverside)", ct);
-        await EnsureIdentity("mara", "Mara (Riverside)", ct);
-        await EnsureIdentity("devon", "Devon (Hilltop)", ct);
-        await EnsureIdentity("admin", "Co-op Coordinator", ct);
-
-        await EnsureMembership(RiversideTenantId, "riley", ["steward", "member"], ct);
-        await EnsureMembership(RiversideTenantId, "mara", ["member"], ct);
-        await EnsureMembership(HilltopTenantId, "devon", ["steward", "member"], ct);
-        await EnsureMembership(RiversideTenantId, "admin", ["steward", "admin"], ct);
-        await EnsureMembership(HilltopTenantId, "admin", ["steward", "admin"], ct);
+        foreach (var (tenantId, identityId, roles) in Memberships)
+        {
+            var id = Membership.KeyFor(tenantId, identityId);
+            if (await Membership.Get(id, ct) is null)
+                await new Membership { Id = id, TenantId = tenantId, IdentityId = identityId, Roles = [.. roles] }.Save(ct);
+        }
 
         logger.LogInformation("Ensured tenants ({Riverside}, {Hilltop}) and dev persona memberships.", RiversideTenantId, HilltopTenantId);
     }
 
-    private static async Task EnsureIdentity(string id, string displayName, CancellationToken ct)
+    private static async Task SeedCoop(
+        string tenantId,
+        string displayName,
+        ILogger logger,
+        CancellationToken ct,
+        (string Name, string Phone)[] memberDefs,
+        (string Name, int MemberIndex, string Notes)[] plotDefs,
+        (string Id, string Name, int PlotIndex, int HoursAgo)[] sensorDefs,
+        (int Index, double Humidity, double TempC, int HoursAgo)[] readingDefs)
     {
-        if (await Koan.Identity.Identity.Get(id, ct) is null)
-        {
-            await new Koan.Identity.Identity
-            {
-                Id = id,
-                DisplayName = displayName,
-                Status = IdentityStatus.Active
-            }.Save(ct);
-        }
+        using var _ = Tenant.Use(tenantId);
+        if (await Plot.Count > 0) return;
 
-        var keyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
-        var linkId = ExternalIdentityLink.KeyFor(id, "dev", keyHash);
-        if (await ExternalIdentityLink.Get(linkId, ct) is null)
-        {
-            await new ExternalIdentityLink
-            {
-                Id = linkId,
-                IdentityId = id,
-                Provider = "dev",
-                ProviderKeyHash = keyHash
-            }.Save(ct);
-        }
-    }
+        logger.LogInformation("Planting starter plots for {Coop}.", displayName);
+        var now = DateTimeOffset.UtcNow;
 
-    private static async Task EnsureMembership(string tenantId, string identityId, List<string> roles, CancellationToken ct)
-    {
-        var id = Membership.KeyFor(tenantId, identityId);
-        if (await Membership.Get(id, ct) is not null) return;
-        await new Membership
-        {
-            Id = id,
-            TenantId = tenantId,
-            IdentityId = identityId,
-            Roles = roles
-        }.Save(ct);
-    }
+        var members = new List<Member>(memberDefs.Length);
+        foreach (var (name, phone) in memberDefs)
+            members.Add(await new Member { DisplayName = name, Phone = phone }.Save(ct));
 
-    private static async Task SeedRiverside(ILogger logger, CancellationToken ct)
-    {
-        logger.LogInformation("Planting starter plots for Riverside Co-op.");
+        var plots = new List<Plot>(plotDefs.Length);
+        foreach (var (name, memberIdx, notes) in plotDefs)
+            plots.Add(await new Plot { Name = name, MemberId = members[memberIdx].Id, Notes = notes }.Save(ct));
 
-        var riley = await new Member { DisplayName = "Riley", Phone = "+1-555-0101" }.Save(ct);
-        var mara = await new Member { DisplayName = "Mara", Phone = "+1-555-0102" }.Save(ct);
-        var sage = await new Member { DisplayName = "Sage", Phone = "+1-555-0103" }.Save(ct);
+        var caps = SensorCapabilities.SoilHumidity | SensorCapabilities.Temperature;
+        var sensors = new List<Sensor>(sensorDefs.Length);
+        foreach (var (id, name, plotIdx, hoursAgo) in sensorDefs)
+            sensors.Add(await new Sensor { Id = id, DisplayName = name, PlotId = plots[plotIdx].Id, Capabilities = caps, LastSeenAt = now.AddHours(hoursAgo) }.Save(ct));
 
-        var bed1 = await new Plot { Name = "Bed 1", MemberId = riley.Id, Notes = "Morning sun—herbs and lettuces." }.Save(ct);
-        var bed2 = await new Plot { Name = "Bed 2", MemberId = mara.Id, Notes = "Shade tolerant greens; rotate weekly." }.Save(ct);
-        var bed3 = await new Plot { Name = "Bed 3", MemberId = sage.Id, Notes = "Tomatoes + peppers; dries out fastest." }.Save(ct);
-
-        var s1 = await new Sensor
-        {
-            Id = "riverside-sensor-1",
-            DisplayName = "Riverside Sensor 1",
-            PlotId = bed1.Id,
-            Capabilities = SensorCapabilities.SoilHumidity | SensorCapabilities.Temperature,
-            LastSeenAt = DateTimeOffset.UtcNow.AddHours(-4)
-        }.Save(ct);
-
-        await new Sensor
-        {
-            Id = "riverside-sensor-2",
-            DisplayName = "Riverside Sensor 2",
-            PlotId = bed2.Id,
-            Capabilities = SensorCapabilities.SoilHumidity | SensorCapabilities.Temperature,
-            LastSeenAt = DateTimeOffset.UtcNow.AddHours(-3)
-        }.Save(ct);
-
-        var s3 = await new Sensor
-        {
-            Id = "riverside-sensor-3",
-            DisplayName = "Riverside Sensor 3",
-            PlotId = bed3.Id,
-            Capabilities = SensorCapabilities.SoilHumidity | SensorCapabilities.Temperature,
-            LastSeenAt = DateTimeOffset.UtcNow.AddHours(-1)
-        }.Save(ct);
-
-        await new Reading
-        {
-            SensorId = s1.Id,
-            PlotId = bed1.Id,
-            SoilHumidity = 28.5,
-            TemperatureC = 23.8,
-            SampledAt = DateTimeOffset.UtcNow.AddHours(-4)
-        }.Save(ct);
-
-        await new Reading
-        {
-            SensorId = s3.Id,
-            PlotId = bed3.Id,
-            SoilHumidity = 18.0,
-            TemperatureC = 26.1,
-            SampledAt = DateTimeOffset.UtcNow.AddHours(-2)
-        }.Save(ct);
-
-        await new Reading
-        {
-            SensorId = s3.Id,
-            PlotId = bed3.Id,
-            SoilHumidity = 17.2,
-            TemperatureC = 25.7,
-            SampledAt = DateTimeOffset.UtcNow.AddHours(-1)
-        }.Save(ct);
-    }
-
-    private static async Task SeedHilltop(ILogger logger, CancellationToken ct)
-    {
-        logger.LogInformation("Planting starter plots for Hilltop Co-op.");
-
-        var devon = await new Member { DisplayName = "Devon", Phone = "+1-555-0201" }.Save(ct);
-        var nora = await new Member { DisplayName = "Nora", Phone = "+1-555-0202" }.Save(ct);
-
-        var terraceA = await new Plot { Name = "Terrace A", MemberId = devon.Id, Notes = "South-facing sweet corn and basil." }.Save(ct);
-        var terraceB = await new Plot { Name = "Terrace B", MemberId = nora.Id, Notes = "Raised strawberry beds." }.Save(ct);
-
-        var h1 = await new Sensor
-        {
-            Id = "hilltop-sensor-1",
-            DisplayName = "Hilltop Sensor 1",
-            PlotId = terraceA.Id,
-            Capabilities = SensorCapabilities.SoilHumidity | SensorCapabilities.Temperature,
-            LastSeenAt = DateTimeOffset.UtcNow.AddHours(-2)
-        }.Save(ct);
-
-        var h2 = await new Sensor
-        {
-            Id = "hilltop-sensor-2",
-            DisplayName = "Hilltop Sensor 2",
-            PlotId = terraceB.Id,
-            Capabilities = SensorCapabilities.SoilHumidity | SensorCapabilities.Temperature,
-            LastSeenAt = DateTimeOffset.UtcNow.AddHours(-1)
-        }.Save(ct);
-
-        await new Reading
-        {
-            SensorId = h1.Id,
-            PlotId = terraceA.Id,
-            SoilHumidity = 31.4,
-            TemperatureC = 22.0,
-            SampledAt = DateTimeOffset.UtcNow.AddHours(-2)
-        }.Save(ct);
-
-        await new Reading
-        {
-            SensorId = h2.Id,
-            PlotId = terraceB.Id,
-            SoilHumidity = 29.0,
-            TemperatureC = 21.5,
-            SampledAt = DateTimeOffset.UtcNow.AddHours(-1)
-        }.Save(ct);
+        foreach (var (idx, humidity, tempC, hoursAgo) in readingDefs)
+            await new Reading { SensorId = sensors[idx].Id, PlotId = plots[idx].Id, SoilHumidity = humidity, TemperatureC = tempC, SampledAt = now.AddHours(hoursAgo) }.Save(ct);
     }
 }

@@ -35,21 +35,10 @@ public sealed class Sensor : Entity<string>, IConfiguredEntity
     {
         var normalized = (serial ?? "").Trim();
         if (string.IsNullOrEmpty(normalized))
-        {
             throw new ValidationException("Sensor serial is required.");
-        }
 
-        var existing = await Sensor.Get(normalized, ct);
-        if (existing is not null)
-        {
-            return existing;
-        }
-
-        return await new Sensor
-        {
-            Id = normalized,
-            DisplayName = normalized
-        }.Save(ct);
+        return await Sensor.Get(normalized, ct)
+            ?? await new Sensor { Id = normalized, DisplayName = normalized }.Save(ct);
     }
 
     public static void Configure()
@@ -58,25 +47,15 @@ public sealed class Sensor : Entity<string>, IConfiguredEntity
         {
             var current = ctx.Current;
             var ct = ctx.CancellationToken;
-            var prior = ctx.Prior;
-
-            if (string.IsNullOrWhiteSpace(current.PlotId))
-            {
-                return;
-            }
-
-            if (prior?.PlotId == current.PlotId)
-            {
-                return;
-            }
+            if (string.IsNullOrWhiteSpace(current.PlotId) || ctx.Prior?.PlotId == current.PlotId) return;
 
             var orphanReadings = await Reading.Query(r => r.SensorId == current.Id && r.PlotId == null, ct);
+            if (orphanReadings.Count == 0) return;
 
             foreach (var reading in orphanReadings)
-            {
                 reading.PlotId = current.PlotId;
-                await reading.Save(ct);
-            }
+
+            await orphanReadings.Save(ct);
         });
     }
 }

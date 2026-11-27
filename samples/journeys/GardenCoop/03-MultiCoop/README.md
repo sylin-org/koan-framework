@@ -1,13 +1,13 @@
 # GardenCoop 03 — Multi-Co-op
 
-Chapter 3 turns GardenCoop into a multi-tenant cooperative platform. Two distinct neighborhoods—**Riverside Co-op** (`riverside`) and **Hilltop Co-op** (`hilltop`)—share one process and one SQLite file while staying strictly isolated across plots, sensors, readings, reminders, members, and semantic produce vectors. Member phone numbers marked `[Pii]` are encrypted at rest with tenant-scoped AES-256-GCM keys and redacted on MCP tools.
+Chapter 3 turns GardenCoop into a multi-tenant cooperative platform. Two distinct neighborhoods—**Riverside Co-op** (`riverside`) and **Hilltop Co-op** (`hilltop`)—share one process and one SQLite file while staying strictly isolated across plots, sensors, readings, reminders, members, and semantic produce vectors. `Member.Phone` marked `[Pii]` is encrypted at rest with tenant-scoped AES-256-GCM keys and decrypted automatically for authenticated members.
 
 ## Diff Receipt vs Chapter 02
 
 | Change | Added / Updated | Outcome |
 |---|---|---|
 | Packages Added | `Koan.Tenancy`, `Koan.Tenancy.Web`, `Koan.Identity`, `Koan.Identity.Tenancy`, `Koan.Identity.Web`, `Koan.Web.Auth`, `Koan.Classification`, `Koan.Classification.Contracts` | Tenant isolation, durable memberships, `/auth/dev` persona floor, `[Access]` gates, and AES-GCM `[Pii]` encryption |
-| Domain Model | `[Pii]` on `Member.Phone`; `[Access(...)]` gates on entities | Phone numbers encrypt at rest with tenant-scoped keys and redact on MCP; endpoints require authenticated co-op membership |
+| Domain Model | `[Pii]` on `Member.Phone`; `[Access(...)]` gates on entities | `Member.Phone` encrypts at rest with tenant-scoped AES-256-GCM keys; endpoints require authenticated co-op membership |
 | Multi-Co-op Seeding & UI | `Tenant.Use("riverside")` / `Tenant.Use("hilltop")` + browser Persona & Co-op switcher | Live toggling between Riverside Co-op and Hilltop Co-op via `/auth/dev/login` and `X-Koan-Tenant` |
 
 ## Run the cumulative result

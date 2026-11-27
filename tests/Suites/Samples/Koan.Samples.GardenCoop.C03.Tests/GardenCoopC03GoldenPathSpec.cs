@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -67,6 +68,15 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
             GardenSeeder.HilltopTenantId);
         await DataAxis.AssertNoLeak<Produce, string>(Tenant.Use, GardenSeeder.RiversideTenantId, GardenSeeder.HilltopTenantId);
 
+        // MCP tools/call respects active tenant boundaries on produce_semantic_search.
+        var riversideMcpSearch = await CallMcpToolAsync(riversideClient, "produce_semantic_search", new { query = "ripe red tomato", topK = 3 });
+        riversideMcpSearch.Should().Contain("Heirloom Tomatoes");
+        riversideMcpSearch.Should().NotContain("Hilltop Sweet Corn");
+
+        var hilltopMcpSearch = await CallMcpToolAsync(hilltopClient, "produce_semantic_search", new { query = "golden sweet corn", topK = 3 });
+        hilltopMcpSearch.Should().Contain("Hilltop Sweet Corn");
+        hilltopMcpSearch.Should().NotContain("Heirloom Tomatoes");
+
         // 4. Member.Phone ([Pii]) round-trips decrypted via Entity and HTTP while stored encrypted in raw SQLite bytes.
         var riversideMembers = await riversideClient.GetFromJsonAsync<Member[]>("/api/garden/members", Json);
         riversideMembers!.Single(m => m.DisplayName == "Riley").Phone.Should().Be("+1-555-0101");
@@ -82,10 +92,21 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         rawMemberPayload.Should().NotContain("+1-555-0101");
         rawMemberPayload.Should().NotContain("+1-555-0201");
 
-        // 5. Role-based [Access] check: Mara (member, non-steward) can read plots but cannot create one.
+        // 5. Role-based [Access] checks: Mara (member) cannot create plots; Riley (steward) can create but cannot delete (is:admin); admin can delete.
         using var maraClient = await fixture.CreateAuthenticatedClientAsync("mara", GardenSeeder.RiversideTenantId);
         var maraCreate = await maraClient.PostAsJsonAsync("/api/garden/plots", new Plot { Name = "Unauthorized Bed" });
         maraCreate.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var rileyCreate = await riversideClient.PostAsJsonAsync("/api/garden/plots", new Plot { Name = "Disposable Role Gate Bed" });
+        rileyCreate.IsSuccessStatusCode.Should().BeTrue();
+        var tempPlot = await rileyCreate.Content.ReadFromJsonAsync<Plot>(Json);
+
+        var rileyDelete = await riversideClient.DeleteAsync($"/api/garden/plots/{tempPlot!.Id}");
+        rileyDelete.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        using var adminClient = await fixture.CreateAuthenticatedClientAsync("admin", GardenSeeder.RiversideTenantId);
+        var adminDelete = await adminClient.DeleteAsync($"/api/garden/plots/{tempPlot.Id}");
+        adminDelete.IsSuccessStatusCode.Should().BeTrue();
 
         // 6. /.well-known/Koan/facts reports Koan.Tenancy + Koan.Classification with zero CollectionFailed.
         var factsResponse = await anonClient.GetAsync("/.well-known/Koan/facts");
@@ -98,6 +119,23 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         var facts = fixture.Services.GetRequiredService<IKoanRuntimeFacts>().Current;
         facts.Complete.Should().BeTrue();
         facts.Facts.Should().NotContain(fact => fact.State == KoanFactState.CollectionFailed);
+    }
+
+    private static async Task<string> CallMcpToolAsync(HttpClient client, string name, object arguments)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = new StringContent(
+                JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name, arguments } }),
+                Encoding.UTF8,
+                "application/json")
+        };
+        request.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("application/json"));
+        request.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("text/event-stream"));
+
+        var response = await client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return await response.Content.ReadAsStringAsync();
     }
 
     private static string ReadRawSqliteTablePayload(string dbPath, string tableHint)

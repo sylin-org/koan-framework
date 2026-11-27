@@ -32,6 +32,7 @@ public sealed class GardenCoopC01Fixture : IAsyncLifetime
             .ConfigureWebHost(web => web
                 .UseTestServer()
                 .UseEnvironment("Development")
+                .UseContentRoot(AppContext.BaseDirectory)
                 .ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["Koan:Environment"] = "Development",

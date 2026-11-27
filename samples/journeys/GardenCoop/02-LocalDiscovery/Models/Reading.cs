@@ -31,12 +31,10 @@ public sealed class Reading : Entity, IConfiguredEntity
 
     public static async Task<Reading[]> Recent(string plotId, int take = WindowSize, CancellationToken ct = default)
     {
-        var boundedTake = Math.Clamp(take, 1, 100);
         var query = QueryDefinition.All
             .WithSort<Reading>("-SampledAt")
-            .WithPagination(1, boundedTake);
-        var items = await Reading.Query(r => r.PlotId == plotId, query, ct);
-        return items.ToArray();
+            .WithPagination(1, Math.Clamp(take, 1, 100));
+        return (await Reading.Query(r => r.PlotId == plotId, query, ct)).ToArray();
     }
 
     public static void Configure()
@@ -53,13 +51,9 @@ public sealed class Reading : Entity, IConfiguredEntity
                 if (!string.IsNullOrWhiteSpace(reading.SensorSerial))
                 {
                     var sensor = await Sensor.Ensure(reading.SensorSerial, ct);
-
                     sensor.LastSeenAt = reading.SampledAt;
-                    sensor.Capabilities |= SensorCapabilities.SoilHumidity;
-                    if (reading.TemperatureC.HasValue)
-                    {
-                        sensor.Capabilities |= SensorCapabilities.Temperature;
-                    }
+                    sensor.Capabilities |= SensorCapabilities.SoilHumidity
+                        | (reading.TemperatureC.HasValue ? SensorCapabilities.Temperature : SensorCapabilities.None);
                     await sensor.Save(ct);
 
                     reading.SensorId = sensor.Id;
@@ -72,40 +66,20 @@ public sealed class Reading : Entity, IConfiguredEntity
             {
                 var reading = ctx.Current;
                 var ct = ctx.CancellationToken;
+                if (string.IsNullOrWhiteSpace(reading.PlotId)) return;
 
-                var plotId = reading.PlotId;
-                if (string.IsNullOrWhiteSpace(plotId))
-                {
-                    var sensor = await Sensor.Get(reading.SensorId, ct);
-                    var serial = sensor?.Id ?? "unknown";
-                    Console.WriteLine($"[Journal] Reading {reading.Id} arrived for sensor {serial}, but no plot binding exists yet.");
-                    return;
-                }
-
-                var recent = await Reading.Recent(plotId, WindowSize, ct);
-                if (recent.Length == 0)
-                {
-                    return;
-                }
+                var recent = await Reading.Recent(reading.PlotId, WindowSize, ct);
+                if (recent.Length == 0) return;
 
                 var average = recent.Average(r => r.SoilHumidity);
-                var active = await Reminder.ActiveForPlot(plotId, ct);
+                var active = await Reminder.ActiveForPlot(reading.PlotId, ct);
 
                 if (average < DrySoilThreshold)
                 {
-                    if (active is null)
+                    if (active is null && await Plot.Get(reading.PlotId, ct) is { } plot)
                     {
-                        var plot = await Plot.Get(plotId, ct);
-                        if (plot is null)
-                        {
-                            return;
-                        }
-
-                        await new Reminder
-                        {
-                            PlotId = plotId,
-                            MemberId = plot.MemberId
-                        }.Activate($"Low soil humidity (avg={average:F1}) – consider watering today.", ct);
+                        await new Reminder { PlotId = reading.PlotId, MemberId = plot.MemberId }
+                            .Activate($"Low soil humidity (avg={average:F1}) – consider watering today.", ct);
                     }
                 }
                 else if (active is not null)
