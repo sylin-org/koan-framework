@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Generate docs/recipes/index.md from recipe frontmatter.
 
@@ -75,7 +75,7 @@ try {
     [void]$sb.AppendLine('audience: [ai-agents, developers]')
     [void]$sb.AppendLine('status: current')
     [void]$sb.AppendLine("last_updated: $(Get-Date -Format 'yyyy-MM-dd')")
-    [void]$sb.AppendLine('framework_version: v1.0.0')
+    [void]$sb.AppendLine('framework_version: v2.0.0')
     [void]$sb.AppendLine('validation:')
     [void]$sb.AppendLine('  status: generated')
     [void]$sb.AppendLine('  scope: docs/recipes/index.md')

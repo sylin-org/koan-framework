@@ -7,7 +7,7 @@ internal readonly record struct ReleaseTrain(int Major, int Minor)
 {
     public const string FileName = "version.json";
     public const string RequiredFormat =
-        "unsigned major.minor with no leading zeros (for example, 1.0)";
+        "unsigned major.minor with no leading zeros (for example, 2.0)";
 
     public static ReleaseTrain Parse(string? value)
     {

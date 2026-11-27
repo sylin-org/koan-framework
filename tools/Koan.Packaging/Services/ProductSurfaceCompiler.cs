@@ -115,7 +115,7 @@ internal sealed class ProductSurfaceCompiler(string repositoryRoot)
         markdown.AppendLine();
         markdown.Append("All inventoried active packages ship together on release train `").Append(surface.ReleaseTrain).AppendLine("`.");
         markdown.AppendLine();
-        markdown.AppendLine("Every package carries the stable train's 1.x compatibility contract. Claims below state the strength of each behavioral guarantee; packages without a claim are explicitly unassessed.");
+        markdown.AppendLine("Every package carries the stable train's 2.x compatibility contract. Claims below state the strength of each behavioral guarantee; packages without a claim are explicitly unassessed.");
         markdown.AppendLine();
         markdown.AppendLine("## Maturity vocabulary");
         markdown.AppendLine();

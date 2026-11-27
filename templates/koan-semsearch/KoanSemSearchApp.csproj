@@ -7,12 +7,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Sylin.Koan.App" Version="1.*" />
-    <PackageReference Include="Sylin.Koan.Data.Connector.Sqlite" Version="1.*" />
-    <PackageReference Include="Sylin.Koan.AI" Version="1.*" />
-    <PackageReference Include="Sylin.Koan.AI.Connector.Ollama" Version="1.*" />
-    <PackageReference Include="Sylin.Koan.Data.AI" Version="1.*" />
-    <PackageReference Include="Sylin.Koan.Data.Vector.Connector.SqliteVec" Version="1.*" />
+    <PackageReference Include="Sylin.Koan.App" Version="2.*" />
+    <PackageReference Include="Sylin.Koan.Data.Connector.Sqlite" Version="2.*" />
+    <PackageReference Include="Sylin.Koan.AI" Version="2.*" />
+    <PackageReference Include="Sylin.Koan.AI.Connector.Ollama" Version="2.*" />
+    <PackageReference Include="Sylin.Koan.Data.AI" Version="2.*" />
+    <PackageReference Include="Sylin.Koan.Data.Vector.Connector.SqliteVec" Version="2.*" />
   </ItemGroup>
 
 </Project>

@@ -12,10 +12,9 @@ public sealed class PackageTrainBaselinePolicyTests
     /// <summary>
     /// Assembly packages do not validate against a baseline yet, and that is deliberate.
     ///
-    /// <para>1.0.0 is on nuget.org but the framework is not announced, so nothing is built on it. Validating
-    /// every assembly against it reported 101 differences from one stabilization cycle — the schema
-    /// orchestrator becoming a single owner, the vector adapter surface settling — all of them intended, none
-    /// of them owed to anyone. Koan 1.x is the stabilization line and the surface is still being cut down.</para>
+    /// <para>Retired 1.0.0 packages sit on nuget.org and Koan 2.x advances the major compatibility line
+    /// before public announcement, so nothing external is built on a published 2.0.0 baseline.
+    /// Koan 2.x is the active train.</para>
     ///
     /// <para>At announcement, flip <c>KoanHasPublishedBaseline</c> back on, set
     /// <c>KoanTrainBaselineVersion</c> to whatever is published then, and invert this test with it. The central
@@ -25,9 +24,9 @@ public sealed class PackageTrainBaselinePolicyTests
     [Fact]
     public async Task AssemblyPackagesDoNotValidateAgainstABaselineBeforeAnnouncement()
     {
-        var properties = await EvaluateAsync("1.0.1");
+        var properties = await EvaluateAsync("2.0.1");
 
-        Assert.Equal("1.0.0", properties.GetProperty("KoanTrainBaselineVersion").GetString());
+        Assert.Equal("2.0.0", properties.GetProperty("KoanTrainBaselineVersion").GetString());
         Assert.Equal("", properties.GetProperty("PackageValidationBaselineVersion").GetString());
         Assert.Equal("", properties.GetProperty("EnablePackageValidation").GetString());
     }
@@ -35,9 +34,9 @@ public sealed class PackageTrainBaselinePolicyTests
     [Fact]
     public async Task ContentOnlyPackagesDoNotReceiveAnAssemblyBaseline()
     {
-        var properties = await EvaluateAsync("1.0.1", "templates/Sylin.Koan.Templates.csproj");
+        var properties = await EvaluateAsync("2.0.1", "templates/Sylin.Koan.Templates.csproj");
 
-        Assert.Equal("1.0.0", properties.GetProperty("KoanTrainBaselineVersion").GetString());
+        Assert.Equal("2.0.0", properties.GetProperty("KoanTrainBaselineVersion").GetString());
         Assert.Equal("", properties.GetProperty("PackageValidationBaselineVersion").GetString());
     }
 

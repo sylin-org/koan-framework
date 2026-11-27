@@ -5,7 +5,7 @@ title: "Koan documentation"
 audience: [developers, operators, architects, ai-agents]
 status: current
 last_updated: 2026-11-27
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-27
   status: reviewed
@@ -63,4 +63,4 @@ Add what the application asks for. The domain code should remain the easiest par
 - [Troubleshoot a running application](support/troubleshooting.md).
 - [Orient a coding agent](../llms.txt).
 
-> Koan 1.0 is the stable .NET 10 release train. Every active package ships on it.
+> Koan 2.0 is the stable .NET 10 release train. Every active package ships on it.

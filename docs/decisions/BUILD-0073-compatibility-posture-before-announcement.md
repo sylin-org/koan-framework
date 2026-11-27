@@ -5,12 +5,18 @@ domain: Operations
 status: Accepted
 date: 2026-08-22
 title: Compatibility posture before announcement
+amended_by: BUILD-0074
 related:
   - BUILD-0072
   - DATA-0119
+  - BUILD-0074
 ---
 
 # BUILD-0073: Compatibility posture before announcement
+
+> **Amended by [BUILD-0074](BUILD-0074-advance-release-train-to-2-0.md).** The release train and
+> `KoanTrainBaselineVersion` advanced from `1.0` (`1.0.0`) to `2.0` (`2.0.0`); pre-announcement
+> `KoanHasPublishedBaseline = false` remains active until `2.0.0` is published on `nuget.org`.
 
 ## Context
 

@@ -1,10 +1,10 @@
 {
-  "Sylin.Koan.Data.Abstractions": "1.0.82",
-  "Sylin.Koan.Data.Vector.Abstractions": "1.0.46",
-  "Sylin.Koan.Data.Vector": "1.0.64",
-  "Sylin.Koan.Data.Core": "1.0.177",
-  "Sylin.Koan.Core": "1.0.58",
-  "Sylin.Koan.Redis.Abstractions": "1.0.18",
-  "Sylin.Koan.Redis": "1.0.33",
-  "$transitive": "C33D79206CE467A05269529725924C37E74B5BFF7249A35F03BD3A38074BDD5F"
+  "Sylin.Koan.Data.Abstractions": "2.0.0",
+  "Sylin.Koan.Data.Vector.Abstractions": "2.0.0",
+  "Sylin.Koan.Data.Vector": "2.0.0",
+  "Sylin.Koan.Data.Core": "2.0.0",
+  "Sylin.Koan.Core": "2.0.0",
+  "Sylin.Koan.Redis.Abstractions": "2.0.0",
+  "Sylin.Koan.Redis": "2.0.0",
+  "$transitive": "410B6606183721A3109DD700A006F6DEBBFB2720B601A2F32C717958010FF1D7"
 }

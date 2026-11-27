@@ -1,12 +1,12 @@
 # Koan Framework agent retrieval map
 
-> Koan 1.0 is the stable .NET 10 release train.
+> Koan 2.0 is the stable .NET 10 release train.
 
 Koan is an opinionated .NET 10 meta-framework for agentic, data-driven applications. Application code
 states business intent; capability pillars own composition, provider negotiation, lifecycle, and
 explanation.
 
-Current line: 1.x, the stabilization train. Every active packable project ships on it and advances its own
+Current line: 2.x, the compatibility train. Every active packable project ships on it and advances its own
 version within it. Use the generated product surface at
 docs/reference/product-surface.md for the evaluated inventory, capability maturity, and evidence.
 

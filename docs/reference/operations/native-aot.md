@@ -5,7 +5,7 @@ title: "NativeAOT deployment boundary"
 audience: [developers, operators, architects, ai-agents]
 status: current
 last_updated: 2026-11-27
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-27
   status: verified
@@ -18,7 +18,7 @@ A Koan application can publish as a **NativeAOT deployment** — a native execut
 .NET runtime — when every capability it uses is AOT-compatible. The deployment is a directory: the
 executable travels with application assets and any connector-native libraries.
 
-This sits outside the 1.x compatibility guarantee, and it is measured rather than assumed.
+This sits outside the 2.x compatibility guarantee, and it is measured rather than assumed.
 
 ## What is ready
 

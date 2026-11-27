@@ -106,7 +106,7 @@ function New-ScratchProject([string] $directory, [string] $block, [string] $slug
     if ($Mode -eq 'tree') {
         $projectBody = ($packages | ForEach-Object { "    <ProjectReference Include=`"$(Join-Path $RepoRoot $treeProjects[$_])`" />" }) -join "`n"
     } else {
-        $projectBody = ($packages | ForEach-Object { "    <PackageReference Include=`"$_`" Version=`"1.*`" />" }) -join "`n"
+        $projectBody = ($packages | ForEach-Object { "    <PackageReference Include=`"$_`" Version=`"2.*`" />" }) -join "`n"
     }
 
     # compilable blocks are self-contained top-level programs: compile verbatim as the whole

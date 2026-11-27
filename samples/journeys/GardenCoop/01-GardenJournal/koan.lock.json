@@ -2,69 +2,69 @@
   "schema": 2,
   "app": {
     "name": "GardenCoop.C01",
-    "koan": "1.0",
+    "koan": "2.0",
     "tfm": "net10.0"
   },
   "modules": [
     {
       "id": "Koan.Cache.Abstractions",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Core",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Data.Abstractions",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Data.Connector.Sqlite",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Data.Core",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Data.Relational",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Data.Relational.Abstractions",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Security.Trust",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Web",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Web.Admin",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Web.Auth",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Web.Auth.Abstractions",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Web.Auth.Connector.Test",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Web.OpenApi",
-      "version": "1.0"
+      "version": "2.0"
     },
     {
       "id": "Koan.Web.Sse",
-      "version": "1.0"
+      "version": "2.0"
     }
   ],
   "directReferences": [

@@ -20,8 +20,8 @@ Start every from-nothing request from this block and descend only when the task 
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Sylin.Koan.App" Version="1.*" />
-    <PackageReference Include="Sylin.Koan.Data.Connector.Sqlite" Version="1.*" />
+    <PackageReference Include="Sylin.Koan.App" Version="2.*" />
+    <PackageReference Include="Sylin.Koan.Data.Connector.Sqlite" Version="2.*" />
   </ItemGroup>
 </Project>
 ```

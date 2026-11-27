@@ -1,7 +1,7 @@
 # Koan contribution instructions
 guidance changes.
 
-> Koan 1.0 is the stable .NET 10 release train.
+> Koan 2.0 is the stable .NET 10 release train.
 
 # Koan contribution instructions
 
@@ -9,9 +9,9 @@ Koan is an opinionated .NET 10 meta-framework for agentic, Entity-centered appli
 the developer's business sentence inward: application code states intent while framework pillars own
 composition, provider negotiation, lifecycle, correction, and explanation.
 
-Koan 1.x is the stabilization train. Every active packable project sits on it and owns its own
+Koan 2.x is the compatibility train. Every active packable project sits on it and owns its own
 version, so a package advances only when its own sources — or a shared build input — change. Public
-surface may still be removed inside the train while the framework is unannounced (BUILD-0073).
+surface remains pre-announcement until `2.0.0` is published on nuget.org (BUILD-0073, BUILD-0074).
 Never hand-edit a version; releasing is the [release playbook](../docs/engineering/nuget-publishing.md).
 Read `docs/reference/product-surface.md` for the evaluated inventory and capability evidence before
 strengthening a public promise.

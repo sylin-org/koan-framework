@@ -5,16 +5,16 @@ title: "What you can make with Koan today"
 audience: [developers, architects, technical-leads, ai-agents]
 status: current
 last_updated: 2026-11-27
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-27
   status: reviewed
-  scope: human-readable outcome map over the generated 1.0 product surface
+  scope: human-readable outcome map over the generated 2.0 product surface
 ---
 
 # One Entity. A lot of places to go.
 
-Koan 1.0 is the stable release train behind every claim below.
+Koan 2.0 is the stable release train behind every claim below.
 
 Start with the idea:
 
@@ -129,7 +129,7 @@ framework as a black box.
 
 ## The honest edges
 
-Koan 1.x is the .NET 10 stabilization train. It does not provision production infrastructure, promise
+Koan 2.x is the .NET 10 compatibility train. It does not provision production infrastructure, promise
 general cross-provider transactions or transparent failover, or manage backups and disaster recovery.
 Provider-specific consistency, query, durability, and deployment limits still matter.
 

@@ -2,7 +2,7 @@
   "name": "koan",
   "displayName": "Koan",
   "description": "Build, explain, and upgrade Koan applications. Turns an outcome into the smallest coherent Koan composition, explains an application without changing it, or moves an older application to current Koan.",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": {
     "name": "Sylin",
     "url": "https://github.com/sylin-org"

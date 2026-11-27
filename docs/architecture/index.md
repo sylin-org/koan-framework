@@ -5,7 +5,7 @@ title: "Small code. Serious architecture."
 audience: [architects, developers, technical-leads, ai-agents]
 status: current
 last_updated: 2026-11-27
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-27
   status: reviewed
@@ -86,7 +86,7 @@ Koan is a strong fit when:
 
 Take a different path, or keep Koan at a smaller boundary, when the design depends on:
 
-- a support lifecycle beyond Koan's current 1.x compatibility contract;
+- a support lifecycle beyond Koan's current 2.x compatibility contract;
 - general distributed transactions across heterogeneous non-relational providers;
 - silent failover between providers with different consistency or query guarantees; or
 - framework-owned infrastructure provisioning, backup, or disaster recovery.

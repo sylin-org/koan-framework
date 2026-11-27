@@ -1,6 +1,6 @@
 {
-  "Sylin.Koan.Web.Auth.Abstractions": "1.0.38",
-  "Sylin.Koan.Web.Auth": "1.0.93",
-  "Sylin.Koan.Core": "1.0.58",
-  "$transitive": "16C0CBF489E4F329731CBE0D6A7E1B5639C6BDF38152691C92FD61B167C92467"
+  "Sylin.Koan.Web.Auth.Abstractions": "2.0.0",
+  "Sylin.Koan.Web.Auth": "2.0.0",
+  "Sylin.Koan.Core": "2.0.0",
+  "$transitive": "0045FABB861F80C6A9F0BA9AE31D54C5A67339FD736C65954F5074078FB9DB99"
 }

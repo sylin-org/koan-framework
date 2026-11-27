@@ -1,6 +1,6 @@
 {
-  "Sylin.Koan.Core": "1.0.58",
-  "Sylin.Koan.Data.Core": "1.0.177",
-  "Sylin.Koan.Jobs": "1.0.86",
-  "$transitive": "9BCA1488AF38FBB43424F6573C839C634229723A9985083378E2A2E4F686C155"
+  "Sylin.Koan.Core": "2.0.0",
+  "Sylin.Koan.Data.Core": "2.0.0",
+  "Sylin.Koan.Jobs": "2.0.0",
+  "$transitive": "DE71A0978F7E59EF799CE749AF534E5BCA584E422AFF677C16E53064098177E9"
 }
