@@ -85,19 +85,44 @@ public sealed class DataAiModule : KoanModule
         // [MediaAnalysis] support
         // ============================================================
 
-        // Scan loaded assemblies for [MediaAnalysis] entities (no source generator yet)
+        // Scan loaded assemblies for [MediaAnalysis] and [Understand<T>] entities
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
+            Type[] types;
             try
             {
-                foreach (var type in assembly.GetTypes())
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                types = ex.Types.Where(static t => t is not null).Cast<Type>().ToArray();
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var type in types)
+            {
+                if (type is null || !type.IsClass || type.IsAbstract)
                 {
-                    var attr = type.GetCustomAttribute<MediaAnalysisAttribute>();
-                    if (attr != null)
-                        MediaAnalysisRegistry.Register(type, attr.Async);
+                    continue;
+                }
+
+                var attr = type.GetCustomAttribute<MediaAnalysisAttribute>();
+                if (attr != null)
+                {
+                    MediaAnalysisRegistry.Register(type, attr.Async);
+                }
+                else
+                {
+                    var understandInfo = InspectUnderstandAttributes(type);
+                    if (understandInfo.HasUnderstand)
+                    {
+                        MediaAnalysisRegistry.Register(type, understandInfo.IsAsync);
+                    }
                 }
             }
-            catch { /* Ignore assemblies that can't be reflected */ }
         }
 
         // Discover and register [MediaAnalysis] entities
@@ -242,8 +267,8 @@ public sealed class DataAiModule : KoanModule
             try
             {
                 var probe = model is null
-                    ? await Client.Embed("koan embedding width probe", ct).ConfigureAwait(false)
-                    : await Client.Embed("koan embedding width probe", new EmbedOptions { Model = model }, ct).ConfigureAwait(false);
+                    ? await Ai.Embed("koan embedding width probe", ct).ConfigureAwait(false)
+                    : await Ai.Embed("koan embedding width probe", new EmbedOptions { Model = model }, ct).ConfigureAwait(false);
                 widths.Record(model, probe.Length);
                 logger?.LogInformation(
                     "Embedding width measured: model={Model}; dimensions={Dimensions}. Vector spaces for entities that " +
@@ -298,13 +323,13 @@ public sealed class DataAiModule : KoanModule
         if (!Koan.Data.Core.Model.EntityShape.TryFor(entityType, out var shape))
         {
             throw new InvalidOperationException(
-                $"Type {entityType.Name} has [MediaAnalysis] attribute but is not a Koan Entity.");
+                $"Type {entityType.Name} has [MediaAnalysis] or [Understand<T>] attribute but is not a Koan Entity.");
         }
 
         if (shape.KeyType != typeof(string))
         {
             throw new InvalidOperationException(
-                $"Type {entityType.Name} has [MediaAnalysis] attribute but uses {shape.KeyType.Name} keys. " +
+                $"Type {entityType.Name} has [MediaAnalysis] or [Understand<T>] attribute but uses {shape.KeyType.Name} keys. " +
                 $"Media analysis currently only supports string keys.");
         }
 
@@ -355,8 +380,8 @@ public sealed class DataAiModule : KoanModule
                 return ctx.Proceed();
         }
 
-        var bytes = EntityAi.ExtractBytes(entity);
-        if (bytes is null || bytes.Length == 0)
+        var bytes = await EntityAi.ExtractBytesAsync(entity, ctx.CancellationToken).ConfigureAwait(false);
+        if ((bytes is null || bytes.Length == 0) && metadata.UnderstandTargets.Count == 0)
             return ctx.Proceed();
 
         var results = await Workers.MediaAnalysisExecutor.Execute(entity, metadata, bytes, ctx.CancellationToken);
@@ -589,6 +614,29 @@ public sealed class DataAiModule : KoanModule
         {
             await job.Save(ct);
         }
+    }
+
+    private static (bool HasUnderstand, bool IsAsync) InspectUnderstandAttributes(Type type)
+    {
+        var hasUnderstand = false;
+        var isAsync = false;
+
+        foreach (var rawAttr in type.GetCustomAttributes(inherit: true))
+        {
+            var attrType = rawAttr.GetType();
+            if (!attrType.IsGenericType || attrType.GetGenericTypeDefinition() != typeof(UnderstandAttribute<>))
+            {
+                continue;
+            }
+
+            hasUnderstand = true;
+            if (attrType.GetProperty(nameof(UnderstandAttribute<object>.Async))?.GetValue(rawAttr) is true)
+            {
+                isAsync = true;
+            }
+        }
+
+        return (hasUnderstand, isAsync);
     }
 
     private sealed class DataAiJobTypeContributor : IJobTypeContributor

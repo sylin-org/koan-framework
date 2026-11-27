@@ -40,6 +40,19 @@ namespace Koan.Data.Core.Model
             return await inst.Url(ttl, ct);
         }
 
+        // Explicit generic static helpers for callers forwarding a generic type parameter TEntity
+        public static Task<TEntity> Upload<TEntity>(Stream content, string name, string? contentType = null, IReadOnlyDictionary<string, string>? tags = null, CancellationToken ct = default)
+            where TEntity : MediaEntity, new()
+            => MediaEntity.UploadCore<TEntity>(content, name, contentType, tags, ct);
+
+        public static Task<TEntity> Store<TEntity>(byte[] bytes, string? name = null, string? contentType = null, IReadOnlyDictionary<string, string>? tags = null, CancellationToken ct = default)
+            where TEntity : MediaEntity, new()
+            => MediaEntity.StoreCore<TEntity>(bytes, name, contentType, tags, ct);
+
+        public static Task<TEntity> Onboard<TEntity>(string name, Stream content, string? contentType = null, CancellationToken ct = default)
+            where TEntity : MediaEntity, new()
+            => StorageEntity.OnboardCore<TEntity>(name, content, contentType, ct);
+
         private static (string Profile, string? Container) ResolveBinding(Type entityType, string? instanceContainer)
         {
             var attr = entityType.GetCustomAttributes(typeof(StorageBindingAttribute), inherit: false)

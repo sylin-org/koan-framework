@@ -1,7 +1,7 @@
 namespace Koan.AI.Contracts.Models;
 
 /// <summary>
-/// Rich result from an embedding operation, returned by <c>Client.EmbedResult()</c>.
+/// Rich result from an embedding operation, returned by <c>Ai.EmbedResult()</c>.
 /// </summary>
 public sealed record EmbedResult
 {

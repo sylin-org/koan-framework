@@ -1,6 +1,6 @@
 {
-  "Sylin.Koan.Data.Abstractions": "1.0.79",
-  "Sylin.Koan.Core": "1.0.55",
-  "Sylin.Koan.Cache.Abstractions": "1.0.30",
-  "$transitive": "67E8C58D9CBDD18772969D20FB6A8926E96D710D8FF256D13934243A75EB122D"
+  "Sylin.Koan.Data.Abstractions": "1.0.80",
+  "Sylin.Koan.Core": "1.0.56",
+  "Sylin.Koan.Cache.Abstractions": "1.0.31",
+  "$transitive": "21F99BCEBAA91AD1C7E3850C8092956163B1997EEEC50C35E2577FF96DA3A6C7"
 }

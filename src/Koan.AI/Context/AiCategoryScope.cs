@@ -12,23 +12,23 @@ namespace Koan.AI.Context;
 /// Example usage:
 /// <code>
 /// // Route Chat and Embed to different sources
-/// using (Client.Scope(chat: "ollama-gpu", embed: "openai-prod"))
+/// using (Ai.Scope(chat: "ollama-gpu", embed: "openai-prod"))
 /// {
-///     var answer = await Client.Chat("Analyze this");
-///     var vector = await Client.Embed("text to embed");
+///     var answer = await Ai.Chat("Analyze this");
+///     var vector = await Ai.Embed("text to embed");
 /// }
 ///
 /// // Override all categories at once
-/// using (Client.Scope(all: "local-ollama"))
+/// using (Ai.Scope(all: "local-ollama"))
 /// {
-///     var answer = await Client.Chat("Question");
+///     var answer = await Ai.Chat("Question");
 /// }
 ///
 /// // Route generation verbs to a dedicated GPU source
-/// using (Client.Scope(imagine: "comfyui-local", speak: "piper-local", render: "comfyui-local"))
+/// using (Ai.Scope(imagine: "comfyui-local", speak: "piper-local", render: "comfyui-local"))
 /// {
-///     var image = await Client.Imagine("A cat in space");
-///     var audio = await Client.Speak("Hello world");
+///     var image = await Ai.Imagine("A cat in space");
+///     var audio = await Ai.Speak("Hello world");
 /// }
 /// </code>
 /// </summary>

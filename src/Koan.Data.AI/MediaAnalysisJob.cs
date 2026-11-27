@@ -109,8 +109,8 @@ public sealed class MediaAnalysisJob<TEntity> : Entity, IKoanJob<MediaAnalysisJo
             return;
         }
 
-        var bytes = EntityAi.ExtractBytes(entity);
-        if (bytes is null || bytes.Length == 0)
+        var bytes = await EntityAi.ExtractBytesAsync(entity, ct).ConfigureAwait(false);
+        if ((bytes is null || bytes.Length == 0) && metadata.UnderstandTargets.Count == 0)
         {
             await SaveTerminalFailureAsync(job, stateId, state, attempt, attemptAt, "No binary content found", ct).ConfigureAwait(false);
             return;

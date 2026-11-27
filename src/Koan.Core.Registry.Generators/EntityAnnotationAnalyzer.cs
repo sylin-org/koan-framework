@@ -1,15 +1,19 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Koan.Core.Registry.Generators;
 
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
 {
+    private static readonly char[] PlaceholderSeparators = { ':', ',' };
+
     private static readonly DiagnosticDescriptor IndexOrLexicalOnExcludedProperty = new(
         id: "KOAN001",
         title: "Index or lexical attribute on non-indexable property",
@@ -46,11 +50,41 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         description: "Properties marked [Timestamp] or [Parent] must be persisted plaintext and cannot combine with [IgnoreStorage], [NotMapped], or [Classified].");
 
+    private static readonly DiagnosticDescriptor UnderstandTargetMissingProperty = new(
+        id: "KOAN005",
+        title: "Understand target requires matching writable property",
+        messageFormat: "Type '{0}' declares [Understand<{1}>] but has no accessible writable property of type '{1}'",
+        category: "Koan.AI",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Types decorated with [Understand<T>] must expose an accessible writable non-init property whose type equals or is assignable from T.");
+
+    private static readonly DiagnosticDescriptor ClassifiedPropertyInPrompt = new(
+        id: "KOAN006",
+        title: "Classified property used in AI prompt without [AllowClassifiedAi]",
+        messageFormat: "Property '{0}.{1}' carries [Classified] and cannot be used in an AI prompt without [AllowClassifiedAi]",
+        category: "Koan.Classification",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Properties marked [Classified] (including [Pii], [Phi], [Pci], and [Secret]) cannot flow into [Prompt] templates or prompt interpolations unless [AllowClassifiedAi] is explicitly declared.");
+
+    private static readonly DiagnosticDescriptor UnderstandTargetUsesObjectOrDynamic = new(
+        id: "KOAN007",
+        title: "Understand target must not use object or dynamic",
+        messageFormat: "Type '{0}' uses [Understand<{1}>] with '{2}', which prevents strict JSON Schema generation",
+        category: "Koan.AI",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Structured understanding targets in [Understand<T>] cannot be object or dynamic, nor declare public readable properties of type object or dynamic.");
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(
         IndexOrLexicalOnExcludedProperty,
         InvalidClassifiedProperty,
         InvalidParentTarget,
-        TimestampOrParentOnExcludedProperty);
+        TimestampOrParentOnExcludedProperty,
+        UnderstandTargetMissingProperty,
+        ClassifiedPropertyInPrompt,
+        UnderstandTargetUsesObjectOrDynamic);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -68,13 +102,21 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
             var parentAttribute = compilation.GetTypeByMetadataName("Koan.Data.Core.Relationships.ParentAttribute");
             var timestampAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.TimestampAttribute");
             var entityInterface = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IEntity");
+            var understandAttribute = compilation.GetTypeByMetadataName("Koan.AI.UnderstandAttribute`1");
+            var promptAttribute = compilation.GetTypeByMetadataName("Koan.AI.PromptAttribute");
+            var allowClassifiedAiAttribute = compilation.GetTypeByMetadataName("Koan.AI.AllowClassifiedAiAttribute");
+            var aiImageBase = compilation.GetTypeByMetadataName("Koan.AI.AiImage`1");
+            var aiJudgeBase = compilation.GetTypeByMetadataName("Koan.AI.AiJudge`1");
+            var aiPlaybookBase = compilation.GetTypeByMetadataName("Koan.AI.AiPlaybook`2");
 
             var hasAnyAttributeSymbol =
                 indexAttribute is not null ||
                 lexicalAttribute is not null ||
                 classifiedAttribute is not null ||
                 parentAttribute is not null ||
-                timestampAttribute is not null;
+                timestampAttribute is not null ||
+                understandAttribute is not null ||
+                promptAttribute is not null;
 
             if (!hasAnyAttributeSymbol)
             {
@@ -91,8 +133,26 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                     notMappedAttribute,
                     parentAttribute,
                     timestampAttribute,
-                    entityInterface),
+                    entityInterface,
+                    understandAttribute,
+                    promptAttribute,
+                    allowClassifiedAiAttribute,
+                    aiImageBase,
+                    aiJudgeBase,
+                    aiPlaybookBase),
                 SymbolKind.NamedType);
+
+            if (classifiedAttribute is not null && (promptAttribute is not null || aiPlaybookBase is not null))
+            {
+                compilationContext.RegisterOperationAction(
+                    operationContext => AnalyzeInterpolatedString(
+                        operationContext,
+                        classifiedAttribute,
+                        promptAttribute,
+                        allowClassifiedAiAttribute,
+                        aiPlaybookBase),
+                    OperationKind.InterpolatedString);
+            }
         });
     }
 
@@ -105,15 +165,71 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? notMappedAttribute,
         INamedTypeSymbol? parentAttribute,
         INamedTypeSymbol? timestampAttribute,
-        INamedTypeSymbol? entityInterface)
+        INamedTypeSymbol? entityInterface,
+        INamedTypeSymbol? understandAttribute,
+        INamedTypeSymbol? promptAttribute,
+        INamedTypeSymbol? allowClassifiedAiAttribute,
+        INamedTypeSymbol? aiImageBase,
+        INamedTypeSymbol? aiJudgeBase,
+        INamedTypeSymbol? aiPlaybookBase)
     {
-        if (context.Symbol is not INamedTypeSymbol type || type.TypeKind != TypeKind.Class)
+        if (context.Symbol is not INamedTypeSymbol type
+            || type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
         {
             return;
         }
 
         var typeName = type.Name;
         var cancellationToken = context.CancellationToken;
+
+        if (type.TypeKind == TypeKind.Class)
+        {
+            AnalyzeClassAnnotations(
+                context,
+                type,
+                typeName,
+                indexAttribute,
+                lexicalAttribute,
+                classifiedAttribute,
+                ignoreStorageAttribute,
+                notMappedAttribute,
+                parentAttribute,
+                timestampAttribute,
+                entityInterface,
+                understandAttribute,
+                cancellationToken);
+        }
+
+        if (promptAttribute is not null && classifiedAttribute is not null)
+        {
+            AnalyzePromptAttributes(
+                context,
+                type,
+                promptAttribute,
+                classifiedAttribute,
+                allowClassifiedAiAttribute,
+                aiImageBase,
+                aiJudgeBase,
+                aiPlaybookBase,
+                cancellationToken);
+        }
+    }
+
+    private static void AnalyzeClassAnnotations(
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        string typeName,
+        INamedTypeSymbol? indexAttribute,
+        INamedTypeSymbol? lexicalAttribute,
+        INamedTypeSymbol? classifiedAttribute,
+        INamedTypeSymbol? ignoreStorageAttribute,
+        INamedTypeSymbol? notMappedAttribute,
+        INamedTypeSymbol? parentAttribute,
+        INamedTypeSymbol? timestampAttribute,
+        INamedTypeSymbol? entityInterface,
+        INamedTypeSymbol? understandAttribute,
+        CancellationToken cancellationToken)
+    {
 
         foreach (var member in type.GetMembers())
         {
@@ -270,6 +386,659 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 }
             }
         }
+
+        if (understandAttribute is not null)
+        {
+            AnalyzeUnderstandAttributes(context, type, typeName, understandAttribute, cancellationToken);
+        }
+    }
+
+    private static void AnalyzeUnderstandAttributes(
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        string typeName,
+        INamedTypeSymbol understandAttribute,
+        CancellationToken cancellationToken)
+    {
+        foreach (var attr in type.GetAttributes())
+        {
+            if (attr.AttributeClass is null)
+            {
+                continue;
+            }
+
+            var matchedGeneric = FindConstructedTypeInHierarchy(attr.AttributeClass, understandAttribute);
+            if (matchedGeneric is null || matchedGeneric.TypeArguments.Length != 1)
+            {
+                continue;
+            }
+
+            var targetType = matchedGeneric.TypeArguments[0];
+            if (ContainsErrorType(targetType))
+            {
+                continue;
+            }
+
+            var targetDisplay = targetType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+            var location = GetAttributeLocation(attr, type, cancellationToken);
+
+            if (!HasAccessibleWritableProperty(type, targetType))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    UnderstandTargetMissingProperty,
+                    location,
+                    typeName,
+                    targetDisplay));
+            }
+
+            if (IsObjectOrDynamic(targetType))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    UnderstandTargetUsesObjectOrDynamic,
+                    location,
+                    typeName,
+                    targetDisplay,
+                    targetDisplay));
+            }
+            else if (targetType is INamedTypeSymbol namedTarget)
+            {
+                var offendingProperty = FindPublicReadableObjectOrDynamicProperty(namedTarget);
+                if (offendingProperty is not null)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        UnderstandTargetUsesObjectOrDynamic,
+                        location,
+                        typeName,
+                        targetDisplay,
+                        $"{offendingProperty.ContainingType.Name}.{offendingProperty.Name}"));
+                }
+            }
+        }
+    }
+
+    private static void AnalyzePromptAttributes(
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        INamedTypeSymbol promptAttribute,
+        INamedTypeSymbol classifiedAttribute,
+        INamedTypeSymbol? allowClassifiedAiAttribute,
+        INamedTypeSymbol? aiImageBase,
+        INamedTypeSymbol? aiJudgeBase,
+        INamedTypeSymbol? aiPlaybookBase,
+        CancellationToken cancellationToken)
+    {
+        if (FindAttribute(type, allowClassifiedAiAttribute) is not null)
+        {
+            return;
+        }
+
+        var promptInputType = ResolvePromptInputType(type, aiImageBase, aiJudgeBase, aiPlaybookBase);
+
+        foreach (var attr in type.GetAttributes())
+        {
+            if (attr.AttributeClass is null || !InheritsFrom(attr.AttributeClass, promptAttribute))
+            {
+                continue;
+            }
+
+            var template = ExtractPromptTemplate(attr);
+            if (string.IsNullOrWhiteSpace(template))
+            {
+                continue;
+            }
+
+            ReportClassifiedPlaceholders(
+                context,
+                attr,
+                type,
+                template!,
+                promptInputType,
+                type,
+                extraLookupTypes: null,
+                classifiedAttribute,
+                allowClassifiedAiAttribute,
+                cancellationToken);
+        }
+
+        foreach (var member in type.GetMembers())
+        {
+            if (member is not IMethodSymbol method)
+            {
+                continue;
+            }
+
+            if (FindAttribute(method, allowClassifiedAiAttribute) is not null)
+            {
+                continue;
+            }
+
+            List<INamedTypeSymbol>? parameterTypes = null;
+            foreach (var attr in method.GetAttributes())
+            {
+                if (attr.AttributeClass is null || !InheritsFrom(attr.AttributeClass, promptAttribute))
+                {
+                    continue;
+                }
+
+                var template = ExtractPromptTemplate(attr);
+                if (string.IsNullOrWhiteSpace(template))
+                {
+                    continue;
+                }
+
+                parameterTypes ??= method.Parameters
+                    .Select(static p => UnwrapNullable(p.Type))
+                    .OfType<INamedTypeSymbol>()
+                    .ToList();
+
+                ReportClassifiedPlaceholders(
+                    context,
+                    attr,
+                    method,
+                    template!,
+                    promptInputType,
+                    type,
+                    parameterTypes,
+                    classifiedAttribute,
+                    allowClassifiedAiAttribute,
+                    cancellationToken);
+            }
+        }
+    }
+
+    private static void ReportClassifiedPlaceholders(
+        SymbolAnalysisContext context,
+        AttributeData promptAttr,
+        ISymbol fallbackSymbol,
+        string template,
+        INamedTypeSymbol? promptInputType,
+        INamedTypeSymbol declaringType,
+        List<INamedTypeSymbol>? extraLookupTypes,
+        INamedTypeSymbol classifiedAttribute,
+        INamedTypeSymbol? allowClassifiedAiAttribute,
+        CancellationToken cancellationToken)
+    {
+        var placeholders = ExtractPromptPlaceholders(template);
+        if (placeholders.Count == 0)
+        {
+            return;
+        }
+
+        var reported = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        var location = GetAttributeLocation(promptAttr, fallbackSymbol, cancellationToken);
+
+        foreach (var segments in placeholders)
+        {
+            IPropertySymbol? classifiedProp = null;
+            if (promptInputType is not null)
+            {
+                classifiedProp = FindClassifiedPropertyAlongPath(promptInputType, segments, classifiedAttribute);
+            }
+
+            if (classifiedProp is null)
+            {
+                classifiedProp = FindClassifiedPropertyAlongPath(declaringType, segments, classifiedAttribute);
+            }
+
+            if (classifiedProp is null && extraLookupTypes is not null)
+            {
+                foreach (var paramType in extraLookupTypes)
+                {
+                    classifiedProp = FindClassifiedPropertyAlongPath(paramType, segments, classifiedAttribute);
+                    if (classifiedProp is not null)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (classifiedProp is null)
+            {
+                continue;
+            }
+
+            if (FindAttribute(classifiedProp, allowClassifiedAiAttribute) is not null)
+            {
+                continue;
+            }
+
+            if (!reported.Add(classifiedProp))
+            {
+                continue;
+            }
+
+            context.ReportDiagnostic(Diagnostic.Create(
+                ClassifiedPropertyInPrompt,
+                location,
+                classifiedProp.ContainingType.Name,
+                classifiedProp.Name));
+        }
+    }
+
+    private static void AnalyzeInterpolatedString(
+        OperationAnalysisContext context,
+        INamedTypeSymbol classifiedAttribute,
+        INamedTypeSymbol? promptAttribute,
+        INamedTypeSymbol? allowClassifiedAiAttribute,
+        INamedTypeSymbol? aiPlaybookBase)
+    {
+        if (context.Operation is not IInterpolatedStringOperation interpolated)
+        {
+            return;
+        }
+
+        var containingSymbol = context.ContainingSymbol;
+        if (containingSymbol is null)
+        {
+            return;
+        }
+
+        var containingType = containingSymbol as INamedTypeSymbol ?? containingSymbol.ContainingType;
+        if (containingType is null)
+        {
+            return;
+        }
+
+        if (!IsPromptOrPlaybookContext(containingSymbol, containingType, promptAttribute, aiPlaybookBase))
+        {
+            return;
+        }
+
+        if (HasAllowClassifiedAi(containingSymbol, containingType, allowClassifiedAiAttribute))
+        {
+            return;
+        }
+
+        foreach (var part in interpolated.Parts)
+        {
+            if (part is not IInterpolationOperation interpolation)
+            {
+                continue;
+            }
+
+            foreach (var propRef in EnumeratePropertyReferences(interpolation.Expression))
+            {
+                var property = propRef.Property;
+                if (FindAttribute(property, classifiedAttribute) is null)
+                {
+                    continue;
+                }
+
+                if (FindAttribute(property, allowClassifiedAiAttribute) is not null)
+                {
+                    continue;
+                }
+
+                context.ReportDiagnostic(Diagnostic.Create(
+                    ClassifiedPropertyInPrompt,
+                    propRef.Syntax.GetLocation(),
+                    property.ContainingType.Name,
+                    property.Name));
+            }
+        }
+    }
+
+    private static bool IsPromptOrPlaybookContext(
+        ISymbol containingSymbol,
+        INamedTypeSymbol containingType,
+        INamedTypeSymbol? promptAttribute,
+        INamedTypeSymbol? aiPlaybookBase)
+    {
+        if (promptAttribute is not null)
+        {
+            for (var current = containingSymbol; current is IMethodSymbol method; current = method.ContainingSymbol)
+            {
+                if (FindAttribute(method, promptAttribute) is not null)
+                {
+                    return true;
+                }
+            }
+
+            if (FindAttribute(containingType, promptAttribute) is not null)
+            {
+                return true;
+            }
+        }
+
+        return aiPlaybookBase is not null && FindConstructedTypeInHierarchy(containingType, aiPlaybookBase) is not null;
+    }
+
+    private static bool HasAllowClassifiedAi(
+        ISymbol containingSymbol,
+        INamedTypeSymbol containingType,
+        INamedTypeSymbol? allowClassifiedAiAttribute)
+    {
+        if (allowClassifiedAiAttribute is null)
+        {
+            return false;
+        }
+
+        for (var current = containingSymbol; current is IMethodSymbol or IPropertySymbol; current = current.ContainingSymbol)
+        {
+            if (FindAttribute(current, allowClassifiedAiAttribute) is not null)
+            {
+                return true;
+            }
+        }
+
+        return FindAttribute(containingType, allowClassifiedAiAttribute) is not null;
+    }
+
+    private static IEnumerable<IPropertyReferenceOperation> EnumeratePropertyReferences(IOperation? root)
+    {
+        if (root is null)
+        {
+            yield break;
+        }
+
+        var stack = new Stack<IOperation>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (current is IInterpolatedStringOperation)
+            {
+                continue;
+            }
+
+            if (current is IPropertyReferenceOperation propRef)
+            {
+                yield return propRef;
+            }
+
+            foreach (var child in current.ChildOperations)
+            {
+                stack.Push(child);
+            }
+        }
+    }
+
+    private static INamedTypeSymbol? ResolvePromptInputType(
+        INamedTypeSymbol type,
+        INamedTypeSymbol? aiImageBase,
+        INamedTypeSymbol? aiJudgeBase,
+        INamedTypeSymbol? aiPlaybookBase)
+    {
+        var constructed =
+            FindConstructedTypeInHierarchy(type, aiImageBase)
+            ?? FindConstructedTypeInHierarchy(type, aiJudgeBase)
+            ?? FindConstructedTypeInHierarchy(type, aiPlaybookBase);
+
+        if (constructed is null || constructed.TypeArguments.Length == 0)
+        {
+            return null;
+        }
+
+        return UnwrapNullable(constructed.TypeArguments[0]) as INamedTypeSymbol;
+    }
+
+    private static string? ExtractPromptTemplate(AttributeData attr)
+    {
+        foreach (var arg in attr.ConstructorArguments)
+        {
+            if (arg.Value is string text)
+            {
+                return text;
+            }
+        }
+
+        foreach (var named in attr.NamedArguments)
+        {
+            if ((string.Equals(named.Key, "Template", StringComparison.Ordinal)
+                || string.Equals(named.Key, "Prompt", StringComparison.Ordinal)
+                || string.Equals(named.Key, "Text", StringComparison.Ordinal))
+                && named.Value.Value is string text)
+            {
+                return text;
+            }
+        }
+
+        return null;
+    }
+
+    private static List<string[]> ExtractPromptPlaceholders(string template)
+    {
+        var results = new List<string[]>();
+        var i = 0;
+        while (i < template.Length)
+        {
+            var ch = template[i];
+            if (ch == '{')
+            {
+                if (i + 1 < template.Length && template[i + 1] == '{')
+                {
+                    i += 2;
+                    continue;
+                }
+
+                var end = template.IndexOf('}', i + 1);
+                if (end < 0)
+                {
+                    break;
+                }
+
+                var raw = template.Substring(i + 1, end - i - 1);
+                var sepIndex = raw.IndexOfAny(PlaceholderSeparators);
+                var expr = (sepIndex >= 0 ? raw.Substring(0, sepIndex) : raw).Trim();
+                if (expr.Length > 0)
+                {
+                    var segments = expr.Split('.');
+                    var valid = true;
+                    for (var s = 0; s < segments.Length; s++)
+                    {
+                        segments[s] = segments[s].Trim();
+                        if (segments[s].Length == 0)
+                        {
+                            valid = false;
+                            break;
+                        }
+                    }
+
+                    if (valid)
+                    {
+                        results.Add(segments);
+                    }
+                }
+
+                i = end + 1;
+                continue;
+            }
+
+            if (ch == '}' && i + 1 < template.Length && template[i + 1] == '}')
+            {
+                i += 2;
+                continue;
+            }
+
+            i++;
+        }
+
+        return results;
+    }
+
+    private static IPropertySymbol? FindClassifiedPropertyAlongPath(
+        INamedTypeSymbol rootType,
+        string[] segments,
+        INamedTypeSymbol classifiedAttribute)
+    {
+        var current = rootType;
+        for (var i = 0; i < segments.Length; i++)
+        {
+            if (current is null)
+            {
+                return null;
+            }
+
+            var prop = FindPropertyInHierarchy(current, segments[i]);
+            if (prop is null)
+            {
+                return null;
+            }
+
+            if (FindAttribute(prop, classifiedAttribute) is not null)
+            {
+                return prop;
+            }
+
+            current = UnwrapNullable(prop.Type) as INamedTypeSymbol;
+        }
+
+        return null;
+    }
+
+    private static bool HasAccessibleWritableProperty(INamedTypeSymbol type, ITypeSymbol targetType)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            var isBase = !SymbolEqualityComparer.Default.Equals(current, type);
+            foreach (var member in current.GetMembers())
+            {
+                if (member is not IPropertySymbol property || property.IsStatic || property.IsIndexer)
+                {
+                    continue;
+                }
+
+                if (isBase && property.DeclaredAccessibility == Accessibility.Private)
+                {
+                    continue;
+                }
+
+                if (property.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
+                {
+                    continue;
+                }
+
+                if (property.SetMethod is null || property.SetMethod.IsInitOnly)
+                {
+                    continue;
+                }
+
+                if (property.SetMethod.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
+                {
+                    continue;
+                }
+
+                if (IsAssignableFrom(property.Type, targetType))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsAssignableFrom(ITypeSymbol targetPropertyType, ITypeSymbol sourceType)
+    {
+        var normalizedTarget = targetPropertyType.WithNullableAnnotation(NullableAnnotation.None);
+        var normalizedSource = sourceType.WithNullableAnnotation(NullableAnnotation.None);
+
+        if (SymbolEqualityComparer.Default.Equals(normalizedTarget, normalizedSource))
+        {
+            return true;
+        }
+
+        if (normalizedTarget is INamedTypeSymbol { IsGenericType: true } nullableTarget
+            && nullableTarget.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            && SymbolEqualityComparer.Default.Equals(
+                nullableTarget.TypeArguments[0].WithNullableAnnotation(NullableAnnotation.None),
+                normalizedSource))
+        {
+            return true;
+        }
+
+        if (normalizedTarget.SpecialType == SpecialType.System_Object)
+        {
+            return true;
+        }
+
+        if (normalizedSource is INamedTypeSymbol namedSource)
+        {
+            for (var current = namedSource.BaseType; current is not null; current = current.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(
+                    current.WithNullableAnnotation(NullableAnnotation.None),
+                    normalizedTarget))
+                {
+                    return true;
+                }
+            }
+
+            foreach (var iface in namedSource.AllInterfaces)
+            {
+                if (SymbolEqualityComparer.Default.Equals(
+                    iface.WithNullableAnnotation(NullableAnnotation.None),
+                    normalizedTarget))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsObjectOrDynamic(ITypeSymbol type)
+        => type.SpecialType == SpecialType.System_Object || type.TypeKind == TypeKind.Dynamic;
+
+    private static IPropertySymbol? FindPublicReadableObjectOrDynamicProperty(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is not IPropertySymbol property
+                    || property.IsStatic
+                    || property.IsIndexer
+                    || property.DeclaredAccessibility != Accessibility.Public
+                    || property.GetMethod is null
+                    || property.GetMethod.DeclaredAccessibility != Accessibility.Public)
+                {
+                    continue;
+                }
+
+                if (IsObjectOrDynamic(property.Type))
+                {
+                    return property;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static INamedTypeSymbol? FindConstructedTypeInHierarchy(
+        INamedTypeSymbol type,
+        INamedTypeSymbol? openGenericDefinition)
+    {
+        if (openGenericDefinition is null)
+        {
+            return null;
+        }
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.IsGenericType
+                && SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, openGenericDefinition))
+            {
+                return current;
+            }
+        }
+
+        return null;
+    }
+
+    private static ITypeSymbol UnwrapNullable(ITypeSymbol type)
+    {
+        var stripped = type.WithNullableAnnotation(NullableAnnotation.None);
+        if (stripped is INamedTypeSymbol { IsGenericType: true } named
+            && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            && named.TypeArguments.Length == 1)
+        {
+            return named.TypeArguments[0].WithNullableAnnotation(NullableAnnotation.None);
+        }
+
+        return stripped;
     }
 
     private static AttributeData? FindAttribute(ISymbol symbol, INamedTypeSymbol? attributeSymbol)

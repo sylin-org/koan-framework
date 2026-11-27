@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
+using Koan.AI.Initialization;
 using Koan.AI.Pillars;
 using Koan.Core.Provenance;
 using Microsoft.Extensions.Logging;
@@ -19,7 +20,8 @@ internal sealed class AiProvenancePublisher(
     IAiAdapterRegistry adapters,
     IAiSourceRegistry sources,
     IProvenanceRegistry? provenance = null,
-    ILogger<AiProvenancePublisher>? logger = null)
+    ILogger<AiProvenancePublisher>? logger = null,
+    AiCompositionCatalog? catalog = null)
 {
     public async Task Publish(CancellationToken cancellationToken)
     {
@@ -44,6 +46,7 @@ internal sealed class AiProvenancePublisher(
 
         await PublishAdapterRoster(module, ct).ConfigureAwait(false);
         PublishSourceHealth(module);
+        PublishPlaybooks(module);
     }
 
     private Task PublishAdapterRoster(ProvenanceModuleWriter module, CancellationToken ct)
@@ -114,6 +117,44 @@ internal sealed class AiProvenancePublisher(
             .Value(string.Join("; ", details))
             .Source(ProvenanceSettingSource.Custom)
             .Consumers(KoanAiProvenanceItems.SourceMemberStatus.DefaultConsumers?.ToArray() ?? [])
+            .State(ProvenanceSettingState.Configured));
+    }
+
+    private void PublishPlaybooks(ProvenanceModuleWriter module)
+    {
+        var playbooks = catalog?.Playbooks ?? [];
+        if (playbooks.Length == 0)
+        {
+            module.SetSetting(KoanAiProvenanceItems.Playbooks.Key, setting => setting
+                .Label(KoanAiProvenanceItems.Playbooks.Label)
+                .Description(KoanAiProvenanceItems.Playbooks.Description)
+                .Value("(none)")
+                .Source(ProvenanceSettingSource.Auto)
+                .Consumers(KoanAiProvenanceItems.Playbooks.DefaultConsumers?.ToArray() ?? [])
+                .State(ProvenanceSettingState.Default));
+            return;
+        }
+
+        var summaries = playbooks
+            .OrderBy(static p => p.PlaybookType.FullName, StringComparer.Ordinal)
+            .Select(static p =>
+            {
+                var works = p.WorkTypes.Length == 0
+                    ? "none"
+                    : string.Join(", ", p.WorkTypes.Select(static t => t.Name));
+                var understands = p.UnderstandTypes.Length == 0
+                    ? "none"
+                    : string.Join(", ", p.UnderstandTypes.Select(static t => t.Name));
+                return $"{p.PlaybookType.Name} ({p.InputType.Name} -> {p.OutputType.Name}; work=[{works}]; understand=[{understands}])";
+            })
+            .ToArray();
+
+        module.SetSetting(KoanAiProvenanceItems.Playbooks.Key, setting => setting
+            .Label(KoanAiProvenanceItems.Playbooks.Label)
+            .Description(KoanAiProvenanceItems.Playbooks.Description)
+            .Value(string.Join("; ", summaries))
+            .Source(ProvenanceSettingSource.Custom)
+            .Consumers(KoanAiProvenanceItems.Playbooks.DefaultConsumers?.ToArray() ?? [])
             .State(ProvenanceSettingState.Configured));
     }
 }

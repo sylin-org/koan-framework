@@ -122,6 +122,9 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var contributionInterface = compilation.GetTypeByMetadataName("Koan.Core.Semantics.Contributions.IContributeTo`1");
         var serviceDiscoveryInterface = compilation.GetTypeByMetadataName("Koan.Core.Orchestration.Abstractions.IServiceDiscoveryAdapter");
         var configuredEntityInterface = compilation.GetTypeByMetadataName("Koan.Core.IConfiguredEntity");
+        var configuredAiInterface = compilation.GetTypeByMetadataName("Koan.AI.IConfiguredAi");
+        var aiPlaybookBase = compilation.GetTypeByMetadataName("Koan.AI.AiPlaybook`2");
+        var iAiWork = compilation.GetTypeByMetadataName("Koan.AI.IAiWork");
         var discoverableAttribute = compilation.GetTypeByMetadataName("Koan.Core.KoanDiscoverableAttribute");
         var embeddingAttribute = compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingAttribute");
         var providesAttribute = compilation.GetTypeByMetadataName("Koan.Core.ProvidesCapabilityAttribute");
@@ -161,6 +164,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     IsServiceDiscoveryAdapter: false,
                     IsEmbeddingEntity: false,
                     IsConfiguredEntity: false,
+                    IsConfiguredAi: false,
+                    Playbook: null,
                     EquatableArray<string>.Empty,
                     location)
                 : null;
@@ -182,6 +187,9 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             && FindAttribute(symbol, embeddingAttribute) is not null;
         var isConfiguredEntity = configuredEntityInterface is not null
             && Implements(symbol, configuredEntityInterface);
+        var isConfiguredAi = configuredAiInterface is not null
+            && Implements(symbol, configuredAiInterface);
+        var playbookInfo = ResolvePlaybookInfo(context, symbol, displayName, aiPlaybookBase, iAiWork, cancellationToken);
 
         EquatableArray<string> discoveredContracts;
         if (discoverableAttribute is not null)
@@ -209,6 +217,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             && !isServiceDiscoveryAdapter
             && !isEmbeddingEntity
             && !isConfiguredEntity
+            && !isConfiguredAi
+            && !playbookInfo.HasValue
             && discoveredContracts.IsEmpty)
         {
             return null;
@@ -225,8 +235,229 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             isServiceDiscoveryAdapter,
             isEmbeddingEntity,
             isConfiguredEntity,
+            isConfiguredAi,
+            playbookInfo,
             discoveredContracts,
             location);
+    }
+
+    private static PlaybookInfo? ResolvePlaybookInfo(
+        GeneratorSyntaxContext context,
+        INamedTypeSymbol symbol,
+        string displayName,
+        INamedTypeSymbol? aiPlaybookBase,
+        INamedTypeSymbol? iAiWork,
+        CancellationToken cancellationToken)
+    {
+        var constructedBase = FindConstructedBaseType(symbol, aiPlaybookBase);
+        if (constructedBase is null || constructedBase.TypeArguments.Length != 2)
+        {
+            return null;
+        }
+
+        var tIn = constructedBase.TypeArguments[0];
+        var tOut = constructedBase.TypeArguments[1];
+        if (ContainsErrorType(tIn)
+            || ContainsErrorType(tOut)
+            || ContainsTypeParameter(tIn)
+            || ContainsTypeParameter(tOut)
+            || !IsTypeAccessibleFromGeneratedCode(tIn)
+            || !IsTypeAccessibleFromGeneratedCode(tOut))
+        {
+            return null;
+        }
+
+        var workTypes = ImmutableArray.CreateBuilder<string>();
+        var understandTypes = ImmutableArray.CreateBuilder<string>();
+
+        foreach (var node in context.Node.DescendantNodes(
+            n => n == context.Node || n is not TypeDeclarationSyntax))
+        {
+            if (node is InvocationExpressionSyntax invocation)
+            {
+                if (invocation.Expression is MemberAccessExpressionSyntax memberAccess)
+                {
+                    var targetType = context.SemanticModel.GetSymbolInfo(memberAccess.Expression, cancellationToken).Symbol as ITypeSymbol
+                        ?? context.SemanticModel.GetTypeInfo(memberAccess.Expression, cancellationToken).Type;
+                    if (targetType is not null && IsConcreteAiWorkType(targetType, iAiWork, symbol))
+                    {
+                        workTypes.Add(ToTypeOfName(targetType));
+                    }
+                }
+
+                var symbolInfo = context.SemanticModel.GetSymbolInfo(invocation, cancellationToken);
+                if (symbolInfo.Symbol is IMethodSymbol method)
+                {
+                    if (method.ContainingType is not null
+                        && IsConcreteAiWorkType(method.ContainingType, iAiWork, symbol))
+                    {
+                        workTypes.Add(ToTypeOfName(method.ContainingType));
+                    }
+
+                    if (method.ReceiverType is INamedTypeSymbol receiverType
+                        && IsConcreteAiWorkType(receiverType, iAiWork, symbol))
+                    {
+                        workTypes.Add(ToTypeOfName(receiverType));
+                    }
+
+                    var isUnderstand = string.Equals(method.Name, "Understand", StringComparison.Ordinal);
+                    foreach (var targ in method.TypeArguments)
+                    {
+                        if (IsConcreteAiWorkType(targ, iAiWork, symbol))
+                        {
+                            workTypes.Add(ToTypeOfName(targ));
+                        }
+
+                        if (isUnderstand && IsConcreteUnderstandType(targ))
+                        {
+                            understandTypes.Add(ToTypeOfName(targ));
+                        }
+                    }
+                }
+            }
+            else if (node is BaseObjectCreationExpressionSyntax creation)
+            {
+                var createdType = context.SemanticModel.GetTypeInfo(creation, cancellationToken).Type;
+                if (createdType is not null && IsConcreteAiWorkType(createdType, iAiWork, symbol))
+                {
+                    workTypes.Add(ToTypeOfName(createdType));
+                }
+            }
+        }
+
+        return new PlaybookInfo(
+            displayName,
+            ToTypeOfName(tIn),
+            ToTypeOfName(tOut),
+            ToSortedDistinctEquatableArray(workTypes),
+            ToSortedDistinctEquatableArray(understandTypes));
+    }
+
+    private static INamedTypeSymbol? FindConstructedBaseType(
+        INamedTypeSymbol symbol,
+        INamedTypeSymbol? openGenericBase)
+    {
+        if (openGenericBase is null) return null;
+
+        for (var current = symbol.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.IsGenericType
+                && SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, openGenericBase))
+            {
+                return current;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsConcreteAiWorkType(
+        ITypeSymbol type,
+        INamedTypeSymbol? iAiWork,
+        INamedTypeSymbol playbookSymbol)
+    {
+        if (iAiWork is null) return false;
+        if (type is not INamedTypeSymbol named) return false;
+        if (named.TypeKind != TypeKind.Class || named.IsAbstract) return false;
+        if (named.IsUnboundGenericType || ContainsTypeParameter(named) || ContainsErrorType(named)) return false;
+        if (SymbolEqualityComparer.Default.Equals(named, playbookSymbol)) return false;
+        if (!IsTypeAccessibleFromGeneratedCode(named)) return false;
+        return Implements(named, iAiWork);
+    }
+
+    private static bool IsConcreteUnderstandType(ITypeSymbol type)
+    {
+        if (type.IsAbstract) return false;
+        if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct or TypeKind.Enum or TypeKind.Array)) return false;
+        if (ContainsTypeParameter(type) || ContainsErrorType(type)) return false;
+        if (type is INamedTypeSymbol named && named.IsUnboundGenericType) return false;
+        return IsTypeAccessibleFromGeneratedCode(type);
+    }
+
+    private static bool IsTypeAccessibleFromGeneratedCode(ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol array)
+        {
+            return IsTypeAccessibleFromGeneratedCode(array.ElementType);
+        }
+
+        if (type is INamedTypeSymbol named)
+        {
+            if (!IsAccessibleFromGeneratedCode(named))
+            {
+                return false;
+            }
+
+            if (named.IsGenericType)
+            {
+                foreach (var arg in named.TypeArguments)
+                {
+                    if (!IsTypeAccessibleFromGeneratedCode(arg))
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ContainsTypeParameter(ITypeSymbol type)
+    {
+        if (type.TypeKind == TypeKind.TypeParameter) return true;
+        if (type is INamedTypeSymbol named && named.IsGenericType)
+        {
+            foreach (var arg in named.TypeArguments)
+            {
+                if (ContainsTypeParameter(arg)) return true;
+            }
+        }
+        else if (type is IArrayTypeSymbol array)
+        {
+            return ContainsTypeParameter(array.ElementType);
+        }
+
+        return false;
+    }
+
+    private static bool ContainsErrorType(ITypeSymbol type)
+    {
+        if (type.TypeKind == TypeKind.Error) return true;
+        if (type is INamedTypeSymbol named && named.IsGenericType)
+        {
+            foreach (var arg in named.TypeArguments)
+            {
+                if (ContainsErrorType(arg)) return true;
+            }
+        }
+        else if (type is IArrayTypeSymbol array)
+        {
+            return ContainsErrorType(array.ElementType);
+        }
+
+        return false;
+    }
+
+    private static string ToTypeOfName(ITypeSymbol type)
+    {
+        var normalized = type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated
+            ? type.WithNullableAnnotation(NullableAnnotation.None)
+            : type;
+        return normalized.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+    }
+
+    private static EquatableArray<string> ToSortedDistinctEquatableArray(ImmutableArray<string>.Builder builder)
+    {
+        if (builder.Count == 0)
+        {
+            return EquatableArray<string>.Empty;
+        }
+
+        return new EquatableArray<string>(builder
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(static item => item, StringComparer.Ordinal)
+            .ToImmutableArray());
     }
 
     private static DiagnosticLocationInfo ToLocationInfo(Location? location)
@@ -431,6 +662,13 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 : Location.Create(FilePath, Span, LineSpan);
     }
 
+    private readonly record struct PlaybookInfo(
+        string PlaybookType,
+        string InputType,
+        string OutputType,
+        EquatableArray<string> WorkTypes,
+        EquatableArray<string> UnderstandTypes);
+
     private readonly record struct CandidateInfo(
         string DisplayName,
         bool IsConcreteModule,
@@ -442,6 +680,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         bool IsServiceDiscoveryAdapter,
         bool IsEmbeddingEntity,
         bool IsConfiguredEntity,
+        bool IsConfiguredAi,
+        PlaybookInfo? Playbook,
         EquatableArray<string> DiscoveredContracts,
         DiagnosticLocationInfo Location);
 
@@ -507,6 +747,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         ImmutableArray<string> ServiceDiscoveryAdapters,
         ImmutableArray<string> EmbeddingEntities,
         ImmutableArray<string> ConfiguredEntities,
+        ImmutableArray<string> ConfiguredAiTypes,
+        ImmutableArray<PlaybookInfo> AiPlaybooks,
         ImmutableArray<DiscoverableInfo> DiscoveredImplementors,
         ImmutableArray<InvalidContributionOwnerInfo> InvalidContributionOwners,
         bool HasEmbeddingRegistry)
@@ -516,6 +758,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             ServiceDiscoveryAdapters.Length > 0 ||
             EmbeddingEntities.Length > 0 ||
             ConfiguredEntities.Length > 0 ||
+            ConfiguredAiTypes.Length > 0 ||
+            AiPlaybooks.Length > 0 ||
             DiscoveredImplementors.Length > 0;
 
         internal static RegistryModel Create(
@@ -528,8 +772,22 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             var serviceDiscoveryAdapters = ImmutableArray.CreateBuilder<string>();
             var embeddingEntities = ImmutableArray.CreateBuilder<string>();
             var configuredEntities = ImmutableArray.CreateBuilder<string>();
+            var configuredAiTypes = ImmutableArray.CreateBuilder<string>();
+            var playbooksByType = new Dictionary<string, (PlaybookInfo Base, ImmutableArray<string>.Builder Works, ImmutableArray<string>.Builder Understands)>(StringComparer.Ordinal);
             var discoveredImplementors = ImmutableArray.CreateBuilder<DiscoverableInfo>();
             var invalidContributionOwners = ImmutableArray.CreateBuilder<InvalidContributionOwnerInfo>();
+
+            foreach (var candidate in candidates)
+            {
+                if (candidate.Playbook is not { } pb) continue;
+                if (!playbooksByType.TryGetValue(pb.PlaybookType, out var entry))
+                {
+                    entry = (pb, ImmutableArray.CreateBuilder<string>(), ImmutableArray.CreateBuilder<string>());
+                    playbooksByType[pb.PlaybookType] = entry;
+                }
+                entry.Works.AddRange(pb.WorkTypes.AsImmutableArray());
+                entry.Understands.AddRange(pb.UnderstandTypes.AsImmutableArray());
+            }
 
             var distinct = candidates
                 .OrderBy(static c => c.DisplayName, StringComparer.Ordinal)
@@ -574,11 +832,26 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     configuredEntities.Add(candidate.DisplayName);
                 }
 
+                if (candidate.IsConfiguredAi)
+                {
+                    configuredAiTypes.Add(candidate.DisplayName);
+                }
+
                 foreach (var contract in candidate.DiscoveredContracts)
                 {
                     discoveredImplementors.Add(new DiscoverableInfo(contract, candidate.DisplayName));
                 }
             }
+
+            var aiPlaybooks = playbooksByType.Values
+                .Select(static entry => new PlaybookInfo(
+                    entry.Base.PlaybookType,
+                    entry.Base.InputType,
+                    entry.Base.OutputType,
+                    ToSortedDistinctEquatableArray(entry.Works),
+                    ToSortedDistinctEquatableArray(entry.Understands)))
+                .OrderBy(static pb => pb.PlaybookType, StringComparer.Ordinal)
+                .ToImmutableArray();
 
             return new RegistryModel(
                 semanticModules.ToImmutable(),
@@ -591,6 +864,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 configuredEntities
                     .OrderBy(static s => s, StringComparer.Ordinal)
                     .ToImmutableArray(),
+                configuredAiTypes
+                    .OrderBy(static s => s, StringComparer.Ordinal)
+                    .ToImmutableArray(),
+                aiPlaybooks,
                 discoveredImplementors
                     .OrderBy(static d => d.Contract, StringComparer.Ordinal)
                     .ThenBy(static d => d.Implementer, StringComparer.Ordinal)
@@ -702,12 +979,48 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 }
             }
 
+            if (model.ConfiguredAiTypes.Length > 0)
+            {
+                foreach (var typeName in model.ConfiguredAiTypes)
+                {
+                    sb.Append("        global::Koan.Core.Hosting.Registry.KoanRegistry.RegisterAiConfiguration(typeof(")
+                        .Append(typeName)
+                        .Append("), static () => InvokeConfigureAi<")
+                        .Append(typeName)
+                        .AppendLine(">());");
+                }
+            }
+
+            if (model.AiPlaybooks.Length > 0)
+            {
+                foreach (var playbook in model.AiPlaybooks)
+                {
+                    sb.Append("        global::Koan.Core.Hosting.Registry.KoanRegistry.RegisterAiPlaybook(typeof(")
+                        .Append(playbook.PlaybookType)
+                        .Append("), typeof(")
+                        .Append(playbook.InputType)
+                        .Append("), typeof(")
+                        .Append(playbook.OutputType)
+                        .Append("), ")
+                        .Append(ToTypeArray(playbook.WorkTypes))
+                        .Append(", ")
+                        .Append(ToTypeArray(playbook.UnderstandTypes))
+                        .AppendLine(");");
+                }
+            }
+
             sb.AppendLine("    }");
 
             if (model.ConfiguredEntities.Length > 0)
             {
                 sb.AppendLine();
                 sb.AppendLine("    private static void InvokeConfigure<T>() where T : global::Koan.Core.IConfiguredEntity => T.Configure();");
+            }
+
+            if (model.ConfiguredAiTypes.Length > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("    private static void InvokeConfigureAi<T>() where T : global::Koan.AI.IConfiguredAi => T.Configure();");
             }
 
             sb.AppendLine("}");
@@ -747,6 +1060,18 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         private static string ToStringArray(EquatableArray<string> values)
         {
             return "new string[] { " + string.Join(", ", values.Select(ToLiteral)) + " }";
+        }
+
+        private static string ToTypeArray(EquatableArray<string> types)
+        {
+            if (types.IsEmpty)
+            {
+                return "global::System.Array.Empty<global::System.Type>()";
+            }
+
+            return "new global::System.Type[] { "
+                + string.Join(", ", types.Select(static typeName => "typeof(" + typeName + ")"))
+                + " }";
         }
 
         private static string ToContributionBindings(

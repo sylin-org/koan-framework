@@ -46,11 +46,11 @@ internal static class EmbeddingWriter
         var providerCall = Stopwatch.StartNew();
 
         float[] embedding;
-        using (source is not null ? Client.Scope(embed: source) : null)
+        using (source is not null ? Ai.Scope(embed: source) : null)
         {
             embedding = model is null
-                ? await Client.Embed(content.Text, ct).ConfigureAwait(false)
-                : await Client.Embed(content.Text, new EmbedOptions { Model = model }, ct).ConfigureAwait(false);
+                ? await Ai.Embed(content.Text, ct).ConfigureAwait(false)
+                : await Ai.Embed(content.Text, new EmbedOptions { Model = model }, ct).ConfigureAwait(false);
         }
 
         providerCall.Stop();

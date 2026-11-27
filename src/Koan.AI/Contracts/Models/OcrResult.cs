@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Koan.AI.Contracts.Models;
 
 /// <summary>
-/// Rich result from an OCR operation, returned by <c>Client.OcrResult()</c>.
+/// Rich result from an OCR operation, returned by <c>Ai.OcrResult()</c>.
 /// </summary>
 public sealed record OcrResult
 {

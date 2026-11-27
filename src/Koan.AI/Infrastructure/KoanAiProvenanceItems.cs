@@ -55,4 +55,15 @@ internal static class KoanAiProvenanceItems
         null,
         null,
         new[] { "Koan.AI" });
+
+    internal static readonly ProvenanceItem Playbooks = new(
+        "AiPlaybooks",
+        "Discovered AI Playbooks",
+        "Compile-time discovered AI playbooks with their input, output, work, and understand step types.",
+        false,
+        false,
+        null,
+        null,
+        null,
+        new[] { "Koan.AI" });
 }

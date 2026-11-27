@@ -5,8 +5,10 @@ using Koan.AI.Contracts.Options;
 using Koan.AI.Infrastructure;
 using Koan.AI.Pillars;
 using Koan.AI.Providers;
+using Koan.AI.Testing;
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
+using Koan.Core.Hosting.Registry;
 using Koan.Core.Provenance;
 using Koan.Core.Semantics.Contributions;
 using Microsoft.Extensions.Configuration;
@@ -24,6 +26,12 @@ public sealed class AiModule : KoanModule
         AiPillarManifest.EnsureRegistered();
 
         var planBuilder = new AiProviderPlanBuilder();
+        if (services.Any(static d => d.ServiceType == typeof(InMemoryAiProviderActivator)))
+        {
+            planBuilder.ForOwner("Koan.AI.Testing")
+                .Add<InMemoryAiProviderActivator>(InMemoryAiAdapter.ProviderId);
+        }
+
         SemanticContributionPlans.Schedule<AiProviderContributionTarget, AiProviderPlan>(
             services,
             planBuilder.ForOwner,
@@ -37,14 +45,21 @@ public sealed class AiModule : KoanModule
                 }
             });
 
+        var catalog = new AiCompositionCatalog(
+            KoanRegistry.GetAiConfigurations(services),
+            KoanRegistry.GetAiPlaybooks(services));
+        catalog.ApplyConfigurations();
+
         services.TryAddSingleton(AiProviderPlan.Empty);
         services.AddAi();
+        services.Replace(ServiceDescriptor.Singleton(catalog));
         services.TryAddSingleton<AiProviderPlanInitializer>();
         services.TryAddSingleton<AiProvenancePublisher>();
     }
 
     public override async Task Start(IServiceProvider services, CancellationToken ct)
     {
+        services.GetService<AiCompositionCatalog>()?.ApplyConfigurations();
         await services.GetRequiredService<AiProviderPlanInitializer>()
             .Initialize(ct)
             .ConfigureAwait(false);

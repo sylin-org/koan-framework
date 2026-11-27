@@ -44,9 +44,9 @@ public sealed class ClientTests : IDisposable
     {
         var fake = new FakePipeline("Hello from AI");
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            var result = await Koan.AI.Client.Chat("Hi");
+            var result = await Koan.AI.Ai.Chat("Hi");
 
             result.Should().Be("Hello from AI");
         }
@@ -58,9 +58,9 @@ public sealed class ClientTests : IDisposable
         AiChatRequest? captured = null;
         var fake = new FakePipeline("OK", onPrompt: r => captured = r);
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            await Koan.AI.Client.Chat("Hello", new ChatOptions
+            await Koan.AI.Ai.Chat("Hello", new ChatOptions
             {
                 SystemPrompt = "You are a helpful assistant"
             });
@@ -79,9 +79,9 @@ public sealed class ClientTests : IDisposable
     {
         var fake = new FakePipeline("answer", model: "test-model", tokensIn: 10, tokensOut: 5);
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            var result = await Koan.AI.Client.ChatResult("question");
+            var result = await Koan.AI.Ai.ChatResult("question");
 
             result.Text.Should().Be("answer");
             result.Model.Should().Be("test-model");
@@ -101,10 +101,10 @@ public sealed class ClientTests : IDisposable
     {
         var fake = new FakePipeline("streamed text");
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
             var chunks = new List<string>();
-            await foreach (var chunk in Koan.AI.Client.Stream("Go"))
+            await foreach (var chunk in Koan.AI.Ai.Stream("Go"))
             {
                 chunks.Add(chunk);
             }
@@ -124,9 +124,9 @@ public sealed class ClientTests : IDisposable
         var expectedVector = new float[] { 0.1f, 0.2f, 0.3f };
         var fake = new FakePipeline(embedVector: expectedVector);
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            var vector = await Koan.AI.Client.Embed("test text");
+            var vector = await Koan.AI.Ai.Embed("test text");
 
             vector.Should().BeEquivalentTo(expectedVector);
         }
@@ -137,9 +137,9 @@ public sealed class ClientTests : IDisposable
     {
         var fake = new FakePipeline(embedVector: new float[] { 1f, 2f });
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            var vectors = await Koan.AI.Client.EmbedBatch(new[] { "a", "b", "c" });
+            var vectors = await Koan.AI.Ai.EmbedBatch(new[] { "a", "b", "c" });
 
             vectors.Should().HaveCount(3);
         }
@@ -151,9 +151,9 @@ public sealed class ClientTests : IDisposable
         var vector = new float[] { 0.5f, 0.6f, 0.7f };
         var fake = new FakePipeline(embedVector: vector, embedModel: "embed-v2");
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            var result = await Koan.AI.Client.EmbedResult("text");
+            var result = await Koan.AI.Ai.EmbedResult("text");
 
             result.Vector.Should().BeEquivalentTo(vector);
             result.Model.Should().Be("embed-v2");
@@ -167,9 +167,9 @@ public sealed class ClientTests : IDisposable
         string? routedSource = null;
         var fake = new FakePipeline(onEmbed: _ => routedSource = AiCategoryScope.ResolveSource("Embed"));
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            await Koan.AI.Client.Embed("text", new EmbedOptions { Source = "embeddings-east" });
+            await Koan.AI.Ai.Embed("text", new EmbedOptions { Source = "embeddings-east" });
         }
 
         routedSource.Should().Be("embeddings-east");
@@ -185,10 +185,10 @@ public sealed class ClientTests : IDisposable
     {
         var fake = new FakePipeline("Extracted: Hello World");
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
             var image = new byte[] { 0xFF, 0xD8, 0xFF };
-            var text = await Koan.AI.Client.Ocr(image);
+            var text = await Koan.AI.Ai.Ocr(image);
 
             text.Should().Be("Extracted: Hello World");
         }
@@ -200,10 +200,10 @@ public sealed class ClientTests : IDisposable
         AiChatRequest? captured = null;
         var fake = new FakePipeline("# Title", onPrompt: r => captured = r);
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
             var image = new byte[] { 0xFF, 0xD8 };
-            await Koan.AI.Client.Ocr(image, new OcrOptions { Format = OcrFormat.Markdown });
+            await Koan.AI.Ai.Ocr(image, new OcrOptions { Format = OcrFormat.Markdown });
 
             captured.Should().NotBeNull();
             var userMessage = captured!.Messages.Last(m => m.Role == "user");
@@ -217,10 +217,10 @@ public sealed class ClientTests : IDisposable
         AiChatRequest? captured = null;
         var fake = new FakePipeline("text", onPrompt: r => captured = r);
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
             var image = new byte[] { 0x89, 0x50, 0x4E, 0x47 }; // PNG header
-            await Koan.AI.Client.Ocr(image, new OcrOptions { MimeType = "image/png" });
+            await Koan.AI.Ai.Ocr(image, new OcrOptions { MimeType = "image/png" });
 
             captured.Should().NotBeNull();
             var userMessage = captured!.Messages.Last(m => m.Role == "user");
@@ -234,9 +234,9 @@ public sealed class ClientTests : IDisposable
     {
         var fake = new FakePipeline("x");
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            var act = () => Koan.AI.Client.Ocr(null!, CancellationToken.None);
+            var act = () => Koan.AI.Ai.Ocr(null!, CancellationToken.None);
 
             act.Should().ThrowAsync<ArgumentException>()
                 .WithMessage("*Image data*");
@@ -248,9 +248,9 @@ public sealed class ClientTests : IDisposable
     {
         var fake = new FakePipeline("OCR output");
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            var result = await Koan.AI.Client.OcrResult(new byte[] { 1, 2, 3 });
+            var result = await Koan.AI.Ai.OcrResult(new byte[] { 1, 2, 3 });
 
             result.Text.Should().Be("OCR output");
         }
@@ -263,10 +263,10 @@ public sealed class ClientTests : IDisposable
     [Fact]
     public async Task Missing_host_keeps_discovery_optional_and_required_work_corrective()
     {
-        Koan.AI.Client.IsAvailable.Should().BeFalse();
-        Koan.AI.Client.TryResolve().Should().BeNull();
+        Koan.AI.Ai.IsAvailable.Should().BeFalse();
+        Koan.AI.Ai.TryResolve().Should().BeNull();
 
-        var act = () => Koan.AI.Client.Chat("Hello");
+        var act = () => Koan.AI.Ai.Chat("Hello");
 
         var error = (await act.Should().ThrowAsync<KoanHostContextException>()).Which;
         error.Failure.Should().Be(KoanHostContextException.FailureKind.MissingHost);
@@ -281,10 +281,10 @@ public sealed class ClientTests : IDisposable
         AppHost.Current = provider;
         provider.Dispose();
 
-        Koan.AI.Client.IsAvailable.Should().BeFalse();
-        Koan.AI.Client.TryResolve().Should().BeNull();
+        Koan.AI.Ai.IsAvailable.Should().BeFalse();
+        Koan.AI.Ai.TryResolve().Should().BeNull();
 
-        var act = () => Koan.AI.Client.Chat("Hello");
+        var act = () => Koan.AI.Ai.Chat("Hello");
 
         var error = (await act.Should().ThrowAsync<KoanHostContextException>()).Which;
         error.Failure.Should().Be(KoanHostContextException.FailureKind.DisposedHost);
@@ -296,9 +296,9 @@ public sealed class ClientTests : IDisposable
     {
         var fake = new FakePipeline("x");
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            Koan.AI.Client.IsAvailable.Should().BeTrue();
+            Koan.AI.Ai.IsAvailable.Should().BeTrue();
         }
     }
 
@@ -307,20 +307,20 @@ public sealed class ClientTests : IDisposable
     {
         var fake = new FakePipeline("x");
 
-        using (Koan.AI.Client.With(fake))
+        using (Koan.AI.Ai.With(fake))
         {
-            Koan.AI.Client.IsAvailable.Should().BeTrue();
+            Koan.AI.Ai.IsAvailable.Should().BeTrue();
         }
 
         // After dispose, no AppHost configured → pipeline not available
         // (only if no AppHost.Current is set; in test context this should be false)
-        Koan.AI.Client.TryResolve().Should().BeNull();
+        Koan.AI.Ai.TryResolve().Should().BeNull();
     }
 
     [Fact]
     public void Scope_creates_disposable_category_scope()
     {
-        using (Koan.AI.Client.Scope(chat: "alpha", embed: "beta"))
+        using (Koan.AI.Ai.Scope(chat: "alpha", embed: "beta"))
         {
             AiCategoryScope.ResolveSource("Chat").Should().Be("alpha");
             AiCategoryScope.ResolveSource("Embed").Should().Be("beta");
@@ -333,7 +333,7 @@ public sealed class ClientTests : IDisposable
     [Fact]
     public void Scope_all_overrides_every_category()
     {
-        using (Koan.AI.Client.Scope(all: "universal"))
+        using (Koan.AI.Ai.Scope(all: "universal"))
         {
             AiCategoryScope.ResolveSource("Chat").Should().Be("universal");
             AiCategoryScope.ResolveSource("Embed").Should().Be("universal");
@@ -344,7 +344,7 @@ public sealed class ClientTests : IDisposable
     [Fact]
     public void Scope_category_override_takes_precedence_over_all()
     {
-        using (Koan.AI.Client.Scope(all: "default", chat: "special"))
+        using (Koan.AI.Ai.Scope(all: "default", chat: "special"))
         {
             AiCategoryScope.ResolveSource("Chat").Should().Be("special",
                 "explicit category should override 'all'");

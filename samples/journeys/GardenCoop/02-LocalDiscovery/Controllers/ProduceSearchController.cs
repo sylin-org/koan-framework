@@ -9,7 +9,7 @@ namespace GardenCoop.Controllers;
 
 /// <summary>
 /// Semantic search over the co-op's produce, entirely in-process: the query text is embedded by the local
-/// ONNX model (<see cref="Client.Embed(string, System.Threading.CancellationToken)"/>) and matched against
+/// ONNX model (<see cref="Ai.Embed(string, System.Threading.CancellationToken)"/>) and matched against
 /// the sqlite-vec store. No model server, no vector server, no container.
 /// </summary>
 [ApiController]
@@ -24,7 +24,7 @@ public sealed class ProduceSearchController : ControllerBase
         if (string.IsNullOrWhiteSpace(q))
             return BadRequest("Query parameter 'q' is required.");
 
-        var queryVector = await Client.Embed(q, ct);
+        var queryVector = await Ai.Embed(q, ct);
         var result = await Vector<Produce>.Search(
             queryVector,
             query => query.Top(Math.Clamp(k, 1, 20)),

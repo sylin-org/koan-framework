@@ -1,29 +1,33 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Koan.AI.Context;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
-using Koan.AI.Context;
 using Koan.AI.Resolution;
-using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Core.Json;
 
 namespace Koan.AI;
 
 /// <summary>
-/// Static client for Koan AI operations.
-/// Single facade for Chat, Embed, OCR, Imagine, Transcribe, Speak, Describe,
-/// Classify, Extract, Rerank, Translate, Moderate, Edit, and Render
-/// with category-aware routing.
+/// Static facade for Koan AI operations.
+/// Single entry point for Chat, Understand, Judge, Embed, OCR, Imagine, Transcribe,
+/// Speak, Describe, Classify, Extract, Rerank, Translate, Moderate, Edit, Render, and Traced execution
+/// with capability-aware routing.
 /// </summary>
-public static class Client
+public static class Ai
 {
     private const string ClientOperation = "AI client";
     private const string AdapterSelectionOperation = "AI adapter selection";
@@ -41,6 +45,207 @@ public static class Client
     }
 
     // ========================================================================
+    // Traced
+    // ========================================================================
+
+    /// <summary>
+    /// Execute an async AI workflow while capturing step-level latency, tokens, and provider receipts.
+    /// </summary>
+    public static Task<AiTraced<T>> Traced<T>(Func<Task<T>> operation)
+        => AiTraceScope.RunAsync(operation);
+
+    // ========================================================================
+    // Understand (input/media -> typed & validated object with 1 repair retry)
+    // ========================================================================
+
+    /// <summary>
+    /// Extract and validate a strongly typed object <typeparamref name="T"/> from text input using
+    /// compiled <see cref="AiShape{T}"/> JSON Schema constraints and one bounded repair retry.
+    /// </summary>
+    public static Task<T> Understand<T>(
+        string input,
+        string? instruction = null,
+        ChatOptions? options = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            throw new ArgumentException("Input is required.", nameof(input));
+
+        var effectiveInstruction = !string.IsNullOrWhiteSpace(instruction)
+            ? instruction
+            : AiShape<T>.DefaultPrompt;
+
+        var systemPrompt = BuildUnderstandSystemPrompt<T>(effectiveInstruction, options?.SystemPrompt);
+        var chatOptions = (options ?? new ChatOptions()) with
+        {
+            SystemPrompt = systemPrompt,
+            ResponseFormat = options?.ResponseFormat ?? "json_object",
+            ResponseSchema = options?.ResponseSchema ?? AiShape<T>.Schema,
+            ResponseSchemaName = options?.ResponseSchemaName ?? AiShape<T>.SchemaName
+        };
+
+        var request = BuildChatRequest(input, chatOptions);
+        return ExecuteUnderstandWithRepairAsync<T>(request, ct);
+    }
+
+    /// <summary>
+    /// Extract and validate a strongly typed object <typeparamref name="T"/> from media bytes
+    /// (image, PDF, audio) using compiled <see cref="AiShape{T}"/> JSON Schema constraints and one bounded repair retry.
+    /// </summary>
+    public static Task<T> Understand<T>(
+        byte[] mediaBytes,
+        string mimeType = "image/jpeg",
+        string? instruction = null,
+        ChatOptions? options = null,
+        CancellationToken ct = default)
+    {
+        if (mediaBytes is null || mediaBytes.Length == 0)
+            throw new ArgumentException("Media data is required.", nameof(mediaBytes));
+
+        var effectiveMime = string.IsNullOrWhiteSpace(mimeType) ? "image/jpeg" : mimeType.Trim();
+        var effectiveInstruction = !string.IsNullOrWhiteSpace(instruction)
+            ? instruction
+            : AiShape<T>.DefaultPrompt ?? $"Analyze the provided content and return a JSON object matching {typeof(T).Name}.";
+
+        var systemPrompt = BuildUnderstandSystemPrompt<T>(null, options?.SystemPrompt);
+        ChatOptions chatOptions;
+
+        if (effectiveMime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        {
+            chatOptions = (options ?? new ChatOptions()) with
+            {
+                SystemPrompt = systemPrompt,
+                Image = mediaBytes,
+                ImageMimeType = effectiveMime,
+                ResponseFormat = options?.ResponseFormat ?? "json_object",
+                ResponseSchema = options?.ResponseSchema ?? AiShape<T>.Schema,
+                ResponseSchemaName = options?.ResponseSchemaName ?? AiShape<T>.SchemaName
+            };
+        }
+        else
+        {
+            var partType = effectiveMime.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)
+                ? "pdf"
+                : effectiveMime.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
+                    ? "audio"
+                    : "binary";
+
+            var messages = new List<AiMessage>();
+            if (options?.Messages is { Count: > 0 })
+            {
+                messages.AddRange(options.Messages);
+            }
+
+            messages.Add(new AiMessage("user", effectiveInstruction)
+            {
+                Parts =
+                [
+                    new AiMessagePart { Type = "text", Text = effectiveInstruction },
+                    new AiMessagePart { Type = partType, Data = mediaBytes, MimeType = effectiveMime }
+                ]
+            });
+
+            chatOptions = (options ?? new ChatOptions()) with
+            {
+                SystemPrompt = systemPrompt,
+                Messages = messages,
+                ResponseFormat = options?.ResponseFormat ?? "json_object",
+                ResponseSchema = options?.ResponseSchema ?? AiShape<T>.Schema,
+                ResponseSchemaName = options?.ResponseSchemaName ?? AiShape<T>.SchemaName
+            };
+        }
+
+        var request = BuildChatRequest(effectiveInstruction, chatOptions);
+        return ExecuteUnderstandWithRepairAsync<T>(request, ct);
+    }
+
+    // ========================================================================
+    // Judge (candidate + optional reference -> JudgeVerdict)
+    // ========================================================================
+
+    /// <summary>
+    /// Evaluate a candidate output using <see cref="IEvaluatorAdapter"/> when available,
+    /// <see cref="IRerankAdapter"/> when a reference is supplied, or structured <see cref="Understand{T}(string, string?, ChatOptions?, CancellationToken)"/> fallback.
+    /// </summary>
+    public static async Task<JudgeVerdict> Judge(
+        string candidate,
+        string? reference = null,
+        string? instruction = null,
+        double passAbove = 0.80,
+        double rejectBelow = 0.35,
+        string? source = null,
+        string? model = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(candidate))
+            throw new ArgumentException("Candidate is required.", nameof(candidate));
+
+        if (TryFindAdapter<IEvaluatorAdapter>(AiCapability.Evaluate, source, out var evaluator) && evaluator is not null)
+        {
+            var sw = Stopwatch.StartNew();
+            var eval = await evaluator.Evaluate(new EvaluateRequest
+            {
+                Candidate = candidate,
+                Reference = reference,
+                Instruction = instruction,
+                Model = model
+            }, ct).ConfigureAwait(false);
+            sw.Stop();
+
+            AiTraceScope.Record(new AiStepReceipt(
+                Name: "Judge",
+                Kind: "Evaluate",
+                Provider: evaluator.Id,
+                Model: eval.Model ?? model,
+                TokensIn: null,
+                TokensOut: null,
+                Latency: sw.Elapsed));
+
+            return ToJudgeVerdict(eval.Score, eval.Reason, eval.Model ?? model, passAbove, rejectBelow);
+        }
+
+        if (!string.IsNullOrWhiteSpace(reference) &&
+            TryFindAdapter<IRerankAdapter>(AiCapability.Rerank, source, out var reranker) &&
+            reranker is not null)
+        {
+            var sw = Stopwatch.StartNew();
+            var rerank = await reranker.Rerank(new RerankRequest
+            {
+                Query = reference,
+                Documents = [candidate],
+                Model = model
+            }, ct).ConfigureAwait(false);
+            sw.Stop();
+
+            var score = rerank.Documents.FirstOrDefault()?.Score ?? 0.0;
+            AiTraceScope.Record(new AiStepReceipt(
+                Name: "Judge",
+                Kind: "Rerank",
+                Provider: reranker.Id,
+                Model: rerank.Model ?? model,
+                TokensIn: null,
+                TokensOut: null,
+                Latency: sw.Elapsed));
+
+            return ToJudgeVerdict(score, $"Rerank score: {score:F3}", rerank.Model ?? model, passAbove, rejectBelow);
+        }
+
+        var prompt = BuildJudgePrompt(candidate, reference, instruction);
+        var dto = await Understand<JudgeScoreDto>(
+            prompt,
+            instruction: "Evaluate the candidate objectively and return JSON with score (0.0 to 1.0) and why.",
+            options: new ChatOptions
+            {
+                Source = source,
+                Model = model,
+                Temperature = 0.0
+            },
+            ct: ct).ConfigureAwait(false);
+
+        return ToJudgeVerdict(dto.Score, dto.Why, model, passAbove, rejectBelow);
+    }
+
+    // ========================================================================
     // Chat
     // ========================================================================
 
@@ -49,7 +254,7 @@ public static class Client
     /// </summary>
     public static async Task<string> Chat(string message, CancellationToken ct = default)
     {
-        var response = await Resolve().Prompt(BuildChatRequest(message, null), ct);
+        var response = await ExecutePromptAsync(BuildChatRequest(message, null), "Chat", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -58,7 +263,7 @@ public static class Client
     /// </summary>
     public static async Task<string> Chat(string message, ChatOptions options, CancellationToken ct = default)
     {
-        var response = await Resolve().Prompt(BuildChatRequest(message, options), ct);
+        var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -67,8 +272,8 @@ public static class Client
     /// </summary>
     public static async Task<ChatResult> ChatResult(string message, CancellationToken ct = default)
     {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        var response = await Resolve().Prompt(BuildChatRequest(message, null), ct);
+        var sw = Stopwatch.StartNew();
+        var response = await ExecutePromptAsync(BuildChatRequest(message, null), "Chat", ct).ConfigureAwait(false);
         sw.Stop();
 
         return new ChatResult
@@ -90,8 +295,8 @@ public static class Client
     /// </summary>
     public static async Task<ChatResult> ChatResult(string message, ChatOptions options, CancellationToken ct = default)
     {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        var response = await Resolve().Prompt(BuildChatRequest(message, options), ct);
+        var sw = Stopwatch.StartNew();
+        var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
         sw.Stop();
 
         return new ChatResult
@@ -120,7 +325,7 @@ public static class Client
     {
         var message = prompt.Resolve(variables);
         var options = BuildOptionsFromPrompt(prompt);
-        var response = await Resolve().Prompt(BuildChatRequest(message, options), ct);
+        var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -134,14 +339,19 @@ public static class Client
         var message = prompt.Resolve(variables);
         var options = BuildOptionsFromPrompt(prompt);
 
-        // Add JSON response format constraint if OutputSpec has a schema
         if (prompt.OutputFormat?.JsonSchema is not null)
         {
-            options = options with { ResponseFormat = "json_object" };
+            options = options with
+            {
+                ResponseFormat = "json_object",
+                ResponseSchema = AiShape<T>.Schema,
+                ResponseSchemaName = AiShape<T>.SchemaName
+            };
         }
 
-        var response = await Resolve().Prompt(BuildChatRequest(message, options), ct);
-        return System.Text.Json.JsonSerializer.Deserialize<T>(response.Text)
+        var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
+        var cleaned = AiShape.StripCodeFences(response.Text);
+        return JsonSerializer.Deserialize<T>(cleaned, KoanJson.WireOptions)
             ?? throw new InvalidOperationException($"Failed to parse AI response as {typeof(T).Name}");
     }
 
@@ -151,9 +361,15 @@ public static class Client
     /// </summary>
     public static async Task<T> Chat<T>(string message, CancellationToken ct = default)
     {
-        var options = new ChatOptions { ResponseFormat = "json_object" };
-        var response = await Resolve().Prompt(BuildChatRequest(message, options), ct);
-        return System.Text.Json.JsonSerializer.Deserialize<T>(response.Text)
+        var options = new ChatOptions
+        {
+            ResponseFormat = "json_object",
+            ResponseSchema = AiShape<T>.Schema,
+            ResponseSchemaName = AiShape<T>.SchemaName
+        };
+        var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
+        var cleaned = AiShape.StripCodeFences(response.Text);
+        return JsonSerializer.Deserialize<T>(cleaned, KoanJson.WireOptions)
             ?? throw new InvalidOperationException($"Failed to parse AI response as {typeof(T).Name}");
     }
 
@@ -207,10 +423,10 @@ public static class Client
     /// </summary>
     public static async Task<float[]> Embed(string text, CancellationToken ct = default)
     {
-        var response = await Resolve().Embed(new AiEmbeddingsRequest
+        var response = await ExecuteEmbedAsync(new AiEmbeddingsRequest
         {
             Input = new() { text }
-        }, ct);
+        }, ct).ConfigureAwait(false);
         return response.Vectors.FirstOrDefault() ?? [];
     }
 
@@ -220,14 +436,13 @@ public static class Client
     public static async Task<float[]> Embed(string text, EmbedOptions options, CancellationToken ct = default)
     {
         using var _source = options.Source is not null ? Scope(embed: options.Source) : null;
-        var response = await Resolve().Embed(new AiEmbeddingsRequest
-            {
-                Input = new() { text },
-                Model = options.Model,
-                OverrideUrl = options.OverrideUrl,
-                OverrideProvider = options.OverrideProvider,
-            }, ct)
-            .ConfigureAwait(false);
+        var response = await ExecuteEmbedAsync(new AiEmbeddingsRequest
+        {
+            Input = new() { text },
+            Model = options.Model,
+            OverrideUrl = options.OverrideUrl,
+            OverrideProvider = options.OverrideProvider,
+        }, ct).ConfigureAwait(false);
         return response.Vectors.FirstOrDefault() ?? [];
     }
 
@@ -239,10 +454,10 @@ public static class Client
         if (texts is null || texts.Length == 0)
             throw new ArgumentException("At least one text must be provided", nameof(texts));
 
-        var response = await Resolve().Embed(new AiEmbeddingsRequest
+        var response = await ExecuteEmbedAsync(new AiEmbeddingsRequest
         {
             Input = texts.ToList()
-        }, ct);
+        }, ct).ConfigureAwait(false);
 
         return response.Vectors.ToArray();
     }
@@ -252,10 +467,10 @@ public static class Client
     /// </summary>
     public static async Task<EmbedResult> EmbedResult(string text, CancellationToken ct = default)
     {
-        var response = await Resolve().Embed(new AiEmbeddingsRequest
+        var response = await ExecuteEmbedAsync(new AiEmbeddingsRequest
         {
             Input = new() { text }
-        }, ct);
+        }, ct).ConfigureAwait(false);
 
         var vector = response.Vectors.FirstOrDefault() ?? [];
         return new EmbedResult
@@ -270,7 +485,7 @@ public static class Client
     /// Low-level embed access for pipeline/internal use.
     /// </summary>
     public static Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest req, CancellationToken ct = default)
-        => Resolve().Embed(req, ct);
+        => ExecuteEmbedAsync(req, ct);
 
     // ========================================================================
     // OCR
@@ -301,7 +516,8 @@ public static class Client
             Source = options.Source
         };
 
-        return await Chat(prompt, chatOptions, ct);
+        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Ocr", ct).ConfigureAwait(false);
+        return response.Text;
     }
 
     /// <summary>
@@ -328,7 +544,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Imagine (text → image) — Protocol verb via IImagineAdapter
+    // Imagine (text -> image) — Protocol verb via IImagineAdapter
     // ========================================================================
 
     /// <summary>
@@ -336,9 +552,8 @@ public static class Client
     /// </summary>
     public static async Task<byte[]> Imagine(string prompt, CancellationToken ct = default)
     {
-        var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine);
-        var response = await adapter.Imagine(new ImagineRequest { Prompt = prompt }, ct);
-        return response.Image;
+        var artifact = await ImagineArtifact(prompt, null, ct).ConfigureAwait(false);
+        return artifact.Data;
     }
 
     /// <summary>
@@ -346,23 +561,57 @@ public static class Client
     /// </summary>
     public static async Task<byte[]> Imagine(string prompt, ImagineOptions options, CancellationToken ct = default)
     {
-        var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine, options.Source);
+        var artifact = await ImagineArtifact(prompt, options, ct).ConfigureAwait(false);
+        return artifact.Data;
+    }
+
+    /// <summary>
+    /// Generate an image from a text prompt and return a uniform <see cref="AiMediaArtifact"/>.
+    /// </summary>
+    public static async Task<AiMediaArtifact> ImagineArtifact(
+        string prompt,
+        ImagineOptions? options = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(prompt))
+            throw new ArgumentException("Prompt is required", nameof(prompt));
+
+        var sw = Stopwatch.StartNew();
+        var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine, options?.Source);
         var response = await adapter.Imagine(new ImagineRequest
         {
             Prompt = prompt,
-            Model = options.Model,
-            Negative = options.Negative,
-            Width = options.Width,
-            Height = options.Height,
-            Guidance = options.Guidance,
-            Steps = options.Steps,
-            Seed = options.Seed,
-            Reference = options.Reference,
-            ReferenceWeight = options.ReferenceWeight,
-            Format = options.Format ?? ImageFormat.Png,
-            VendorOptions = options.VendorOptions
-        }, ct);
-        return response.Image;
+            Model = options?.Model,
+            Negative = options?.Negative,
+            Width = options?.Width,
+            Height = options?.Height,
+            Guidance = options?.Guidance,
+            Steps = options?.Steps,
+            Seed = options?.Seed,
+            Reference = options?.Reference,
+            ReferenceWeight = options?.ReferenceWeight,
+            Format = options?.Format ?? ImageFormat.Png,
+            VendorOptions = options?.VendorOptions
+        }, ct).ConfigureAwait(false);
+        sw.Stop();
+
+        AiTraceScope.Record(new AiStepReceipt(
+            Name: "Imagine",
+            Kind: "Imagine",
+            Provider: adapter.Id,
+            Model: response.Model ?? options?.Model,
+            TokensIn: null,
+            TokensOut: null,
+            Latency: sw.Elapsed));
+
+        var (contentType, ext) = MapImageFormat(response.Format);
+        return new AiMediaArtifact(
+            response.Image,
+            contentType,
+            $"image.{ext}",
+            response.Model ?? options?.Model,
+            response.RevisedPrompt,
+            response.Seed);
     }
 
     /// <summary>
@@ -370,10 +619,12 @@ public static class Client
     /// </summary>
     public static async Task<ImagineResult> ImagineResult(string prompt, CancellationToken ct = default)
     {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine);
-        var response = await adapter.Imagine(new ImagineRequest { Prompt = prompt }, ct);
+        var response = await adapter.Imagine(new ImagineRequest { Prompt = prompt }, ct).ConfigureAwait(false);
         sw.Stop();
+
+        AiTraceScope.Record(new AiStepReceipt("Imagine", "Imagine", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new ImagineResult
         {
@@ -393,7 +644,7 @@ public static class Client
     /// </summary>
     public static async Task<ImagineResult> ImagineResult(string prompt, ImagineOptions options, CancellationToken ct = default)
     {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine, options.Source);
         var response = await adapter.Imagine(new ImagineRequest
         {
@@ -409,8 +660,10 @@ public static class Client
             ReferenceWeight = options.ReferenceWeight,
             Format = options.Format ?? ImageFormat.Png,
             VendorOptions = options.VendorOptions
-        }, ct);
+        }, ct).ConfigureAwait(false);
         sw.Stop();
+
+        AiTraceScope.Record(new AiStepReceipt("Imagine", "Imagine", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new ImagineResult
         {
@@ -426,7 +679,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Transcribe (audio → text) — Protocol verb via ITranscribeAdapter
+    // Transcribe (audio -> text) — Protocol verb via ITranscribeAdapter
     // ========================================================================
 
     /// <summary>
@@ -437,8 +690,11 @@ public static class Client
         if (audio is null || audio.Length == 0)
             throw new ArgumentException("Audio data is required", nameof(audio));
 
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe);
-        var response = await adapter.Transcribe(new TranscribeRequest { Audio = audio }, ct);
+        var response = await adapter.Transcribe(new TranscribeRequest { Audio = audio }, ct).ConfigureAwait(false);
+        sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, response.Model, null, null, sw.Elapsed));
         return response.Text;
     }
 
@@ -450,6 +706,7 @@ public static class Client
         if (audio is null || audio.Length == 0)
             throw new ArgumentException("Audio data is required", nameof(audio));
 
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe, options.Source);
         var response = await adapter.Transcribe(new TranscribeRequest
         {
@@ -460,7 +717,9 @@ public static class Client
             Diarize = options.Diarize,
             Timestamps = options.Timestamps,
             VendorOptions = options.VendorOptions
-        }, ct);
+        }, ct).ConfigureAwait(false);
+        sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
         return response.Text;
     }
 
@@ -472,10 +731,11 @@ public static class Client
         if (audio is null || audio.Length == 0)
             throw new ArgumentException("Audio data is required", nameof(audio));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe);
-        var response = await adapter.Transcribe(new TranscribeRequest { Audio = audio }, ct);
+        var response = await adapter.Transcribe(new TranscribeRequest { Audio = audio }, ct).ConfigureAwait(false);
         sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new TranscribeResult
         {
@@ -496,7 +756,7 @@ public static class Client
         if (audio is null || audio.Length == 0)
             throw new ArgumentException("Audio data is required", nameof(audio));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe, options.Source);
         var response = await adapter.Transcribe(new TranscribeRequest
         {
@@ -507,8 +767,9 @@ public static class Client
             Diarize = options.Diarize,
             Timestamps = options.Timestamps,
             VendorOptions = options.VendorOptions
-        }, ct);
+        }, ct).ConfigureAwait(false);
         sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new TranscribeResult
         {
@@ -533,7 +794,7 @@ public static class Client
         var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe, options?.Source);
         return adapter.StreamTranscribe(audioStream, new TranscribeRequest
         {
-            Audio = [], // Not used for streaming — audio comes from the stream parameter.
+            Audio = [],
             Model = options?.Model,
             Language = options?.Language,
             Format = options?.Format ?? TranscriptFormat.PlainText,
@@ -544,7 +805,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Speak (text → audio) — Protocol verb via ISpeakAdapter
+    // Speak (text -> audio) — Protocol verb via ISpeakAdapter
     // ========================================================================
 
     /// <summary>
@@ -552,12 +813,8 @@ public static class Client
     /// </summary>
     public static async Task<byte[]> Speak(string text, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ArgumentException("Text is required", nameof(text));
-
-        var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak);
-        var response = await adapter.Speak(new SpeakRequest { Text = text }, ct);
-        return response.Audio;
+        var artifact = await SpeakArtifact(text, null, ct).ConfigureAwait(false);
+        return artifact.Data;
     }
 
     /// <summary>
@@ -565,22 +822,51 @@ public static class Client
     /// </summary>
     public static async Task<byte[]> Speak(string text, SpeakOptions options, CancellationToken ct = default)
     {
+        var artifact = await SpeakArtifact(text, options, ct).ConfigureAwait(false);
+        return artifact.Data;
+    }
+
+    /// <summary>
+    /// Generate speech audio from text and return a uniform <see cref="AiMediaArtifact"/>.
+    /// </summary>
+    public static async Task<AiMediaArtifact> SpeakArtifact(
+        string text,
+        SpeakOptions? options = null,
+        CancellationToken ct = default)
+    {
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text is required", nameof(text));
 
-        var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak, options.Source);
+        var sw = Stopwatch.StartNew();
+        var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak, options?.Source);
         var response = await adapter.Speak(new SpeakRequest
         {
             Text = text,
-            Model = options.Model,
-            Voice = options.Voice,
-            Speed = options.Speed,
-            Format = options.Format ?? AudioFormat.Mp3,
-            Language = options.Language,
-            Style = options.Style,
-            VendorOptions = options.VendorOptions
-        }, ct);
-        return response.Audio;
+            Model = options?.Model,
+            Voice = options?.Voice,
+            Speed = options?.Speed,
+            Format = options?.Format ?? AudioFormat.Mp3,
+            Language = options?.Language,
+            Style = options?.Style,
+            VendorOptions = options?.VendorOptions
+        }, ct).ConfigureAwait(false);
+        sw.Stop();
+
+        AiTraceScope.Record(new AiStepReceipt(
+            Name: "Speak",
+            Kind: "Speak",
+            Provider: adapter.Id,
+            Model: response.Model ?? options?.Model,
+            TokensIn: null,
+            TokensOut: null,
+            Latency: sw.Elapsed));
+
+        var (contentType, ext) = MapAudioFormat(response.Format);
+        return new AiMediaArtifact(
+            response.Audio,
+            contentType,
+            $"speech.{ext}",
+            response.Model ?? options?.Model);
     }
 
     /// <summary>
@@ -591,10 +877,11 @@ public static class Client
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text is required", nameof(text));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak);
-        var response = await adapter.Speak(new SpeakRequest { Text = text }, ct);
+        var response = await adapter.Speak(new SpeakRequest { Text = text }, ct).ConfigureAwait(false);
         sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Speak", "Speak", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new SpeakResult
         {
@@ -615,7 +902,7 @@ public static class Client
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text is required", nameof(text));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak, options.Source);
         var response = await adapter.Speak(new SpeakRequest
         {
@@ -627,8 +914,9 @@ public static class Client
             Language = options.Language,
             Style = options.Style,
             VendorOptions = options.VendorOptions
-        }, ct);
+        }, ct).ConfigureAwait(false);
         sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Speak", "Speak", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new SpeakResult
         {
@@ -668,7 +956,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Describe (media → text) — Task verb delegating via Chat with vision
+    // Describe (media -> text) — Task verb delegating via Chat with vision
     // ========================================================================
 
     /// <summary>
@@ -679,10 +967,11 @@ public static class Client
         if (content is null || content.Length == 0)
             throw new ArgumentException("Content data is required", nameof(content));
 
-        return await Chat(
-            "Describe this image in detail.",
-            new ChatOptions { Image = content },
-            ct);
+        var response = await ExecutePromptAsync(
+            BuildChatRequest("Describe this image in detail.", new ChatOptions { Image = content }),
+            "Describe",
+            ct).ConfigureAwait(false);
+        return response.Text;
     }
 
     /// <summary>
@@ -701,7 +990,8 @@ public static class Client
             Source = options.Source
         };
 
-        return await Chat(prompt, chatOptions, ct);
+        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Describe", ct).ConfigureAwait(false);
+        return response.Text;
     }
 
     /// <summary>
@@ -712,7 +1002,7 @@ public static class Client
         if (content is null || content.Length == 0)
             throw new ArgumentException("Content data is required", nameof(content));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var text = await Describe(content, ct);
         sw.Stop();
 
@@ -732,7 +1022,7 @@ public static class Client
         if (content is null || content.Length == 0)
             throw new ArgumentException("Content data is required", nameof(content));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var text = await Describe(content, options, ct);
         sw.Stop();
 
@@ -746,7 +1036,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Classify (content → label) — Task verb delegating via Chat with JSON mode
+    // Classify (content -> label) — Task verb delegating via Chat with JSON mode
     // ========================================================================
 
     /// <summary>
@@ -760,7 +1050,7 @@ public static class Client
             throw new ArgumentException("At least one label is required", nameof(labels));
 
         var prompt = BuildClassifyPrompt(content, labels, multiLabel: false);
-        var result = await Chat<ClassifyResponse>(prompt, ct);
+        var result = await Understand<ClassifyResponse>(prompt, ct: ct).ConfigureAwait(false);
         return result.Label;
     }
 
@@ -781,8 +1071,8 @@ public static class Client
             Model = options.Model,
             Source = options.Source
         };
-        var response = await Resolve().Prompt(BuildChatRequest(prompt, chatOptions), ct);
-        var parsed = System.Text.Json.JsonSerializer.Deserialize<ClassifyMultiResponse>(response.Text)
+        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Classify", ct).ConfigureAwait(false);
+        var parsed = JsonSerializer.Deserialize<ClassifyMultiResponse>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
             ?? throw new InvalidOperationException("Failed to parse classification response");
         return parsed.Labels;
     }
@@ -798,7 +1088,7 @@ public static class Client
         if (options.Labels is null || options.Labels.Length == 0)
             throw new ArgumentException("At least one label is required via ClassifyOptions.Labels");
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var prompt = BuildClassifyPrompt(content, options.Labels, options.MultiLabel ?? false, withConfidence: true);
         var chatOptions = new ChatOptions
         {
@@ -806,10 +1096,10 @@ public static class Client
             Model = options.Model,
             Source = options.Source
         };
-        var response = await Resolve().Prompt(BuildChatRequest(prompt, chatOptions), ct);
+        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Classify", ct).ConfigureAwait(false);
         sw.Stop();
 
-        var parsed = System.Text.Json.JsonSerializer.Deserialize<ClassifyDetailedResponse>(response.Text)
+        var parsed = JsonSerializer.Deserialize<ClassifyDetailedResponse>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
             ?? throw new InvalidOperationException("Failed to parse classification response");
 
         return new ClassifyResult<string>
@@ -823,52 +1113,41 @@ public static class Client
     }
 
     // ========================================================================
-    // Extract (content → typed object) — Task verb delegating via Chat with JSON mode
+    // Extract (content -> typed object) — Task verb delegating via Understand
     // ========================================================================
 
     /// <summary>
     /// Extract a typed object from text content using AI.
     /// The generic type parameter defines the extraction schema.
     /// </summary>
-    public static async Task<T> Extract<T>(string content, CancellationToken ct = default)
+    public static Task<T> Extract<T>(string content, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(content))
             throw new ArgumentException("Content is required", nameof(content));
 
-        var prompt = $"Extract structured data from the following content. " +
-                     $"Return a JSON object matching the {typeof(T).Name} schema.\n\nContent:\n{content}";
-
-        return await Chat<T>(prompt, ct);
+        return Understand<T>(content, instruction: $"Extract structured data matching {typeof(T).Name}.", ct: ct);
     }
 
     /// <summary>
     /// Extract a typed object from text content with options.
     /// </summary>
-    public static async Task<T> Extract<T>(string content, ExtractOptions options, CancellationToken ct = default)
+    public static Task<T> Extract<T>(string content, ExtractOptions options, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(content))
             throw new ArgumentException("Content is required", nameof(content));
 
         var systemPrompt = options.Strict == true
-            ? "You are a strict data extraction agent. All fields must be populated or return an error."
+            ? "You are a strict data extraction agent. All fields must be populated accurately."
             : "You are a data extraction agent. Populate as many fields as possible from the content.";
-
-        var userPrompt = options.Prompt is not null
-            ? $"{options.Prompt}\n\nContent:\n{content}"
-            : $"Extract structured data from the following content. " +
-              $"Return a JSON object matching the {typeof(T).Name} schema.\n\nContent:\n{content}";
 
         var chatOptions = new ChatOptions
         {
             SystemPrompt = systemPrompt,
-            ResponseFormat = "json_object",
             Model = options.Model,
             Source = options.Source
         };
 
-        var response = await Resolve().Prompt(BuildChatRequest(userPrompt, chatOptions), ct);
-        return System.Text.Json.JsonSerializer.Deserialize<T>(response.Text)
-            ?? throw new InvalidOperationException($"Failed to parse extraction response as {typeof(T).Name}");
+        return Understand<T>(content, instruction: options.Prompt, options: chatOptions, ct: ct);
     }
 
     /// <summary>
@@ -880,7 +1159,7 @@ public static class Client
         if (string.IsNullOrWhiteSpace(content))
             throw new ArgumentException("Content is required", nameof(content));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var value = options is not null
             ? await Extract<T>(content, options, ct)
             : await Extract<T>(content, ct);
@@ -895,7 +1174,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Rerank (query + docs → scored docs) — Protocol verb via IRerankAdapter
+    // Rerank (query + docs -> scored docs) — Protocol verb via IRerankAdapter
     // ========================================================================
 
     /// <summary>
@@ -909,12 +1188,15 @@ public static class Client
         if (documents is null || documents.Count == 0)
             throw new ArgumentException("At least one document is required", nameof(documents));
 
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank);
         var response = await adapter.Rerank(new RerankRequest
         {
             Query = query,
             Documents = documents
-        }, ct);
+        }, ct).ConfigureAwait(false);
+        sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Rerank", "Rerank", adapter.Id, response.Model, null, null, sw.Elapsed));
         return response.Documents.ToArray();
     }
 
@@ -929,6 +1211,7 @@ public static class Client
         if (documents is null || documents.Count == 0)
             throw new ArgumentException("At least one document is required", nameof(documents));
 
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank, options.Source);
         var response = await adapter.Rerank(new RerankRequest
         {
@@ -938,7 +1221,9 @@ public static class Client
             TopN = options.TopN,
             Threshold = options.Threshold,
             VendorOptions = options.VendorOptions
-        }, ct);
+        }, ct).ConfigureAwait(false);
+        sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Rerank", "Rerank", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
         return response.Documents.ToArray();
     }
 
@@ -953,14 +1238,15 @@ public static class Client
         if (documents is null || documents.Count == 0)
             throw new ArgumentException("At least one document is required", nameof(documents));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank);
         var response = await adapter.Rerank(new RerankRequest
         {
             Query = query,
             Documents = documents
-        }, ct);
+        }, ct).ConfigureAwait(false);
         sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Rerank", "Rerank", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new RerankResult
         {
@@ -981,7 +1267,7 @@ public static class Client
         if (documents is null || documents.Count == 0)
             throw new ArgumentException("At least one document is required", nameof(documents));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank, options.Source);
         var response = await adapter.Rerank(new RerankRequest
         {
@@ -991,8 +1277,9 @@ public static class Client
             TopN = options.TopN,
             Threshold = options.Threshold,
             VendorOptions = options.VendorOptions
-        }, ct);
+        }, ct).ConfigureAwait(false);
         sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Rerank", "Rerank", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new RerankResult
         {
@@ -1003,7 +1290,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Translate (text → translated text) — Task verb delegating via Chat
+    // Translate (text -> translated text) — Task verb delegating via Chat
     // ========================================================================
 
     /// <summary>
@@ -1018,7 +1305,8 @@ public static class Client
 
         var prompt = $"Translate the following text to {targetLanguage}. " +
                      "Return only the translated text, nothing else.\n\n" + text;
-        return await Chat(prompt, ct);
+        var response = await ExecutePromptAsync(BuildChatRequest(prompt, null), "Translate", ct).ConfigureAwait(false);
+        return response.Text;
     }
 
     /// <summary>
@@ -1036,7 +1324,8 @@ public static class Client
             Source = options.Source
         };
 
-        return await Chat(prompt, chatOptions, ct);
+        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Translate", ct).ConfigureAwait(false);
+        return response.Text;
     }
 
     /// <summary>
@@ -1048,7 +1337,7 @@ public static class Client
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text is required", nameof(text));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var translated = await Translate(text, options, ct);
         sw.Stop();
 
@@ -1062,7 +1351,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Moderate (content → verdict) — Task verb delegating via Chat with JSON mode
+    // Moderate (content -> verdict) — Task verb delegating via Chat with JSON mode
     // ========================================================================
 
     /// <summary>
@@ -1074,7 +1363,7 @@ public static class Client
             throw new ArgumentException("Content is required", nameof(content));
 
         var prompt = BuildModeratePrompt(content, policy: null, threshold: null);
-        var result = await Chat<ModerationVerdictInternal>(prompt, ct);
+        var result = await Understand<ModerationVerdictInternal>(prompt, ct: ct).ConfigureAwait(false);
         return new ModerationVerdict
         {
             Allowed = result.Allowed,
@@ -1097,8 +1386,8 @@ public static class Client
             Model = options.Model,
             Source = options.Source
         };
-        var response = await Resolve().Prompt(BuildChatRequest(prompt, chatOptions), ct);
-        var result = System.Text.Json.JsonSerializer.Deserialize<ModerationVerdictInternal>(response.Text)
+        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Moderate", ct).ConfigureAwait(false);
+        var result = JsonSerializer.Deserialize<ModerationVerdictInternal>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
             ?? throw new InvalidOperationException("Failed to parse moderation response");
 
         return new ModerationVerdict
@@ -1116,9 +1405,9 @@ public static class Client
         if (string.IsNullOrWhiteSpace(content))
             throw new ArgumentException("Content is required", nameof(content));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var prompt = BuildModeratePrompt(content, policy: null, threshold: null, detailed: true);
-        var result = await Chat<ModerateDetailedResponse>(prompt, ct);
+        var result = await Understand<ModerateDetailedResponse>(prompt, ct: ct).ConfigureAwait(false);
         sw.Stop();
 
         return new ModerateResult
@@ -1138,7 +1427,7 @@ public static class Client
         if (string.IsNullOrWhiteSpace(content))
             throw new ArgumentException("Content is required", nameof(content));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var prompt = BuildModeratePrompt(content, options.Policy, options.Threshold, detailed: true);
         var chatOptions = new ChatOptions
         {
@@ -1146,10 +1435,10 @@ public static class Client
             Model = options.Model,
             Source = options.Source
         };
-        var response = await Resolve().Prompt(BuildChatRequest(prompt, chatOptions), ct);
+        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Moderate", ct).ConfigureAwait(false);
         sw.Stop();
 
-        var result = System.Text.Json.JsonSerializer.Deserialize<ModerateDetailedResponse>(response.Text)
+        var result = JsonSerializer.Deserialize<ModerateDetailedResponse>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
             ?? throw new InvalidOperationException("Failed to parse moderation response");
 
         return new ModerateResult
@@ -1163,7 +1452,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Edit (image + instruction → image) — Protocol verb via IEditAdapter
+    // Edit (image + instruction -> image) — Protocol verb via IEditAdapter
     // ========================================================================
 
     /// <summary>
@@ -1176,12 +1465,15 @@ public static class Client
         if (string.IsNullOrWhiteSpace(instruction))
             throw new ArgumentException("Instruction is required", nameof(instruction));
 
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit);
         var response = await adapter.Edit(new EditRequest
         {
             Image = image,
             Instruction = instruction
-        }, ct);
+        }, ct).ConfigureAwait(false);
+        sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Edit", "Edit", adapter.Id, response.Model, null, null, sw.Elapsed));
         return response.Image;
     }
 
@@ -1195,6 +1487,7 @@ public static class Client
         if (string.IsNullOrWhiteSpace(instruction))
             throw new ArgumentException("Instruction is required", nameof(instruction));
 
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit, options.Source);
         var response = await adapter.Edit(new EditRequest
         {
@@ -1205,7 +1498,9 @@ public static class Client
             Strength = options.Strength,
             Format = options.Format ?? ImageFormat.Png,
             VendorOptions = options.VendorOptions
-        }, ct);
+        }, ct).ConfigureAwait(false);
+        sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Edit", "Edit", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
         return response.Image;
     }
 
@@ -1219,14 +1514,15 @@ public static class Client
         if (string.IsNullOrWhiteSpace(instruction))
             throw new ArgumentException("Instruction is required", nameof(instruction));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit);
         var response = await adapter.Edit(new EditRequest
         {
             Image = image,
             Instruction = instruction
-        }, ct);
+        }, ct).ConfigureAwait(false);
         sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Edit", "Edit", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new EditResult
         {
@@ -1247,7 +1543,7 @@ public static class Client
         if (string.IsNullOrWhiteSpace(instruction))
             throw new ArgumentException("Instruction is required", nameof(instruction));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit, options.Source);
         var response = await adapter.Edit(new EditRequest
         {
@@ -1258,8 +1554,9 @@ public static class Client
             Strength = options.Strength,
             Format = options.Format ?? ImageFormat.Png,
             VendorOptions = options.VendorOptions
-        }, ct);
+        }, ct).ConfigureAwait(false);
         sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Edit", "Edit", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new EditResult
         {
@@ -1271,7 +1568,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Render (text → video) — Protocol verb via IRenderAdapter [Experimental]
+    // Render (text -> video) — Protocol verb via IRenderAdapter [Experimental]
     // ========================================================================
 
     /// <summary>
@@ -1282,8 +1579,11 @@ public static class Client
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt is required", nameof(prompt));
 
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render);
-        var response = await adapter.Render(new RenderRequest { Prompt = prompt }, ct);
+        var response = await adapter.Render(new RenderRequest { Prompt = prompt }, ct).ConfigureAwait(false);
+        sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Render", "Render", adapter.Id, response.Model, null, null, sw.Elapsed));
         return response.Video;
     }
 
@@ -1295,6 +1595,7 @@ public static class Client
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt is required", nameof(prompt));
 
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render, options.Source);
         var response = await adapter.Render(new RenderRequest
         {
@@ -1310,7 +1611,9 @@ public static class Client
             Format = options.Format ?? VideoFormat.Mp4,
             Timeout = options.Timeout,
             VendorOptions = options.VendorOptions
-        }, ct);
+        }, ct).ConfigureAwait(false);
+        sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Render", "Render", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
         return response.Video;
     }
 
@@ -1322,10 +1625,11 @@ public static class Client
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt is required", nameof(prompt));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render);
-        var response = await adapter.Render(new RenderRequest { Prompt = prompt }, ct);
+        var response = await adapter.Render(new RenderRequest { Prompt = prompt }, ct).ConfigureAwait(false);
         sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Render", "Render", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new RenderResult
         {
@@ -1349,7 +1653,7 @@ public static class Client
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt is required", nameof(prompt));
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = Stopwatch.StartNew();
         var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render, options.Source);
         var response = await adapter.Render(new RenderRequest
         {
@@ -1365,8 +1669,9 @@ public static class Client
             Format = options.Format ?? VideoFormat.Mp4,
             Timeout = options.Timeout,
             VendorOptions = options.VendorOptions
-        }, ct);
+        }, ct).ConfigureAwait(false);
         sw.Stop();
+        AiTraceScope.Record(new AiStepReceipt("Render", "Render", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new RenderResult
         {
@@ -1383,7 +1688,7 @@ public static class Client
     }
 
     // ========================================================================
-    // Scope (replaces Context — per-category routing)
+    // Scope (per-category routing)
     // ========================================================================
 
     /// <summary>
@@ -1443,7 +1748,7 @@ public static class Client
         => _override.Value ?? TryResolveCurrent();
 
     // ========================================================================
-    // Internal — Pipeline & Chat
+    // Internal — Pipeline, Tracing, & Chat
     // ========================================================================
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1468,6 +1773,97 @@ public static class Client
         }
     }
 
+    private static async Task<AiChatResponse> ExecutePromptAsync(
+        AiChatRequest request,
+        string stepName,
+        CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        var response = await Resolve().Prompt(request, ct).ConfigureAwait(false);
+        sw.Stop();
+
+        AiTraceScope.Record(new AiStepReceipt(
+            Name: stepName,
+            Kind: stepName,
+            Provider: response.AdapterId,
+            Model: response.Model ?? request.Model,
+            TokensIn: response.TokensIn,
+            TokensOut: response.TokensOut,
+            Latency: sw.Elapsed));
+
+        return response;
+    }
+
+    private static async Task<AiEmbeddingsResponse> ExecuteEmbedAsync(
+        AiEmbeddingsRequest request,
+        CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        var response = await Resolve().Embed(request, ct).ConfigureAwait(false);
+        sw.Stop();
+
+        AiTraceScope.Record(new AiStepReceipt(
+            Name: "Embed",
+            Kind: "Embed",
+            Provider: null,
+            Model: response.Model ?? request.Model,
+            TokensIn: null,
+            TokensOut: null,
+            Latency: sw.Elapsed,
+            Note: $"count={request.Input.Count}"));
+
+        return response;
+    }
+
+    private static async Task<T> ExecuteUnderstandWithRepairAsync<T>(
+        AiChatRequest initialRequest,
+        CancellationToken ct)
+    {
+        var response = await ExecutePromptAsync(initialRequest, $"Understand<{typeof(T).Name}>", ct).ConfigureAwait(false);
+
+        if (AiShape<T>.TryParse(response.Text, out var parsed, out var errors) && parsed is not null)
+        {
+            return parsed;
+        }
+
+        var repairMessages = new List<AiMessage>(initialRequest.Messages)
+        {
+            new("assistant", response.Text),
+            new("user",
+                $"Your previous response failed JSON/schema validation for {typeof(T).Name}:\n" +
+                $"- {string.Join("\n- ", errors)}\n\n" +
+                "Return ONLY valid JSON matching the schema.")
+        };
+
+        var repairRequest = initialRequest with { Messages = repairMessages };
+        var retryResponse = await ExecutePromptAsync(repairRequest, $"Understand<{typeof(T).Name}>.Repair", ct).ConfigureAwait(false);
+
+        if (AiShape<T>.TryParse(retryResponse.Text, out var retryParsed, out var retryErrors) && retryParsed is not null)
+        {
+            return retryParsed;
+        }
+
+        throw new InvalidOperationException(
+            $"Failed to parse and validate AI response as {typeof(T).Name} after repair retry: {string.Join("; ", retryErrors)}");
+    }
+
+    private static string BuildUnderstandSystemPrompt<T>(string? instruction, string? existingSystemPrompt)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(existingSystemPrompt))
+        {
+            parts.Add(existingSystemPrompt.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(instruction))
+        {
+            parts.Add(instruction.Trim());
+        }
+
+        parts.Add($"Respond ONLY with valid JSON matching the {typeof(T).Name} schema.");
+        return string.Join("\n\n", parts);
+    }
+
     private static AiChatRequest BuildChatRequest(string message, ChatOptions? options)
     {
         var messages = new List<AiMessage>();
@@ -1486,7 +1882,6 @@ public static class Client
             messages.Insert(0, new AiMessage("system", options.SystemPrompt));
         }
 
-        // Handle multimodal (image)
         if (options?.Image is { Length: > 0 })
         {
             var idx = messages.FindLastIndex(m => m.Role == "user");
@@ -1515,7 +1910,9 @@ public static class Client
                 Stop = options.Stop,
                 Seed = options.Seed,
                 Think = options.Think,
-                ResponseFormat = options.ResponseFormat
+                ResponseFormat = options.ResponseFormat,
+                ResponseSchema = options.ResponseSchema,
+                ResponseSchemaName = options.ResponseSchemaName
             };
         }
 
@@ -1548,11 +1945,6 @@ public static class Client
     // Internal — Adapter Resolution
     // ========================================================================
 
-    /// <summary>
-    /// Resolve the adapter behind a protocol verb (Imagine, Transcribe, Speak, Rerank, Edit, Render).
-    /// An explicit or scoped source is required: it resolves through the AI source registry to its provider
-    /// and never falls back to another one. Without a source the elected provider serves (AI-0041).
-    /// </summary>
     private static TAdapter FindAdapter<TAdapter>(string capability, string? sourceOverride = null)
         where TAdapter : class, IAiAdapter
     {
@@ -1564,9 +1956,126 @@ public static class Client
         return ProtocolAdapterResolver.Resolve<TAdapter>(adapters, sources, capability, source);
     }
 
+    private static bool TryFindAdapter<TAdapter>(string capability, string? sourceOverride, out TAdapter? adapter)
+        where TAdapter : class, IAiAdapter
+    {
+        adapter = null;
+        var services = AppHost.Current;
+        if (services is null)
+        {
+            return false;
+        }
+
+        IAiAdapterRegistry? adapters;
+        IAiSourceRegistry? sources;
+        try
+        {
+            adapters = services.GetService(typeof(IAiAdapterRegistry)) as IAiAdapterRegistry;
+            sources = services.GetService(typeof(IAiSourceRegistry)) as IAiSourceRegistry;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+
+        if (adapters is null || sources is null)
+        {
+            return false;
+        }
+
+        var (source, _) = AiCategoryScope.ResolveMerged(capability, sourceOverride);
+        if (!string.IsNullOrWhiteSpace(source))
+        {
+            var sep = source.IndexOf("::", StringComparison.Ordinal);
+            var name = (sep < 0 ? source : source[..sep]).Trim();
+            var definition = sources.GetSource(name);
+            if (definition is null || !definition.IsEnabled)
+            {
+                return false;
+            }
+
+            adapter = adapters.Get(definition.Provider) as TAdapter;
+            return adapter is not null;
+        }
+
+        var allSources = sources.GetAllSources();
+        var hasCandidate = adapters.All
+            .OfType<TAdapter>()
+            .Any(candidate =>
+            {
+                var providerSources = allSources
+                    .Where(s => string.Equals(s.Provider?.Trim(), candidate.Id?.Trim(), StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                return providerSources.Length == 0 || providerSources.Any(s => s.IsEnabled);
+            });
+
+        if (!hasCandidate)
+        {
+            return false;
+        }
+
+        adapter = ProtocolAdapterResolver.Resolve<TAdapter>(adapters, sources, capability, null);
+        return true;
+    }
+
     // ========================================================================
-    // Internal — Prompt Builders for Task Verbs
+    // Internal — Prompt Builders & Helpers
     // ========================================================================
+
+    private static JudgeVerdict ToJudgeVerdict(
+        double rawScore,
+        string? why,
+        string? model,
+        double passAbove,
+        double rejectBelow)
+    {
+        var score = Math.Clamp(rawScore, 0.0, 1.0);
+        var disposition = score >= passAbove
+            ? JudgeDisposition.Passed
+            : score <= rejectBelow
+                ? JudgeDisposition.Rejected
+                : JudgeDisposition.Uncertain;
+
+        return new JudgeVerdict(disposition, score, why, model);
+    }
+
+    private static string BuildJudgePrompt(string candidate, string? reference, string? instruction)
+    {
+        var sb = new StringBuilder();
+        if (!string.IsNullOrWhiteSpace(instruction))
+        {
+            sb.AppendLine($"Evaluation criteria: {instruction.Trim()}");
+            sb.AppendLine();
+        }
+
+        if (!string.IsNullOrWhiteSpace(reference))
+        {
+            sb.AppendLine("Reference:");
+            sb.AppendLine(reference);
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("Candidate:");
+        sb.AppendLine(candidate);
+        sb.AppendLine();
+        sb.Append("Score the candidate between 0.0 (worst) and 1.0 (best) and briefly explain why.");
+        return sb.ToString();
+    }
+
+    private static (string ContentType, string Extension) MapImageFormat(ImageFormat format) => format switch
+    {
+        ImageFormat.Jpeg => ("image/jpeg", "jpg"),
+        ImageFormat.WebP => ("image/webp", "webp"),
+        _ => ("image/png", "png")
+    };
+
+    private static (string ContentType, string Extension) MapAudioFormat(AudioFormat format) => format switch
+    {
+        AudioFormat.Wav => ("audio/wav", "wav"),
+        AudioFormat.Ogg => ("audio/ogg", "ogg"),
+        AudioFormat.Flac => ("audio/flac", "flac"),
+        _ => ("audio/mpeg", "mp3")
+    };
 
     private static string BuildDescribePrompt(DescribeOptions options)
     {
@@ -1655,8 +2164,15 @@ public static class Client
     }
 
     // ========================================================================
-    // Internal — JSON Deserialization Models for Task Verbs
+    // Internal — JSON Deserialization Models
     // ========================================================================
+
+    private sealed record JudgeScoreDto
+    {
+        [Range(0.0, 1.0)]
+        public double Score { get; init; }
+        public string? Why { get; init; }
+    }
 
     private sealed record ClassifyResponse
     {
@@ -1689,10 +2205,6 @@ public static class Client
         [System.Text.Json.Serialization.JsonPropertyName("category_scores")]
         public IReadOnlyDictionary<string, double>? CategoryScores { get; init; }
     }
-
-    // ========================================================================
-    // Internal — Infrastructure
-    // ========================================================================
 
     private sealed class Reset : IDisposable
     {

@@ -122,7 +122,7 @@ public sealed class AiController : ControllerBase
         await file.CopyToAsync(ms, ct);
         var imageBytes = ms.ToArray();
 
-        var text = await Client.Ocr(imageBytes, new Contracts.Options.OcrOptions
+        var text = await Ai.Ocr(imageBytes, new Contracts.Options.OcrOptions
         {
             MimeType = file.ContentType
         }, ct);

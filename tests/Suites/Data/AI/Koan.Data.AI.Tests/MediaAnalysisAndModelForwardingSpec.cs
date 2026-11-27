@@ -156,7 +156,7 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
     public async Task SemanticSearch_SearchScored_Similar_and_EmbedResult_forward_declared_Model()
     {
         var recordingPipeline = new RecordingPipeline();
-        using var _ = Client.With(recordingPipeline);
+        using var _ = Ai.With(recordingPipeline);
 
         var doc = new ModelForwardedDoc { Id = "m-1", Title = "coastal lighthouse" };
         await doc.Save();

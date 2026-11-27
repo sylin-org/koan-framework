@@ -96,3 +96,16 @@ public class EmbeddingAttribute : Attribute
     /// </summary>
     public int Version { get; set; } = 1;
 }
+
+/// <summary>
+/// Concise alias for <see cref="EmbeddingAttribute"/> supporting positional template declaration:
+/// <c>[Embed("{Title}. {Critique.Caption}")]</c>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class)]
+public class EmbedAttribute : EmbeddingAttribute
+{
+    public EmbedAttribute(string? template = null)
+    {
+        Template = template;
+    }
+}

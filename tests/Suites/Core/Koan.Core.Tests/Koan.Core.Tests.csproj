@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
@@ -24,6 +25,9 @@
     <ProjectReference Include="..\..\..\..\src\Koan.Core.Registry.Generators\Koan.Core.Registry.Generators.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
+    <Reference Include="Koan.Core.Registry.Generators"
+               HintPath="..\..\..\..\src\Koan.Core.Registry.Generators\bin\$(Configuration)\netstandard2.0\Koan.Core.Registry.Generators.dll"
+               Private="true" />
   </ItemGroup>
   <ItemGroup>
     <AssemblyMetadata Include="Koan.SkipRuntimeModuleDiscovery" Value="true" />

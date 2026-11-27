@@ -19,7 +19,7 @@ public sealed record ModerateResult
     public TimeSpan Latency { get; init; }
 }
 
-/// <summary>Simple moderation verdict returned by Client.Moderate().</summary>
+/// <summary>Simple moderation verdict returned by Ai.Moderate().</summary>
 public sealed record ModerationVerdict
 {
     /// <summary>Whether the content is allowed.</summary>

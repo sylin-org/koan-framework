@@ -187,7 +187,7 @@ public sealed class PhotoProcessingService
 
             // Same embed model as PhotoAsset's [Embedding(Model=...)] — the query vector must live in the same
             // space as the stored vectors, so pin the model rather than falling through to the vision DefaultModel.
-            var queryVector = await Client.Embed(query, new EmbedOptions { Model = "nomic-embed-text" }, ct);
+            var queryVector = await Ai.Embed(query, new EmbedOptions { Model = "nomic-embed-text" }, ct);
 
             // Push the optional event narrowing DOWN into the vector query instead of post-filtering in memory:
             // EventId is stamped as filterable vector metadata at embed-write (VectorFilterableMetadata), so the
@@ -437,7 +437,7 @@ public sealed class PhotoProcessingService
 
             prompt = _promptFactory.SubstituteVariables(prompt, context);
 
-            var response = await Client.Chat(prompt, new ChatOptions
+            var response = await Ai.Chat(prompt, new ChatOptions
             {
                 Image = imageBytes,
                 ImageMimeType = "image/jpeg"
@@ -508,7 +508,7 @@ public sealed class PhotoProcessingService
         }
 
         var classificationPrompt = _promptFactory.GetClassificationPrompt(availableStyles);
-        var classificationResponse = await Client.Chat(classificationPrompt, new ChatOptions
+        var classificationResponse = await Ai.Chat(classificationPrompt, new ChatOptions
         {
             Image = imageBytes,
             ImageMimeType = "image/jpeg"

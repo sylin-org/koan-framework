@@ -60,7 +60,7 @@ public sealed class EntityAiGatewaySpec
     public async Task search_finds_saved_entities_by_query()
     {
         using var host = await StartHostAsync();
-        using var pipeline = Client.With(new FixedWidthPipeline(5));
+        using var pipeline = Ai.With(new FixedWidthPipeline(5));
 
         var note = await new Note { Title = "sunset over the harbor" }.Save();
         await Vector<Note>.Save(note.Id, new float[5]);
@@ -74,7 +74,7 @@ public sealed class EntityAiGatewaySpec
     public async Task search_without_configuration_uses_defaults()
     {
         using var host = await StartHostAsync();
-        using var pipeline = Client.With(new FixedWidthPipeline(5));
+        using var pipeline = Ai.With(new FixedWidthPipeline(5));
 
         var note = await new Note { Title = "sunset over the harbor" }.Save();
         await Vector<Note>.Save(note.Id, new float[5]);
@@ -88,7 +88,7 @@ public sealed class EntityAiGatewaySpec
     public async Task search_scored_returns_similarity_with_entities()
     {
         using var host = await StartHostAsync();
-        using var pipeline = Client.With(new FixedWidthPipeline(5));
+        using var pipeline = Ai.With(new FixedWidthPipeline(5));
 
         var note = await new Note { Title = "dawn over the hills" }.Save();
         await Vector<Note>.Save(note.Id, new float[5]);
@@ -103,7 +103,7 @@ public sealed class EntityAiGatewaySpec
     public async Task threshold_filters_scored_matches()
     {
         using var host = await StartHostAsync();
-        using var pipeline = Client.With(new FixedWidthPipeline(5, [1f, 0, 0, 0, 0]));
+        using var pipeline = Ai.With(new FixedWidthPipeline(5, [1f, 0, 0, 0, 0]));
 
         var aligned = await new Note { Title = "aligned" }.Save();
         await Vector<Note>.Save(aligned.Id, [1f, 0, 0, 0, 0]);
@@ -123,7 +123,7 @@ public sealed class EntityAiGatewaySpec
     public async Task embed_routes_through_the_declared_configuration()
     {
         using var host = await StartHostAsync();
-        using var pipeline = Client.With(new FixedWidthPipeline(5));
+        using var pipeline = Ai.With(new FixedWidthPipeline(5));
 
         var vector = await Note.Ai.Embed(new Note { Title = "embed me" });
 
@@ -134,7 +134,7 @@ public sealed class EntityAiGatewaySpec
     public async Task similar_excludes_the_source_entity()
     {
         using var host = await StartHostAsync();
-        using var pipeline = Client.With(new FixedWidthPipeline(5));
+        using var pipeline = Ai.With(new FixedWidthPipeline(5));
 
         var note = await new Note { Title = "the source" }.Save();
         await Vector<Note>.Save(note.Id, new float[5]);

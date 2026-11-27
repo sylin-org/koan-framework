@@ -113,7 +113,7 @@ internal static class ProtocolAdapterResolver
         throw new InvalidOperationException(
             $"Multiple providers implement {typeof(TAdapter).Name} for capability '{capability}' and none is elected: " +
             $"{Choices(tied.Select(candidate => candidate.Adapter.Id))}. " +
-            $"Select one with Source (sources: {Choices(sourceNames)}) or Client.Scope, " +
+            $"Select one with Source (sources: {Choices(sourceNames)}) or Ai.Scope, " +
             "or give one provider's source a higher Priority.");
     }
 

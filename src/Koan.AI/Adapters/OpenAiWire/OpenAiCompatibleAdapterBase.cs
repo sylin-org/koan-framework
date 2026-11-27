@@ -600,7 +600,20 @@ public abstract class OpenAiCompatibleAdapterBase :
                 content["seed"] = seed;
             }
 
-            if (!string.IsNullOrWhiteSpace(options.ResponseFormat))
+            if (options.ResponseSchema is JsonElement schemaElement)
+            {
+                content["response_format"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["type"] = "json_schema",
+                    ["json_schema"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["name"] = string.IsNullOrWhiteSpace(options.ResponseSchemaName) ? "koan_output" : options.ResponseSchemaName,
+                        ["strict"] = true,
+                        ["schema"] = schemaElement
+                    }
+                };
+            }
+            else if (!string.IsNullOrWhiteSpace(options.ResponseFormat))
             {
                 if (options.ResponseFormat.Equals("json", StringComparison.OrdinalIgnoreCase) ||
                     options.ResponseFormat.Equals("json_object", StringComparison.OrdinalIgnoreCase))
@@ -702,11 +715,7 @@ public abstract class OpenAiCompatibleAdapterBase :
                 return assistantEntry;
             }
 
-            var parts = message.Parts.Select(p => new Dictionary<string, string>
-            {
-                ["type"] = p.Type,
-                ["text"] = p.Text ?? ""
-            }).ToArray();
+            var parts = message.Parts.Select(MapMessagePart).ToArray();
 
             return new
             {
@@ -720,6 +729,59 @@ public abstract class OpenAiCompatibleAdapterBase :
             role = message.Role,
             content = message.Content
         };
+    }
+
+    private static object MapMessagePart(AiMessagePart part)
+    {
+        if (part.Type.Equals("image", StringComparison.OrdinalIgnoreCase))
+        {
+            var url = ResolveImageUrl(part);
+            if (!string.IsNullOrWhiteSpace(url))
+            {
+                return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["type"] = "image_url",
+                    ["image_url"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["url"] = url
+                    }
+                };
+            }
+        }
+
+        return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["type"] = part.Type.Equals("image", StringComparison.OrdinalIgnoreCase) ? "text" : part.Type,
+            ["text"] = part.Text ?? ""
+        };
+    }
+
+    private static string? ResolveImageUrl(AiMessagePart part)
+    {
+        var mime = string.IsNullOrWhiteSpace(part.MimeType) ? "image/jpeg" : part.MimeType;
+        if (part.Data is byte[] bytes)
+        {
+            return $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
+        }
+
+        if (part.Data is ReadOnlyMemory<byte> memory)
+        {
+            return $"data:{mime};base64,{Convert.ToBase64String(memory.Span)}";
+        }
+
+        if (part.Data is string str && !string.IsNullOrWhiteSpace(str))
+        {
+            if (str.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+                str.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                str.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return str;
+            }
+
+            return $"data:{mime};base64,{str}";
+        }
+
+        return null;
     }
 
     private static AiToolCall MapToolCall(ToolCallWire call)

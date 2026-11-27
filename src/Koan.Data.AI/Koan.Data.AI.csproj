@@ -22,6 +22,7 @@
     <ProjectReference Include="..\Koan.AI\Koan.AI.csproj" />
     <ProjectReference Include="..\Koan.Core\Koan.Core.csproj" />
     <ProjectReference Include="..\Koan.Jobs\Koan.Jobs.csproj" />
+    <ProjectReference Include="..\Koan.Media.Core\Koan.Media.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

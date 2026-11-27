@@ -35,13 +35,13 @@ public sealed class ClassifiedMcpGuardFixture : McpHarnessFixtureBase
 public sealed class ClassifiedMcpGuardSpec(ClassifiedMcpGuardFixture fixture) : IClassFixture<ClassifiedMcpGuardFixture>
 {
     [Fact]
-    public void Input_schema_excludes_IgnoreStorage_and_NotMapped_while_preserving_Classified_write_input()
+    public void Input_schema_excludes_Classified_IgnoreStorage_and_NotMapped()
     {
         var schema = fixture.GetToolInputSchema(fixture.ResolveToolName("classified-guard-record", EntityEndpointOperationKind.Upsert));
         var properties = schema["properties"]!["model"]!["properties"]!.AsObject();
 
         properties.ContainsKey("title").Should().BeTrue();
-        properties.ContainsKey("secret").Should().BeTrue("classified fields remain writable in input schemas when access allows");
+        properties.ContainsKey("secret").Should().BeFalse("[Classified] fields must not appear in MCP input schemas");
         properties.ContainsKey("computedNote").Should().BeFalse("[IgnoreStorage] fields must not appear in MCP input schemas");
         properties.ContainsKey("transientFlag").Should().BeFalse("[NotMapped] fields must not appear in MCP input schemas");
     }

@@ -1,8 +1,8 @@
 {
-  "Sylin.Koan.Cache": "1.0.81",
-  "Sylin.Koan.Cache.Abstractions": "1.0.30",
-  "Sylin.Koan.Communication": "1.0.62",
+  "Sylin.Koan.Cache": "1.0.82",
+  "Sylin.Koan.Cache.Abstractions": "1.0.31",
+  "Sylin.Koan.Communication": "1.0.63",
   "Sylin.Koan.Redis.Abstractions": "1.0.18",
-  "Sylin.Koan.Redis": "1.0.30",
-  "$transitive": "0D97668BD569B0D41250F414B43FA15D545BD5940E65854DAD3C3688181D2185"
+  "Sylin.Koan.Redis": "1.0.31",
+  "$transitive": "E089E676FFE5B8D828958CA98402EBA6A52644967EEE3FF97F178F3CD46C60DB"
 }

@@ -1,17 +1,21 @@
 using System.Runtime.CompilerServices;
-using AiClient = Koan.AI.Client;
+using AiClient = Koan.AI.Ai;
+using Koan.AI;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
+using Koan.Core;
+using Koan.Core.Hosting.App;
 using Koan.Data.AI;
 using Koan.Data.AI.Attributes;
 using Koan.Data.AI.Workers;
+using Microsoft.Extensions.Hosting;
 
 namespace Koan.Tests.AI.Unit.Specs.Media;
 
 /// <summary>
 /// Tests for MediaAnalysisExecutor per-mode dispatch.
-/// Uses FakePipeline via Client.With() to intercept AI calls.
+/// Uses FakePipeline via Ai.With() to intercept AI calls.
 /// </summary>
 [Trait("ADR", "AI-0027")]
 [Trait("Category", "Unit")]
@@ -72,28 +76,40 @@ public sealed class MediaAnalysisExecutorSpec
     }
 
     [Fact]
-    public async Task Execute_Transcribe_returns_not_implemented()
+    public async Task Execute_Transcribe_sets_transcript_property()
     {
         // Arrange
-        var fake = new FakePipeline();
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.AddKoan();
+        builder.Services.AddInMemoryAi(ai => ai.StubTranscription("Hello world transcript"));
+        using var host = builder.Build();
+        var prevHost = AppHost.Current;
+        await host.StartAsync();
+        AppHost.Current = host.Services;
+
         var photo = new TestPhoto();
         var metadata = new MediaAnalysisMetadata
         {
             Analysis = MediaAnalysis.Transcribe,
-            TranscriptProperty = "Transcript",
+            TranscriptProperty = nameof(TestPhoto.Transcript),
         };
 
-        // Act
-        Dictionary<MediaAnalysis, ModeStatus> results;
-        using (AiClient.With(fake))
+        try
         {
-            results = await MediaAnalysisExecutor.Execute(photo, metadata, TestContent, CancellationToken.None);
-        }
+            // Act
+            var results = await MediaAnalysisExecutor.Execute(photo, metadata, TestContent, CancellationToken.None);
 
-        // Assert
-        results.Should().ContainKey(MediaAnalysis.Transcribe);
-        results[MediaAnalysis.Transcribe].Completed.Should().BeFalse();
-        results[MediaAnalysis.Transcribe].Error.Should().Contain("not yet implemented");
+            // Assert
+            photo.Transcript.Should().Be("Hello world transcript");
+            results.Should().ContainKey(MediaAnalysis.Transcribe);
+            results[MediaAnalysis.Transcribe].Completed.Should().BeTrue();
+            results[MediaAnalysis.Transcribe].Error.Should().BeNull();
+        }
+        finally
+        {
+            AppHost.Current = prevHost;
+            await host.StopAsync();
+        }
     }
 
     [Fact]
@@ -164,6 +180,7 @@ public sealed class MediaAnalysisExecutorSpec
     {
         public string? AiDescription { get; set; }
         public string? OcrText { get; set; }
+        public string? Transcript { get; set; }
         public string? Category { get; set; }
     }
 
