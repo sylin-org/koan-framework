@@ -85,7 +85,7 @@ public static partial class CliExecutableResolver
                 }
             }
 
-            return null;
+            return ResolveBundledTool(trimmed, searchDirs);
         }
 
         foreach (var dir in searchDirs)
@@ -97,7 +97,7 @@ public static partial class CliExecutableResolver
             }
         }
 
-        return null;
+        return ResolveBundledTool(trimmed, searchDirs);
     }
 
     public static string? ResolvePath(
@@ -183,6 +183,7 @@ public static partial class CliExecutableResolver
             if (!string.IsNullOrWhiteSpace(localAppData))
             {
                 AddDir(Path.Combine(localAppData, "Programs"));
+                AddDir(Path.Combine(localAppData, "agy", "bin"));
             }
 
             var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -290,6 +291,120 @@ public static partial class CliExecutableResolver
         }
 
         return null;
+    }
+
+    private static CliExecutableResolution? ResolveBundledTool(
+        string toolName,
+        IReadOnlyList<string> searchDirs)
+    {
+        if (!string.Equals(toolName, "codex", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(toolName, "codex.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        foreach (var dir in GetBundledCodexDirectories())
+        {
+            var candidate = OperatingSystem.IsWindows()
+                ? Path.Combine(dir, "codex.exe")
+                : Path.Combine(dir, "codex");
+
+            try
+            {
+                if (File.Exists(candidate) && (OperatingSystem.IsWindows() || IsExecutableUnixFile(candidate)))
+                {
+                    return BuildResolutionForMatchedFile(Path.GetFullPath(candidate), searchDirs);
+                }
+            }
+            catch
+            {
+                // Ignore inaccessible bundled locations (e.g. restricted WindowsApps directories).
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string> GetBundledCodexDirectories()
+    {
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+        if (OperatingSystem.IsWindows())
+        {
+            if (!string.IsNullOrWhiteSpace(userProfile))
+            {
+                foreach (var dir in EnumerateExtensionSubdirs(Path.Combine(userProfile, ".vscode", "extensions"), "openai.chatgpt-*", "windows-*"))
+                    yield return dir;
+                foreach (var dir in EnumerateExtensionSubdirs(Path.Combine(userProfile, ".vscode-insiders", "extensions"), "openai.chatgpt-*", "windows-*"))
+                    yield return dir;
+            }
+
+            foreach (var dir in EnumerateExtensionSubdirs(@"C:\Tools\VSCodeExtensions", "openai.chatgpt-*", "windows-*"))
+                yield return dir;
+
+            if (!string.IsNullOrWhiteSpace(localAppData))
+            {
+                foreach (var dir in EnumerateDirectoriesSafe(Path.Combine(localAppData, "OpenAI", "Codex", "bin"), "*"))
+                    yield return dir;
+            }
+
+            var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            if (!string.IsNullOrWhiteSpace(programFiles))
+            {
+                foreach (var appDir in EnumerateDirectoriesSafe(Path.Combine(programFiles, "WindowsApps"), "OpenAI.Codex_*"))
+                {
+                    yield return Path.Combine(appDir, "app", "resources");
+                }
+            }
+
+            yield break;
+        }
+
+        yield return "/Applications/Codex.app/Contents/Resources";
+
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            var vsCodeExt = Path.Combine(userProfile, ".vscode", "extensions");
+            var platformPattern = OperatingSystem.IsMacOS() ? "macos-*" : "linux-*";
+            foreach (var dir in EnumerateExtensionSubdirs(vsCodeExt, "openai.chatgpt-*", platformPattern))
+                yield return dir;
+        }
+    }
+
+    private static IEnumerable<string> EnumerateExtensionSubdirs(
+        string extensionsRoot,
+        string packagePattern,
+        string platformPattern)
+    {
+        foreach (var pkgDir in EnumerateDirectoriesSafe(extensionsRoot, packagePattern))
+        {
+            var binRoot = Path.Combine(pkgDir, "bin");
+            foreach (var platformDir in EnumerateDirectoriesSafe(binRoot, platformPattern))
+            {
+                yield return platformDir;
+            }
+        }
+    }
+
+    private static string[] EnumerateDirectoriesSafe(string root, string pattern)
+    {
+        try
+        {
+            if (!Directory.Exists(root))
+            {
+                return [];
+            }
+
+            return Directory.GetDirectories(root, pattern)
+                .OrderByDescending(static d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)
+                .ThenByDescending(static d => Directory.GetLastWriteTimeUtc(d))
+                .ToArray();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            return [];
+        }
     }
 
     private static bool ContainsDirectorySeparator(string path)

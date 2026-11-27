@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Koan.AI.Cli;
 using Koan.AI.Connector.OpenAI.Infrastructure;
 using Koan.AI.Connector.OpenAI.Options;
@@ -12,8 +13,13 @@ using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.OpenAI;
 
-internal sealed class OpenAiCliAdapter : CliAdapterBase, IAiSourceInspector
+internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSourceInspector
 {
+    [GeneratedRegex(@"([A-Za-z]:\\[^\r\n""'`<>|]+?\.(?:png|webp|jpe?g)|/[^\r\n""'`<>|]+?\.(?:png|webp|jpe?g))", RegexOptions.IgnoreCase)]
+    private static partial Regex ImageFilePathRegex();
+
+    private static readonly string[] ImageExtensions = [".png", ".webp", ".jpg", ".jpeg"];
+
     internal static readonly IReadOnlySet<string> SupportedCapabilities =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -22,7 +28,8 @@ internal sealed class OpenAiCliAdapter : CliAdapterBase, IAiSourceInspector
             AiCapability.Vision,
             AiCapability.PdfIn,
             AiCapability.JsonSchema,
-            AiCapability.Tools
+            AiCapability.Tools,
+            AiCapability.Imagine
         };
 
     private readonly ILogger<OpenAiCliAdapter> _logger;
@@ -79,6 +86,110 @@ internal sealed class OpenAiCliAdapter : CliAdapterBase, IAiSourceInspector
                 ? $"Codex CLI executable resolved at '{resolution!.ResolvedToolPath}'."
                 : $"Codex CLI executable '{_options.CliExecutable}' was not found on PATH."
         });
+    }
+
+    public async Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
+
+        return await RunGatedAsync(async token =>
+        {
+            var resolution = ResolveExecutable();
+            using var sandbox = new CliAttachmentSandbox([]);
+
+            var args = new List<string>
+            {
+                "exec",
+                "-",
+                "--ephemeral",
+                "--skip-git-repo-check",
+                "--json",
+                "-s",
+                "workspace-write",
+                "-c",
+                "approval_policy=\"never\"",
+                "-c",
+                "features.image_generation=true"
+            };
+
+            var model = ResolveExplicitCliModel(request.Model);
+            if (!string.IsNullOrWhiteSpace(model))
+            {
+                args.Add("-m");
+                args.Add(model);
+            }
+
+            var prompt =
+                "Use your built-in image_generation tool directly (do NOT read skills or run shell commands) to generate ONE illustration for the prompt below, and reply with the generated image path.\n\nPrompt: " +
+                request.Prompt;
+
+            var timeout = TimeSpan.FromSeconds(Math.Max(ResolveTimeoutSeconds(), 180));
+            var processRequest = CliExecutableResolver.BuildRequest(
+                resolution,
+                args,
+                sandbox.SandboxDirectory,
+                standardInput: prompt,
+                environmentVariables: BuildEnvironmentOverrides(),
+                timeout: timeout);
+
+            var result = await ProcessRunner.Run(processRequest, token).ConfigureAwait(false);
+            var (threadId, messages, errorMessage) = ParseJsonlMetadata(result.StandardOutput);
+
+            var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var codexImagesRoot = string.IsNullOrWhiteSpace(userHome)
+                ? null
+                : Path.Combine(userHome, ".codex", "generated_images");
+            var threadImagesDir = !string.IsNullOrWhiteSpace(codexImagesRoot) && !string.IsNullOrWhiteSpace(threadId)
+                ? Path.Combine(codexImagesRoot, threadId)
+                : null;
+
+            try
+            {
+                var generatedPath = FindGeneratedImageFile(
+                    sandbox.SandboxDirectory,
+                    threadImagesDir,
+                    codexImagesRoot,
+                    messages);
+
+                if (!string.IsNullOrWhiteSpace(generatedPath))
+                {
+                    var bytes = await File.ReadAllBytesAsync(generatedPath, token).ConfigureAwait(false);
+                    TryDetectImageFormat(bytes, generatedPath, out var format);
+                    return new ImagineResponse
+                    {
+                        Image = bytes,
+                        Format = format,
+                        Model = model ?? "codex-imagegen"
+                    };
+                }
+
+                var detail = !string.IsNullOrWhiteSpace(errorMessage)
+                    ? errorMessage
+                    : messages.Count > 0
+                        ? string.Join("\n", messages)
+                        : !string.IsNullOrWhiteSpace(result.StandardError)
+                            ? result.StandardError.Trim()
+                            : (result.StandardOutput ?? string.Empty).Trim();
+
+                throw new InvalidOperationException(
+                    $"Codex CLI image generation did not produce an image file (exit {result.ExitCode}): {detail}");
+            }
+            finally
+            {
+                if (!string.IsNullOrWhiteSpace(threadImagesDir) && Directory.Exists(threadImagesDir))
+                {
+                    try
+                    {
+                        Directory.Delete(threadImagesDir, recursive: true);
+                    }
+                    catch
+                    {
+                        // Best-effort cleanup of Codex thread generated_images cache.
+                    }
+                }
+            }
+        }, ct).ConfigureAwait(false);
     }
 
     protected override async Task<AiChatResponse> ExecuteCli(
@@ -270,11 +381,17 @@ internal sealed class OpenAiCliAdapter : CliAdapterBase, IAiSourceInspector
 
     private string? ResolveExplicitCliModel(string? requestModel)
     {
-        if (!string.IsNullOrWhiteSpace(requestModel) &&
-            !string.Equals(requestModel.Trim(), Constants.Cli.DefaultSentinelModel, StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(requestModel.Trim(), Constants.Cli.Type, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(requestModel))
         {
-            return requestModel.Trim();
+            var trimmed = requestModel.Trim();
+            if (!string.Equals(trimmed, Constants.Cli.DefaultSentinelModel, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(trimmed, Constants.Cli.Type, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(trimmed, Constants.Defaults.ImageModel, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(trimmed, "dall-e-3", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(trimmed, "dall-e-2", StringComparison.OrdinalIgnoreCase))
+            {
+                return trimmed;
+            }
         }
 
         return string.IsNullOrWhiteSpace(_options.CliModel) ? null : _options.CliModel.Trim();
@@ -558,6 +675,114 @@ internal sealed class OpenAiCliAdapter : CliAdapterBase, IAiSourceInspector
         text = null;
         return false;
     }
+
+    private static (string? ThreadId, List<string> Messages, string? ErrorMessage) ParseJsonlMetadata(string? standardOutput)
+    {
+        string? threadId = null;
+        var messages = new List<string>();
+        string? errorMessage = null;
+
+        foreach (var rawLine in (standardOutput ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (!TryParseJsonLine(line, out var doc))
+            {
+                continue;
+            }
+
+            using (doc)
+            {
+                var root = doc.RootElement;
+                if (root.TryGetProperty("type", out var typeEl) &&
+                    typeEl.ValueKind == JsonValueKind.String &&
+                    string.Equals(typeEl.GetString(), "thread.started", StringComparison.OrdinalIgnoreCase) &&
+                    root.TryGetProperty("thread_id", out var tidEl) &&
+                    tidEl.ValueKind == JsonValueKind.String)
+                {
+                    threadId = tidEl.GetString();
+                }
+
+                if (TryExtractStreamError(root, out var err))
+                {
+                    errorMessage = err;
+                }
+
+                if (TryExtractAgentMessageText(root, out var msgText) && !string.IsNullOrEmpty(msgText))
+                {
+                    messages.Add(msgText);
+                }
+            }
+        }
+
+        return (threadId, messages, errorMessage);
+    }
+
+    private static string? FindGeneratedImageFile(
+        string sandboxDirectory,
+        string? threadImagesDir,
+        string? codexImagesRoot,
+        IReadOnlyList<string> messages)
+    {
+        var sandboxMatch = FindNewestImageInDirectory(sandboxDirectory);
+        if (sandboxMatch is not null)
+        {
+            return sandboxMatch;
+        }
+
+        if (!string.IsNullOrWhiteSpace(threadImagesDir))
+        {
+            var threadMatch = FindNewestImageInDirectory(threadImagesDir);
+            if (threadMatch is not null)
+            {
+                return threadMatch;
+            }
+        }
+
+        var fullSandboxRoot = EnsureTrailingSeparator(Path.GetFullPath(sandboxDirectory));
+        var fullCodexRoot = !string.IsNullOrWhiteSpace(codexImagesRoot)
+            ? EnsureTrailingSeparator(Path.GetFullPath(codexImagesRoot))
+            : null;
+
+        foreach (var msg in messages)
+        {
+            foreach (Match match in ImageFilePathRegex().Matches(msg))
+            {
+                var candidate = match.Groups[1].Value.Trim();
+                try
+                {
+                    var fullCandidate = Path.GetFullPath(candidate);
+                    var allowed = fullCandidate.StartsWith(fullSandboxRoot, StringComparison.OrdinalIgnoreCase) ||
+                        (fullCodexRoot is not null && fullCandidate.StartsWith(fullCodexRoot, StringComparison.OrdinalIgnoreCase));
+                    if (allowed && File.Exists(fullCandidate))
+                    {
+                        return fullCandidate;
+                    }
+                }
+                catch
+                {
+                    // Ignore malformed candidate paths in model prose.
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FindNewestImageInDirectory(string directory)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return null;
+        }
+
+        return Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories)
+            .Where(static path => ImageExtensions.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(static path => File.GetLastWriteTimeUtc(path))
+            .FirstOrDefault();
+    }
+
+    private static string EnsureTrailingSeparator(string path)
+        => path.EndsWith(Path.DirectorySeparatorChar) ? path : path + Path.DirectorySeparatorChar;
 
     private sealed record PreparedInvocation(
         IReadOnlyList<string> Arguments,

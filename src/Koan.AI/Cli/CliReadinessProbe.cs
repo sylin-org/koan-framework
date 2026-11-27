@@ -161,7 +161,7 @@ public sealed class CliReadinessProbe
         foreach (var rawPath in authIndicatorPaths)
         {
             var expanded = ExpandPath(rawPath);
-            if (!string.IsNullOrWhiteSpace(expanded) && File.Exists(expanded))
+            if (!string.IsNullOrWhiteSpace(expanded) && (File.Exists(expanded) || Directory.Exists(expanded)))
             {
                 return true;
             }

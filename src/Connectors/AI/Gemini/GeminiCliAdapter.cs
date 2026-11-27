@@ -12,8 +12,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.Gemini;
 
-internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
+internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSourceInspector
 {
+    private static readonly string[] ImageExtensions = [".png", ".webp", ".jpg", ".jpeg"];
+
     internal static readonly IReadOnlySet<string> SupportedCapabilities =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -22,7 +24,8 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
             AiCapability.Vision,
             AiCapability.PdfIn,
             AiCapability.JsonSchema,
-            AiCapability.Tools
+            AiCapability.Tools,
+            AiCapability.Imagine
         };
 
     private readonly ILogger<GeminiCliAdapter> _logger;
@@ -67,7 +70,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var resolution = CliExecutableResolver.Resolve(_options.CliExecutable);
+        var resolution = ResolveExecutable(_options.CliExecutable);
         var available = resolution is not null;
         return Task.FromResult(new AiSourceInspection
         {
@@ -81,6 +84,101 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
         });
     }
 
+    public async Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
+
+        return await RunGatedAsync(async token =>
+        {
+            var resolution = ResolveExecutable();
+            var isAgy = IsAgyResolution(resolution);
+            using var sandbox = new CliAttachmentSandbox([]);
+            var model = ResolveExplicitCliModel(request.Model);
+            var timeoutSeconds = Math.Max(ResolveTimeoutSeconds(), 180);
+
+            var prompt =
+                "Generate ONE image for the prompt below and save it as poster.png in the current working directory. Reply ONLY with poster.png.\n\nPrompt: " +
+                request.Prompt;
+
+            List<string> args;
+            string? standardInput = null;
+            if (isAgy)
+            {
+                args =
+                [
+                    "--output-format",
+                    "json",
+                    "--sandbox",
+                    "--dangerously-skip-permissions",
+                    "--disable-slash-commands",
+                    "--print-timeout",
+                    $"{Math.Min(timeoutSeconds, 175)}s"
+                ];
+
+                if (!string.IsNullOrWhiteSpace(model))
+                {
+                    args.Add("--model");
+                    args.Add(model);
+                }
+
+                args.Add($"--print={prompt}");
+            }
+            else
+            {
+                args =
+                [
+                    "-p",
+                    "",
+                    "--output-format",
+                    "json",
+                    "--yolo"
+                ];
+
+                if (!string.IsNullOrWhiteSpace(model))
+                {
+                    args.Add("-m");
+                    args.Add(model);
+                }
+
+                standardInput = prompt;
+            }
+
+            var processRequest = CliExecutableResolver.BuildRequest(
+                resolution,
+                args,
+                sandbox.SandboxDirectory,
+                standardInput: standardInput,
+                environmentVariables: BuildEnvironmentOverrides(),
+                timeout: TimeSpan.FromSeconds(timeoutSeconds));
+
+            var result = await ProcessRunner.Run(processRequest, token).ConfigureAwait(false);
+            var preferredPath = Path.Combine(sandbox.SandboxDirectory, "poster.png");
+            var generatedPath = File.Exists(preferredPath)
+                ? preferredPath
+                : Directory.EnumerateFiles(sandbox.SandboxDirectory, "*.*", SearchOption.AllDirectories)
+                    .Where(static path => ImageExtensions.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
+                    .OrderByDescending(static path => File.GetLastWriteTimeUtc(path))
+                    .FirstOrDefault();
+
+            if (!string.IsNullOrWhiteSpace(generatedPath) && File.Exists(generatedPath))
+            {
+                var bytes = await File.ReadAllBytesAsync(generatedPath, token).ConfigureAwait(false);
+                TryDetectImageFormat(bytes, generatedPath, out var format);
+                return new ImagineResponse
+                {
+                    Image = bytes,
+                    Format = format,
+                    Model = model ?? (isAgy ? "agy-imagine" : "gemini-cli-imagine")
+                };
+            }
+
+            var detail = ExtractCliFailureDetail(result, isAgy);
+            throw new InvalidOperationException(
+                $"{(isAgy ? "Agy" : "Gemini")} CLI image generation did not produce an image file (exit {result.ExitCode}): {detail}");
+        }, ct).ConfigureAwait(false);
+    }
+
     protected override async Task<AiChatResponse> ExecuteCli(
         AiChatRequest request,
         CliAttachmentSandbox sandbox,
@@ -88,6 +186,21 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
         CancellationToken ct)
     {
         var resolution = ResolveExecutable();
+        if (IsAgyResolution(resolution))
+        {
+            var agyPrepared = PrepareAgyInvocation(request, sandbox);
+            var agyRequest = CliExecutableResolver.BuildRequest(
+                resolution,
+                agyPrepared.Arguments,
+                sandbox.SandboxDirectory,
+                standardInput: null,
+                environmentVariables: BuildEnvironmentOverrides(),
+                timeout: TimeSpan.FromSeconds(ResolveTimeoutSeconds()));
+
+            var agyResult = await runner.Run(agyRequest, ct).ConfigureAwait(false);
+            return ParseAgyChatResult(agyResult, agyPrepared.RequestedModel, agyPrepared.UsesJsonSchema, agyPrepared.UsesToolEnvelope);
+        }
+
         var prepared = PrepareInvocation(request, sandbox, stream: false);
         var processRequest = CliExecutableResolver.BuildRequest(
             resolution,
@@ -108,6 +221,24 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
         ArgumentNullException.ThrowIfNull(request);
 
         var resolution = ResolveExecutable();
+        if (IsAgyResolution(resolution))
+        {
+            var response = await Chat(request, ct).ConfigureAwait(false);
+            if (!string.IsNullOrEmpty(response.Text))
+            {
+                yield return new AiChatChunk
+                {
+                    DeltaText = response.Text,
+                    Index = 0,
+                    Model = response.Model,
+                    AdapterId = Id,
+                    TokensOutInc = response.TokensOut
+                };
+            }
+
+            yield break;
+        }
+
         var attachments = AiAttachmentNormalizer.FromChatRequest(request);
         using var sandbox = new CliAttachmentSandbox(attachments);
         var prepared = PrepareInvocation(request, sandbox, stream: true);
@@ -189,10 +320,25 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
         }
     }
 
+    internal static CliExecutableResolution? ResolveExecutable(string configuredExecutable)
+    {
+        var resolution = CliExecutableResolver.Resolve(configuredExecutable);
+        if (resolution is null &&
+            string.Equals(configuredExecutable.Trim(), Constants.Defaults.CliExecutable, StringComparison.OrdinalIgnoreCase))
+        {
+            resolution = CliExecutableResolver.Resolve("agy");
+        }
+
+        return resolution;
+    }
+
+    internal static bool IsAgyResolution(CliExecutableResolution resolution)
+        => string.Equals(Path.GetFileNameWithoutExtension(resolution.ResolvedToolPath), "agy", StringComparison.OrdinalIgnoreCase);
+
     private CliExecutableResolution ResolveExecutable() =>
-        CliExecutableResolver.Resolve(_options.CliExecutable)
+        ResolveExecutable(_options.CliExecutable)
         ?? throw new InvalidOperationException(
-            $"Gemini CLI executable '{_options.CliExecutable}' was not found. {Constants.Cli.SetupHint}.");
+            $"Gemini CLI executable '{_options.CliExecutable}' (or 'agy') was not found. {Constants.Cli.SetupHint}.");
 
     private int ResolveTimeoutSeconds() =>
         _options.CliTimeoutSeconds > 0 ? _options.CliTimeoutSeconds : Constants.Defaults.CliTimeoutSeconds;
@@ -231,13 +377,62 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
         return new PreparedInvocation(args, prompt, model, usesJsonSchema, usesToolEnvelope);
     }
 
+    private PreparedInvocation PrepareAgyInvocation(AiChatRequest request, CliAttachmentSandbox sandbox)
+    {
+        var prompt = BuildPrompt(request, sandbox, out var usesJsonSchema, out var usesToolEnvelope);
+        var args = new List<string>
+        {
+            "--output-format",
+            "json",
+            "--sandbox",
+            "--disable-slash-commands",
+            "--print-timeout",
+            $"{ResolveTimeoutSeconds()}s"
+        };
+
+        var model = ResolveExplicitCliModel(request.Model);
+        if (!string.IsNullOrWhiteSpace(model))
+        {
+            args.Add("--model");
+            args.Add(model);
+        }
+
+        if (request.Options?.ResponseSchema is JsonElement responseSchema)
+        {
+            args.Add("--json-schema");
+            args.Add(responseSchema.GetRawText());
+        }
+        else if (usesToolEnvelope)
+        {
+            args.Add("--json-schema");
+            args.Add(HostToolEnvelopeSchemaJson);
+        }
+
+        var argPrompt = prompt;
+        if (prompt.Length > 8000)
+        {
+            var promptFile = Path.Combine(sandbox.SandboxDirectory, "koan-prompt.txt");
+            File.WriteAllText(promptFile, prompt, Encoding.UTF8);
+            argPrompt = "Read koan-prompt.txt in the current working directory and follow every instruction inside it.";
+        }
+
+        args.Add($"--print={argPrompt}");
+        return new PreparedInvocation(args, prompt, model, usesJsonSchema, usesToolEnvelope);
+    }
+
     private string? ResolveExplicitCliModel(string? requestModel)
     {
-        if (!string.IsNullOrWhiteSpace(requestModel) &&
-            !string.Equals(requestModel.Trim(), Constants.Cli.DefaultSentinelModel, StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(requestModel.Trim(), Constants.Cli.Type, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(requestModel))
         {
-            return requestModel.Trim();
+            var trimmed = requestModel.Trim();
+            if (!string.Equals(trimmed, Constants.Cli.DefaultSentinelModel, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(trimmed, Constants.Cli.Type, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(trimmed, Constants.Defaults.ImageModel, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(trimmed, "imagen-3.0-generate-002", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(trimmed, "imagen-3.0-generate-001", StringComparison.OrdinalIgnoreCase))
+            {
+                return trimmed;
+            }
         }
 
         return string.IsNullOrWhiteSpace(_options.CliModel) ? null : _options.CliModel.Trim();
@@ -409,6 +604,175 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IAiSourceInspector
             Model = resolvedModel,
             AdapterId = Id
         };
+    }
+
+    private AiChatResponse ParseAgyChatResult(
+        CliProcessResult result,
+        string? requestedModel,
+        bool usesJsonSchema,
+        bool usesToolEnvelope)
+    {
+        var stdout = (result.StandardOutput ?? string.Empty).Trim();
+        if (stdout.Length == 0 && result.ExitCode != 0)
+        {
+            var err = string.IsNullOrWhiteSpace(result.StandardError)
+                ? $"Exit code {result.ExitCode}"
+                : result.StandardError.Trim();
+            _logger.LogWarning("Agy CLI failed (exit {ExitCode}): {Detail}", result.ExitCode, err);
+            throw new InvalidOperationException($"Agy CLI exited with code {result.ExitCode}: {err}");
+        }
+
+        string? responseText = null;
+        int? tokensIn = null;
+        int? tokensOut = null;
+        string? errorMessage = null;
+
+        if (TryParseAgyJson(stdout, out var doc))
+        {
+            using (doc)
+            {
+                var root = doc.RootElement;
+                if (root.TryGetProperty("status", out var statusEl) &&
+                    statusEl.ValueKind == JsonValueKind.String &&
+                    string.Equals(statusEl.GetString(), "ERROR", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryExtractStreamError(root, out var err))
+                    {
+                        errorMessage = err;
+                    }
+                    else
+                    {
+                        errorMessage = "Agy CLI returned status ERROR.";
+                    }
+                }
+                else if (TryExtractStreamError(root, out var err))
+                {
+                    errorMessage = err;
+                }
+
+                if ((usesJsonSchema || usesToolEnvelope) &&
+                    root.TryGetProperty("structured_output", out var structuredEl) &&
+                    structuredEl.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                {
+                    responseText = structuredEl.ValueKind == JsonValueKind.String
+                        ? structuredEl.GetString()
+                        : structuredEl.GetRawText();
+                }
+                else if (root.TryGetProperty("response", out var respEl) &&
+                         respEl.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                {
+                    responseText = respEl.ValueKind == JsonValueKind.String
+                        ? respEl.GetString()
+                        : respEl.GetRawText();
+                }
+
+                if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+                {
+                    if (TryGetInt(usage, "input_tokens", out var inVal))
+                    {
+                        tokensIn = inVal;
+                    }
+
+                    if (TryGetInt(usage, "output_tokens", out var outVal))
+                    {
+                        tokensOut = outVal;
+                    }
+                }
+            }
+        }
+
+        if (errorMessage is not null || (result.ExitCode != 0 && responseText is null))
+        {
+            var detail = errorMessage ?? (!string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardError.Trim() : stdout);
+            _logger.LogWarning("Agy CLI failed (exit {ExitCode}): {Detail}", result.ExitCode, detail);
+            throw new InvalidOperationException($"Agy CLI failed: {detail}");
+        }
+
+        var finalText = responseText ?? stdout;
+        if (usesJsonSchema || usesToolEnvelope)
+        {
+            finalText = UnwrapJsonFence(finalText);
+        }
+
+        if (usesToolEnvelope && TryParseHostToolEnvelope(finalText, out var envelopeText, out var toolCalls))
+        {
+            return new AiChatResponse
+            {
+                Text = envelopeText,
+                FinishReason = toolCalls is { Count: > 0 } ? "tool_calls" : "stop",
+                TokensIn = tokensIn,
+                TokensOut = tokensOut,
+                Model = requestedModel,
+                AdapterId = Id,
+                ToolCalls = toolCalls
+            };
+        }
+
+        return new AiChatResponse
+        {
+            Text = finalText,
+            FinishReason = "stop",
+            TokensIn = tokensIn,
+            TokensOut = tokensOut,
+            Model = requestedModel,
+            AdapterId = Id
+        };
+    }
+
+    private static bool TryParseAgyJson(string stdout, out JsonDocument doc)
+    {
+        if (TryParseJsonDocument(stdout, out doc))
+        {
+            return true;
+        }
+
+        foreach (var rawLine in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Reverse())
+        {
+            var line = rawLine.Trim();
+            if (TryParseJsonLine(line, out doc))
+            {
+                return true;
+            }
+        }
+
+        doc = null!;
+        return false;
+    }
+
+    private static string ExtractCliFailureDetail(CliProcessResult result, bool isAgy)
+    {
+        var stdout = (result.StandardOutput ?? string.Empty).Trim();
+        if (isAgy && TryParseAgyJson(stdout, out var doc))
+        {
+            using (doc)
+            {
+                if (TryExtractStreamError(doc.RootElement, out var err) && !string.IsNullOrWhiteSpace(err))
+                {
+                    return err;
+                }
+
+                if (doc.RootElement.TryGetProperty("response", out var respEl) &&
+                    respEl.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(respEl.GetString()))
+                {
+                    return respEl.GetString()!.Trim();
+                }
+            }
+        }
+        else if (!isAgy && TryParseJsonDocument(stdout, out var gemDoc))
+        {
+            using (gemDoc)
+            {
+                if (TryExtractStreamError(gemDoc.RootElement, out var err) && !string.IsNullOrWhiteSpace(err))
+                {
+                    return err;
+                }
+            }
+        }
+
+        return !string.IsNullOrWhiteSpace(result.StandardError)
+            ? result.StandardError.Trim()
+            : stdout;
     }
 
     private static void ExtractStats(

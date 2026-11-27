@@ -545,7 +545,7 @@ angular.module('gardenApp', [])
       'openai-cli': 'Codex CLI',
       'codex': 'Codex CLI',
       'codex-cli': 'Codex CLI',
-      'gemini-cli': 'Gemini CLI',
+      'gemini-cli': 'Gemini / Agy CLI',
       'gemini': 'Gemini Cloud',
       'openai': 'OpenAI Cloud',
       'anthropic': 'Anthropic Cloud',
@@ -569,6 +569,8 @@ angular.module('gardenApp', [])
     if (!ep) return '';
     const id = (ep.id || '').toLowerCase();
     const map = {
+      'openai-cli': 'Codex CLI (ChatGPT ImageGen)',
+      'gemini-cli': 'Gemini / Agy CLI (Nano Banana)',
       'gemini': 'Gemini Nano Banana',
       'openai': 'OpenAI gpt-image-1',
       'comfyui': 'ComfyUI'

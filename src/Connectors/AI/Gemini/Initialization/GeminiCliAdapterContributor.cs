@@ -65,6 +65,21 @@ internal sealed class GeminiCliAdapterContributor : IAiProviderActivator
             authEnvVars: [Constants.EnvVars.GeminiApiKey, Constants.EnvVars.GoogleApiKey],
             ct: cancellationToken).ConfigureAwait(false);
 
+        if (probeResult.State == CliReadinessState.NotInstalled &&
+            string.Equals(options.CliExecutable.Trim(), Constants.Defaults.CliExecutable, StringComparison.OrdinalIgnoreCase))
+        {
+            var agyProbe = await probe.ProbeAsync(
+                "agy",
+                authIndicatorPaths: ["~/.gemini/antigravity", "~/.gemini/antigravity-cli"],
+                authEnvVars: [Constants.EnvVars.GeminiApiKey, Constants.EnvVars.GoogleApiKey],
+                ct: cancellationToken).ConfigureAwait(false);
+
+            if (agyProbe.State != CliReadinessState.NotInstalled)
+            {
+                probeResult = agyProbe;
+            }
+        }
+
         var state = probeResult.State;
         if (state == CliReadinessState.Unauthenticated && !string.IsNullOrWhiteSpace(options.ApiKey))
         {
@@ -140,7 +155,8 @@ internal sealed class GeminiCliAdapterContributor : IAiProviderActivator
             [AiCapability.Vision] = new() { Model = model, AutoDownload = false },
             [AiCapability.PdfIn] = new() { Model = model, AutoDownload = false },
             [AiCapability.JsonSchema] = new() { Model = model, AutoDownload = false },
-            [AiCapability.Tools] = new() { Model = model, AutoDownload = false }
+            [AiCapability.Tools] = new() { Model = model, AutoDownload = false },
+            [AiCapability.Imagine] = new() { Model = Constants.Cli.DefaultSentinelModel, AutoDownload = false }
         };
 
     private static AiSourceDefinition BuildCliSource(

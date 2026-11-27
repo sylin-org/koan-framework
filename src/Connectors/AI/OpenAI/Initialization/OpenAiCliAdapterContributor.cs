@@ -140,7 +140,8 @@ internal sealed class OpenAiCliAdapterContributor : IAiProviderActivator
             [AiCapability.Vision] = new() { Model = model, AutoDownload = false },
             [AiCapability.PdfIn] = new() { Model = model, AutoDownload = false },
             [AiCapability.JsonSchema] = new() { Model = model, AutoDownload = false },
-            [AiCapability.Tools] = new() { Model = model, AutoDownload = false }
+            [AiCapability.Tools] = new() { Model = model, AutoDownload = false },
+            [AiCapability.Imagine] = new() { Model = Constants.Cli.DefaultSentinelModel, AutoDownload = false }
         };
 
     private static AiSourceDefinition BuildCliSource(

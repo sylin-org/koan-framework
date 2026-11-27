@@ -75,18 +75,92 @@ public abstract class CliAdapterBase : IChatAdapter, IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        await _concurrencyGate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        return await RunGatedAsync(async token =>
         {
             var attachments = AiAttachmentNormalizer.FromChatRequest(request);
             using var sandbox = new CliAttachmentSandbox(attachments);
-            var response = await ExecuteCli(request, sandbox, _processRunner, ct).ConfigureAwait(false);
+            var response = await ExecuteCli(request, sandbox, _processRunner, token).ConfigureAwait(false);
             return response with { AdapterId = response.AdapterId ?? Id };
+        }, ct).ConfigureAwait(false);
+    }
+
+    protected async Task<T> RunGatedAsync<T>(
+        Func<CancellationToken, Task<T>> action,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        await _concurrencyGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await action(ct).ConfigureAwait(false);
         }
         finally
         {
             _concurrencyGate.Release();
         }
+    }
+
+    protected static bool TryDetectImageFormat(
+        byte[] bytes,
+        string? filePath,
+        out ImageFormat format)
+    {
+        if (bytes.Length >= 4 &&
+            bytes[0] == 0x89 &&
+            bytes[1] == 0x50 &&
+            bytes[2] == 0x4E &&
+            bytes[3] == 0x47)
+        {
+            format = ImageFormat.Png;
+            return true;
+        }
+
+        if (bytes.Length >= 3 &&
+            bytes[0] == 0xFF &&
+            bytes[1] == 0xD8 &&
+            bytes[2] == 0xFF)
+        {
+            format = ImageFormat.Jpeg;
+            return true;
+        }
+
+        if (bytes.Length >= 12 &&
+            bytes[0] == (byte)'R' &&
+            bytes[1] == (byte)'I' &&
+            bytes[2] == (byte)'F' &&
+            bytes[3] == (byte)'F' &&
+            bytes[8] == (byte)'W' &&
+            bytes[9] == (byte)'E' &&
+            bytes[10] == (byte)'B' &&
+            bytes[11] == (byte)'P')
+        {
+            format = ImageFormat.WebP;
+            return true;
+        }
+
+        var ext = Path.GetExtension(filePath ?? string.Empty);
+        if (ext.Equals(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            format = ImageFormat.Png;
+            return true;
+        }
+
+        if (ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+            ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase))
+        {
+            format = ImageFormat.Jpeg;
+            return true;
+        }
+
+        if (ext.Equals(".webp", StringComparison.OrdinalIgnoreCase))
+        {
+            format = ImageFormat.WebP;
+            return true;
+        }
+
+        format = ImageFormat.Png;
+        return false;
     }
 
     public virtual async IAsyncEnumerable<AiChatChunk> Stream(
