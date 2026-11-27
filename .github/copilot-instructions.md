@@ -26,13 +26,13 @@ await app.RunAsync();
 ```
 
 ```csharp
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     public string Title { get; set; } = "";
 }
 
 [Route("api/todos")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;
 ```
 
 Prefer Entity statics and instance verbs over application repositories:
@@ -62,15 +62,22 @@ await todo.Remove();
 
 ## Public capability language
 
-- Data: `Entity` with `Save`, `Get`, `Query`, paging, streams, and `Remove`.
+- Data: `Entity` (and `Entity<TKey>` for custom keys) with `Save`, `Get`, `Query`, paging, streams,
+  `[Embed]` / `Ai.Search`, `[Lexical]` / `Lexical.Search`, and `Remove`, backed by `EntityShape<T>`.
 - Web: `EntityController<T>` and contributor-owned request context/policy.
 - Jobs: an Entity implements `IKoanJob<T>` and owns its business execution.
 - Communication: `entity.Events.Raise<TEvent>()` says something happened;
   `entity.Transport.Send()` distributes the current Entity snapshot.
-- MCP: referenced modules project governed Entities and custom verbs; application code does not map a
-  second tool/router pipeline.
-- Operations: startup, `/health/live`, `/health/ready`, `/.well-known/Koan/facts`, `koan://facts`, and
-  `koan.lock.json` explain the same composition.
+- AI: `Understand<T>()`, `Verify()` (System-1 `ONNX` escalating `Uncertain` to System-2 LLMs),
+  `AiJudge<T>`, `AiImage<T>`, `AiAgent` (`[Tools<...>]`, `InSession`), and `AiPlaybook<TIn, TOut>`
+  compiled into `AiWorkRegistry`, with dual Cloud HTTP + zero-key CLI (`claude`, `codex`, `agy` / `gemini`)
+  + local endpoints selected via `Koan:Providers`.
+- MCP: `[Mcp("...")]` on Entities, domain-verb Entity methods, `AiPlaybook`, and `AiAgent`;
+  application code does not map a second tool/router pipeline.
+- Analyzers & NativeAOT: `KOAN001`–`KOAN009` guard entity/AI declarations at compile time;
+  `EntityShape<T>`, `AiWorkRegistry`, and `RegistrySourceGenerator` keep startup compiled for NativeAOT.
+- Operations: startup, `/health/live`, `/health/ready`, `/.well-known/Koan/facts`, `koan://facts`,
+  `AiReceipt`, and `koan.lock.json` explain the same composition.
 
 ## Working rules
 

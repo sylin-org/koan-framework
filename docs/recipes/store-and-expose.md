@@ -67,7 +67,7 @@ using Koan.Data.Core.Model;      // Entity
 using Koan.Web.Controllers;      // EntityController<T>
 using Microsoft.AspNetCore.Mvc;  // Route
 
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     [Required, MaxLength(140)]
     public string Title { get; set; } = "";
@@ -77,13 +77,13 @@ public sealed class Todo : Entity
 }
 
 [Route("api/todos")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;
 ```
 
 Or run the [.NET 10 single-file quickstart](../../samples/quickstart/README.md) with `dotnet run samples/quickstart/app.cs` — no `.csproj` required.
 
 No `DbContext`, repository, schema script, or endpoint mapping. A server-backed store needs its
-endpoint and credentials configured under `Koan:Data:Sources`; an embedded one needs nothing.
+endpoint and credentials configured under `Koan:Data:Sources` (and can be selected via `Koan:Providers:Data`); an embedded one needs nothing.
 
 ## Prove it
 

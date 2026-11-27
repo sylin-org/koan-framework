@@ -22,8 +22,8 @@ Use this surface when an MCP client has to reach the application across a networ
 owns the server process and no HTTP boundary is involved, STDIO is the simpler answer and stays the
 default.
 
-What it needs is small: a Koan Web application, a reference to `Koan.Mcp`, at least one `[McpEntity]`
-or `[McpTool]` surface, and `Koan:Mcp:EnableStreamableHttpTransport=true`. What it gives back is one
+What it needs is small: a Koan Web application, a reference to `Koan.Mcp`, at least one `[Mcp]`
+(`Entity`, domain verb, or `AiPlaybook`/`AiAgent`) or `[McpTool]` surface, and `Koan:Mcp:EnableStreamableHttpTransport=true`. What it gives back is one
 Streamable HTTP endpoint -- `/mcp` unless you move it -- carrying the tools and resources *that
 caller* may use.
 
@@ -44,11 +44,11 @@ Reference Koan MCP and Web in the application closure, then expose business data
 using Koan.Data.Core.Model;
 using Koan.Mcp;
 
-[McpEntity(
+[Mcp(
+    "A product in the public catalog",
     Name = "product",
-    Description = "A product in the public catalog",
     AllowMutations = false)]
-public sealed class Product : Entity<Product>
+public class Product : Entity
 {
     public string Name { get; set; } = "";
     public decimal Price { get; set; }
@@ -120,13 +120,13 @@ A normal MCP client performs this negotiation. Application code should not imple
 
 ## Tool authoring and discovery
 
-`[McpEntity]` projects applicable Entity operations through the same endpoint service and access
+`[Mcp]` (and `[McpEntity]`) projects applicable Entity operations through the same endpoint service and access
 rules as REST. `AllowMutations=false` removes generated mutation tools; it is not authorization.
 
-Use a custom tool for a business workflow rather than recreating Entity CRUD:
+Use a `[Mcp]` domain-verb method directly on the Entity (or a `Toolset` `[McpTool]` / `[Mcp]` `AiPlaybook` for cross-entity workflows) rather than recreating Entity CRUD:
 
 ```csharp
-public sealed class ProductTools : Toolset
+public class ProductTools : Toolset
 {
     [McpTool(
         Name = "product_discontinue",

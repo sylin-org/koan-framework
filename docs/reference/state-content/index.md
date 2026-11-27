@@ -4,7 +4,7 @@ domain: storage
 title: "State and content"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-07-22
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-07-22
@@ -23,8 +23,8 @@ does not make them interchangeable.
 | Need | First expression | Canonical contract |
 |---|---|---|
 | Cache Entity reads while preserving ordinary Entity verbs | `[Cacheable(...)]` | [Cache](../data/cache.md) |
-| Bind an Entity to durable byte storage | `[StorageBinding(...)]` on a `StorageEntity<T>` | [Storage](../storage/index.md) |
-| Render and serve named image transformations | `[MediaRecipe(...)]` with a `MediaEntity<T>` | [Media](../media/index.md) |
+| Bind an Entity to durable byte storage | `[StorageBinding(...)]` on a `StorageEntity` | [Storage](../storage/index.md) |
+| Render and serve named image transformations | `[MediaRecipe(...)]` with a `MediaEntity` | [Media](../media/index.md) |
 
 References make providers available and `AddKoan()` compiles their plans. Configuration selects
 profiles and explicit provider intent. An unavailable required provider, unsupported topology, or

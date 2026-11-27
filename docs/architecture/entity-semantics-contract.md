@@ -4,20 +4,20 @@ domain: data
 title: "Entity Semantics Contract"
 audience: [architects, developers, framework-authors, ai-agents]
 status: current
-last_updated: 2026-07-16
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-07-16
+  date_last_tested: 2026-11-27
   status: reviewed
   scope: normative Entity language, capability lifting, context, Lifecycle, Events, Transport, and inspectability rules
 ---
 
 # Entity Semantics Contract
 
-`Entity<T>` is Koan's first-class application language. It is the shortest path to meaningful
-business behavior and the primary IntelliSense discovery surface for capabilities whose subject is an
-entity. This contract keeps that advantage without turning Entity into a catalog of everything Koan
-can do.
+`Entity` (and `Entity<TKey>` for custom key types) is Koan's first-class application language. It is
+the shortest path to meaningful business behavior and the primary IntelliSense discovery surface for
+capabilities whose subject is an entity. This contract keeps that advantage without turning Entity
+into a catalog of everything Koan can do.
 
 The contract is normative for current APIs and new capability design. Source, focused tests, and the
 [generated product surface](../reference/product-surface.md) determine which parts are implemented and
@@ -48,7 +48,7 @@ Every application-facing capability has one primary location.
 | Location | Owns | Typical shape |
 |---|---|---|
 | Entity instance | identity, state, invariants, and operations whose receiver is essential | `order.Approve()`, `await order.Save()`, `await photo.Url()` |
-| Entity type/set | reads, queries, set policy, and type-wide entity capabilities | `Order.Get(id)`, `Order.Semantic.Search(...)`, `Order.Cache.Flush()` |
+| Entity type/set | reads, queries, set policy, and type-wide entity capabilities | `Order.Get(id)`, `Order.Ai.Search(...)`, `Order.Cache.Flush()` |
 | Entity operation context | transaction, logical scope, typed ambient policy, cancellation, and deliberate execution override | `using var tx = EntityContext.Transaction("approve-order")` |
 | Application workflow | a business use case coordinating multiple entities, people, services, or systems | `await FulfillOrder.Execute(orderId, ct)` |
 | Framework/operator control plane | provider administration, migrations, backup catalogs, topology, health, elections, and diagnostics | an explicit module service/tool/CLI, never a misleading entity instance verb |
@@ -105,12 +105,12 @@ contract.
 
 ### 2. Type-wide behavior uses a small static facet
 
-Adding every type-wide operation as another top-level static method will eventually make `Entity<T>`
+Adding every type-wide operation as another top-level static method will eventually make `Entity`
 unreadable. A module therefore contributes one or a very small number of noun facets:
 
 ```csharp
 // Representative facet shape; use only facets supplied by referenced modules.
-var related = await Article.Semantic.Search("food security", ct);
+var related = await Article.Ai.Search("food security", ct: ct);
 await Article.Cache.Flush(ct);
 Article.Lifecycle.BeforeUpsert(...);
 var facts = Article.Explain.Capabilities;
@@ -252,10 +252,10 @@ The public grammar communicates intent:
 ```csharp
 Todo.Lifecycle.BeforeUpsert(...);
 
-public sealed class RecordCompletion : IHandleEntityEvent<Todo, TodoCompleted> { /* business code */ }
+public class RecordCompletion : IHandleEntityEvent<Todo, TodoCompleted> { /* business code */ }
 await todo.Events.Raise<TodoCompleted>(ct);
 
-public sealed class ImportTodo : IReceiveEntity<Todo> { /* business code */ }
+public class ImportTodo : IReceiveEntity<Todo> { /* business code */ }
 await todo.Transport.Send(ct);
 ```
 
@@ -369,8 +369,8 @@ work.
 ## AI embedding and indexing
 
 AI syntax follows business meaning rather than visual symmetry with Events or Transport. Ordinary
-indexing is a consequence of saving an Entity declared with `[Embedding]`; the canonical path is
-therefore `[Embedding]` + `Save()`, owned by Lifecycle. Explicit finite-set and whole-collection
+indexing is a consequence of saving an Entity declared with `[Embed]`; the canonical path is
+therefore `[Embed]` + `Save()`, owned by Lifecycle. Explicit finite-set and whole-collection
 rebuilds are migration control-plane operations with aggregate outcomes.
 
 There is no generic source `.Index()` or `.Embed()` terminal in the current contract. Scalar
@@ -407,7 +407,7 @@ layers are optional.
 
 ```csharp
 // Illustrative boundary, not a required framework base class.
-public sealed class FulfillOrder(Payments payments, Shipping shipping)
+public class FulfillOrder(Payments payments, Shipping shipping)
 {
     public async Task Execute(string orderId, CancellationToken ct)
     {

@@ -57,14 +57,23 @@ dotnet add package Sylin.Koan.Mcp
 ```
 
 ```csharp
-[McpEntity(Name = "Todo", Description = "Work the team intends to finish")]
-public sealed class Todo : Entity;
+[Mcp("Work the team intends to finish")]
+public class Todo : Entity
+{
+    public string Title { get; set; } = "";
+    public bool Done { get; set; }
+
+    [Mcp("Mark this todo complete")]
+    public Task Complete(CancellationToken ct = default)
+    {
+        Done = true;
+        return Save(ct);
+    }
+}
 ```
 
 The same model already exposed over HTTP becomes agent-visible; the governance travels with it.
-`koan://facts`, `koan://entities`, and `koan://self` describe the application to whatever connects,
-and any `[Embedding]` Entity also gains `{entity}_semantic_search` automatically when `Sylin.Koan.Data.AI`
-is referenced.
+`[Mcp]` on an `Entity` exposes Entity tools (and `[Mcp]` on an instance method projects that domain verb as `{entity}_{method}`, loading the instance by `id` and obeying `[Access]` and `AllowMutations`). `AiPlaybook<TIn, TOut>` and `AiAgent` types decorated with `[Mcp]` also project directly as MCP tools. `koan://facts`, `koan://entities`, and `koan://self` describe the application to whatever connects, and any `[Embed]` Entity also gains `{entity}_semantic_search` automatically when `Sylin.Koan.Data.AI` is referenced.
 
 Two facts that bite when you skip them:
 
@@ -89,7 +98,7 @@ this one.
 
 ## Boundaries
 
-- Exposure is not authorization. `[McpEntity]` says visible, not permitted.
+- Exposure is not authorization. `[Mcp]` says visible, not permitted.
 - A local transport is not a security boundary; anything that can run the process can use it.
 - Koan does not decide what an autonomous agent *should* do. Bounds are yours.
 

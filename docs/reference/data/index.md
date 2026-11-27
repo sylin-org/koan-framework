@@ -4,7 +4,7 @@ domain: data
 title: "Persist and query business state"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-09-26
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-06
@@ -43,7 +43,7 @@ await app.RunAsync();
 Then model and use business state directly:
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }
@@ -79,7 +79,8 @@ candidate settings without changing the active source.
 | A finite batch | `Todo.UpsertMany(items, ct)` | Atomicity depends on the provider capability |
 | The rows whose declared text holds these words, ranked | `Post.Lexical.Search(text, s => s.Top(20), ct)` | Store-kept index; SQLite and PostgreSQL |
 
-Use `Entity<T, TKey>` when the identifier is not the default string key. The lower-level
+Use `Entity<TKey>` solely for explicit/non-string key types (for example `Entity<int>` or
+`Entity<Guid>`); plain `Entity` defaults to an automatic GUID v7 string key. The lower-level
 `Data<TEntity, TKey>` facade, direct provider instructions, and raw access are expert escape hatches,
 not an application architecture requirement.
 
@@ -103,7 +104,7 @@ Mark the string properties whose words should be found, and the store that holds
 with every write — SQLite through an FTS5 table, PostgreSQL through a `tsvector` column under a GIN index:
 
 ```csharp
-public sealed class Post : Entity<Post>
+public class Post : Entity
 {
     [Lexical] public string Title { get; set; } = "";
     [Lexical] public string Body { get; set; } = "";
@@ -158,23 +159,22 @@ process's commit reaches it within one bound. A command reads the time from `Ent
 
 ## Keep a polymorphic family in one set
 
-Declare one Entity root when several runtime shapes must share one searchable table or collection.
-Put shared searchable and policy-bearing fields on the root, then close each variant through Koan's
-generated same-name companion:
+Declare one `Entity` root when several runtime shapes must share one searchable table or collection.
+Put shared searchable and policy-bearing fields on the root, then derive each variant directly:
 
 ```csharp
-public class Media : Entity<Media>
+public class Media : Entity
 {
     public string Kind { get; set; } = "";
     public string Title { get; set; } = "";
 }
 
-public sealed class Anime : Media<Anime>
+public class Anime : Media
 {
     public int? Episodes { get; set; }
 }
 
-public sealed class Manga : Media<Manga>
+public class Manga : Media
 {
     public int? Volumes { get; set; }
     public int? Chapters { get; set; }
@@ -199,13 +199,12 @@ record; put fields on `Media` when they need portable set-wide query, index, seg
 or set-policy semantics. Record-local write stamps and field transforms still follow the record's
 runtime type.
 
-Koan generates `Media<TVariant>` from the root and writes its reserved `__koan_type` hint on every
-record in the family, including plain `Media`. That hint is what lets a root query hand back an
-`Anime` for an anime row, which is why `Kind` above stays ordinary business data rather than a
-discriminator the application has to maintain.
+Koan writes its reserved `__koan_type` hint on every record in the family, including plain `Media`.
+That hint is what lets a root query hand back an `Anime` for an anime row, which is why `Kind` above
+stays ordinary business data rather than a discriminator the application has to maintain.
 
-Use a generic shared base with separate `Entity<Self>` leaves instead when the types only reuse
-properties and should own independent tables or collections.
+Derive separate `Entity` classes directly instead when the types only reuse properties and should
+own independent tables or collections.
 
 ## Choose a provider by business need
 
@@ -246,7 +245,7 @@ When more than one connector is referenced, make durability intent explicit on t
 
 ```csharp
 [DataAdapter("sqlite")]
-public sealed class Approval : Entity<Approval>
+public class Approval : Entity
 {
     public string Subject { get; set; } = "";
 }
@@ -303,11 +302,11 @@ operator sequence; the [package companion](../../../src/Koan.Data.Cutover/README
 Declare a direct edge with `[Parent]`, then navigate it without introducing a repository layer:
 
 ```csharp
-using Koan.Data.Core.Model;          // Entity<T>
+using Koan.Data.Core.Model;          // Entity
 using Koan.Data.Core.Relationships;  // Parent, GetParent, GetChildren
 using Koan.Data.Core;                // Save
 
-public sealed class Order : Entity<Order>
+public class Order : Entity
 {
     [Parent(typeof(Customer))]
     public string CustomerId { get; set; } = "";
@@ -359,7 +358,7 @@ and corrective exception.
 `Sylin.Koan.Testing` can exercise the same host and Entity surface used by the application:
 
 ```csharp
-public sealed class TodoConformance : EntityConformanceSpecs<Todo>
+public class TodoConformance : EntityConformanceSpecs<Todo>
 {
     protected override Todo NewValid() => new() { Title = "A valid example" };
 }

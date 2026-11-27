@@ -1,10 +1,11 @@
 # Sylin.Koan.AI.Connector.Onnx
 
-In-process ONNX sentence embeddings for Koan AI. It is side-loadable and air-gap friendly: Koan downloads nothing at
-runtime.
+In-process ONNX embeddings, System-1 Joint-Embedding Verification (`Evaluate`), and document
+reranking (`Rerank`) for Koan AI. It is side-loadable and air-gap friendly: Koan downloads nothing
+at runtime.
 
-The generated [product surface](../../../../docs/reference/product-surface.md) owns support maturity;
-this page owns ONNX setup and limits.
+The generated [product surface](../../../../docs/reference/product-surface.md) owns support
+disposition; this page owns ONNX setup and limits.
 
 ## Install
 
@@ -36,16 +37,24 @@ Relative artifact paths resolve against the build output, so let the SDK carry t
 ## Smallest meaningful use
 
 Reference, artifacts, plus configuration is the complete setup (the package distributes no model
-files - see [Get the model artifacts](#get-the-model-artifacts)):
+files - see [Get the model artifacts](#get-the-model-artifacts)). Optionally supply
+`EvaluatorModelPath` / `EvaluatorVocabPath` to run a dedicated cross-encoder for `Ai.Judge` and
+`Ai.Rerank`; otherwise ONNX uses the loaded bi-encoder session for System-1 evaluation:
 
 ```json
 {
   "Koan": {
+    "Providers": {
+      "Ai.Embed": "onnx",
+      "Ai.Judge": "onnx"
+    },
     "Ai": {
       "Onnx": {
         "ModelPath": "models/all-MiniLM-L6-v2/model_quantized.onnx",
-        "VocabPath": "Models/all-MiniLM-L6-v2/vocab.txt",
-        "ModelName": "all-MiniLM-L6-v2"
+        "VocabPath": "models/all-MiniLM-L6-v2/vocab.txt",
+        "ModelName": "all-MiniLM-L6-v2",
+        "EvaluatorModelPath": null,
+        "EvaluatorVocabPath": null
       }
     }
   }
@@ -55,22 +64,28 @@ files - see [Get the model artifacts](#get-the-model-artifacts)):
 ```csharp
 using Koan.AI;
 
-float[] vector = await Client.Embed("A clean, business-readable application.");
+float[] vector = await Ai.Embed("A clean, business-readable application.");
+JudgeVerdict verdict = await summary.Verify(against: sourceDocument);
 ```
 
-When `ModelPath` is absent, the referenced provider remains inactive and startup reports why. Once a path is
-configured, it is explicit intent: a missing model or vocabulary fails startup with the corrective path instead of
-silently removing embeddings.
+When `ModelPath` is absent, the referenced provider remains inactive and startup reports why. Once a
+path is configured, it is explicit intent: a missing model or vocabulary fails startup with the
+corrective path instead of silently removing embeddings.
 
-The provider publishes one in-process `onnx` source with Embedding capability. The ONNX session is a DI-owned
-singleton and is disposed with the host. Runtime health is inspected by that loaded adapter: `inproc://onnx` is an
-identity for routing and diagnostics, not an HTTP endpoint, so no network probe is made.
+The provider publishes one in-process `onnx` source (`Priority = 60`, higher than cloud connectors)
+with `Embed`, `Evaluate`, and `Rerank` capabilities, reporting its model dimension directly so
+`[Embed]` Entities derive their vector space width without manual wiring. When `Ai.Judge` or
+`.Verify(against:)` receives an `Uncertain` System-1 verdict, it automatically escalates to an
+active Chat adapter (System-2) unless `escalateUncertain: false`.
+
+The ONNX sessions are DI-owned singletons and disposed with the host. Runtime health is inspected by
+the loaded adapter: `inproc://onnx` is an identity for routing and diagnostics, not an HTTP
+endpoint, so no network probe is made.
 
 ## Boundaries
 
-The model must be BERT-compatible with the tokenizer and tensor shapes implemented by this adapter. Koan does not
-download, convert, quantize, update, or judge the semantic quality of the model. Missing or incompatible artifacts
-fail explicitly.
+The model must be BERT-compatible with the tokenizer and tensor shapes implemented by this adapter.
+Koan does not download, convert, quantize, update, or judge the semantic quality of the model.
+Missing or incompatible artifacts fail explicitly.
 
 See [TECHNICAL.md](./TECHNICAL.md) for model assumptions and pooling behavior.
-

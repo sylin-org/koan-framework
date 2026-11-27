@@ -24,7 +24,7 @@ var principal = KoanTestHost.CreatePrincipal("alice", roles: ["admin"], tenantId
 var service = host.GetRequiredService<MyApplicationService>();
 ```
 
-Use deterministic local infrastructure when it proves the same contract, and provider integration when provider behavior is the claim.
+For AI flows, stub providers offline with `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) and assert verdicts, groundedness, and traced budgets with `AssertAi` (`Passed`, `Rejected`, `GroundedAsync`, `WithinBudget`). Use deterministic local infrastructure when it proves the same contract, and provider integration when provider behavior is the claim.
 
 Capability minimums:
 

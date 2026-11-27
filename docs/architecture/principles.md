@@ -4,10 +4,10 @@ domain: framework
 title: "Koan framework architecture principles"
 audience: [architects, developers, ai-agents]
 status: current
-last_updated: 2026-07-17
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-07-17
+  date_last_tested: 2026-11-27
   status: reviewed
   scope: current product constitution, Entity semantics, semantic composition kernel, and public architecture
 ---
@@ -30,8 +30,8 @@ await app.RunAsync();
 ```
 
 ```csharp
-public sealed class Todo : Entity<Todo>;
-public sealed class TodosController : EntityController<Todo>;
+public class Todo : Entity;
+public class TodosController : EntityController<Todo>;
 ```
 
 The framework earns its existence by removing non-business ceremony without hiding decisions that
@@ -40,9 +40,11 @@ deliberate override.
 
 ## Entity is the center of gravity
 
-`Entity<T>` owns common persistence and genuinely Entity-centered semantics. The same model can gain
-cache, lifecycle, jobs, embeddings, authorization, events, transport, HTTP, and MCP behavior from the
-modules the application references.
+`Entity` (and `Entity<TKey>` for custom key types) owns common persistence and genuinely
+Entity-centered semantics through compiled `EntityShape<T>` metadata. The same model can gain cache,
+lifecycle, jobs, embeddings (`[Embed]`), lexical search (`[Lexical]`), authorization (`[Access]`),
+tenancy (`[CurrentTenant]`), events, transport, HTTP, and MCP (`[Mcp]`) behavior from the modules the
+application references.
 
 ```csharp
 var todo = await new Todo { Title = "Ship" }.Save();

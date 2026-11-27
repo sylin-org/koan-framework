@@ -4,6 +4,9 @@
 - Date: 2026-06-21
 - Deciders: framework architect
 - Related: ARCH-0084 (capability model / Reference=Intent), ARCH-0086 (KoanModule + source-gen discovery), the P1.1 composition lockfile, the `X-aot-substrate` single-file work (`8531bef6`), `S2.Sovereign-proof`
+amended_by: ARCH-0147
+
+> **Amended by [ARCH-0147](ARCH-0147-compile-time-shapes-analyzers-and-nativeaot-readiness.md) (2026-11-27):** compiled `EntityShape<TEntity>`, `AiWorkRegistry`, and `EntityAnnotationAnalyzer` (`KOAN001`–`KOAN009`) eliminate runtime reflection over domain entities, relationships, concurrency tokens, and AI work types.
 
 > **Implementation update (PMC-050, 2026-08-21) — the proof is machine-re-run now.**
 > `scripts/aot-verify.ps1` publishes this sample under ILC and *runs* the binary, and

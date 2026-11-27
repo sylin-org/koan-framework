@@ -78,7 +78,7 @@ await app.RunAsync();
 
 ## 1. Your first tenant-isolated entity
 
-**Concept.** An ordinary `Entity<T>` is automatically tenant-scoped once `Koan.Tenancy` is referenced. There is no
+**Concept.** An ordinary `Entity` is automatically tenant-scoped once `Koan.Tenancy` is referenced. There is no
 tenant property on your model — the discriminator (`__koan_tenant`) is *invisible*, injected and filtered by the
 framework, so your entity stays a pure description of your domain.
 
@@ -87,9 +87,9 @@ framework, so your entity stays a pure description of your domain.
 **Sample.**
 
 ```csharp
-using Koan.Data.Core.Model;   // Entity<T>
+using Koan.Data.Core.Model;   // Entity
 
-public sealed class Invoice : Entity<Invoice>
+public class Invoice : Entity
 {
     public decimal Amount { get; set; }
     public string Customer { get; set; } = "";
@@ -115,10 +115,10 @@ exemption.
 
 ```csharp
 using Koan.Tenancy;           // HostScoped
-using Koan.Data.Core.Model;   // Entity<T>
+using Koan.Data.Core.Model;   // Entity
 
 [HostScoped]
-public sealed class FeatureFlag : Entity<FeatureFlag>
+public class FeatureFlag : Entity
 {
     public string Key { get; set; } = "";
     public bool Enabled { get; set; }
@@ -144,7 +144,7 @@ inside the scope — reads, writes, blob ops, cache — is isolated to that tena
 
 ```csharp
 using Koan.Tenancy;           // Tenant
-using Koan.Data.Core.Model;  // Entity<T> statics: All, Get
+using Koan.Data.Core.Model;  // Entity statics: All, Get
 using Koan.Data.Core;        // Save
 
 using (Tenant.Use("acme"))

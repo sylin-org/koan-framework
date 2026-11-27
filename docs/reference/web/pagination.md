@@ -52,7 +52,7 @@ boundary before being cut down.
 
 ```csharp
 [Pagination(Mode = PaginationMode.Required, DefaultSize = 20, MaxSize = 100)]
-public sealed class TransactionsController : EntityController<Transaction>;
+public class TransactionsController : EntityController<Transaction>;
 ```
 
 | Property | Default | Effect |
@@ -89,7 +89,7 @@ cheaply.
 
 ```csharp
 [Pagination(DefaultSort = "-createdAt,id")]
-public sealed class EventsController : EntityController<Event>;
+public class EventsController : EntityController<Event>;
 ```
 
 `DefaultSort` uses the same grammar as the `?sort=` parameter: comma-separated fields, `-` for
@@ -140,7 +140,7 @@ tool is always paged. Both resolve the same configured bounds, and every page si
 framework default, clamped by the bounds. Override it where the shape depends on who is asking.
 
 ```csharp
-public sealed class ReportsController : EntityController<Report>
+public class ReportsController : EntityController<Report>
 {
     protected override PaginationPolicy GetPaginationPolicy()
     {

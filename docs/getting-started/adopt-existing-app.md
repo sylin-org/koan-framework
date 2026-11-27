@@ -4,10 +4,10 @@ domain: core
 title: "Adopt Koan in an existing application"
 audience: [developers, architects, technical-leads, ai-agents]
 status: current
-last_updated: 2026-07-23
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-07-22
+  date_last_tested: 2026-11-27
   status: reviewed
   scope: incremental ASP.NET Core adoption, coexistence, inspection, and rollback
 ---
@@ -41,7 +41,7 @@ await app.RunAsync();
 Now declare one new—or deliberately carved-out—piece of the domain:
 
 ```csharp
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }
@@ -56,7 +56,7 @@ Use Entity operations inside an ordinary ASP.NET Core controller:
 
 ```csharp
 [ApiController, Route("api/todos")]
-public sealed class TodosController : ControllerBase
+public class TodosController : ControllerBase
 {
     [HttpGet]
     public Task<IReadOnlyList<Todo>> Get(CancellationToken ct) => Todo.All(ct);
@@ -75,7 +75,7 @@ dotnet add package Sylin.Koan.App
 
 ```csharp
 [Route("api/todos")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;
 ```
 
 **Entity. Controller. Done—even inside the application you already have.**

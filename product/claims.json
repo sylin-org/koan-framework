@@ -21,7 +21,7 @@
     },
     {
       "id": "entity-data-semantics",
-      "title": "Entity<T> data semantics and context",
+      "title": "Entity data semantics and context",
       "summary": "Entities expose provider-bounded persistence, query, paging, streaming, and ambient context semantics.",
       "maturity": "supported-foundation",
       "packages": [
@@ -396,7 +396,7 @@
     {
       "id": "ai-runtime-semantics",
       "title": "AI runtime semantics",
-      "summary": "The AI contracts and compiled runtime expose one Client facade, activate referenced providers once with DI-owned lifetime, and route only through sources that advertise the requested capability while preserving corrective failures.",
+      "summary": "The AI contracts and compiled runtime expose one Ai facade, activate referenced providers once with DI-owned lifetime, and route only through sources that advertise the requested capability while preserving corrective failures.",
       "maturity": "supported-foundation",
       "packages": [
         "Sylin.Koan.AI"

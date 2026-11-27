@@ -66,6 +66,10 @@
       href: AI-0041-protocol-verbs-resolve-through-sources.md
     - name: AI-0042 The MCP edge reads any address as its caller, takes an address in place of route values, fails in one shape, and tells what the application composes
       href: AI-0042-the-edge-reads-by-address-and-fails-in-one-shape.md
+    - name: AI-0043 Declarative AI work verbs, Ai static facade, AiShape<T>, and System-1/System-2 Judge cascade
+      href: AI-0043-declarative-ai-work-verbs-and-system1-system2-judge-cascade.md
+    - name: AI-0044 Dual Cloud HTTP and sandboxed subscription CLI AI adapters with zero-token discovery and host-tool bridging
+      href: AI-0044-dual-cloud-and-subscription-cli-adapters-with-sandboxed-attachments.md
     - name: AI-0015 Canonical source member architecture
       href: AI-0015-canonical-source-member-architecture.md
     - name: AI-0016 LM Studio adapter for Koan AI
@@ -238,6 +242,10 @@
       href: ARCH-0145-a-reason-names-its-word-and-its-field.md
     - name: ARCH-0146 A routed action that declares access is judged once, before anything is bound, and the action reads what its gate found
       href: ARCH-0146-a-route-that-declares-access-is-judged-before-binding.md
+    - name: ARCH-0147 Compile-time EntityShape<T>, AiWorkRegistry, Roslyn analyzers KOAN001-KOAN009, and NativeAOT readiness
+      href: ARCH-0147-compile-time-shapes-analyzers-and-nativeaot-readiness.md
+    - name: ARCH-0148 Universal Koan:Providers configuration switchboard and capability-aware per-verb AI routing
+      href: ARCH-0148-universal-koan-providers-switchboard-and-per-verb-routing.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries
@@ -468,6 +476,8 @@
       href: DATA-0170-a-list-continues-from-one-sealed-keyset-cursor.md
     - name: DATA-0171 An entity declares the transitions a state member takes, and the lifecycle refuses any other change
       href: DATA-0171-an-entity-declares-the-transitions-a-state-member-takes.md
+    - name: DATA-0172 Retire CRTP Entity<TEntity> in favor of plain Entity, Entity<TKey>, and C# 14 extension members
+      href: DATA-0172-retire-crtp-entity-of-t-for-plain-entity-and-csharp-14-extensions.md
 - name: Web (WEB)
   items:
     - name: WEB-0010 Separate AI web surface
@@ -546,6 +556,8 @@
       href: WEB-0090-a-declared-read-ignores-the-words-it-does-not-take.md
     - name: WEB-0091 Wherever an action answers GET it answers HEAD
       href: WEB-0091-wherever-an-action-answers-get-it-answers-head.md
+    - name: WEB-0092 Four-tier single-generic entity controllers, unified [StreamChanges] SSE discovery, and governed [Mcp] verbs
+      href: WEB-0092-four-tier-single-generic-entity-controllers-and-governed-mcp-verbs.md
 - name: Flow (FLOW)
   items:
     - name: FLOW-0070 Flow commands bus

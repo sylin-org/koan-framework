@@ -4,7 +4,7 @@ domain: web
 title: "Expose Entities through HTTP"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-10-19
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-10-19
@@ -29,19 +29,19 @@ closed with `422`; a response past the safety cap answers `413`.
 ## Shortest supported shape
 
 ```csharp
-using Koan.Data.Core.Model;      // Entity<T>
+using Koan.Data.Core.Model;      // Entity
 using Koan.Web.Controllers;      // EntityController<T>
 using Microsoft.AspNetCore.Mvc;  // Route
 using Koan.Core;                 // AddKoan()
 
-public sealed class Todo : Entity<Todo>
+public class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }
 }
 
 [Route("api/todos")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddKoan();
@@ -108,7 +108,7 @@ not need to duplicate those decisions.
     MaxSize = 200,
     IncludeCount = true,
     DefaultSort = "-createdAt")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;
 ```
 
 - Collection requests accept `page`, `pageSize` (`size` is accepted as an alias), sort, filter,
@@ -141,7 +141,7 @@ refuse. Register it with DI like any hook; it serves REST and MCP alike.
 ```csharp
 using Koan.Web.Hooks;  // IRequestOptionsHook<T>, HookContext<T>, QueryOptions, AddPredicate
 
-public sealed class TodoSearch : IRequestOptionsHook<Todo>
+public class TodoSearch : IRequestOptionsHook<Todo>
 {
     public int Order => 0;
 
@@ -160,7 +160,7 @@ A controller that must accept the connector's own query language from trusted ca
 
 ```csharp
 [Route("api/reports")]
-public sealed class ReportsController : EntityController<Report>
+public class ReportsController : EntityController<Report>
 {
     protected override bool AllowRawQuery => true;
 }
@@ -189,7 +189,7 @@ reads the standard `HttpContext`, validates evidence against server-side authori
 a principal, a capability scope, typed Entity predicates, or rejection.
 
 ```csharp
-public sealed class GalleryContext : IWebContextContributor
+public class GalleryContext : IWebContextContributor
 {
     public int Order => 200;
 

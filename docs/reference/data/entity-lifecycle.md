@@ -3,7 +3,7 @@ type: REFERENCE
 domain: data
 title: "Entity Lifecycle"
 audience: [developers, architects, ai-agents]
-last_updated: 2026-07-17
+last_updated: 2026-11-27
 framework_version: v1.0.0
 status: current
 validation:
@@ -14,7 +14,7 @@ validation:
 
 # Entity Lifecycle
 
-`Entity<T>.Lifecycle` is the host-owned policy boundary around persistence, and it is deliberately not
+`T.Lifecycle` (for example `Order.Lifecycle`) is the host-owned policy boundary around persistence, and it is deliberately not
 a domain-event bus. The two answer different questions: `BeforeUpsert` decides whether and how an
 entity may be stored, while `order.Events.Raise<OrderApproved>()` states that something happened to
 one that already was.
@@ -65,7 +65,7 @@ Framework modules may declare their own handlers during normal Koan module regis
 - `Items` carries operation-local values between handlers; it is not shared between writes.
 - Handler exceptions surface to the caller. Koan does not silently retry application handlers.
 
-Lifecycle executes at the outer Data repository boundary. Calls through `Entity<T>`, `Data<T,TKey>`,
+Lifecycle executes at the outer Data repository boundary. Calls through `Entity`, `Entity<TKey>`, `Data<T,TKey>`,
 generated REST controllers, and generated MCP entity tools therefore have the same persistence
 meaning. Caches, provider decorators, transforms, isolation predicates, and adapters remain internal
 to that boundary.

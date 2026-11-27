@@ -7,58 +7,20 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)
 
-Koan is an opinionated .NET meta-framework for agentic, data-driven applications.
+**The opinionated .NET 10 meta-framework for agentic, data-driven applications—convention over ceremony for humans and coding agents alike.**
 
-A package reference expresses intent. `AddKoan()` composes the referenced capabilities. Entities give application code a consistent vocabulary for persistence, APIs, background work, and intelligence.
-
-Your application describes its business. Koan owns composition, provider selection, infrastructure lifecycle, and the explanation of what was selected.
-
-**Declare what your application knows. Declare how the world reaches it.**
+What normally explodes into 18 files of `.NET` glue (`DbContext`, migrations, repository interfaces, DTO mappers, manual tenant query filters, vector sync, raw LLM SDK wrappers, and duplicate MCP tool classes) is **one 15-line `Entity` and `AddKoan()`**:
 
 ```csharp
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }
 }
 
 [Route("api/todos")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;
 ```
-
-With Koan’s web foundation and SQLite connector, this becomes a persisted, queryable HTTP API at `/api/todos`.
-
-**Make one.**
-
-You need the .NET 10 SDK.
-
-```powershell
-dotnet new install Sylin.Koan.Templates
-dotnet new koan-web -o TodoApi
-cd TodoApi
-dotnet run -- --urls http://localhost:5000
-```
-
-Or run the single-file .NET 10 quickstart with no `.csproj` at all:
-
-```powershell
-dotnet run samples/quickstart/app.cs -- --urls http://localhost:5000
-```
-
-See [the single-file quickstart](samples/quickstart/README.md) for `[Required]` validation and `[Version]` optimistic concurrency (`ETag` / `If-Match`).
-
-In another shell, create a Todo and read it back:
-
-```powershell
-Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/todos `
-  -ContentType application/json -Body '{"title":"Ship something useful"}'
-
-Invoke-RestMethod http://localhost:5000/api/todos
-```
-
-Stop the application, start it again, and repeat the GET. Your Todo is still there.
-
-The template references Koan’s application bundle and SQLite connector. Its host is ordinary ASP.NET Core with one composition call:
 
 ```csharp
 using Koan.Core;
@@ -70,148 +32,253 @@ var app = builder.Build();
 await app.RunAsync();
 ```
 
-Application code works directly with the Entity:
+**A package reference is the intent.** Reference Koan's web bundle and SQLite connector, and `Todo` becomes a persisted, queryable HTTP API at `/api/todos`—no repository layer, no `DbContext`, no manual endpoint mapping, no provider wiring.
+
+---
+
+## 30-Second Run (Zero `.csproj`, Zero Docker, Zero API Keys)
+
+You only need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+
+### Option A — Single-file API (no `.csproj` at all)
+
+```powershell
+dotnet run samples/quickstart/app.cs -- --urls http://localhost:5000
+```
+
+Create a `Todo` and read it back in another shell:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/todos `
+  -ContentType application/json -Body '{"title":"Ship something useful"}'
+
+Invoke-RestMethod http://localhost:5000/api/todos
+```
+
+Stop the app, start it again, and repeat the `GET`. Your `Todo` is still there in SQLite, with `[Required]` validation and `[Version]` optimistic concurrency (`ETag` / `If-Match`) active out of the box—see [the single-file quickstart](samples/quickstart/README.md).
+
+### Option B — Full-stack Agentic App (Zero-Key CLI + Local ONNX + DuckDB)
+
+```powershell
+dotnet run --project samples/journeys/GardenCoop/04-MarketDay
+```
+
+[GardenCoop Market Day](samples/journeys/GardenCoop/04-MarketDay/README.md) boots a multi-tenant cooperative app with SQLite, local in-process `ONNX` embeddings and System-1 grounding verification, `SqliteVec` semantic search, `DuckDB` analytics, `Koan.Media` poster storage, governed MCP tools, and an AI switchboard that automatically detects any already signed-in subscription CLI (`claude`, `codex`, `agy` / `gemini`), local `Ollama` / `ComfyUI`, or configured cloud API key—with zero Docker and zero API keys required to start.
+
+### Option C — Scaffold your own project
+
+```powershell
+dotnet new install Sylin.Koan.Templates
+dotnet new koan-web -o TodoApi
+cd TodoApi
+dotnet run -- --urls http://localhost:5000
+```
+
+Already have an ASP.NET Core app? [Bring Koan into an existing ASP.NET Core application](docs/getting-started/adopt-existing-app.md) at one boundary without touching the rest.
+
+---
+
+## Watch One Idea Grow
+
+Today it is a local SQLite API. Tomorrow it needs semantic and keyword search, tenant isolation, governed agent tools, and multimodal AI workflows. **The code keeps saying `Todo` (or `Produce`)**—never rewriting into a second architecture.
+
+### 1. Persistence + Direct Entity Verbs
 
 ```csharp
 var todo = await new Todo { Title = "Ship it" }.Save();
-
 var open = await Todo.Query(item => !item.Done);
 ```
 
-Use ordinary ASP.NET Core controllers and services for application-specific behavior.
+### 2. Add Semantic (`[Embed]`) + Lexical (`[Lexical]`) Search
 
-Already have an application? [Bring Koan into an existing ASP.NET Core application](docs/getting-started/adopt-existing-app.md).
+Add `Sylin.Koan.Data.AI`, an embedding runtime (`Onnx`, `Ollama`, `OpenAI`, or `Gemini`), and a vector store (`SqliteVec`, `InMemory`, `Qdrant`, `Milvus`, `Weaviate`, `Chroma`, `Elasticsearch`, or `OpenSearch`):
 
-**Let the idea grow.**
+```csharp
+[Embed("{Title}")]
+public class Todo : Entity
+{
+    [Lexical]
+    public string Title { get; set; } = "";
+    public bool Done { get; set; }
+}
+```
 
-Today it is a local SQLite API. Tomorrow it might need semantic search, tenant isolation, background processing, files, or an agent interface.
+Query by meaning or exact ranked keywords using the Entity's own vocabulary:
 
-Add what the application needs. **The code keeps saying `Todo`.**
+```csharp
+var byMeaning = await Todo.Ai.Search("something quick to finish before lunch", s => s.Top(5));
+var byWords = await Todo.Lexical.Search("lunch", s => s.Top(5));
+```
+
+With `Sylin.Koan.Web`, `TodosController` automatically exposes `GET /api/todos/search?q=...` (and `GET /api/todos/lexical?q=...`) with `[Access]` rules enforced on every hit.
+
+### 3. One Entity Spine, Two Governed Doors (HTTP + MCP)
+
+Add `Sylin.Koan.Mcp`, `Sylin.Koan.Tenancy`, and `[Access]` / `[Mcp]`:
+
+```csharp
+[CurrentTenant]
+[Access(read: Access.Authenticated, write: "steward")]
+[Mcp("Work the team intends to finish", Name = "todo")]
+public class Todo : Entity
+{
+    [Lexical]
+    public string Title { get; set; } = "";
+    public bool Done { get; set; }
+
+    [Mcp("Mark a todo item complete with an optional completion note")]
+    public Task<Todo> Complete(string? note = null, CancellationToken ct = default)
+    {
+        Done = true;
+        return this.Save(ct);
+    }
+}
+```
+
+Now both HTTP callers and MCP clients (`STDIO` or Streamable HTTP `POST /mcp`) share the exact same model, `[CurrentTenant]` isolation, `[Access]` authorization, `[Classified]` field redaction, and domain-verb tool projection (`todo_complete`, `todo_semantic_search`, and governed CRUD)—no mirrored DTOs and no duplicate MCP handler classes. See the [MCP recipe](docs/recipes/let-an-agent-use-my-app.md).
+
+### 4. Declarative AI Playbooks, System-1/2 Verification, Images & Agents
+
+Add `Sylin.Koan.AI` and declare typed AI workflows directly against your Entities:
+
+```csharp
+[Prompt("Vibrant farmer's market chalkboard illustration for {Name}: {Description}")]
+public class ProducePoster : AiImage<Produce>;
+
+public record MarketListing(string Headline, string Story, decimal SuggestedPriceUsd);
+
+[Mcp("Prepare a grounded Market Day listing and chalkboard poster")]
+public class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
+{
+    public override async Task<HarvestPackage> ExecuteAsync(Produce item, CancellationToken ct = default)
+    {
+        var listing = await item.Understand<MarketListing>(ct: ct);
+        var check = await listing.Story.Verify(against: item.Description, ct: ct);
+        var poster = await ProducePoster.Render(item, ct).SaveTo(new PosterAsset { Title = item.Name }, ct);
+        return new HarvestPackage(listing, check, poster.Id);
+    }
+}
+
+[Tools<Plot, Reading, Reminder, Produce>]
+[Mcp("Ask the Garden Steward about plots, moisture readings, reminders, and harvest produce")]
+[Prompt("You are the co-op Garden Steward helping members prepare for Market Day.")]
+public class GardenSteward : AiAgent;
+```
+
+- `item.Understand<MarketListing>()` extracts schema-validated structured outputs without prompt boilerplate.
+- `story.Verify(against: item.Description)` runs fast local System-1 `ONNX` evaluation (~2 ms, zero token cost) and escalates only `Uncertain` cases to a configured System-2 LLM, recording both steps in `AiReceipt`.
+- `GardenSteward.InSession(sessionId).AskTraced(prompt, User)` maintains `Entity`-backed multi-turn `AiSession` memory over governed `[Tools<...>]` and domain-verb `[Mcp]` methods.
+- **Dual Cloud + Zero-Key Subscription CLI Transports & `Koan:Providers` Switchboard:** `Sylin.Koan.AI.Connector.Anthropic`, `.OpenAI`, and `.Gemini` each contribute both Cloud HTTP endpoints (`Priority = 50`) and sandboxed local CLI endpoints (`claude`, `codex`, `agy` / `gemini` at `Priority = 30`), alongside local `Onnx`, `Ollama`, `LMStudio`, `LlamaCpp`, and `ComfyUi`. Switch providers per pillar or AI capability in configuration with zero code changes:
+
+```json
+{
+  "Koan": {
+    "Providers": {
+      "Data": "postgres",
+      "Vector": "qdrant",
+      "Storage": "local",
+      "Ai": "anthropic-cli",
+      "Ai.Imagine": "gemini"
+    }
+  }
+}
+```
+
+---
+
+## Why Koan Works (For Humans and Coding Agents)
+
+1. **10:1 Context-Window Compression = Reliability.** Instead of scattering one concept across 18 files of repository interfaces, DI setup, mappers, tenant filters, and tool wrappers, the whole intent fits on one screen. Humans review diffs in business language; coding agents hit first-pass accuracy without blowing their context budget.
+2. **One `Entity` Spine, Two Governed Doors.** HTTP (`EntityController<T>`) and MCP (`[Mcp]`) project from the same compiled shape. `[Access]`, `[CurrentTenant]`, `[Version]`, and `[Classified]` field protection are defined once and enforced everywhere.
+3. **Sovereign-to-Cloud Continuum.** Start with zero keys and zero containers (`SQLite`, `SqliteVec`, `DuckDB`, in-process `ONNX`, and signed-in `claude` / `codex` / `agy` CLIs), then flip `Koan:Providers` (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`) to PostgreSQL/MongoDB/SQL Server, Qdrant/Milvus, and Cloud HTTP LLMs without rewriting application code.
+4. **Compile-Time Guardrails & NativeAOT.** `KOAN001`–`KOAN009` Roslyn analyzers catch invalid `[Classified]` prompt leaks (`KOAN006`), missing `[Mcp]` on `[Tools<T>]` (`KOAN008`), and broken `{Property}` templates (`KOAN009`) at compile time. Source-generated `EntityShape<T>`, `AiWorkRegistry`, and `RegistrySourceGenerator` keep startup compiled and NativeAOT-ready ([NativeAOT deployment boundary](docs/reference/operations/native-aot.md)).
+5. **Magic With Receipts.** Every automatic composition decision is inspectable at build time (`koan.lock.json`), at boot, over HTTP (`/.well-known/Koan/facts`), over MCP (`koan://facts`), on probes (`/health/live`, `/health/ready`), and per AI workflow (`AiReceipt` step trace, provider, tokens, latency).
+
+---
+
+## How Koan Compares
+
+| Stack | Strength | Trade-off vs. Koan |
+|---|---|---|
+| **ASP.NET Core + Aspire + `Microsoft.Extensions.AI` + MCP C# SDK** | Unopinionated, composable Microsoft wire primitives and local orchestration. | You assemble `DbContext`, repositories, tenant filters, vector sync, `[Access]` parity, and MCP tool wrappers yourself across every feature. Koan runs *inside* ASP.NET Core and compiles those conventions once from `Entity`. |
+| **Wolverine (+ Marten)** | Terse .NET vertical slices, CQRS message handlers, and strong Postgres/Marten integration. | Optimized around message pipelines and PostgreSQL/Marten; Koan centers a store-portable `Entity` spine across 12+ data/vector stores with integrated HTTP + MCP governance, `[Pii]` crypto, Canon intake, and multimodal `IAiWork` (`Understand<T>`, `Verify`, `AiImage`, `AiAgent`, `AiPlaybook`). |
+| **ABP Framework** | Mature enterprise modular templates, permissions, and multi-tenancy over EF Core/DDD. | Heavy 6–8 project solution scaffolding and repository/app-service ceremony; Koan keeps a single-project (or single-file `.cs`) domain footprint that coding agents and small teams can hold in one view. |
+| **Encore (`Encore.ts` / `Encore.go`)** | Clean TypeScript/Go backend framework with declarative infra primitives and local tracing. | Targets TS/Go infra primitives rather than a rich `.NET 10` Entity ActiveRecord spine with `[Pii]` field encryption, Canon record reconciliation, dual HTTP+MCP governance, and System-1/2 AI verification. |
+| **Convex** | Reactive TypeScript functions and built-in document DB with instant developer velocity. | Hosted, proprietary cloud runtime and lock-in; Koan gives comparable developer velocity in sovereign, self-hosted, NativeAOT-capable `.NET 10` over standard databases you own. |
+
+---
+
+## Explore Capabilities
 
 | You want to… | Explore… |
 |---|---|
-| Store, query, relate, or move business data | [Data capabilities](docs/capabilities/data.md) |
-| Search by meaning or work with models | [AI capabilities](docs/capabilities/ai.md) |
+| Store, query, relate, or cut over business data | [Data capabilities](docs/capabilities/data.md) |
+| Search by meaning (`[Embed]`), keywords (`[Lexical]`), or compose AI workflows | [AI capabilities](docs/capabilities/ai.md) · [Semantic search](docs/capabilities/ai/semantic-search.md) |
 | Run background work or exchange events and records | [Work and integration](docs/capabilities/work.md) |
-| Establish identity, access rules, tenancy, or field protection | [Trust and isolation](docs/capabilities/trust.md) |
+| Establish identity, `[Access]` rules, `[CurrentTenant]` isolation, or `[Pii]` protection | [Trust and isolation](docs/capabilities/trust.md) |
 | Cache data, accept files, or produce media derivatives | [State and content](docs/capabilities/state.md) |
-| Let agents discover and use application operations | [Agent surfaces](docs/capabilities/agents.md) |
-| Reconcile arrivals from several sources | [Trusted records](docs/capabilities/records.md) |
-| Verify, observe, and deploy the application | [Operations](docs/capabilities/operations.md) |
+| Let agents discover and use entities, domain verbs, and playbooks via MCP | [Agent surfaces](docs/capabilities/agents.md) |
+| Reconcile messy arrivals from several sources into trusted records | [Trusted records (Canon)](docs/capabilities/records.md) |
+| Verify, observe, publish NativeAOT, and harden for production | [Operations](docs/capabilities/operations.md) |
 
-For example, after composing Entity embedding integration, an embedding runtime, and a vector store, semantic search uses the Entity’s vocabulary:
+---
 
-```csharp
-var matches = await Todo.Ai.Search(
-    "something quick to finish before lunch",
-    search => search.Top(5));
-```
+## Agents Can Help You Build It
 
-With `[Embedding]` on the Entity and `Sylin.Koan.Web`, `TodosController` also automatically exposes `GET /api/todos/search?q=...` (and `todo_semantic_search` in MCP when `Sylin.Koan.Mcp` is referenced). The [semantic-search capability](docs/capabilities/ai/semantic-search.md) carries the complete setup, indexing declaration, model constraints, and working recipe.
-
-Provider choices remain meaningful. Query support, durability, transactions, and operating requirements follow the selected capability and implementation.
-
-**Agent, meet Todo.**
-
-Add Koan’s MCP package:
-
-```powershell
-dotnet add package Sylin.Koan.Mcp
-```
-
-Opt the existing Entity into an agent-visible surface:
-
-```diff
-+using Koan.Mcp;
-+
-+[McpEntity(Name = "Todo", Description = "Work the team intends to finish")]
- public sealed class Todo : Entity
-```
-
-Koan projects applicable Entity operations into MCP tools and resources. Generated operations use the application’s configured Entity access rules and persistence policies.
-
-Choose the client transport and access policy through the [MCP recipe](docs/recipes/let-an-agent-use-my-app.md). Local STDIO and remote Streamable HTTP are supported; the HTTP transport requires explicit enablement.
-
-The declaration selects the model to expose. Authorization determines what a caller may do.
-
-**Agents can also help you build it.**
-
-Koan supplies workflows for building, extending, repairing, explaining, and upgrading applications.
+Koan publishes coding-agent workflows for building, extending, repairing, explaining, and upgrading applications (`koan`, `koan-explain`, `koan-upgrade`, and `koan-create-adapter`).
 
 Start with a business outcome:
 
-> Add semantic search over task titles. Keep the existing HTTP routes.
+> Add semantic search over task titles and expose a governed `todo_complete` MCP tool. Keep existing HTTP routes.
 
-Or request an explanation:
+Or ask for a read-only explanation:
 
-> Why was this data provider selected?
-
-The workflows direct agents to inspect the application, retrieve the relevant capability guidance, use exact packages and APIs, and verify the resulting behavior.
-
-The same documentation serves developers and agents:
+> Why was this data or AI provider selected?
 
 ```text
 Business outcome
   → capability and constraints
-  → exact packages and deployment choices
+  → exact Sylin.Koan.* packages and deployment choices
   → working recipe
-  → observable proof
+  → observable proof (/.well-known/Koan/facts + tests)
 ```
 
-The [capability tree](docs/capabilities/index.md) routes from broad requirements to actionable guidance. Recipes provide installation, configuration, code, and verification. Installed packages carry their own version-matched documentation, and the coding skill includes dated capability snapshots for restricted or offline environments.
+The [capability tree](docs/capabilities/index.md) routes from outcomes to actionable recipes. Installed packages ship version-matched docs on disk, and [Koan’s agent workflows](docs/guides/agent-skills.md) keep coding agents anchored to exact package IDs and live runtime proof.
 
-Read-only explanation has its own workflow, allowing an agent to inspect evidence and explain behavior before changes are made.
+---
 
-[Explore Koan’s agent workflows](docs/guides/agent-skills.md).
+## Shared Platform Foundations
 
-**Shared expertise can become an application foundation.**
+Platform teams can package approved capabilities, compatible versions, lifecycle policies, and diagnostics into internal Koan bundles and `KoanModule`s. New contributors get clean patterns; architects get executable conventions; coding agents get one consistent application vocabulary—while the organization retains ownership of its contracts, extension points, and compatibility promises.
 
-Koan’s bundle and module model provides building blocks for teams maintaining an internal platform.
+---
 
-Platform engineers can package approved capabilities and compatible versions. Domain engineers can contribute shared contracts, lifecycle policies, and business operations. Feature developers can build upon those decisions.
-
-An organization’s purchasing foundation, for example, could bring together its persistence choices, tenancy conventions, diagnostics, and purchasing policies.
-
-Those decisions become versioned, reviewable, and testable.
-
-For teams with varied experience, this gives new contributors established patterns, experienced developers reusable foundations, architects executable conventions, and coding agents a consistent application vocabulary.
-
-Bundles select capabilities. Modules and application boundaries enforce rules. The organization owns its shared contracts, extension points, and compatibility promises.
-
-**Understand what the application composed.**
-
-When behavior comes from referenced capabilities, its origin should be inspectable.
+## Magic With Receipts: Inspect What Composed
 
 | Evidence | What it tells you |
 |---|---|
-| `koan.lock.json` | Referenced-module composition recorded at build time |
-| Startup output | Runtime selections and dependency failures |
-| `/.well-known/Koan/facts` | Redacted runtime composition decisions |
-| `koan://facts` | The corresponding evidence through MCP |
-| `/health/live` | Process liveness |
-| `/health/ready` | Required dependency readiness |
-
-For the application above:
+| `koan.lock.json` | Referenced-module composition and drift recorded at build time |
+| Startup output | Runtime provider selections, AI endpoint probes, and dependency failures |
+| `/.well-known/Koan/facts` | Redacted runtime composition decisions and active providers |
+| `koan://facts` | The same composition evidence projected through MCP |
+| `/health/live` & `/health/ready` | Process liveness and required dependency readiness |
+| `AiReceipt` | Step-by-step AI playbook/agent provider, model, token, and latency trace |
 
 ```powershell
 Invoke-RestMethod http://localhost:5000/.well-known/Koan/facts
 ```
 
-Build-time composition and runtime selections answer different questions. Together with behavior checks, they help developers and agents understand what the application actually does.
+---
 
-**Choose a foundation appropriate to your application.**
+## Evaluate & Next Steps
 
-Koan fits business APIs, internal tools, knowledge applications, integration services, operational portals, and product backends. Its composition model also supports organizations maintaining shared foundations across several teams.
-
-Capabilities and connectors have individual maturity assessments. Use the [evaluated product surface](docs/reference/product-surface.md) when choosing a production baseline.
-
-Continue with:
+Koan 1.0 is the stable .NET 10 release train. Capabilities and connectors carry individual maturity assessments—consult the [evaluated product surface](docs/reference/product-surface.md) when choosing a production baseline.
 
 - [Build your first application](docs/getting-started/quickstart.md)
 - [Explore capabilities](docs/capabilities/index.md)
 - [Find a working recipe](docs/recipes/index.md)
 - [Compose a whole solution](docs/capabilities/solutions.md)
-- [Run complete applications](samples/README.md)
+- [Run complete applications](samples/README.md) ([FirstUse](samples/FirstUse/README.md) · [GardenCoop](samples/journeys/GardenCoop/README.md) · [PulseDesk](samples/applications/PulseDesk/README.md))
 - [Understand the architecture](docs/architecture/index.md)
 - [Find exact packages](docs/reference/capability-map.md)
 - [Navigate documentation as an agent](llms.txt)

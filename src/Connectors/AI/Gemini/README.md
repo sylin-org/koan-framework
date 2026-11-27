@@ -1,8 +1,13 @@
 # Sylin.Koan.AI.Connector.Gemini
 
-Google Gemini provider for Koan AI: chat, SSE streaming, embeddings, vision, audio input, PDF input, native tool calling, strict JSON Schema structured output (`Ai.Understand<T>`), and Nano Banana (`gemini-2.5-flash-image`) image generation and editing.
+Google Gemini provider for Koan AI with dual Cloud HTTP (`gemini`) and local Gemini / Antigravity
+CLI (`gemini-cli` via `gemini` or `agy`) endpoints: chat, SSE streaming, embeddings, sandboxed
+`AiAttachment` (`Vision`, audio, `PdfIn`), native tool calling, strict JSON Schema
+(`Ai.Understand<T>`), and Nano Banana (`gemini-2.5-flash-image`) image generation and editing
+(`IImagineAdapter` / `IEditAdapter`).
 
-The generated [product surface](../../../../docs/reference/product-surface.md) owns support disposition; this page owns Gemini configuration and limits.
+The generated [product surface](../../../../docs/reference/product-surface.md) owns support
+disposition; this page owns Gemini configuration and limits.
 
 ## Install
 
@@ -12,7 +17,8 @@ dotnet add package Sylin.Koan.AI.Connector.Gemini
 
 ## Meaningful use
 
-Reference the package and configure a Gemini API key — `AddKoan()` composes the `gemini` AI source automatically with zero network calls at startup:
+Reference the package and configure a Gemini API key or sign in to the local Gemini/Antigravity
+CLI — `AddKoan()` composes the active endpoint automatically with zero network calls at startup:
 
 ```csharp
 using Koan.AI;
@@ -25,6 +31,7 @@ using var app = builder.Build();
 await app.StartAsync();
 
 Console.WriteLine(await Ai.Chat("Summarize what changed in one sentence."));
+byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial illustration");
 ```
 
 ## Exact configuration
@@ -32,6 +39,10 @@ Console.WriteLine(await Ai.Chat("Summarize what changed in one sentence."));
 ```json
 {
   "Koan": {
+    "Providers": {
+      "Ai": "gemini",
+      "Ai.Imagine": "gemini"
+    },
     "Ai": {
       "Gemini": {
         "ApiKey": "your-gemini-api-key",
@@ -51,20 +62,42 @@ Console.WriteLine(await Ai.Chat("Summarize what changed in one sentence."));
 }
 ```
 
-When `Koan:Ai:Gemini:ApiKey` is not set, the connector reads `GEMINI_API_KEY` or `GOOGLE_API_KEY` from the environment. When `Transport` is `"auto"` or `"cli"` (and allowed outside Production or via `AllowCliInProduction`), Koan also probes the local Gemini CLI (`gemini`) and registers `gemini-cli` (`Priority = 30`) for `Chat`, `Streaming`, `Vision`, `PdfIn`, `JsonSchema`, and `Tools` when authenticated (`~/.gemini/oauth_creds.json`, `~/.gemini/google_accounts.json`, `GEMINI_API_KEY`, or `GOOGLE_API_KEY`). Endpoint states are published to `IAiEndpointCatalog`.
+### Dual Cloud + CLI endpoints and `Koan:Providers` routing
+
+- **Cloud HTTP (`gemini`, Priority 50):** reads `Koan:Ai:Gemini:ApiKey`, `GEMINI_API_KEY`, or
+  `GOOGLE_API_KEY`.
+- **Local Gemini / Antigravity CLI (`gemini-cli`, Priority 30):** when `Transport` is `"auto"` or
+  `"cli"` (outside Production unless `AllowCliInProduction` is `true`), Koan probes `CliExecutable`
+  (`gemini`, falling back to `agy` when default) for local credentials
+  (`~/.gemini/oauth_creds.json`, `~/.gemini/google_accounts.json`, `~/.gemini/antigravity`, or API
+  key env vars) and registers `gemini-cli` for `Chat`, `Streaming`, `Vision`, `PdfIn`,
+  `JsonSchema`, `Tools`, and `Imagine` (`IImagineAdapter`).
+- **Sandboxed attachments:** when `AiAttachment` (`Vision` or `PdfIn`) payloads route to
+  `gemini-cli`, `CliAttachmentSandbox` materializes them into an isolated temp directory outside the
+  repository and removes them on disposal.
+- **Provider pinning:** pin `"gemini"` or `"gemini-cli"` globally via `Koan:Providers:Ai` or per
+  verb via `Koan:Providers:Ai.Imagine` (`Ai.Imagine`), or switch live via `Ai.Sources.Select(...)`
+  / `POST /ai/sources/select`. Endpoint states are published to `IAiEndpointCatalog`.
 
 ## What it provides
 
-- **Chat & streaming** (`gemini-2.5-flash` by default) over `/v1beta/models/{model}:generateContent` and `:streamGenerateContent?alt=sse`.
-- **Multimodal input**: images (`image/*`), audio (`audio/*`), and PDF documents (`application/pdf`) via `inlineData`.
-- **Native tool calling & strict JSON Schema**: `AiToolDefinition`/`AiToolCall` translation and `generationConfig.responseJsonSchema` for `Ai.Understand<T>`.
+- **Chat & streaming** (`gemini-2.5-flash` by default) over
+  `/v1beta/models/{model}:generateContent` and `:streamGenerateContent?alt=sse`.
+- **Multimodal input**: images (`image/*`), audio (`audio/*`), and PDF documents
+  (`application/pdf`) via `AiAttachment` / `inlineData`.
+- **Native tool calling & strict JSON Schema**: `AiToolDefinition`/`AiToolCall` translation and
+  `generationConfig.responseJsonSchema` for `Ai.Understand<T>`.
 - **Embeddings** (`gemini-embedding-001` by default) via `:batchEmbedContents`.
-- **Nano Banana image generation & editing** (`gemini-2.5-flash-image` by default) for `Ai.Imagine(...)` (with optional reference image) and `Ai.Edit(...)`.
+- **Nano Banana image generation & editing** (`gemini-2.5-flash-image` by default) via
+  `IImagineAdapter` and `IEditAdapter` for `Ai.Imagine(...)` / `Ai.ImagineArtifact(...)` and
+  `Ai.Edit(...)` (plus `Imagine` support via `gemini-cli`).
 
 ## Boundaries
 
-- Requires a valid Google Gemini API key (`x-goog-api-key`) and network reachability to `BaseUrl`.
-- Model availability, rate limits, billing quotas, and content-safety filtering belong to Google's Gemini API.
-- Cancellation and provider HTTP errors propagate directly to the caller.
+- Cloud HTTP requires a valid Google Gemini API key (`x-goog-api-key`) and network reachability to
+  `BaseUrl`; CLI mode requires an authenticated `gemini` or `agy` installation.
+- Model availability, rate limits, billing quotas, and content-safety filtering belong to Google's
+  Gemini API.
+- Cancellation, CLI subprocess, and provider HTTP errors propagate directly to the caller.
 
 See [TECHNICAL.md](./TECHNICAL.md) for wire protocol and activation details.

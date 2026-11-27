@@ -21,13 +21,13 @@ Use these snippets across docs to keep examples consistent and drift-free.
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddKoan();
 var app = builder.Build();
-app.Run();
+await app.RunAsync();
 ```
 
 ## Entity model and CRUD
 
 ```csharp
-public class Todo : Entity<Todo>
+public class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Completed { get; set; }
@@ -51,7 +51,7 @@ await loaded.Remove();
 
 ```csharp
 [Route("api/[controller]")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;
 ```
 
 ## Streaming & paging
@@ -66,22 +66,20 @@ var page = await Todo.FirstPage(pageSize: 50);
 var next = await page.NextPage();
 ```
 
-## AI usage (IAi)
+## AI usage (Ai facade)
 
 ```csharp
+using Koan.AI;
+
+[ApiController]
+[Route("api/chat")]
 public class ChatController : ControllerBase
 {
-    private readonly IAi _ai;
-    public ChatController(IAi ai) => _ai = ai;
-
-    [HttpPost("/api/chat")] 
-    public async Task<IActionResult> Chat([FromBody] string input)
+    [HttpPost]
+    public async Task<IActionResult> Chat([FromBody] string input, CancellationToken ct)
     {
-        var res = await _ai.ChatAsync(new AiChatRequest
-        {
-            Messages = [ new() { Role = AiMessageRole.User, Content = input } ]
-        });
-        return Ok(res.Choices?.FirstOrDefault()?.Message?.Content);
+        var reply = await Ai.Chat(input, ct);
+        return Ok(reply);
     }
 }
 ```

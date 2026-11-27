@@ -4,7 +4,7 @@ domain: data
 title: "Entity capability hooks"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-29
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-27
@@ -19,7 +19,7 @@ shared application vocabulary that persistence, policy, HTTP, jobs, events, AI, 
 surfaces reuse.
 
 ```csharp
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }
@@ -55,8 +55,8 @@ var open = await Todo.Query(item => !item.Done, ct);
 | Make removal recoverable | opt the Entity into soft deletion; keep ordinary `Remove()` | [recoverable deletion](recoverable-deletion.md) |
 | Expose governed CRUD over HTTP | `EntityController<T>` | [Entity HTTP API](../web/entity-api.md) |
 | Declare who may read or change it | `[Access(...)]` and row constraints | [access rules](../trust/access-rules.md) |
-| Index and retrieve it by meaning | `[Embedding(...)]`, then `Client.Embed` + `Vector<T>.Search` | [semantic search](../ai/semantic-search.md) |
-| Expose it to an outside agent | `[McpEntity(...)]` | [Entity MCP surface](../agents/entity-mcp.md) |
+| Index and retrieve it by meaning | `[Embed(...)]` (or `[Embedding(...)]`), then `Entity.Ai.Search` / `Ai.Embed` + `Vector<T>.Search` | [semantic search](../ai/semantic-search.md) |
+| Expose it to an outside agent | `[Mcp(...)]` | [Entity MCP surface](../agents/entity-mcp.md) |
 | Announce a business occurrence | `entity.Events.Raise<TEvent>()` | [Events and Transport](../work/events-and-transport.md) |
 | Send a snapshot of current state | `entity.Transport.Send()` | [Events and Transport](../work/events-and-transport.md) |
 | Own retryable or scheduled execution | `Entity, IKoanJob<T>` with static `Execute` | [background Jobs](../work/background-jobs.md) |

@@ -4,6 +4,9 @@
 **Date:** 2025-10-01
 **Supersedes:** AI-0039 (renumbered from AI-0014), AI-SOURCE-ROUTING-FIX, AI-SOURCE-MEMBER-IMPLEMENTATION-PLAN
 **Implementation Started:** 2025-10-01
+amended_by: AI-0044
+
+> **Amended by [AI-0044](AI-0044-dual-cloud-and-subscription-cli-adapters-with-sandboxed-attachments.md) (2026-11-27):** frontier connectors expose both Cloud HTTP and sandboxed subscription CLI adapters (`CliAdapterBase`), with live endpoint inspection and switching via `IAiEndpointCatalog`, `/ai/sources`, and `Ai.Sources`.
 
 > **Implementation update (2026-07-27):** health probing is provider-owned when an adapter implements
 > `IAiSourceInspector`; HTTP `HEAD` remains only the compatibility floor for older network providers. The ONNX

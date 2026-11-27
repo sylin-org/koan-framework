@@ -5,9 +5,12 @@ domain: AI
 status: Accepted
 date: 2026-03-20
 implementation: "Implemented in src/Koan.AI.Prompt/ with Prompt.* facade"
+amended_by: AI-0043
 ---
 
 # ADR: Uri-Inspired Prompt Primitive
+
+> **Amended by [AI-0043](AI-0043-declarative-ai-work-verbs-and-system1-system2-judge-cascade.md) (2026-11-27):** `Koan.AI.Prompt` and `Prompt.*` are retired in favor of `[Prompt("...")]` on declarative `IAiWork<TIn, TOut>` types with compile-time placeholder validation (`KOAN006`, `KOAN009`).
 
 **Contract**
 

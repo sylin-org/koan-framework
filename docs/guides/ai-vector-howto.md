@@ -38,7 +38,7 @@ remain compositional patterns.
 Reference one embedding provider and one vector provider. Provider packages bring their functional runtimes; do not
 manually assemble the abstraction packages.
 
-`Sylin.Koan.Data.AI` owns `[Embedding]` and the `Entity.Ai` gateway this guide teaches, and nothing else brings it in
+`Sylin.Koan.Data.AI` owns `[Embed]` (and `[Embedding]`) and the `Entity.Ai` gateway this guide teaches, and nothing else brings it in
 transitively — reference it explicitly whenever an Entity save should produce a vector.
 
 ```powershell
@@ -54,11 +54,15 @@ builder.Services.AddKoan();
 ```
 
 Reference is intent. With Ollama and Weaviate on their local default endpoints, no vector-specific startup code is
-needed. Configure a non-default Weaviate deployment through the provider-owned section:
+needed. Select providers via `Koan:Providers` (`Ai`, `Vector`, `Ai.Imagine`) and configure a non-default Weaviate deployment through the provider-owned section:
 
 ```json
 {
   "Koan": {
+    "Providers": {
+      "Ai": "ollama",
+      "Vector": "weaviate"
+    },
     "Data": {
       "Weaviate": {
         "Endpoint": "https://weaviate.example.net",
@@ -70,7 +74,7 @@ needed. Configure a non-default Weaviate deployment through the provider-owned s
 ```
 
 The adapter derives vector dimension from the first write. Configure the chosen embedding provider according to its
-package README, and use the same model for indexing and queries.
+package README (or use a cloud provider like OpenAI/Gemini or a zero-key local subscription CLI `claude`, `codex`, `agy`/`gemini` for chat/understanding), and use the same model for indexing and queries.
 
 ---
 
@@ -78,15 +82,16 @@ package README, and use the same model for indexing and queries.
 
 **Concepts**
 
-- `Koan.AI.Client.Embed(text)` generates vector embeddings from text using configured AI provider
+- `Ai.Embed(text)` generates vector embeddings from text using the configured AI provider
+- `Ai.Understand<T>(...)`, `Verify(...)` (System-1/2 cascade), `AiImage`, `AiAgent` + `InSession`, and `AiPlaybook` provide typed extraction, groundedness checking, media generation, and multi-step tool execution on the same `Ai` facade
 - Embeddings are `float[]` arrays representing semantic meaning in high-dimensional space
-- Provider-agnostic API - swap models by changing configuration
+- Provider-agnostic API - swap models or providers by changing configuration
 - Manual embeddings (`vectorizer: "none"`) give you full control
 
 **Recipe**
 
 - Packages listed in prerequisites
-- AI provider configured under `Koan:Ai` (e.g. `Koan:Ai:Embed:Source`/`Model`)
+- AI provider configured under `Koan:Providers:Ai` and `Koan:Ai` (e.g. `Koan:Ai:Embed:Source`/`Model`)
 - No special entity setup required
 
 **Sample**
@@ -96,7 +101,7 @@ using Koan.AI;
 
 // Generate embedding from text
 var text = "A heartwarming story about friendship and courage";
-var embedding = await Koan.AI.Client.Embed(text, ct);
+var embedding = await Ai.Embed(text, ct);
 
 Console.WriteLine($"Generated {embedding.Length}-dimensional vector");
 // Output: Generated 384-dimensional vector
@@ -113,9 +118,9 @@ Console.WriteLine($"Generated {embedding.Length}-dimensional vector");
 
 ```csharp
 // Use specific model for domain-specific embeddings
-var embedding = await Koan.AI.Client.Embed(
+var embedding = await Ai.Embed(
     text,
-    new AiOptions { Model = "nomic-embed-text:latest" },
+    new EmbedOptions { Model = "nomic-embed-text:latest" },
     ct
 );
 ```
@@ -141,11 +146,15 @@ var embedding = await Koan.AI.Client.Embed(
 **Sample**
 
 ```csharp
+using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Core.Model;
 using Koan.Data.Vector;
 
-public class Media : Entity<Media>
+public class Media : Entity
 {
+    [Lexical]
     public string Title { get; set; } = "";
+    [Lexical]
     public string Synopsis { get; set; } = "";
     public string[] Genres { get; set; } = Array.Empty<string>();
 }
@@ -153,7 +162,7 @@ public class Media : Entity<Media>
 // Generate embedding
 var media = await Media.Get(mediaId);
 var embeddingText = $"{media.Title}\n\n{media.Synopsis}\n\nGenres: {string.Join(", ", media.Genres)}";
-var embedding = await Koan.AI.Client.Embed(embeddingText, ct);
+var embedding = await Ai.Embed(embeddingText, ct);
 
 // Store with metadata
 await Vector<Media>.Save(
@@ -210,7 +219,7 @@ Console.WriteLine($"Indexed {count} items");
 ```csharp
 // User searches for conceptual match
 var query = "heartwarming slice of life anime";
-var queryEmbedding = await Koan.AI.Client.Embed(query, ct);
+var queryEmbedding = await Ai.Embed(query, ct);
 
 // Semantic search
 var results = await Vector<Media>.Search(queryEmbedding, search => search.Top(20));
@@ -267,9 +276,12 @@ var similar = await media.Similar(limit: 10);
 ```
 
 The declaration lambda carries `Top`, `Threshold`, and `Partition`; omit it for the defaults
-(top 10, no threshold). Routing honors the kind's `[Embedding]` declaration (model + source)
+(top 10, no threshold). Routing honors the kind's `[Embed]` declaration (model + source)
 automatically, so queries and indexing stay on the same model by construction. Convention-first:
 `Search` works even without the attribute.
+
+For store-maintained keyword search alongside semantic vectors, add `[Lexical]` on string
+properties and query `Media.Lexical.Search("...", s => s.Top(20), ct)` or `Media.Lexical.Find(...)`.
 
 > Published packages 1.0.13–1.0.23 spell this `Media.AI.Search("sunset beach", limit: 20)` with
 > a static `Media.AI.Similar(media)`; from **1.0.24** the `.Ai` spelling and the instance
@@ -296,7 +308,7 @@ automatically, so queries and indexing stay on the same model by construction. C
 ```csharp
 // User searches for exact title
 var query = "Watashi no Kokoro wa Oji-san de Aru";
-var queryEmbedding = await Koan.AI.Client.Embed(query, ct);
+var queryEmbedding = await Ai.Embed(query, ct);
 
 // Hybrid search: semantic + keyword
 var results = await Vector<Media>.Search(queryEmbedding, search => search
@@ -340,7 +352,7 @@ var balancedResults = await Vector<Media>.Search(embedding, search => search
 var embeddingText = BuildEmbeddingText(media);  // Title + synopsis + genres
 var searchText = BuildSearchText(media);        // Just titles and synonyms
 
-var embedding = await Koan.AI.Client.Embed(embeddingText, ct);
+var embedding = await Ai.Embed(embeddingText, ct);
 
 await Vector<Media>.Save(
     id: media.Id,
@@ -387,7 +399,7 @@ string BuildSearchText(Media m)
 **Sample**
 
 ```csharp
-public class UserProfile : Entity<UserProfile>
+public class UserProfile : Entity
 {
     public string UserId { get; set; } = "";
     public float[]? PrefVector { get; set; }  // Learned from interactions
@@ -399,7 +411,7 @@ var profile = await UserProfile.Get(userId);
 var userPrefVector = profile?.PrefVector;
 
 // Generate search intent vector
-var searchVector = await Koan.AI.Client.Embed("magic school anime", ct);
+var searchVector = await Ai.Embed("magic school anime", ct);
 
 // Blend: 66% search intent, 34% user preferences
 var blended = BlendVectors(searchVector, userPrefVector, weight: 0.66);
@@ -453,7 +465,7 @@ public async Task UpdateUserPreferences(string userId, string mediaId, int ratin
 
     // Generate embedding for rated media
     var mediaText = $"{media.Title}\n\n{media.Synopsis}";
-    var mediaVector = await Koan.AI.Client.Embed(mediaText);
+    var mediaVector = await Ai.Embed(mediaText);
 
     const double LEARNING_RATE = 0.3;
     var target = (rating - 1) / 4.0;  // Normalize 1-5 rating to 0-1
@@ -518,7 +530,7 @@ public class EmbeddingService
         }
 
         // Cache miss - generate new embedding
-        var embedding = await Koan.AI.Client.Embed(text, ct);
+        var embedding = await Ai.Embed(text, ct);
 
         // Store in cache
         await _cache.SetAsync(contentHash, MODEL_ID, embedding, "Media", ct);
@@ -554,7 +566,7 @@ foreach (var media in mediaItems)
     else
     {
         // Cache miss - generate and store
-        var embedding = await Koan.AI.Client.Embed(embeddingText, ct);
+        var embedding = await Ai.Embed(embeddingText, ct);
         await _cache.SetAsync(contentHash, modelId, embedding, typeof(Media).Name, ct);
         await Vector<Media>.Save(media.Id, embedding, BuildMetadata(media));
         cacheMisses++;
@@ -573,7 +585,7 @@ _logger.LogInformation(
 
 **Concepts**
 
-- `[Embedding]` makes ordinary Entity saves the shortest path to vector indexing
+- `[Embed]` makes ordinary Entity saves the shortest path to vector indexing
 - `Async = true` defers embedding work without changing the application save operation
 - `EmbeddingMigrator.ReEmbed(...)` owns an explicit finite-set rebuild
 - `EmbeddingMigrator.ReEmbedAll<T>(...)` owns an intentional whole-collection model transition
@@ -581,7 +593,7 @@ _logger.LogInformation(
 
 **Recipe**
 
-- Add `[Embedding]` to the Entity and keep ordinary application code business-focused
+- Add `[Embed]` to the Entity and keep ordinary application code business-focused
 - Use the migrator only for operator-initiated backfills or model transitions
 - Inspect `MigrationResult`; migration is observable but not atomic and does not retry failures
 - Configure deferred throughput and retry once at the host through `EmbeddingWorkerOptions`
@@ -595,11 +607,11 @@ the migration control plane.
 ```csharp
 using Koan.Core;                       // AddKoan()
 using Koan.Data.Core;                  // Save/Query extensions
-using Koan.Data.Core.Model;            // Entity<T>
+using Koan.Data.Core.Model;            // Entity
 using Koan.Data.AI;                    // the Entity.Ai gateway, lifecycle indexing
-using Koan.Data.AI.Attributes;   // [Embedding]
-[Embedding(Async = true, Template = "{Title}\n\n{Description}")]
-public sealed class Media : Entity<Media>
+using Koan.Data.AI.Attributes;         // [Embed]
+[Embed(Async = true, Template = "{Title}\n\n{Description}")]
+public class Media : Entity
 {
     public string Title { get; set; } = "";
     public string Description { get; set; } = "";
@@ -608,7 +620,7 @@ public sealed class Media : Entity<Media>
 await media.Save(ct); // persistence succeeds; embedding is lifecycle-owned and deferred
 ```
 
-Use synchronous `[Embedding]` when the save must wait for indexing. With `Async = true`, inspect the
+Use synchronous `[Embed]` when the save must wait for indexing. With `Async = true`, inspect the
 framework embedding ledger and logs for completion; the initial save is not a claim that the vector
 write has completed.
 
@@ -702,9 +714,9 @@ public async Task ReindexWithNewModel(string newModelId, CancellationToken ct)
             else
             {
                 // Generate with new model
-                embedding = await Koan.AI.Client.Embed(
+                embedding = await Ai.Embed(
                     embeddingText,
-                    new AiOptions { Model = newModelId },
+                    new EmbedOptions { Model = newModelId },
                     ct
                 );
                 await _cache.SetAsync(contentHash, newModelId, embedding, "Media", ct);
@@ -808,7 +820,7 @@ public async Task<List<Media>> Search(string query, double alpha, int topK)
     {
         try
         {
-            var embedding = await Koan.AI.Client.Embed(query);
+            var embedding = await Ai.Embed(query);
             var results = await Vector<Media>.Search(embedding, search => search
                 .Top(topK)
                 .Text(query)
@@ -838,8 +850,8 @@ public async Task<List<Media>> Search(string query, double alpha, int topK)
 
 ```csharp
 // Search with multiple semantic dimensions
-var titleEmbedding = await Koan.AI.Client.Embed(media.Title);
-var synopsisEmbedding = await Koan.AI.Client.Embed(media.Synopsis);
+var titleEmbedding = await Ai.Embed(media.Title);
+var synopsisEmbedding = await Ai.Embed(media.Synopsis);
 
 // Store multiple vectors per entity (if provider supports it)
 if (Vector<Media>.GetCapabilities().Has(VectorCaps.MultiVectorPerEntity))
@@ -862,8 +874,8 @@ if (Vector<Media>.GetCapabilities().Has(VectorCaps.MultiVectorPerEntity))
 
 ```csharp
 // Multilingual embeddings work across languages
-var englishQuery = await Koan.AI.Client.Embed("cute magical girls");
-var japaneseQuery = await Koan.AI.Client.Embed("かわいい魔法少女");
+var englishQuery = await Ai.Embed("cute magical girls");
+var japaneseQuery = await Ai.Embed("かわいい魔法少女");
 
 // Both queries find similar results semantically
 var englishResults = await Vector<Media>.Search(englishQuery, search => search.Top(10));

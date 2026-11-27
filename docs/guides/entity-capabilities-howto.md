@@ -35,15 +35,15 @@ Before we dive in, let's get your environment ready. Don't worry—Koan is desig
 **Add the Koan baseline packages:**
 
 ```xml
-<PackageReference Include="Koan.Core" Version="0.6.3" />
-<PackageReference Include="Koan.Data.Core" Version="0.6.3" />
-<PackageReference Include="Koan.Data.Abstractions" Version="0.6.3" />
+<PackageReference Include="Sylin.Koan.Core" />
+<PackageReference Include="Sylin.Koan.Data.Core" />
+<PackageReference Include="Sylin.Koan.Data.Abstractions" />
 ```
 
 **Pick at least one data adapter** (SQLite is great for getting started):
 
 ```xml
-<PackageReference Include="Koan.Data.Connector.Sqlite" Version="0.6.3" />
+<PackageReference Include="Sylin.Koan.Data.Connector.Sqlite" />
 ```
 
 **Optional:** Configure your default data source in `appsettings.json`. Koan works without this—it'll use in-memory storage—but when you're ready for persistence:
@@ -80,7 +80,7 @@ Everything below builds on this foundation. Let's go!
 
 **Concepts**
 
-Think of `Entity<T>` as your data model with superpowers. It gives you:
+Think of `Entity` (or `Entity<TKey>` for non-string keys) as your data model with superpowers. It gives you:
 - Auto-generated GUID v7 IDs (time-ordered, no collisions)
 - Instance methods for lifecycle (`Save`, `Remove`)
 - Static helpers for querying (`Get`, `All`, `Query`, `Count`)
@@ -97,7 +97,7 @@ You've already got the packages from Prerequisites. No additional setup needed!
 Let's create a simple todo entity and save it:
 
 ```csharp
-public class Todo : Entity<Todo>
+public class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Completed { get; set; }
@@ -131,7 +131,7 @@ await fetched.Remove();
 Most of the time, GUID v7 IDs are perfect—they're time-ordered and distributed-safe. But if you need custom keys (like auto-increment integers or composite keys):
 
 ```csharp
-public class Product : Entity<Product, int>
+public class Product : Entity<int>
 {
     public override int Id { get; set; }  // You control the ID
     public string Name { get; set; } = "";
@@ -155,30 +155,29 @@ decision controls whether Koan gives them one physical set or separate sets.
 
 **Use one Entity root when every variant belongs in the same table or collection.** Put every field
 that must participate in portable filtering, sorting, counting, paging, indexes, or persistence
-policy on the root. Then close each variant through the generated same-name family companion:
+policy on the root. Then inherit each variant directly from that root:
 
 ```csharp
-public class Media : Entity<Media>
+public class Media : Entity
 {
     public string Kind { get; set; } = "";
     public string Title { get; set; } = "";
 }
 
-public sealed class Anime : Media<Anime>
+public class Anime : Media
 {
     public int? Episodes { get; set; }
 }
 
-public sealed class Manga : Media<Manga>
+public class Manga : Media
 {
     public int? Volumes { get; set; }
     public int? Chapters { get; set; }
 }
 ```
 
-You declare only those three application types. Koan's source generator supplies the
-`Media<TVariant>` companion from the `Media : Entity<Media>` root; no persistence attribute,
-converter, or provider option is required.
+You declare only those three application types—no persistence attribute, converter, or provider
+option is required.
 
 Use the variant for typed point access and writes:
 
@@ -210,10 +209,6 @@ behavior. Derived-only members such as `Episodes` are persisted payload; move a 
 when it needs portable set-wide query or policy semantics. Record-local write stamps and field
 transforms follow the runtime record type, so leaf timestamp/classification members are not skipped.
 
-Close the variant with itself: write `Anime : Media<Anime>`, not `Anime : Media` or
-`Anime : Media<Manga>`. Koan validates the family shape and reports a correction instead of silently
-creating another repository.
-
 Koan stores a reserved `__koan_type` hint for every record in a known family, including a plain root
 record. It never infers a CLR type from `Kind`, a property name, or the presence of `Episodes`. This
 matters when adopting polymorphic roots over existing data:
@@ -225,26 +220,30 @@ matters when adopting polymorphic roots over existing data:
 - A mixed root query cannot safely classify old discriminator-free derived JSON. Migrate or backfill
   those rows before relying on variant identity in root reads.
 
-**Use a generic shared base when the types need separate physical sets.**
+**Use a shared base when the types need separate physical sets.** Mark a non-entity abstract base class
+with `[Abstract]` or have each root inherit directly from `Entity`:
 
 ```csharp
-public abstract class CatalogEntity<T> : Entity<T> where T : CatalogEntity<T>, new()
+public abstract class CatalogEntity : Entity
 {
     public string? Shared { get; set; }
 }
 
-public sealed class Package : CatalogEntity<Package> { }
-public sealed class Mirror : CatalogEntity<Mirror>
+public class Package : Entity
 {
+    public string? Shared { get; set; }
+}
+
+public class Mirror : Entity
+{
+    public string? Shared { get; set; }
     public string? Extra { get; set; }
 }
 ```
 
-`Package` and `Mirror` are sibling Entity roots. They reuse shape but have independent repositories,
-tables or collections, queries, and identifiers.
-
-**Rule of thumb:** use `Entity<Self>` or a shared generic base for an independent set. Use
-`Root<Self>` when `Self` is a variant in the root's shared set.
+`Package` and `Mirror` are independent Entity roots with separate repositories, tables or collections,
+queries, and identifiers. Inherit from `Media` when variants belong in `Media`'s shared set; inherit
+directly from `Entity` when each type owns an independent set.
 
 Entity property names must also be unique without relying on case. A model with inherited `Id` and a
 second property named `id`, for example, has no portable identity across JSON and providers with
@@ -254,7 +253,7 @@ mixed-case filter input.
 
 **Usage Scenarios**
 
-- **Web APIs:** Entity<T> eliminates boilerplate. No manual repositories, no hand-written CRUD.
+- **Web APIs:** `Entity` eliminates boilerplate. No manual repositories, no hand-written CRUD.
 - **Background jobs:** Save entities directly in job handlers—Koan manages connections and transactions.
 - **Multi-provider apps:** Same `todo.Save()` code works whether you're using SQLite locally or Postgres in production.
 
@@ -270,7 +269,7 @@ Here's a common mistake: loading related entities one-by-one in a loop. It's cal
 
 **Recipe**
 
-No new packages needed. Batch retrieval is built into `Entity<T>`.
+No new packages needed. Batch retrieval is built into `Entity`.
 
 **Sample**
 
@@ -455,7 +454,7 @@ Think of it like this: counting jelly beans in a jar—you can count each one (E
 
 **Recipe**
 
-No new packages. Count strategies are built into Entity<T>.
+No new packages. Count strategies are built into `Entity`.
 
 **Sample**
 
@@ -746,9 +745,9 @@ Koan gives you three routing primitives:
 
 Reference adapter packages for each provider you want:
 ```xml
-<PackageReference Include="Koan.Data.Connector.Postgres" Version="0.6.3" />
-<PackageReference Include="Koan.Data.Connector.Mongo" Version="0.6.3" />
-<PackageReference Include="Koan.Data.Connector.Redis" Version="0.6.3" />
+<PackageReference Include="Sylin.Koan.Data.Connector.Postgres" />
+<PackageReference Include="Sylin.Koan.Data.Connector.Mongo" />
+<PackageReference Include="Sylin.Koan.Data.Connector.Redis" />
 ```
 
 Configure sources in `appsettings.json`:
@@ -1346,8 +1345,8 @@ dotnet add package Sylin.Koan.Jobs
 **Embedding lifecycle for ordinary writes:**
 
 ```csharp
-[Embedding(Async = true)]
-public sealed class Recommendation : Entity<Recommendation>
+[Embed(Async = true)]
+public class Recommendation : Entity
 {
     public string Content { get; set; } = "";
 }
@@ -1378,8 +1377,8 @@ if (!result.Success)
 **Job for nightly archive:**
 
 ```csharp
-public sealed class ArchiveOldTodosJob
-    : Entity<ArchiveOldTodosJob>, IKoanJob<ArchiveOldTodosJob>
+public class ArchiveOldTodosJob
+    : Entity, IKoanJob<ArchiveOldTodosJob>
 {
     public DateTimeOffset Cutoff { get; init; }
 
@@ -1417,7 +1416,7 @@ await new ArchiveOldTodosJob
 
 Index entities by meaning and query them by intent. The `Entity.Ai` gateway — delivered by
 `Sylin.Koan.Data.AI` — embeds, searches, and loads over the entity's declared vector space;
-vector providers such as Weaviate and Qdrant hold the index. The same `Entity<T>` patterns apply.
+vector providers such as Weaviate and Qdrant hold the index. The same `Entity` patterns apply.
 
 **Recipe**
 
@@ -1429,11 +1428,11 @@ dotnet add package Sylin.Koan.Data.Vector.Connector.Weaviate
 **Sample**
 
 ```csharp
-using Koan.AI;              // Client.Embed lives here
-using Koan.Data.AI;         // the Entity.Ai gateway and [Embedding] live here
+using Koan.AI;              // Ai.Embed lives here
+using Koan.Data.AI;         // the Entity.Ai gateway and [Embed] live here
 using Koan.Data.Vector;     // Vector<T> lives here
 
-public class MediaItem : Entity<MediaItem>
+public class MediaItem : Entity
 {
     public string Title { get; set; } = "";
     public string Description { get; set; } = "";
@@ -1441,7 +1440,7 @@ public class MediaItem : Entity<MediaItem>
 
 // Store a vector for one entity, computed with the configured embedding model:
 var media = await MediaItem.Get(mediaId, ct);
-await Vector<MediaItem>.Save(media.Id, await Client.Embed($"{media.Title}\n\n{media.Description}", ct), ct);
+await Vector<MediaItem>.Save(media.Id, await Ai.Embed($"{media.Title}\n\n{media.Description}", ct), ct);
 
 // Semantic search - one call embeds the query, finds the nearest vectors, loads the entities:
 var similar = await MediaItem.Ai.Search("underwater footage", s => s.Top(10), ct);
@@ -1498,14 +1497,11 @@ an unbounded fallback.
 **Solution:** Use middleware or filters to set partition automatically
 **Prevention:** Add integration tests validating partition isolation
 
-### Symptom: Koan rejects a polymorphic variant declaration
+### Symptom: Polymorphic Entity hierarchy uses mismatched base types
 
-**Cause:** The variant does not close the generated family companion with itself—for example,
-`class Anime : Media` or `class Anime : Media<Manga>`.
-**Solution:** Declare the root as `Media : Entity<Media>` and the variant as
-`Anime : Media<Anime>` (see Section 1, "Sharing Shape Across Entities").
-**Prevention:** Use `Root<Self>` for a shared polymorphic set. Use `Entity<Self>` or a generic shared
-base only when each type should own a separate set.
+**Cause:** A variant should inherit directly from the shared root (`Media : Entity`, `Anime : Media`) when sharing one repository, or directly from `Entity` when each type owns a separate set.
+**Solution:** Declare the root as `Media : Entity` and the variant as `Anime : Media` (see Section 1, "Sharing Shape Across Entities").
+**Prevention:** Inherit from the root for a shared polymorphic set; inherit directly from `Entity` when each type should own a separate set.
 
 ---
 

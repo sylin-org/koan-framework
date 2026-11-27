@@ -3,6 +3,9 @@
 **Status:** Accepted (2026-07-15)
 **Scope:** Optional engines that augment an already usable Koan concern or adapter.
 **Related:** ARCH-0044 · ARCH-0084 · ARCH-0087 · ARCH-0105 · ARCH-0111 · ARCH-0113
+amended_by: ARCH-0148
+
+> **Amended by [ARCH-0148](ARCH-0148-universal-koan-providers-switchboard-and-per-verb-routing.md) (2026-11-27):** introduces the unified `Koan:Providers` switchboard across `Data`, `Vector`, `Storage`, `Cache`, `Communication`, and `Ai` with capability-namespaced AI overrides and automatic capability-aware fallback.
 
 ## Decision
 

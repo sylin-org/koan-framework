@@ -121,7 +121,7 @@ Consequences:
 For ordinary entities, there is no provisioning API to call:
 
 ```csharp
-public sealed class Todo : Entity<Todo>
+public class Todo : Entity
 {
     public required string Title { get; init; }
 }

@@ -6,7 +6,7 @@ Use this reference when adding, replacing, routing, or combining a capability.
 
 The answer is two fetches and no local machinery — but which two depends on how specific the request already is.
 
-**A vague outcome is not yet a choice.** “Add AI to this” could be semantic search, question answering, vision, an acting agent, or human review of model output — five different projects with different runtimes and operating costs. Read the [recipe index](https://github.com/sylin-org/koan-framework/blob/main/docs/recipes/index.md) and compose the answer yourself: *Works if* tells you which recipes this application is a small step from, *Costs* tells you what each would add to operate, and *Not yet* tells you what does not exist (there is no OpenAI, Anthropic, or Gemini connector). Offer the two or three that fit, then open the one recipe they choose. Answering with a package name skips the only part that mattered.
+**A vague outcome is not yet a choice.** “Add AI to this” could be semantic search, question answering, vision, an acting agent, or human review of model output — five different projects with different runtimes and operating costs. Read the [recipe index](https://github.com/sylin-org/koan-framework/blob/main/docs/recipes/index.md) and compose the answer yourself: *Works if* tells you which recipes this application is a small step from, *Costs* tells you what each would add to operate, and *Not yet* tells you what does not yet ship. Offer the two or three that fit, then open the one recipe they choose. Answering with a package name skips the only part that mattered.
 
 **A named piece goes straight through.** “Add Mongo”, “use SqliteVec” — take the row from the [capability map](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/capability-map.md), take the exact package, open its recipe for the install command, configuration keys, working code, and provider limits.
 
@@ -45,7 +45,7 @@ Never invent a production identity or weaken policy to keep a demonstration work
 
 ## AI and vectors
 
-Turn “use AI” into a named operation with inputs, output contract, sensitivity, latency, cancellation, and failure semantics. Keep provider/model routing explicit.
+Turn “use AI” into a named operation with inputs, output contract, sensitivity, latency, cancellation, and failure semantics. Use the five `Ai` primitives (`Ai.Understand<T>`, `Verify` System-1/2 cascade, `AiImage`, `AiAgent` + `InSession`, `AiPlaybook`), `[Embed("...")]` for semantic indexing, and `[Lexical]` for store-maintained term search. Route providers explicitly via `Koan:Providers` (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`) across Cloud API connectors (OpenAI, Anthropic, Gemini, Ollama, LMStudio, LlamaCpp, Onnx, ComfyUi) and zero-key local subscription CLIs (`claude`, `codex`, `agy`/`gemini`).
 
 Treat inference, embeddings, vector storage, and re-embedding as separate pieces. Inspect filter, paging, dimension, and durability capabilities. Do not assume Koan acquires a model artifact or creates an index. A fallback is policy only when the requested outcome explicitly allows it.
 

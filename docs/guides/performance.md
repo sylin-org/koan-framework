@@ -117,7 +117,7 @@ else
 
 ```csharp
 // ✅ Optimized - automatic GUID v7, stored as binary
-public class Order : Entity<Order>
+public class Order : Entity
 {
     public string UserId { get; set; } = "";
     public decimal Total { get; set; }
@@ -125,7 +125,7 @@ public class Order : Entity<Order>
 }
 
 // ✅ Explicit strings - when you need human-readable IDs
-public class Category : Entity<Category, string>
+public class Category : Entity<string>
 {
     public string Name { get; set; } = "";
     // Id: must be set explicitly, stored as string
@@ -279,7 +279,7 @@ topology; writes maintain it.
 ```csharp
 // ✅ Reference Sylin.Koan.Cache, then declare the intent
 [Cacheable(300)]
-public sealed class Product : Entity<Product>
+public class Product : Entity
 {
     public string Category { get; set; } = "";
     public bool IsFeatured { get; set; }
@@ -300,7 +300,7 @@ A computed result is not an Entity, so it uses the direct entry surface instead 
 
 ```csharp
 // ✅ Cache expensive queries
-public sealed class CategoryService
+public class CategoryService
 {
     public async Task<Product[]> GetFeaturedProducts(string category, CancellationToken ct)
     {
@@ -344,7 +344,7 @@ public class ReportService
             .Select(g => new { Date = g.Key, Total = g.Sum(o => o.Total) });
 
         // Vector search - vector providers only
-        var embedding = await Client.Embed("smartphone");
+        var embedding = await Ai.Embed("smartphone");
         var similar = await Vector<Product>.Search(embedding, query => query.Top(10));
 
         return new AnalyticsReport(users.Length, revenue, similar);
@@ -509,8 +509,8 @@ public async Task ProcessData(CancellationToken ct = default)
 - [ ] Implement proper pagination for UI
 
 ### Entity Design
-- [ ] Use `Entity<T>` for automatic GUID optimization
-- [ ] Use `Entity<T, string>` only when you need human-readable IDs
+- [ ] Use `Entity` for automatic GUID v7 string keys
+- [ ] Use `Entity<TKey>` only when you need custom key types (such as `int` or `Guid`)
 - [ ] Implement efficient business logic methods
 - [ ] Cache frequently accessed data
 

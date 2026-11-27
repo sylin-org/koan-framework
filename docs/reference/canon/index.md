@@ -4,7 +4,7 @@ domain: canon
 title: "Reconcile arrivals into trusted Entities"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-07-18
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-07-18
@@ -25,7 +25,7 @@ inspection, and optional HTTP projection.
 - conflict policy, source attribution, lineage, lifecycle, or readiness must travel with the result;
 - later projections or distribution should run as explicit phases.
 
-Use ordinary `Entity<T>` when the application already has one unambiguous source of truth. Canon is not
+Use ordinary `Entity` when the application already has one unambiguous source of truth. Canon is not
 an event store, workflow engine, message transport, distributed lock, or universal MDM certification.
 
 ## Shortest Web path
@@ -41,7 +41,7 @@ builder.Services.AddKoan();
 var app = builder.Build();
 await app.RunAsync();
 
-public sealed class Customer : CanonEntity<Customer>
+public class Customer : CanonEntity
 {
     [MatchKey]
     public string Email { get; set; } = "";
@@ -54,7 +54,7 @@ registrar, application module, or Canon-specific registration call is required.
 ## Add a business rule
 
 ```csharp
-public sealed class NormalizeCustomer : ICanonPipelineContributor<Customer>
+public class NormalizeCustomer : ICanonPipelineContributor<Customer>
 {
     public CanonPipelinePhase Phase => CanonPipelinePhase.Validation;
 

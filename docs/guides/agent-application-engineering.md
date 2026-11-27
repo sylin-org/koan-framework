@@ -28,7 +28,7 @@ not “more Koan”: it is the smallest application expression whose guarantee K
 Example:
 
 > A submitted review runs after the request and remains inspectable. Reference
-> `Sylin.Koan.Jobs`; make `Review : Entity<Review>, IKoanJob<Review>`; submit with
+> `Sylin.Koan.Jobs`; make `Review : Entity, IKoanJob<Review>`; submit with
 > `await review.Job.Submit()`. Jobs guarantees ledger acceptance and at-least-once execution;
 > durable restart survival additionally requires a durable Data provider. No Jobs registration
 > is required. Jobs owns execution; the application owns idempotent business behavior.
@@ -38,7 +38,7 @@ That paragraph is a better implementation plan than a list of framework internal
 ## Greenfield: grow from the business model
 
 1. Start from the [quickstart](../getting-started/quickstart.md).
-2. Model business state as an `Entity<T>` and use its standard verbs.
+2. Model business state as an `Entity` (or `Entity<TKey>` for non-string keys) and use its standard verbs.
 3. Add a package only when a capability is needed; the reference makes it available to `AddKoan()`.
 4. Read the owning [capability pillar](../index.md), then its provider companion when external
    infrastructure is involved.

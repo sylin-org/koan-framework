@@ -481,7 +481,7 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
   that survives, never from `KoanRegistry` snapshots taken at Register. Verified by the Canon
   stage-job seeding (canon-rides-jobs).
 - **In-memory tier: Entity statics and the ledger's private store are two different worlds.**
-  Ledger-owned data must be read through `IJobLedger` (e.g. `Running()`), never via `Entity<T>.Query`
+  Ledger-owned data must be read through `IJobLedger` (e.g. `Running()`), never via `Entity.Query`
   on the in-memory tier — the Jobs death-sweep initially saw an empty world through the wrong pane.
 - **bash-regex edits on C# files corrupt silently; revert-and-redo beats surgical debugging.**
   A PowerShell -replace overwrote a `SetStatus(Queued, deferred)` line with a Dead-branch line and

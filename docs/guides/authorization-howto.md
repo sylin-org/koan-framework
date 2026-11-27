@@ -21,7 +21,7 @@ seam, `IAuthorize`, backed by a capability-graded ladder of providers ([SEC-0002
 
 ## Entity surfaces: gate · constrain · project (SEC-0004)
 
-The everyday path. One model authorizes an `Entity<T>` identically on REST **and** MCP, composable from nothing up — mark the entity and it just works; add a layer only when you need it.
+The everyday path. One model authorizes an `Entity` identically on REST **and** MCP, composable from nothing up — mark the entity and it just works; add a layer only when you need it.
 
 | You write | You get |
 |---|---|
@@ -32,13 +32,13 @@ The everyday path. One model authorizes an `Entity<T>` identically on REST **and
 **Gate** — *who may touch this entity at all, per action.* A token bag per action; allow-by-default (an unspecified action is open). `[Authorize]` / `[AllowAnonymous]` / `[RequireScope]` are the declarative form of the same thing: they lower into this gate, so one model enforces whichever you write. On an entity, `[Authorize]` lowers roles and the `Policy = "scope:<scope>"` convention; any other named policy, or `AuthenticationSchemes`, is refused at boot rather than weakened to "authenticated" (SEC-0012).
 
 ```csharp
-using Koan.Data.Core.Model;    // Entity<T>
+using Koan.Data.Core.Model;    // Entity
 using Koan.Web.Authorization;  // Access attribute
 
 // read open, write needs sign-in, remove needs the admin role. Tokens: anyone | authenticated | is:role |
 // has:scope:x | has:role:y | has:claim:t=v | owner — comma-separates as OR; the row layer stays typed.
 [Access(read: "anyone", write: "authenticated", remove: "is:admin")]
-public sealed class Ledger : Entity<Ledger> { public string Entry { get; set; } = ""; }
+public class Ledger : Entity { public string Entry { get; set; } = ""; }
 ```
 
 **Constrain** — *which rows, per action* (the query transform: the rule that authorizes one row IS the filter that scopes the collection). Declare `Owner` once; the same `Constrain` filters the list, 404s an out-of-scope fetch, bounds a mass delete, and **stamps** the owner on create (server-truth — a forged owner id cannot escalate).
@@ -46,7 +46,7 @@ public sealed class Ledger : Entity<Ledger> { public string Entry { get; set; } 
 ```csharp
 using Koan.Web.Authorization;   // EntityAccess<T>, AccessAction - the usings every snippet below assumes
 
-public sealed class MemoAccess : EntityAccess<Memo>
+public class MemoAccess : EntityAccess<Memo>
 {
     protected override Expression<Func<Memo, bool>>? Owner => m => m.OwnerId == CurrentUserId   // CurrentUserId is inherited from EntityAccess<T> - no need to declare it;
 
@@ -87,7 +87,7 @@ half above is the counterweight to.
 
 The open default is the product stance ([SEC-0020](../decisions/SEC-0020-the-open-default-is-the-product-stance.md)):
 a bare entity and controller expose every verb, including `DELETE /all`. Close what you mean to close with `[Access(remove: ...)]`
-(per action), an `EntityAccess<T>` (per row), `[McpEntity(AllowMutations = false)]` (MCP mutations) or
+(per action), an `EntityAccess<T>` (per row), `[Mcp(AllowMutations = false)]` (MCP mutations) or
 `Koan:Web:Authorization:DefaultDecision=Forbid` (the whole host). The posture a host resolves to is the runtime fact
 `koan.web.authorization.default` at `/.well-known/Koan/facts`.
 
@@ -127,7 +127,7 @@ requirements, and handlers keep working unchanged.
 ## Authorize directly
 
 ```csharp
-public sealed class ReportController(IAuthorize authorize) : ControllerBase
+public class ReportController(IAuthorize authorize) : ControllerBase
 {
     public async Task<IActionResult> Export()
     {
@@ -152,7 +152,7 @@ set `Koan:Web:Authorization:DefaultDecision=Forbid` for a deny-by-default postur
 Authorization is extended by implementing `IAuthorizationProvider` — return a decision, or `null` to defer:
 
 ```csharp
-public sealed class CerbosAuthorizationProvider : IAuthorizationProvider
+public class CerbosAuthorizationProvider : IAuthorizationProvider
 {
     public int Order => 200; // after the RBAC floor and named policies
 

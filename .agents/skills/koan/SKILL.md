@@ -81,7 +81,7 @@ Teach and preserve Koan's semantic shape:
 3. **The Entity is the vocabulary.** Model business state with `Entity` (or `Entity<TKey>` for non-string keys), implement `IConfiguredEntity` (`static void Configure()`) when declaring lifecycle hooks, transitions, schedules, or analytics directly on the Entity, and express common work directly: `Save`, `Get`, `Query`, `Page`, `AllStream`, `Remove`, relationships, and lifecycle policy.
 4. **Global extensions keep fluent operations small.** Instance and collection extensions make useful behavior read like the business action.
 5. **Context is deliberate and scoped.** Use `EntityContext.Adapter(...)`, `Source(...)`, or `Partition(...)` for an exceptional provider, route, or partition; use `Tenant.Use(...)` for tenant scope.
-6. **Projection reuses the model.** Pick the narrowest controller tier (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, or full `EntityController<T>`) to expose governed Entity behavior over HTTP; add `Sylin.Koan.Web.Forms` for HTML `<form>` PRG/`_method` support, `[StreamChanges]` for SSE, OpenAPI, or `[McpEntity]` for MCP.
+6. **Projection reuses the model.** Pick the narrowest controller tier (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, or full `EntityController<T>`) to expose governed Entity behavior over HTTP; add `Sylin.Koan.Web.Forms` for HTML `<form>` PRG/`_method` support, `[StreamChanges]` for SSE, OpenAPI, or `[Mcp]` on the Entity (and domain-verb instance methods, `AiPlaybook`, or `AiAgent`) for MCP.
 7. **Composition explains itself.** Startup reporting, facts, health, and lock evidence show what was available, what was selected, and why a dependency failed.
 
 Keep the ordinary path expressive:
@@ -99,23 +99,32 @@ var open = await Todo.Query(x => !x.Done, ct);
 await new[] { new Todo { Title = "Compose" }, new Todo { Title = "Prove" } }.Save(ct);
 ```
 
-One Entity can acquire semantic indexing, an agent surface, and HTTP projection as additive capabilities — `[Embedding]` + `EntityController<T>` automatically exposes `GET /api/knowledge/search?q=...` and `{entity}_semantic_search` in MCP without a hand-rolled search controller:
+One Entity can acquire semantic indexing (`[Embed]`), store-maintained lexical search (`[Lexical]`), an agent surface (`[Mcp]`, including domain-verb methods), and HTTP projection as additive capabilities — `[Embed]` + `EntityController<T>` automatically exposes `GET /api/knowledge/search?q=...` and `{entity}_semantic_search` in MCP without a hand-rolled search controller:
 
 ```csharp
-[Embedding(Template = "{Title}. {Summary}")]
-[McpEntity(Name = "knowledge", Description = "Curated knowledge")]
+[Embed("{Title}. {Summary}")]
+[Mcp("Curated knowledge", Name = "knowledge")]
 public class KnowledgeItem : Entity
 {
+    [Lexical]
     public string Title { get; set; } = "";
+    [Lexical]
     public string Summary { get; set; } = "";
+
+    [Mcp("Approve this knowledge item")]
+    public Task Approve(CancellationToken ct = default) => Save(ct);
 }
 
 [Route("api/knowledge")]
 public class KnowledgeController : EntityController<KnowledgeItem>;
 
-var answer = await Client.Chat("Summarize today's knowledge.", ct);
-var meaning = await Client.Embed("provider-neutral composition", ct);
+var semanticHits = await KnowledgeItem.Ai.Search("provider-neutral composition", s => s.Top(5), ct);
+var lexicalHits = await KnowledgeItem.Lexical.Find("provider-neutral", s => s.Top(5), ct);
+var summary = await Ai.Understand<SummaryDto>("Summarize today's knowledge.", ct: ct);
+var verdict = await summary.Headline.Verify(sourceText, ct: ct);
 ```
+
+For intelligence beyond raw chat/embeddings, use the five `Ai` work primitives: `Ai.Understand<T>` (schema-constrained extraction with repair retry), `Verify` / `AiJudge` (System-1 evaluator/reranker + System-2 LLM escalation cascade), `AiImage` (image generation/editing via `Imagine`/`Edit`), `AiAgent` + `InSession(...)` (multi-step tool loops with persisted `AiSession` memory), and `AiPlaybook<TIn, TOut>` (traced pipelines projectable to MCP with `[Mcp]`). Route providers through the `Koan:Providers` switchboard (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`) across both Cloud API connectors (OpenAI, Anthropic, Gemini, Ollama, LMStudio, LlamaCpp, Onnx, ComfyUi) and zero-key local subscription CLIs (`claude`, `codex`, `agy`/`gemini`).
 
 Context switches are disposable and nestable, so exceptional routing stays visible and restores automatically:
 
@@ -194,15 +203,15 @@ matched to whatever they have described. Depth without changes belongs to `$koan
 
 Keep the full application story visible while adding only the pieces required now:
 
-- **Data:** JSON, InMemory, SQLite, MongoDB, PostgreSQL, SQL Server, Redis, Couchbase, and CockroachDB stores behind the same Entity vocabulary; recoverable deletion and verified default-store cutover as additive pieces.
-- **Web:** 4-tier Entity controllers (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, `EntityController<T>`), opt-in `Sylin.Koan.Web.Forms`, `[Version]` `ETag`/`If-Match`, `[StreamChanges]` SSE, OpenAPI, link-preview cards, and auto-projected `GET .../search?q=` when `[Embedding]` is active.
+- **Data:** JSON, InMemory, SQLite, MongoDB, PostgreSQL, SQL Server, Redis, Couchbase, and CockroachDB stores behind the same Entity vocabulary, `[Lexical]` FTS5/`tsvector` term search, recoverable deletion, and verified default-store cutover as additive pieces.
+- **Web:** 4-tier Entity controllers (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, `EntityController<T>`), opt-in `Sylin.Koan.Web.Forms`, `[Version]` `ETag`/`If-Match`, `[StreamChanges]` SSE, OpenAPI, link-preview cards, and auto-projected `GET .../search?q=` when `[Embed]` is active.
 - **Trust and isolation:** authentication (including zero-config `/auth/dev` Dev Persona login in `Development`, disabled in `Production`), `[Access]` rules, tenancy, and field classification/protection.
 - **Work and integration:** Jobs for durable or scheduled work; Communication for occurrences, snapshots, and transports.
 - **State and content:** `[Cacheable]` cache, Entity-owned storage, and media recipes/derivatives.
-- **Intelligence:** AI operations, inspectable prompts, explicit provider routing, embeddings, and vector search across local, dedicated, or search-engine providers.
-- **Agent surfaces:** MCP tools (including auto-projected `{entity}_semantic_search` for `[Embedding]` Entities), resources, transports, and application self-description governed by the same rules as HTTP.
+- **Intelligence:** `Ai` facade (`Understand<T>`, `Verify` System-1/2 cascade, `AiImage`, `AiAgent` + `InSession`, `AiPlaybook`), dual Cloud API and zero-key subscription CLI connectors (`claude`, `codex`, `agy`/`gemini`), `Koan:Providers` routing (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`), `[Embed]` embeddings, and vector search across local, dedicated, or search-engine providers.
+- **Agent surfaces:** `[Mcp]` tools (Entity CRUD, `[Mcp]` domain-verb methods, `AiPlaybook`/`AiAgent` tools, and auto-projected `{entity}_semantic_search` for `[Embed]` Entities), resources, transports, and application self-description governed by the same rules as HTTP.
 - **Trusted records:** Canon for reconciling imperfect arrivals into explainable Entities.
-- **Proof and operations:** 3-line `await using var host = await KoanTestHost.StartAsync();` (`Sylin.Koan.Testing.Hosting`), conformance specs, facts, health, diagnostics, telemetry, and topology evidence.
+- **Proof and operations:** 3-line `await using var host = await KoanTestHost.StartAsync();` (`Sylin.Koan.Testing.Hosting`), `InMemoryAiAdapter` + `AssertAi`, conformance specs, facts, health, diagnostics, telemetry, and topology evidence.
 
 Load the [capability map](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/capability-map.md) when the request already names a piece; it carries the exact package identifier and recipe link for each one, and flags the one piece that is shelved. For outcome routing, prefer the capabilities tree above — its domain and capability nodes carry the constraints. Load [stacks.md](references/stacks.md) to show a developer the version that *runs* — it maps outcomes to compiled samples, which cannot drift from the framework.
 

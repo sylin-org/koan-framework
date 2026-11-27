@@ -27,12 +27,12 @@ A Koan app projects itself to an agent as `project(model × grant)` — **one pr
 
 | Rung | You add | The agent gains / loses |
 |---|---|---|
-| 1 Expose | `[McpEntity]` | the entity's CRUD verbs as tools |
+| 1 Expose | `[Mcp]` | the entity's CRUD verbs, domain-verb methods, or `AiPlaybook`/`AiAgent` tools |
 | 2 Discover | *(automatic)* | a `koan://entities` map + `koan://self` greeting |
 | 3 Gate | `[Access]` | verbs it lacks the grant for vanish |
 | 4 Own | `EntityAccess<T>` | rows narrow to the caller; each row says what it `can` |
 | 5 Where | `origin:` | local-only verbs (STDIO) separate from remote |
-| 6 Verb | `[Tool]` · `[McpTool]` | a non-CRUD action, on a route or with none |
+| 6 Verb | `[Mcp]` method · `[Tool]` · `[McpTool]` | a domain verb on an entity, a route tool, or a custom static tool |
 | 7 Compose | *Code Mode* | many steps in one sandboxed call |
 | 8 Govern | `AgentGrant` · `[Audit]` · `[Door]` | lent access, an audit trail, and signposted locks |
 
@@ -51,11 +51,11 @@ await builder.Build().RunAsync();
 
 ## Rung 1 — Expose an entity
 
-**What you write** — one attribute on an `Entity<T>` you already have.
+**What you write** — one attribute on an `Entity` you already have (`[Mcp("...")]` defaults to tool-only exposure; `[McpEntity]` remains supported as the long form).
 
 ```csharp
-[McpEntity(Name = "note", Description = "A personal note")]
-public sealed class Note : Entity<Note>
+[Mcp("A personal note")]
+public class Note : Entity
 {
     public string Title { get; set; } = "";
     public string Body { get; set; } = "";
@@ -113,9 +113,9 @@ You write nothing. The framework ships two introspection **resources** so an age
 **What you write** — a per-action gate. Each of `read`/`write`/`remove` is a comma-OR of terms (`anyone` · `authenticated` · `is:role` · `has:scope:x` · `owner`); an unspecified action is open.
 
 ```csharp
-[McpEntity(Name = "note", Description = "A personal note")]
+[Mcp("A personal note")]
 [Access(read: "anyone", write: "authenticated", remove: "is:admin")]
-public sealed class Note : Entity<Note> { public string Title { get; set; } = ""; public string Body { get; set; } = ""; }
+public class Note : Entity { public string Title { get; set; } = ""; public string Body { get; set; } = ""; }
 ```
 
 **What the agent sees** — exactly the verbs it may invoke. An anonymous caller's `tools/list` and catalog show `note_collection`/`note_get_by_id` (read = anyone) but **not** `note_delete` (remove = is:admin) — a walled verb is *absent*, never a redaction (**walled-means-silent**: no name, no count, no existence signal).
@@ -133,16 +133,16 @@ A gate answers *may you write Notes at all*; ownership answers *may you write **
 **What you write** — add an owner field and a realization. Read stays open; writes/removes narrow to the owner.
 
 ```csharp
-[McpEntity(Name = "note", Description = "A personal note")]
+[Mcp("A personal note")]
 [Access(read: "anyone", write: "owner", remove: "owner")]
-public sealed class Note : Entity<Note>
+public class Note : Entity
 {
     public string Title { get; set; } = "";
     public string Body { get; set; } = "";
     public string? OwnerId { get; set; }
 }
 
-public sealed class NoteAccess : EntityAccess<Note>
+public class NoteAccess : EntityAccess<Note>
 {
     protected override Expression<Func<Note, bool>>? Owner => n => n.OwnerId == CurrentUserId;
     public override IAccessFilter<Note> Constrain(IAccessFilter<Note> q, AccessAction action) => action switch
@@ -185,14 +185,34 @@ Some verbs should depend on *where the call arrived*, not *who* the caller is �
 
 ---
 
-## Rung 6 — A verb that isn't CRUD (`[Tool]`, `[McpTool]`)
+## Rung 6 — A verb that isn't CRUD (`[Mcp]` domain verbs, `[Tool]`, `[McpTool]`, `AiPlaybook` / `AiAgent`)
+
+The shortest non-CRUD verb lives right on the `[Mcp]` entity as an instance method decorated with `[Mcp("...")]`. Koan projects it as `{entity}_{method}` accepting the entity `id` plus method parameters, loading the entity under the caller's `[Access]` / `EntityAccess<T>` rules before invoking it:
+
+```csharp
+[Mcp("A personal note")]
+public class Note : Entity
+{
+    public string Title { get; set; } = "";
+    public bool Archived { get; set; }
+
+    [Mcp("Archive this note")]
+    public Task Archive(CancellationToken ct = default)
+    {
+        Archived = true;
+        return Save(ct);
+    }
+}
+```
+
+Similarly, `[Mcp("...")]` on an `AiPlaybook<TIn, TOut>` or `AiAgent` projects that AI workflow directly as an MCP tool.
 
 When the operation isn't entity CRUD and already answers at a route, say that the route is also a tool. The action stays the only definition: a tool call is a request to it, so input, gate, refusals and effect cannot differ ([ARCH-0141](../decisions/ARCH-0141-one-verb-a-route-that-is-also-a-tool.md)).
 
 ```csharp
-public sealed record ArchiveInput([Description("Days a note has been untouched.")] int Days = 90);
+public record ArchiveInput([Description("Days a note has been untouched.")] int Days = 90);
 
-public sealed class NoteArchiveController : ControllerBase
+public class NoteArchiveController : ControllerBase
 {
     [HttpPost("/notes/archive")]
     [Tool(Name = "archive_stale")]                     // or [Tool] alone, for notes_archive_post; on the class, every action
@@ -246,7 +266,7 @@ function run() {
 }
 ```
 
-**What happens** — `SDK.Entities.<Entity>.upsert/getById/collection/…` run through the **same gate, constrain, and origin** as a direct tool call — code mode is *not* a privilege bypass: the script runs as the caller's principal, so it can only touch what the agent could touch one call at a time. Quotas bound the number of SDK calls. Expose modes (`[McpEntity(Exposure = "code")]`, or server `Exposure`) choose tools / code / both.
+**What happens** — `SDK.Entities.<Entity>.upsert/getById/collection/…` run through the **same gate, constrain, and origin** as a direct tool call — code mode is *not* a privilege bypass: the script runs as the caller's principal, so it can only touch what the agent could touch one call at a time. Quotas bound the number of SDK calls. Expose modes (`[Mcp(Exposure = "code")]`, or server `Exposure`) choose tools / code / both.
 
 ---
 
@@ -278,10 +298,10 @@ await grant.Remove();
 ### Leave a trail — `[Audit]`
 
 ```csharp
-[McpEntity(Name = "note", Description = "A personal note")]
+[Mcp("A personal note")]
 [Access(read: "anyone", write: "owner")]
 [Audit]                                       // every write/remove records one AgentAction
-public sealed class Note : Entity<Note> { /* … */ }
+public class Note : Entity { /* … */ }
 ```
 
 **What happens** — every successful mutation writes one `AgentAction { Subject, Resource, Action, EntityId, At }` through the normal entity path — queryable like anything else (`await AgentAction.Query(a => a.Subject == "kitchen-agent")`). Reads are never audited.
@@ -291,10 +311,10 @@ public sealed class Note : Entity<Note> { /* … */ }
 By default a verb the agent can't invoke is a silent **Wall** (absent). `[Door]` turns it into a signposted **Door** instead.
 
 ```csharp
-[McpEntity(Name = "note", Description = "A personal note")]
+[Mcp("A personal note")]
 [Access(read: "anyone", write: "has:scope:notes:write")]
 [Door]                                        // disclose locked verbs with how to unlock them
-public sealed class Note : Entity<Note> { /* … */ }
+public class Note : Entity { /* … */ }
 ```
 
 **What the agent sees** — in the catalog, the locked verb is named with its `needs`:
@@ -356,7 +376,7 @@ The boot report names availability and effective activation: `mcp.ops: available
 ## Recap — the ladder
 
 ```text
-[McpEntity]            → CRUD verbs as tools (+ koan://entities, koan://self for free)
+[Mcp]                  → CRUD verbs, domain verbs, and AiPlaybook/AiAgent tools (+ koan://entities, koan://self)
   + [Access]           → per-action gate; walled verbs vanish; denial = isError + errorCode
   + EntityAccess<T>    → rows narrow to the owner; each row advertises its can:[]
   + origin:            → where the call came from, distinct from who (STDIO local vs remote)

@@ -62,7 +62,7 @@ after those owners have changed or the certification topology itself has been re
 ## Canonical integration shape
 
 ```csharp
-public sealed class RuntimeFactsSpec
+public class RuntimeFactsSpec
 {
     [Fact]
     public async Task Referenced_modules_compose_through_the_real_host()

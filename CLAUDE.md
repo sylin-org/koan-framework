@@ -23,17 +23,26 @@ await app.RunAsync();
 ```
 
 ```csharp
-public sealed class Todo : Entity;
-public sealed class TodosController : EntityController<Todo>;
+public class Todo : Entity;
+[Route("api/todos")]
+public class TodosController : EntityController<Todo>;
 ```
 
 ## Architectural laws
 
 - `Entity` is the first-class application language and IntelliSense discovery surface.
 - References make capabilities available; `AddKoan()` compiles generated semantic modules once.
-- Capability accessors (`.Job`, `.Ai`) follow one anatomy (ARCH-0135): C# 14 extension members
+- Capability accessors (`.Job`, `.Ai`, `.Lexical`) follow one anatomy (ARCH-0135): C# 14 extension members
   delivering a stateless verb struct; verbs are short inside the facade, qualified in the flat
   namespace; an operation whose subject is the instance reads as the entity's own verb.
+- `EntityShape<T>`, `AiWorkRegistry`, and `RegistrySourceGenerator` compile structural discovery,
+  attribute metadata, and `KOAN001`–`KOAN009` compile-time checks so NativeAOT runs reflection-free.
+- AI capability routing honors the unified `Koan:Providers` switchboard (`Data`, `Vector`, `Storage`,
+  `Cache`, `Ai`, `Ai.Imagine`) across local (`Onnx`, `Ollama`, `LMStudio`, `LlamaCpp`, `ComfyUi`),
+  zero-key subscription CLIs (`claude`, `codex`, `agy` / `gemini`), and Cloud HTTP (`OpenAI`,
+  `Anthropic`, `Gemini`), recording step telemetry in `AiReceipt`.
+- `[Mcp("...")]` projects Entities, domain-verb Entity methods, `AiPlaybook`, and `AiAgent` through
+  the same `[Access]`, `[CurrentTenant]`, and `[Classified]` rules as HTTP.
 - A functional assembly normally owns one domain-named `KoanModule`. Identity derives from standard
   package/assembly identity; do not invent a second Koan ID.
 - Contracts consumed across modules live in isolated Core, Abstractions, or Contracts assemblies
@@ -70,7 +79,7 @@ await todo.Remove();
 Jobs are Entities that own business work:
 
 ```csharp
-public sealed class Review : Entity, IKoanJob<Review>
+public class Review : Entity, IKoanJob<Review>
 {
     public static Task Execute(Review review, JobContext context, CancellationToken ct) => ...;
 }
@@ -124,6 +133,7 @@ provider-specific behavior without a capability boundary.
 - Read startup facts before guessing.
 - Use `/health/live` and `/health/ready` for liveness/readiness.
 - `/.well-known/Koan/facts` and `koan://facts` project the same runtime decisions.
+- `AiReceipt` projects per-step AI provider, model, token, and latency telemetry.
 - `koan.lock.json` records static composition drift.
 - Every active sample must reach one meaningful result and prove the projections it advertises.
 - Run focused owner/consumer checks during a slice. Reserve the full release ratchet for an explicit

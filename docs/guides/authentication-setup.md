@@ -165,7 +165,7 @@ Use stock ASP.NET authorization on custom controllers:
 ```csharp
 [ApiController]
 [Route("api/reports")]
-public sealed class ReportsController : ControllerBase
+public class ReportsController : ControllerBase
 {
     [Authorize(Roles = "admin")]
     [HttpPost("rebuild")]
@@ -177,12 +177,12 @@ Use Koan's gate/constrain/project model for entity surfaces:
 
 ```csharp
 [Access(read: "authenticated", write: "is:editor", remove: "is:admin")]
-public sealed class Article : Entity<Article>
+public class Article : Entity
 {
     public string Title { get; set; } = "";
 }
 
-public sealed class ArticlesController : EntityController<Article>;
+public class ArticlesController : EntityController<Article>;
 ```
 
 `Access.Anyone` means no credential is required; it does not make a rejected credential anonymous. When the selected
@@ -229,7 +229,7 @@ does not currently resolve a `SecretRef` abstraction or rotate provider credenti
 A module author references `Sylin.Koan.Web.Auth.Abstractions` and implements only the events it owns:
 
 ```csharp
-public sealed class SuspendedUserGuard : IKoanAuthFlowHandler
+public class SuspendedUserGuard : IKoanAuthFlowHandler
 {
     public Task OnSignIn(AuthSignInContext context, CancellationToken ct)
     {

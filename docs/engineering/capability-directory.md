@@ -4,7 +4,7 @@ domain: engineering
 title: "Capability directory"
 audience: [maintainers, architects, ai-agents]
 status: current
-last_updated: 2026-08-24
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-24
@@ -50,7 +50,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Entity CRUD | `new Todo{...}.Save()` · `Todo.Get(id)` · `Todo.Query(x => ...)` · `todo.Remove()` | lifecycle hooks at boundary; provider-elected store | verified |
 | Paging / streaming | `Todo.FirstPage(size)` · `Todo.Page(n,size)` · `Todo.AllStream()` | streams only where provider advertises bounded paging | verified |
 | Batch upsert | `Todo.UpsertMany(items)` | atomicity = provider capability | assessed |
-| Polymorphic entity sets | `class Media : Entity<Media>` + `Media<TVariant>` companions | `__koan_type` hint; root-set filter/page with pushdown | assessed |
+| Polymorphic entity sets | `class Media : Entity` + `class Anime : Media` | `__koan_type` hint; root-set filter/page with pushdown | assessed |
 | Adapter/source pinning | `[DataAdapter("sqlite")]` · `Koan:Data:Sources:{name}` | unreferenced adapter fails naming choices | verified (correction leg) |
 | Store cutover | `Data.Source("Mongo").PromoteToDefault()` → `Plan`/`Run` | cross-store copy w/ readback proof; never auto-rollback | not assessed |
 | Relationships | `[Parent]` + `GetParent<T>`/`GetChildren<T>` | direct edges only; scan rejection | not assessed |
@@ -88,7 +88,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 
 | Capability | Expression | Depth | Evidence |
 |---|---|---|---|
-| Job-as-entity | `class SendDigest : Entity<SendDigest>, IKoanJob<SendDigest>` | ledger is the queue; no worker infra | verified (restart survival) |
+| Job-as-entity | `class SendDigest : Entity, IKoanJob<SendDigest>` | ledger is the queue; no worker infra | verified (restart survival) |
 | Actions/chains/gates | `[JobAction]` · `[JobChain("a","b")]` · `[JobGate]`/`[JobPool]` · `[JobIdempotent]` · `[ParallelSafe]` | named actions, lanes, coalescing, concurrency control | assessed |
 | Durable execution demand | `[JobPersistence(JobPersistenceMode.DataStore)]` | rejects at composition if unhonored | assessed |
 | Schedules + selection submit | `SendDigest.Jobs.Trigger("daily")` · `digests.Where(...).Submit()` · `QueryStream(...).Submit()` | backpressured, order-preserving, receipt-bearing | assessed |
@@ -103,7 +103,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Capability | Expression | Depth | Evidence |
 |---|---|---|---|
 | Cacheable reads | `[Cacheable]` on entity | profiles/provider election; Redis/Sqlite adapters | shipped? (adapters present, node unrun) |
-| Entity-owned files | `[StorageBinding("main")] class Document : StorageEntity<Document>` | text/binary create, range reads, Head/Delete, tiering `CopyTo<T>/MoveTo<T>` | assessed |
+| Entity-owned files | `[StorageBinding("main")] class Document : StorageEntity` | text/binary create, range reads, Head/Delete, tiering `CopyTo<T>/MoveTo<T>` | assessed |
 | Storage election | profiles + `Provider`/`Mode`/priority | compile-once plan; replicated = Local+Remote; facts project `StorageCaps` | assessed |
 | Media entity ingest | `Photo.Upload(stream,...)` · `Photo.Store(bytes,...)` | SHA-256 dedup; tenancy/access inherited | verified (upload→derivative) |
 | **Media recipe pipelines** | `MediaRecipe.New().AutoOrient().Resize(320).Name("s").Primary().EncodeAs("jpeg",q).Build()` under `[MediaRecipe("card")]` | staged grammar (orient→frame→rotate→shape→size→overlay→metadata→encode); startup validation; versioned fingerprints rotate derivatives; **config replaces code on name collision**; `GET /media/recipes[/{name}?as=appsettings]` inspection | verified |
@@ -115,21 +115,21 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 
 | Capability | Expression | Depth | Evidence |
 |---|---|---|---|
-| Chat/embed/stream facade | `await Client.Chat("...")` · `Client.Embed(text)` · `await foreach (var d in Client.Stream(...))` | zero-config local election (Ollama conventional endpoint); call-scoped `Client.Scope(chat:"ollama")` | blind-run |
-| Verb-gated operations | OCR/image-gen/transcription/rerank/moderation… | unsupported verb fails correctively, never faked | assessed |
-| Prompt objects + catalog | `Prompt.Create(p => p.System(...).Instruct("... {orderId}"))` · `PromptEntry.Save()`/`PromptCatalog.Load(name)` | inert contracts; persisted versions | assessed |
+| Chat/embed/stream facade | `await Ai.Chat("...")` · `Ai.Embed(text)` · `await foreach (var d in Ai.Stream(...))` | zero-config local/CLI election; `Ai.Sources.Select(...)`; `Koan:Providers:Ai`; call-scoped `Ai.Scope(chat: "ollama")` | blind-run |
+| Declarative AI work | `Ai.Understand<T>` · `AiJudge` / `.Verify(against:)` · `AiImage<T>` / `AiSpeech<T>` · `AiAgent` + `[Tools<...>]` · `AiPlaybook<TIn, TOut>` · `[AiCache]` | compiled JSON Schema + repair retry; System-1 ONNX -> System-2 escalation; `.InSession(...)`; `Ai.Traced` / `StreamAiTrace` | demonstrated |
+| Verb-gated & Cloud/CLI providers | `openai`/`openai-cli` (`codex`), `anthropic`/`anthropic-cli` (`claude`), `gemini`/`gemini-cli` (`gemini`/`agy`), `comfyui`, `onnx`, `ollama` | sandboxed `AiAttachment` (`Vision`/`PdfIn`); unsupported verb fails correctively | demonstrated |
 | Runtime source control | `IAiSourceControl.InspectAsync(candidate)` → `Apply/Enable/Disable` | inspect-before-apply; health reset semantics | assessed |
-| AI HTTP projection | `Sylin.Koan.AI.Web` → `/ai/chat[/stream]`, `/ai/embeddings`, `/ai/capabilities`… | no auth/quotas added by design | not assessed |
+| AI HTTP & SSE projection | `Sylin.Koan.AI.Web` → `/ai/chat[/stream]`, `/ai/embeddings`, `/ai/sources[/select]`, `StreamAiTrace` | no auth/quotas added by design | not assessed |
 | Vector spaces on sources | `koan.Data.Source("Semantic").Vector<Media>(s => s.Dimensions(1536).Metric(Cosine))` | immutable plans; `Top/Where/AtLeast/Text/SemanticWeight`; execution diagnostics | blind-run (search); clauses per-adapter |
 | Vector stores | SqliteVec · Qdrant · Weaviate ✅ · PgVector/Redis/Atlas/Mongo ⚠️ | no silent fallback ever | partial |
-| Entity embeddings | `[Embedding]` + the `Entity.Ai` gateway via `Sylin.Koan.Data.AI` | save-time indexing | blind-run |
-| Deferred AI / backup prototypes | see [deferred capabilities](deferred-capabilities.md) | retired from `HEAD` pending greenfield v2 foundation | deferred |
+| Entity embeddings | `[Embed]` / `[Embedding]` + `Entity.Ai` via `Sylin.Koan.Data.AI` | save-time indexing; provider-derived dimensions | blind-run |
+| Deferred AI / backup prototypes | see [deferred capabilities](deferred-capabilities.md) | retired from `HEAD` pending greenfield foundation | deferred |
 
 ## Agent surfaces — MCP
 
 | Capability | Expression | Depth | Evidence |
 |---|---|---|---|
-| Entity MCP projection | `[McpEntity(Name="Todo")] public sealed class Todo : Entity<Todo>;` | advertisement=enforcement; forbidden ops absent per caller | blind-run |
+| Entity & AI-work MCP projection | `[Mcp("...")]` on `Entity` (`class Todo : Entity`), domain-verb methods (`MarkWatered`), and `AiPlaybook`/`AiAgent` | advertisement=enforcement; forbidden ops absent per caller | blind-run |
 | Business tools + hints | `[Tool]` (Koan.Web, ARCH-0141) · `[McpTool]` · `[McpReadOnly]`/`[McpDestructive]`/`[McpIdempotent]` · `[McpDescription]`/`[McpIgnore]` | hints, not enforcement | assessed |
 | Self-description resources | `koan://self` · `koan://entities` · `koan://facts` | caller-scoped discovery | blind-run (facts) |
 | Transports | STDIO default; Streamable HTTP deliberate | access/input/correlation preserved on failure | assessed |
@@ -139,7 +139,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 
 | Capability | Expression | Depth | Evidence |
 |---|---|---|---|
-| Canonized entity | `class Customer : CanonEntity<Customer>` + `[MatchKey]` on Email | served at `/api/canon/customer`; `/api/canon/models` explains | not assessed |
+| Canonized entity | `class Customer : CanonEntity` + `[MatchKey]` on Email | served at `/api/canon/customer`; `/api/canon/models` explains | not assessed |
 | Pipeline phases | `ICanonPipelineContributor<T>` with `Phase => Validation` | phase→order→type ordering; park/fail semantics; 202/422 mapping | not assessed |
 | Runtime control | `entity.Canonize()` · `ICanonRuntime.RebuildViews<T>()` | persistence/audit sinks replaceable independently | not assessed |
 
@@ -154,7 +154,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 ## Unmapped families needing triage
 
 `Koan.Classification(+Contracts)` · `Koan.Data.SearchEngine` · `Koan.ServiceMesh.Abstractions` ·
-`Koan.ZenGarden(+Contracts)` · the messaging-core source family (no reference index, no map row) ·
+the messaging-core source family (no reference index, no map row) ·
 `Koan.Identity.Credentials/Mfa/Passwords` ·
 `Koan.Web.Backup` · `Koan.Orchestration.Cli.Core` — source ships, no reference index, no capability-map
 row, no claim. Triage before anyone teaches them.

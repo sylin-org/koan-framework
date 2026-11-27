@@ -47,13 +47,13 @@ The decisions worth making deliberately:
 using Koan.Data.Core.Model;            // Entity
 using Koan.Data.Core.Relationships;    // Parent
 
-public sealed class TodoItem : Entity
+public class TodoItem : Entity
 {
     [Parent(typeof(Todo))]
     public string TodoId { get; set; } = "";
 }
 
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     [Parent(typeof(User))]
     public string UserId { get; set; } = "";
@@ -74,7 +74,7 @@ using Microsoft.AspNetCore.Mvc;     // Route
 
 [Route("api/categories")]
 [Pagination(Mode = PaginationMode.Required, DefaultSize = 10, MaxSize = 200)]
-public sealed class CategoryController : EntityController<Category>;
+public class CategoryController : EntityController<Category>;
 ```
 
 `Required` means every list read is paginated, always: omitted parameters take the defaults, and an
@@ -87,7 +87,7 @@ And cache what genuinely does not move:
 using Koan.Cache.Abstractions.Policies;   // Cacheable
 
 [Cacheable(120)]
-public sealed class Category : Entity;
+public class Category : Entity;
 ```
 
 Depth: [read and stream Entities](../guides/data/entity-access-and-streaming.md) ·

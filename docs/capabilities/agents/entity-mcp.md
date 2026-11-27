@@ -4,28 +4,24 @@ domain: mcp
 title: "Entity MCP surface"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-24
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-08-24
+  date_last_tested: 2026-11-27
   status: passed
-  scope: docs/capabilities/agents/entity-mcp.md - cold-executed against published packages
-    (Sylin.Koan.Mcp 1.0.12, Streamable HTTP): anonymous tools/list advertises exactly the read-only
-    allowed set (AllowMutations=false filtered mutation verbs; an [Access(all:"authenticated")]
-    entity fully hidden), seeded rows returned through tools/call, invoking a filtered verb errors,
-    and the SAME rule denies via MCP (structured shortCircuit) and via REST (401)
+  scope: docs/capabilities/agents/entity-mcp.md - [Mcp] on Entities, domain-verb methods, and AiPlaybook/AiAgent
 ---
 
 # Entity MCP surface
 
-Make selected Entity operations and business workflows discoverable to an MCP client without
-mirroring the model or writing CRUD tool handlers.
+Make selected Entity operations, domain-verb Entity instance methods, and declarative AI workflows
+discoverable to an MCP client without mirroring the model or writing CRUD tool handlers.
 
 ## You need
 
 | Piece | Package | Note |
 |---|---|---|
-| Entity tools, resources, STDIO, and HTTP transport | `Sylin.Koan.Mcp` | `[McpEntity]` opts in one Entity |
+| Entity, domain-verb, and AI-work tools, resources, STDIO, and HTTP transport | `Sylin.Koan.Mcp` | `[Mcp]` opts in an Entity, an Entity instance method (e.g. `MarkWatered`), or an `AiPlaybook` / `AiAgent` |
 | Human inspection console (optional) | `Sylin.Koan.Mcp.Explorer` | shows the caller-visible governed surface |
 | Governed Jobs and Cache operations (optional) | `Sylin.Koan.Mcp.Operations` | exact grants, confirmation, and audit for operations |
 | Authenticated remote callers (optional) | `Sylin.Koan.Web.Auth` | transport authentication is not business authorization |
@@ -41,13 +37,15 @@ mirroring the model or writing CRUD tool handlers.
 
 | Decision | First posture | When to widen |
 |---|---|---|
-| Read or write | expose read-only operations first | add mutations only after deciding what the agent may do unattended |
-| Entity operation or custom workflow | reuse generated Entity operations | mark the action `[Tool]` for a named business action that has a route, and use `[McpTool]` only for one with none |
+| Read or write | expose read-only operations first | add mutations (`AllowMutations = true` or `[Mcp]` domain verbs) only after deciding what the agent may do unattended |
+| Entity operation, domain verb, or AI work | reuse generated Entity operations (`[Mcp]` on Entity) | add `[Mcp]` on domain-verb Entity instance methods (`reminder_mark_watered`), `[Mcp]` on `AiPlaybook`/`AiAgent` (`harvest_listing_studio`), `[Tool]` on a routed action, or `[McpTool]` for an unrouted action |
 | Local or remote | STDIO when the client owns the local process | Streamable HTTP only when a network client must connect — it is secure opt-in: `Koan:Mcp:EnableStreamableHttpTransport=true` (default `/mcp`) |
 | Human inspection | facts and caller-visible resources first | add Explorer when operators need governed try-it |
 
-Generated tools are named `{Name}_{operation}` (e.g. `article_collection`, `article_get_by_id`), and
-`[Embedding]` Entities with `Sylin.Koan.Data.AI` also project `{Name}_semantic_search` automatically.
+Generated Entity tools are named `{Name}_{operation}` (e.g. `article_collection`, `article_get_by_id`),
+domain-verb methods on `[Mcp]` Entities project `{Name}_{method}` (e.g. `reminder_mark_watered`),
+`[Mcp]` AI work projects `{work_name}` (e.g. `harvest_listing_studio`), and `[Embed]` Entities with
+`Sylin.Koan.Data.AI` also project `{Name}_semantic_search` automatically.
 `AllowMutations = false` filters persisting verbs but keeps `new` — a non-persisting factory for
 client-side construction.
 
