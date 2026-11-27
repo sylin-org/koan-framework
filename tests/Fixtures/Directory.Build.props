@@ -1,0 +1,10 @@
+<Project>
+  <!-- Executable verification fixtures (AotRelational, AtprotoIdentity) exercise the exact source
+       application composition contract rather than xUnit test-suite redirection. -->
+  <Import Project="..\..\Directory.Build.props" />
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <UseKoanSource Condition="'$(MSBuildProjectName)' != 'Koan.Mcp.TestHost'">true</UseKoanSource>
+  </PropertyGroup>
+</Project>
