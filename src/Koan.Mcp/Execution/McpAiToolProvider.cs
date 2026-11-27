@@ -23,6 +23,8 @@ internal sealed class McpAiToolProvider : IAiToolProvider
     private readonly IOptionsMonitor<McpServerOptions> _optionsMonitor;
     private readonly McpCustomToolRegistry? _customTools;
     private readonly IHttpContextAccessor? _httpContextAccessor;
+    private readonly McpAiWorkRegistry? _aiWorks;
+    private readonly McpAiWorkExecutor? _aiWorkExecutor;
 
     public McpAiToolProvider(
         McpEntityRegistry registry,
@@ -31,7 +33,9 @@ internal sealed class McpAiToolProvider : IAiToolProvider
         IServiceScopeFactory scopeFactory,
         IOptionsMonitor<McpServerOptions> optionsMonitor,
         McpCustomToolRegistry? customTools = null,
-        IHttpContextAccessor? httpContextAccessor = null)
+        IHttpContextAccessor? httpContextAccessor = null,
+        McpAiWorkRegistry? aiWorks = null,
+        McpAiWorkExecutor? aiWorkExecutor = null)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _mcpServer = mcpServer ?? throw new ArgumentNullException(nameof(mcpServer));
@@ -40,6 +44,8 @@ internal sealed class McpAiToolProvider : IAiToolProvider
         _optionsMonitor = optionsMonitor ?? throw new ArgumentNullException(nameof(optionsMonitor));
         _customTools = customTools;
         _httpContextAccessor = httpContextAccessor;
+        _aiWorks = aiWorks;
+        _aiWorkExecutor = aiWorkExecutor;
     }
 
     public async Task<IReadOnlyList<AiToolDefinition>> GetToolsAsync(
@@ -94,6 +100,32 @@ internal sealed class McpAiToolProvider : IAiToolProvider
             }
         }
 
+        if (_aiWorks is not null)
+        {
+            foreach (var workTool in _aiWorks.Tools)
+            {
+                if (filterSet is not null)
+                {
+                    if (!filterSet.Contains(workTool.WorkType))
+                    {
+                        continue;
+                    }
+                }
+                else if (!workTool.IsMcpExposed)
+                {
+                    continue;
+                }
+
+                if (await visibility.Allows(workTool, ct).ConfigureAwait(false))
+                {
+                    tools.Add(new AiToolDefinition(
+                        workTool.Name,
+                        workTool.Description,
+                        workTool.InputSchema.ToJsonString(McpJson.CompactOptions)));
+                }
+            }
+        }
+
         return tools;
     }
 
@@ -123,6 +155,28 @@ internal sealed class McpAiToolProvider : IAiToolProvider
         }
 
         var effectiveUser = ResolveUser(principal);
+
+        if (_aiWorks is not null &&
+            _aiWorkExecutor is not null &&
+            !_registry.TryGetTool(toolName, out _, out _) &&
+            (_customTools is null || !_customTools.TryGet(toolName, out _)) &&
+            _aiWorks.TryGet(toolName, out var workTool))
+        {
+            var workResult = await _aiWorkExecutor.Execute(workTool, argsObj, ct, effectiveUser).ConfigureAwait(false);
+            if (workResult.Success)
+            {
+                if (workResult.Payload is JsonValue jv && McpJson.TryGetStrictString(jv, out var str))
+                {
+                    return str ?? string.Empty;
+                }
+
+                return workResult.Payload is null ? string.Empty : McpJson.ToCompactJson(workResult.Payload);
+            }
+
+            return workResult.Problem?.ToJsonString(McpJson.CompactOptions)
+                ?? JsonSerializer.Serialize(new { error = workResult.ErrorMessage ?? "Tool execution failed" }, McpJson.CompactOptions);
+        }
+
         var handler = _mcpServer.CreateHandler();
         var callResult = await handler.CallToolFor(
             new McpRpcHandler.ToolsCallParams { Name = toolName, Arguments = argsObj },

@@ -11,6 +11,10 @@
       "version": "1.0"
     },
     {
+      "id": "Koan.AI.Connector.Anthropic",
+      "version": "1.0"
+    },
+    {
       "id": "Koan.AI.Connector.ComfyUi",
       "version": "1.0"
     },
@@ -183,6 +187,10 @@
     {
       "kind": "project",
       "id": "Koan.AI"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.AI.Connector.Anthropic"
     },
     {
       "kind": "project",

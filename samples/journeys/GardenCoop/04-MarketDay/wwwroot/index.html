@@ -32,6 +32,50 @@
       </div>
     </div>
 
+    <div class="ai-runtime-bar" aria-label="AI Runtime Selector">
+      <div class="ai-runtime-header">
+        <div class="ai-runtime-summary">
+          <strong>AI Runtime</strong>
+          <span class="badge capability" ng-if="vm.aiSources.activeChatSource">Chat/Tools: {{vm.aiSources.activeChatSource}}</span>
+          <span class="badge capability" ng-if="vm.aiSources.activeEmbedSource">Embed: {{vm.aiSources.activeEmbedSource}}</span>
+          <span class="badge capability" ng-if="vm.aiSources.activeImageSource">Image: {{vm.aiSources.activeImageSource}}</span>
+          <span class="muted tiny" ng-if="!vm.aiSources.endpoints.length">Probing startup AI endpoints…</span>
+        </div>
+        <div class="actions">
+          <button type="button" class="secondary tiny" ng-if="vm.hasExplicitAiSelection()" ng-click="vm.resetAiSource()">Reset auto</button>
+          <button type="button" class="secondary tiny" ng-if="vm.unreadyEndpoints().length" ng-click="vm.showUnreadyAi = !vm.showUnreadyAi">
+            {{vm.showUnreadyAi ? 'Hide' : 'Show'}} {{vm.unreadyEndpoints().length}} unavailable
+          </button>
+          <button type="button" class="secondary tiny" ng-click="vm.loadAiSources()">Refresh AI</button>
+        </div>
+      </div>
+
+      <div class="ai-runtime-pills" ng-if="vm.functionalEndpoints().length">
+        <button type="button"
+                class="runtime-pill"
+                ng-repeat="ep in vm.functionalEndpoints() track by ep.id"
+                ng-class="{ 'active': vm.isEndpointActive(ep), 'passive': !vm.supportsChat(ep) }"
+                ng-disabled="!vm.supportsChat(ep) || vm.selectingAiSource"
+                ng-click="vm.selectAiSource(ep)"
+                title="{{ep.detail || (ep.name + ' (' + (ep.capabilities || []).join(', ') + ')')}}">
+          <span>{{vm.endpointLabel(ep)}} ✓</span>
+          <span class="caps" ng-if="ep.capabilities && ep.capabilities.length">({{ep.capabilities.join('/')}})</span>
+        </button>
+      </div>
+
+      <p class="muted tiny" ng-if="vm.aiSourceError">{{vm.aiSourceError}}</p>
+
+      <div class="ai-unready-drawer" ng-if="vm.showUnreadyAi && vm.unreadyEndpoints().length">
+        <span class="runtime-pill unready"
+              ng-repeat="ep in vm.unreadyEndpoints() track by ep.id"
+              title="{{ep.detail || ep.setupHint || ep.state}}">
+          <strong>{{vm.endpointLabel(ep)}}</strong>
+          <span class="caps">[{{ep.state}}]</span>
+          <span class="caps" ng-if="ep.setupHint">· {{ep.setupHint}}</span>
+        </span>
+      </div>
+    </div>
+
     <nav class="view-tabs" aria-label="View toggle">
       <button type="button" ng-class="{ 'active': vm.view === 'market' }" ng-click="vm.setView('market')">
         Market Day Studio
@@ -67,6 +111,21 @@
 
       <p class="muted" ng-if="vm.marketError">{{vm.marketError}}</p>
 
+      <div class="step-ticker" ng-if="vm.prepareSteps.length">
+        <div class="step-ticker-item" ng-repeat="step in vm.prepareSteps track by $index">
+          <div>
+            <span class="step-dot" ng-class="step.status === 'done' ? 'done' : 'running'"></span>
+            <strong>{{step.name}}</strong>
+            <span class="muted" ng-if="step.kind && step.kind !== step.name"> [{{step.kind}}]</span>
+          </div>
+          <div class="muted tiny">
+            <span ng-if="step.provider">{{step.provider}}<span ng-if="step.model"> / {{step.model}}</span></span>
+            <span ng-if="step.latencyMs !== null && step.latencyMs !== undefined"> · {{step.latencyMs | number:0}} ms</span>
+            <span ng-if="step.status === 'running'">running…</span>
+          </div>
+        </div>
+      </div>
+
       <div class="market-result" ng-if="vm.marketPackage">
         <div>
           <span class="badge capability">Grounding: {{vm.marketPackage.value.grounding.disposition}} ({{vm.marketPackage.value.grounding.confidence | number:2}})</span>
@@ -94,8 +153,14 @@
 
     <section>
       <p class="chapter-kicker">GardenSteward • Governed MCP Agent</p>
-      <h2>Ask Garden Steward</h2>
-      <p class="muted"><code>GardenSteward</code> reasons over live plots, moisture readings, reminders, and produce via governed MCP tools.</p>
+      <div class="actions" style="justify-content:space-between;">
+        <h2 style="margin-bottom:0;">Ask Garden Steward</h2>
+        <div class="actions">
+          <span class="muted tiny">Session: <code>{{vm.stewardSessionId}}</code></span>
+          <button type="button" class="secondary tiny" ng-click="vm.resetStewardChat()">New chat</button>
+        </div>
+      </div>
+      <p class="muted"><code>GardenSteward</code> reasons over live plots, moisture readings, reminders, and produce via governed MCP tools—including <code>reminder_mark_watered</code> and multi-turn <code>AiSession</code> memory.</p>
       <form class="discovery-form" ng-submit="vm.askSteward()">
         <div class="search-row">
           <input type="text" ng-model="vm.stewardPrompt" placeholder="Which beds need watering before Market Day?" required>
@@ -106,12 +171,16 @@
         </div>
       </form>
       <p class="muted" ng-if="vm.stewardError">{{vm.stewardError}}</p>
-      <div class="bound-plot" ng-if="vm.stewardReply">
-        <span class="caption">Garden Steward response</span>
-        <p style="margin:0.25rem 0">{{vm.stewardReply.answer}}</p>
-        <small class="muted" ng-if="vm.stewardReply.receipt && vm.stewardReply.receipt.steps.length">
-          Steps: {{vm.stewardReply.receipt.steps.length}} (tokens {{vm.stewardReply.receipt.tokensIn}}→{{vm.stewardReply.receipt.tokensOut}})
-        </small>
+      <div class="steward-thread" ng-if="vm.stewardHistory.length">
+        <div class="bound-plot steward-turn" ng-repeat="turn in vm.stewardHistory track by $index">
+          <span class="caption">You</span>
+          <p style="margin:0 0 0.35rem">{{turn.prompt}}</p>
+          <span class="caption">Garden Steward</span>
+          <p style="margin:0.15rem 0">{{turn.answer}}</p>
+          <small class="muted" ng-if="turn.receipt && turn.receipt.steps && turn.receipt.steps.length">
+            Provider={{turn.receipt.provider || 'auto'}} · Steps={{turn.receipt.steps.length}} · Tokens={{turn.receipt.tokensIn}}→{{turn.receipt.tokensOut}}
+          </small>
+        </div>
       </div>
     </section>
 
@@ -273,12 +342,14 @@
 
 <script>
 angular.module('gardenApp', [])
-.controller('GardenController', function($http, $interval, $filter) {
+.controller('GardenController', function($http, $interval, $filter, $scope) {
   const vm = this;
   const apiRoot = '/api/garden';
   let autoTimer = null;
   let autoIndex = 0;
   let reminderStream = null;
+  let prepareStream = null;
+  let stewardTurnCounter = 0;
   const capabilityLabels = [
     { flag: 1, label: 'Soil humidity' },
     { flag: 2, label: 'Air humidity' },
@@ -296,6 +367,10 @@ angular.module('gardenApp', [])
   vm.activePersona = null;
   vm.activeTenant = 'riverside';
   vm.view = 'market';
+  vm.aiSources = { activeChatSource: null, activeEmbedSource: null, activeImageSource: null, endpoints: [] };
+  vm.showUnreadyAi = false;
+  vm.selectingAiSource = false;
+  vm.aiSourceError = '';
   vm.plots = [];
   vm.members = [];
   vm.sensors = [];
@@ -304,10 +379,12 @@ angular.module('gardenApp', [])
   vm.produceList = [];
   vm.selectedProduceId = null;
   vm.marketPackage = null;
+  vm.prepareSteps = [];
   vm.marketError = '';
   vm.preparingMarket = false;
+  vm.stewardSessionId = 'steward-riverside';
   vm.stewardPrompt = 'Which harvest items and plots are ready for Market Day?';
-  vm.stewardReply = null;
+  vm.stewardHistory = [];
   vm.stewardError = '';
   vm.askingSteward = false;
   vm.analyticsRows = [];
@@ -317,6 +394,92 @@ angular.module('gardenApp', [])
   vm.produceQuery = 'ripe red produce from the vine';
   vm.produceHits = [];
   vm.searchingProduce = false;
+
+  vm.endpointLabel = function(ep) {
+    if (!ep) return '';
+    const id = (ep.id || '').toLowerCase();
+    const map = {
+      'claude': 'Claude CLI',
+      'claude-cli': 'Claude CLI',
+      'codex': 'Codex CLI',
+      'codex-cli': 'Codex CLI',
+      'gemini-cli': 'Gemini CLI',
+      'gemini': 'Gemini Cloud',
+      'openai': 'OpenAI Cloud',
+      'anthropic': 'Anthropic Cloud',
+      'ollama': 'Ollama',
+      'ollama-local': 'Ollama',
+      'comfyui': 'ComfyUI',
+      'onnx': 'Onnx (Embed/JEV)'
+    };
+    return map[id] || ep.name || ep.id;
+  };
+
+  vm.functionalEndpoints = function() {
+    return (vm.aiSources.endpoints || []).filter(function(ep) {
+      return (ep.state || '').toLowerCase() === 'functional';
+    });
+  };
+
+  vm.unreadyEndpoints = function() {
+    return (vm.aiSources.endpoints || []).filter(function(ep) {
+      return (ep.state || '').toLowerCase() !== 'functional';
+    });
+  };
+
+  vm.supportsChat = function(ep) {
+    const caps = (ep && ep.capabilities) || [];
+    return caps.some(function(c) { return (c || '').toLowerCase() === 'chat'; });
+  };
+
+  vm.isEndpointActive = function(ep) {
+    if (!ep) return false;
+    if (ep.isSelected) return true;
+    if (vm.aiSources.activeChatSource && vm.aiSources.activeChatSource.toLowerCase() === (ep.id || '').toLowerCase()) return true;
+    return (ep.activeFor || []).length > 0;
+  };
+
+  vm.hasExplicitAiSelection = function() {
+    return (vm.aiSources.endpoints || []).some(function(ep) { return !!ep.isSelected; });
+  };
+
+  vm.loadAiSources = function() {
+    return $http.get('/ai/sources')
+      .then(function(res) {
+        vm.aiSources = res.data || { endpoints: [] };
+        vm.aiSourceError = '';
+      })
+      .catch(function() {
+        vm.aiSourceError = 'Unable to inspect /ai/sources.';
+      });
+  };
+
+  vm.selectAiSource = function(ep) {
+    if (!ep || !vm.supportsChat(ep) || vm.selectingAiSource) return;
+    vm.selectingAiSource = true;
+    vm.aiSourceError = '';
+    $http.post('/ai/sources/select', { source: ep.id })
+      .then(function(res) {
+        vm.aiSources = res.data || vm.aiSources;
+        vm.log('Switched live AI runtime to ' + vm.endpointLabel(ep) + ' (' + ep.id + ').');
+      })
+      .catch(function(err) {
+        vm.aiSourceError = (err && err.data && err.data.detail) || ('Unable to select ' + ep.id);
+      })
+      .finally(function() { vm.selectingAiSource = false; });
+  };
+
+  vm.resetAiSource = function() {
+    if (vm.selectingAiSource) return;
+    vm.selectingAiSource = true;
+    vm.aiSourceError = '';
+    $http.post('/ai/sources/select', { reset: true })
+      .then(function(res) {
+        vm.aiSources = res.data || vm.aiSources;
+        vm.log('Reset AI runtime selection to automatic priority election.');
+      })
+      .finally(function() { vm.selectingAiSource = false; });
+  };
 
   vm.switchPersona = function(persona) {
     return $http.post('/auth/dev/login', {
@@ -329,7 +492,9 @@ angular.module('gardenApp', [])
       vm.activeTenant = persona.tenantId;
       $http.defaults.headers.common['X-Koan-Tenant'] = persona.tenantId;
       vm.marketPackage = null;
-      vm.stewardReply = null;
+      vm.prepareSteps = [];
+      vm.stewardSessionId = 'steward-' + persona.tenantId;
+      vm.stewardHistory = [];
       vm.produceHits = [];
       vm.log('Signed in as ' + persona.label + ' [' + persona.tenantId + '].');
       return vm.refreshAll();
@@ -337,7 +502,8 @@ angular.module('gardenApp', [])
   };
 
   vm.refreshAll = function() {
-    return vm.loadMembers()
+    return vm.loadAiSources()
+      .then(function() { return vm.loadMembers(); })
       .then(function() { return vm.loadPlots(); })
       .then(function() { return vm.loadSensors(); })
       .then(function() { return vm.loadReminders(); })
@@ -354,21 +520,142 @@ angular.module('gardenApp', [])
     });
   };
 
-  vm.prepareListing = function() {
-    if (!vm.selectedProduceId || vm.preparingMarket) return;
-    vm.preparingMarket = true;
-    vm.marketError = '';
-    $http.post(apiRoot + '/market/prepare/' + encodeURIComponent(vm.selectedProduceId))
+  function closePrepareStream() {
+    if (prepareStream) {
+      prepareStream.close();
+      prepareStream = null;
+    }
+  }
+
+  function applyTraceStep(payload, status) {
+    const step = (payload && payload.step) || payload || {};
+    const name = step.name || payload.name || step.kind || payload.kind || 'Step';
+    const kind = step.kind || payload.kind || '';
+    const provider = step.provider || payload.provider || null;
+    const model = step.model || payload.model || null;
+    let latencyMs = null;
+    if (typeof step.latencyMs === 'number') latencyMs = step.latencyMs;
+    else if (typeof payload.latencyMs === 'number') latencyMs = payload.latencyMs;
+    else if (typeof step.latency === 'string') {
+      const parts = step.latency.split(':');
+      if (parts.length === 3) {
+        const secs = parseFloat(parts[2]) + (parseInt(parts[1], 10) * 60) + (parseInt(parts[0], 10) * 3600);
+        if (!isNaN(secs)) latencyMs = Math.round(secs * 1000);
+      }
+    }
+
+    if (status === 'running') {
+      vm.prepareSteps.push({ name: name, kind: kind, provider: provider, model: model, latencyMs: null, status: 'running' });
+      return;
+    }
+
+    for (let i = vm.prepareSteps.length - 1; i >= 0; i--) {
+      if (vm.prepareSteps[i].status === 'running' && vm.prepareSteps[i].name === name) {
+        vm.prepareSteps[i].status = 'done';
+        vm.prepareSteps[i].provider = provider || vm.prepareSteps[i].provider;
+        vm.prepareSteps[i].model = model || vm.prepareSteps[i].model;
+        vm.prepareSteps[i].latencyMs = latencyMs;
+        return;
+      }
+    }
+
+    vm.prepareSteps.push({ name: name, kind: kind, provider: provider, model: model, latencyMs: latencyMs, status: 'done' });
+  }
+
+  function prepareListingFallback(produceId) {
+    return $http.post(apiRoot + '/market/prepare/' + encodeURIComponent(produceId))
       .then(function(res) {
         vm.marketPackage = res.data;
-        vm.log('HarvestListingStudio prepared ' + vm.selectedProduceId + ' (poster=' + (res.data.value && res.data.value.posterId) + ').');
+        vm.log('HarvestListingStudio prepared ' + produceId + ' (poster=' + (res.data.value && res.data.value.posterId) + ').');
       })
       .catch(function(err) {
         const title = err && err.data && err.data.title;
         const detail = err && err.data && err.data.detail;
-        vm.marketError = (title ? (title + (detail ? ' — ' + detail : '')) : ('Market studio error (' + (err && err.status) + '): configure GEMINI_API_KEY, OPENAI_API_KEY, or local Ollama / ComfyUI.'));
+        vm.marketError = (title ? (title + (detail ? ' — ' + detail : '')) : ('Market studio error (' + (err && err.status) + '): configure GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, or local Ollama / ComfyUI.'));
       })
       .finally(function() { vm.preparingMarket = false; });
+  }
+
+  vm.prepareListing = function() {
+    if (!vm.selectedProduceId || vm.preparingMarket) return;
+    const produceId = vm.selectedProduceId;
+    vm.preparingMarket = true;
+    vm.marketError = '';
+    vm.prepareSteps = [];
+    vm.marketPackage = null;
+    closePrepareStream();
+
+    if (typeof EventSource === 'undefined') {
+      prepareListingFallback(produceId);
+      return;
+    }
+
+    let finished = false;
+    let serverErrored = false;
+    const url = apiRoot + '/market/prepare/' + encodeURIComponent(produceId) + '/stream';
+    prepareStream = new EventSource(url);
+
+    prepareStream.addEventListener('step.started', function(evt) {
+      $scope.$applyAsync(function() {
+        try { applyTraceStep(JSON.parse(evt.data), 'running'); } catch (_) {}
+      });
+    });
+
+    prepareStream.addEventListener('step.completed', function(evt) {
+      $scope.$applyAsync(function() {
+        try { applyTraceStep(JSON.parse(evt.data), 'done'); } catch (_) {}
+      });
+    });
+
+    prepareStream.addEventListener('completed', function(evt) {
+      finished = true;
+      closePrepareStream();
+      $scope.$applyAsync(function() {
+        try {
+          const data = JSON.parse(evt.data);
+          const pkg = data.value || data.result || data;
+          const receipt = data.receipt || (pkg && pkg.receipt) || { steps: [], tokensIn: 0, tokensOut: 0 };
+          vm.marketPackage = data.value ? data : { value: pkg, receipt: receipt };
+          vm.prepareSteps.forEach(function(s) { s.status = 'done'; });
+          vm.log('HarvestListingStudio streamed ' + produceId + ' (poster=' + (vm.marketPackage.value && vm.marketPackage.value.posterId) + ').');
+        } catch (parseErr) {
+          vm.marketError = 'Unable to parse streamed HarvestListingStudio completion.';
+        } finally {
+          vm.preparingMarket = false;
+        }
+      });
+    });
+
+    prepareStream.addEventListener('error', function(evt) {
+      if (evt && evt.data) {
+        serverErrored = true;
+        finished = true;
+        closePrepareStream();
+        $scope.$applyAsync(function() {
+          try {
+            const err = JSON.parse(evt.data);
+            vm.marketError = err.error
+              ? err.error + ' — Set GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, sign in to Claude/Codex/Gemini CLI, or start local Ollama / ComfyUI.'
+              : (err.title ? err.title + (err.detail ? ' — ' + err.detail : '') : (err.detail || 'Stream error.'));
+          } catch (_) {
+            vm.marketError = 'Generative AI runtime unavailable for streaming.';
+          }
+          vm.preparingMarket = false;
+        });
+      } else if (!finished && !serverErrored) {
+        closePrepareStream();
+        $scope.$applyAsync(function() {
+          prepareListingFallback(produceId);
+        });
+      }
+    });
+  };
+
+  vm.resetStewardChat = function() {
+    stewardTurnCounter += 1;
+    vm.stewardSessionId = 'steward-' + vm.activeTenant + '-' + stewardTurnCounter;
+    vm.stewardHistory = [];
+    vm.stewardError = '';
   };
 
   vm.askSteward = function() {
@@ -376,10 +663,16 @@ angular.module('gardenApp', [])
     if (!prompt || vm.askingSteward) return;
     vm.askingSteward = true;
     vm.stewardError = '';
-    $http.post(apiRoot + '/market/steward', { prompt: prompt })
+    $http.post(apiRoot + '/market/steward', { prompt: prompt, sessionId: vm.stewardSessionId })
       .then(function(res) {
-        vm.stewardReply = res.data;
-        vm.log('GardenSteward answered prompt.');
+        const data = res.data || {};
+        vm.stewardHistory.push({
+          prompt: prompt,
+          answer: data.answer || '',
+          receipt: data.receipt || null
+        });
+        vm.stewardPrompt = '';
+        vm.log('GardenSteward answered prompt in session ' + vm.stewardSessionId + '.');
       })
       .catch(function(err) {
         const title = err && err.data && err.data.title;
@@ -557,6 +850,7 @@ angular.module('gardenApp', [])
   vm.$onDestroy = function() {
     if (autoTimer) $interval.cancel(autoTimer);
     if (reminderStream) { reminderStream.close(); reminderStream = null; }
+    closePrepareStream();
   };
 
   vm.init();

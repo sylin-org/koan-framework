@@ -7,6 +7,10 @@
   },
   "modules": [
     {
+      "id": "Koan.AI",
+      "version": "1.0"
+    },
+    {
       "id": "Koan.Cache.Abstractions",
       "version": "1.0"
     },
@@ -47,6 +51,10 @@
       "version": "1.0"
     },
     {
+      "id": "Koan.Mcp",
+      "version": "1.0"
+    },
+    {
       "id": "Koan.Web",
       "version": "1.0"
     },
@@ -71,6 +79,10 @@
     {
       "kind": "project",
       "id": "Koan.Data.Connector.Sqlite"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Mcp"
     },
     {
       "kind": "project",

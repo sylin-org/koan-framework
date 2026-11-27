@@ -1,7 +1,7 @@
 {
-  "Sylin.Koan.Media.Core": "1.0.73",
-  "Sylin.Koan.Storage": "1.0.60",
-  "Sylin.Koan.Data.Core": "1.0.176",
-  "Sylin.Koan.Web": "1.0.149",
-  "$transitive": "32CA1E02D6036C1D1309D89BE03F56B638CCBB7FF9495A894AC3E8C8A247E051"
+  "Sylin.Koan.Media.Core": "1.0.74",
+  "Sylin.Koan.Storage": "1.0.61",
+  "Sylin.Koan.Data.Core": "1.0.177",
+  "Sylin.Koan.Web": "1.0.150",
+  "$transitive": "8D4345B2336700A95A24AB59183B2C22B8235C7232BEB0DF8B63CABAB4278E74"
 }

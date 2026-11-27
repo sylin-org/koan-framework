@@ -32,22 +32,24 @@ public sealed class McpSurfaceProjector
     private readonly IAccessGateCache _gateCache;
     private readonly IOptionsMonitor<McpServerOptions> _serverOptions;
     private readonly IServiceScopeFactory? _scopes;
+    private readonly McpAiWorkRegistry? _aiWorks;
 
     /// <summary>SEC-0011: verbs are listed by the authorization ladder of a fresh scope from <paramref name="scopes"/>,
     /// the decision the endpoint enforces.</summary>
     public McpSurfaceProjector(McpEntityRegistry registry, McpCustomToolRegistry customTools, IAccessGateCache gateCache,
-        IOptionsMonitor<McpServerOptions> serverOptions, IServiceScopeFactory scopes)
+        IOptionsMonitor<McpServerOptions> serverOptions, IServiceScopeFactory scopes, McpAiWorkRegistry? aiWorks = null)
     {
         _registry = registry;
         _customTools = customTools;
         _gateCache = gateCache;
         _serverOptions = serverOptions;
         _scopes = scopes; // null only through the obsolete constructor
+        _aiWorks = aiWorks;
     }
 
     [System.Obsolete("Lists verbs by the compiled gate alone, which skips agent grants, the default decision and added authorization providers. Pass an IServiceScopeFactory (SEC-0011).")]
     public McpSurfaceProjector(McpEntityRegistry registry, McpCustomToolRegistry customTools, IAccessGateCache gateCache, IOptionsMonitor<McpServerOptions> serverOptions)
-        : this(registry, customTools, gateCache, serverOptions, scopes: null!)
+        : this(registry, customTools, gateCache, serverOptions, scopes: null!, aiWorks: null)
     {
     }
 
@@ -99,6 +101,17 @@ public sealed class McpSurfaceProjector
         foreach (var tool in toolsExposed ? CustomToolProjection.Visible(_customTools, options, visibility).GetAwaiter().GetResult() : [])
         {
             customTools.Add(ToolJson(McpRpcHandler.ToolDescriptor.FromCustom(tool)));
+        }
+
+        if (toolsExposed && _aiWorks is not null)
+        {
+            foreach (var workTool in _aiWorks.Tools.Where(static t => t.IsMcpExposed).OrderBy(static t => t.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                if (visibility.Allows(workTool).GetAwaiter().GetResult())
+                {
+                    customTools.Add(ToolJson(McpRpcHandler.ToolDescriptor.FromAiWork(workTool)));
+                }
+            }
         }
 
         string? instructions;

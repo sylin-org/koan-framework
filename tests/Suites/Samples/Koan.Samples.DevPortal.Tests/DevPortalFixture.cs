@@ -58,6 +58,7 @@ public sealed class DevPortalFixture : IAsyncLifetime
                     ["Koan:Web:OpenGraph:SiteName"] = "Koan Developer Publishing Portal",
                     ["Koan:Web:OpenGraph:DefaultDescription"] =
                         "Approve articles locally and publish them through named provider channels.",
+                    ["Koan:Mcp:EnableStreamableHttpTransport"] = "true",
                     ["Logging:LogLevel:Default"] = "Warning"
                 }))
                 .ConfigureServices(services =>

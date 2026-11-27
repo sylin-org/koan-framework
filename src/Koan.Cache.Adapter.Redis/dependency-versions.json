@@ -1,8 +1,8 @@
 {
-  "Sylin.Koan.Cache": "1.0.84",
+  "Sylin.Koan.Cache": "1.0.85",
   "Sylin.Koan.Cache.Abstractions": "1.0.33",
-  "Sylin.Koan.Communication": "1.0.65",
+  "Sylin.Koan.Communication": "1.0.66",
   "Sylin.Koan.Redis.Abstractions": "1.0.18",
   "Sylin.Koan.Redis": "1.0.33",
-  "$transitive": "AB28277ED44A6E0FC295A1EAC8F64A083C76CC5F8DC51D6A49B16E10CF9AEF94"
+  "$transitive": "340A734D170DDC5982AED9AF7963F91C00F163C89630B5451FE85D7537A21AD7"
 }

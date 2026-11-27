@@ -25,12 +25,18 @@ public sealed class AccessMapProjector
     private readonly McpEntityRegistry _registry;
     private readonly McpCustomToolRegistry _customTools;
     private readonly IAccessGateCache _gateCache;
+    private readonly McpAiWorkRegistry? _aiWorks;
 
-    public AccessMapProjector(McpEntityRegistry registry, McpCustomToolRegistry customTools, IAccessGateCache gateCache)
+    public AccessMapProjector(
+        McpEntityRegistry registry,
+        McpCustomToolRegistry customTools,
+        IAccessGateCache gateCache,
+        McpAiWorkRegistry? aiWorks = null)
     {
         _registry = registry;
         _customTools = customTools;
         _gateCache = gateCache;
+        _aiWorks = aiWorks;
     }
 
     public JsonObject Project()
@@ -69,6 +75,20 @@ public sealed class AccessMapProjector
             });
         }
 
+        if (_aiWorks is not null)
+        {
+            foreach (var workTool in _aiWorks.Tools.Where(static t => t.IsMcpExposed).OrderBy(static t => t.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                customTools.Add(new JsonObject
+                {
+                    ["name"] = workTool.Name,
+                    ["description"] = workTool.Description,
+                    ["source"] = "ai-work",
+                    ["requirement"] = DescribeAiWork(workTool),
+                });
+            }
+        }
+
         return new JsonObject
         {
             ["identity"] = new JsonObject
@@ -87,6 +107,26 @@ public sealed class AccessMapProjector
     {
         var gate = _gateCache.GetOrCompile(tool.Method).For(tool.GateAction);
         return gate.IsOpen ? "anonymous" : Normalize(AccessGateEvaluator.Describe(gate));
+    }
+
+    private string DescribeAiWork(McpAiWorkTool tool)
+    {
+        var gate = _gateCache.GetOrCompile(tool.WorkType).For(tool.GateAction);
+        if (!gate.IsOpen)
+        {
+            return Normalize(AccessGateEvaluator.Describe(gate));
+        }
+
+        if (tool.InputEntityKeyType is not null)
+        {
+            var entityGate = _gateCache.GetOrCompile(tool.InputType).For(EntityAuthorizeActions.Read);
+            if (!entityGate.IsOpen)
+            {
+                return Normalize(AccessGateEvaluator.Describe(entityGate));
+            }
+        }
+
+        return "anonymous";
     }
 
     // Render the origin claim grant the way the mental model reads (claim:koan:origin=local -> origin:local).

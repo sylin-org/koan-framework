@@ -243,6 +243,52 @@
       display: none;
     }
     .toast.show { display: block; }
+    .ribbon-ai {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    .ai-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ai-pill:hover:not(:disabled) { border-color: var(--accent); }
+    .ai-pill.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .ai-pill.passive {
+      cursor: default;
+      opacity: .85;
+      border-style: dashed;
+    }
+    .ai-pill.unready {
+      cursor: default;
+      opacity: .65;
+      font-weight: 500;
+    }
+    .ai-unready-list {
+      width: 100%;
+      display: none;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-top: 4px;
+    }
+    .ai-unready-list.open { display: flex; }
   </style>
 </head>
 <body>
@@ -272,6 +318,15 @@
       <a class="pill" href="/mcp/explorer" target="_blank" rel="noopener">MCP Explorer</a>
       <a class="pill" href="/.koan/admin/" target="_blank" rel="noopener">Admin</a>
       <button type="button" class="secondary" id="themeBtn">Theme</button>
+    </div>
+    <div class="ribbon-ai" id="aiRibbonBar" aria-label="AI Runtime Selector">
+      <span class="muted">AI Runtime:</span>
+      <span class="pill" id="aiActiveSummary">probing /ai/sources…</span>
+      <div class="ribbon-group" id="aiFunctionalPills"></div>
+      <button type="button" class="secondary" id="aiResetBtn" style="display:none;padding:3px 9px;font-size:11px;">Reset auto</button>
+      <button type="button" class="secondary" id="aiUnreadyToggleBtn" style="display:none;padding:3px 9px;font-size:11px;"></button>
+      <button type="button" class="secondary" id="aiRefreshBtn" style="padding:3px 9px;font-size:11px;">Refresh AI</button>
+      <div class="ai-unready-list" id="aiUnreadyList"></div>
     </div>
   </header>
 
@@ -375,10 +430,118 @@
       tenant: 'acme',
       persona: '',
       sseCount: 0,
-      lastReceipt: null
+      lastReceipt: null,
+      aiSources: null,
+      showUnreadyAi: false
     };
 
     const $ = id => document.getElementById(id);
+
+    function aiEndpointLabel(ep) {
+      const id = String(ep?.id || '').toLowerCase();
+      const map = {
+        'claude': 'Claude CLI',
+        'claude-cli': 'Claude CLI',
+        'codex': 'Codex CLI',
+        'codex-cli': 'Codex CLI',
+        'gemini-cli': 'Gemini CLI',
+        'gemini': 'Gemini Cloud',
+        'openai': 'OpenAI Cloud',
+        'anthropic': 'Anthropic Cloud',
+        'ollama': 'Ollama',
+        'ollama-local': 'Ollama',
+        'onnx': 'Onnx'
+      };
+      return map[id] || ep?.name || ep?.id || 'unknown';
+    }
+
+    async function loadAiSources() {
+      const resp = await apiFetch('/ai/sources');
+      if (!resp.ok) {
+        $('aiActiveSummary').textContent = `AI sources HTTP ${resp.status}`;
+        return;
+      }
+      state.aiSources = await resp.json();
+      renderAiSources();
+    }
+
+    function renderAiSources() {
+      const data = state.aiSources || {};
+      const endpoints = data.endpoints || [];
+      const functional = endpoints.filter(ep => String(ep.state || '').toLowerCase() === 'functional');
+      const unready = endpoints.filter(ep => String(ep.state || '').toLowerCase() !== 'functional');
+
+      const summaryParts = [];
+      if (data.activeChatSource) summaryParts.push(`Chat=${data.activeChatSource}`);
+      if (data.activeEmbedSource) summaryParts.push(`Embed=${data.activeEmbedSource}`);
+      $('aiActiveSummary').textContent = summaryParts.length ? summaryParts.join(' · ') : 'No active chat runtime';
+
+      const pills = $('aiFunctionalPills');
+      pills.innerHTML = functional.map(ep => {
+        const caps = ep.capabilities || [];
+        const canChat = caps.some(c => String(c).toLowerCase() === 'chat');
+        const isActive = Boolean(ep.isSelected) ||
+          (data.activeChatSource && String(data.activeChatSource).toLowerCase() === String(ep.id || '').toLowerCase()) ||
+          (ep.activeFor || []).length > 0;
+        const cls = ['ai-pill', isActive ? 'active' : '', !canChat ? 'passive' : ''].filter(Boolean).join(' ');
+        const title = escapeHtml(ep.detail || `${ep.name} (${caps.join(', ')})`);
+        return `<button type="button" class="${cls}" data-ai-source="${escapeHtml(ep.id)}" ${canChat ? '' : 'disabled'} title="${title}">${escapeHtml(aiEndpointLabel(ep))} ✓ <span style="opacity:.75;font-weight:500;">(${escapeHtml(caps.join('/'))})</span></button>`;
+      }).join('') || '<span class="muted">No functional AI endpoints probed yet.</span>';
+
+      for (const btn of pills.querySelectorAll('[data-ai-source]')) {
+        btn.addEventListener('click', () => selectAiSource(btn.getAttribute('data-ai-source')));
+      }
+
+      const hasSelected = endpoints.some(ep => Boolean(ep.isSelected));
+      $('aiResetBtn').style.display = hasSelected ? 'inline-flex' : 'none';
+
+      const unreadyToggle = $('aiUnreadyToggleBtn');
+      const unreadyList = $('aiUnreadyList');
+      if (unready.length) {
+        unreadyToggle.style.display = 'inline-flex';
+        unreadyToggle.textContent = `${state.showUnreadyAi ? 'Hide' : 'Show'} ${unready.length} unavailable`;
+        unreadyList.classList.toggle('open', state.showUnreadyAi);
+        unreadyList.innerHTML = unready.map(ep => `
+          <span class="ai-pill unready" title="${escapeHtml(ep.detail || ep.setupHint || ep.state)}">
+            ${escapeHtml(aiEndpointLabel(ep))} [${escapeHtml(ep.state)}]${ep.setupHint ? ' · ' + escapeHtml(ep.setupHint) : ''}
+          </span>
+        `).join('');
+      } else {
+        unreadyToggle.style.display = 'none';
+        unreadyList.classList.remove('open');
+        unreadyList.innerHTML = '';
+      }
+    }
+
+    async function selectAiSource(sourceId) {
+      if (!sourceId) return;
+      const resp = await apiFetch('/ai/sources/select', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: sourceId })
+      });
+      if (resp.ok) {
+        state.aiSources = await resp.json();
+        renderAiSources();
+        showToast('opsToast', `Switched live AI runtime to '${sourceId}'.`);
+      } else {
+        const errText = await resp.text();
+        showToast('opsToast', `Unable to select '${sourceId}' (${resp.status}): ${errText}`);
+      }
+    }
+
+    async function resetAiSource() {
+      const resp = await apiFetch('/ai/sources/select', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reset: true })
+      });
+      if (resp.ok) {
+        state.aiSources = await resp.json();
+        renderAiSources();
+        showToast('opsToast', 'Reset AI runtime selection to automatic priority.');
+      }
+    }
 
     function apiHeaders(extra = {}) {
       const headers = { ...extra };
@@ -516,25 +679,134 @@
       `;
     }
 
+    function renderLiveTraceSteps(liveSteps) {
+      const rows = liveSteps.map(s => `
+        <tr>
+          <td>${escapeHtml(s.name)}</td>
+          <td>${escapeHtml(s.kind || '-')}</td>
+          <td>${escapeHtml(s.provider || '-')}</td>
+          <td>${escapeHtml(s.model || '-')}</td>
+          <td>${s.status === 'running' ? 'running…' : `${s.tokensIn ?? 0} / ${s.tokensOut ?? 0}`}</td>
+        </tr>
+      `).join('');
+      $('receiptView').innerHTML = `
+        <div class="row">
+          <span class="badge">Live Ai.StreamTrace</span>
+        </div>
+        <table>
+          <thead><tr><th>Step</th><th>Kind</th><th>Provider</th><th>Model</th><th>Status / Tokens</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="5">Starting SupportTriage…</td></tr>'}</tbody>
+        </table>
+      `;
+    }
+
     async function triageTicket(id, button) {
       button.disabled = true;
-      button.textContent = 'Running SupportTriage...';
+      button.textContent = 'Streaming SupportTriage...';
+      const liveSteps = [];
+      $('drawer').classList.add('open');
+      renderLiveTraceSteps(liveSteps);
+
       try {
-        const resp = await apiFetch(`/api/ops/tickets/${encodeURIComponent(id)}/triage`, { method: 'POST' });
-        const text = await resp.text();
-        if (!resp.ok) {
-          showToast('opsToast', `Triage failed (${resp.status}): ${text}`);
+        const resp = await apiFetch(`/api/ops/tickets/${encodeURIComponent(id)}/triage/stream`, {
+          headers: { 'Accept': 'text/event-stream' }
+        });
+
+        if (!resp.ok || !resp.body) {
+          await triageTicketPostFallback(id);
           return;
         }
-        const data = JSON.parse(text);
-        state.lastReceipt = data.receipt;
-        renderReceipt(data.receipt);
-        $('drawer').classList.add('open');
-        await loadTickets();
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let completed = false;
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() || '';
+
+          for (const frame of frames) {
+            if (!frame.trim()) continue;
+            let eventName = 'message';
+            const dataLines = [];
+            for (const line of frame.split(/\r?\n/)) {
+              if (line.startsWith('event:')) eventName = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+            }
+            const rawData = dataLines.join('\n');
+            if (!rawData) continue;
+
+            let payload;
+            try { payload = JSON.parse(rawData); } catch { continue; }
+
+            if (eventName === 'step.started') {
+              const step = payload.step || payload;
+              liveSteps.push({
+                name: step.name || payload.name || step.kind || 'Step',
+                kind: step.kind || payload.kind || '',
+                provider: step.provider || payload.provider || '',
+                model: step.model || payload.model || '',
+                status: 'running'
+              });
+              renderLiveTraceSteps(liveSteps);
+            } else if (eventName === 'step.completed') {
+              const step = payload.step || payload;
+              const name = step.name || payload.name || step.kind || 'Step';
+              const idx = liveSteps.findLastIndex(s => s.status === 'running' && s.name === name);
+              const doneStep = {
+                name,
+                kind: step.kind || payload.kind || '',
+                provider: step.provider || payload.provider || '',
+                model: step.model || payload.model || '',
+                tokensIn: step.tokensIn ?? payload.tokensIn ?? 0,
+                tokensOut: step.tokensOut ?? payload.tokensOut ?? 0,
+                status: 'done'
+              };
+              if (idx >= 0) liveSteps[idx] = doneStep;
+              else liveSteps.push(doneStep);
+              renderLiveTraceSteps(liveSteps);
+            } else if (eventName === 'completed') {
+              completed = true;
+              const receipt = payload.receipt || (payload.value && payload.value.receipt);
+              if (receipt) {
+                state.lastReceipt = receipt;
+                renderReceipt(receipt);
+              }
+              await loadTickets();
+            } else if (eventName === 'error') {
+              completed = true;
+              showToast('opsToast', `Triage failed: ${payload.error || payload.detail || payload.title || rawData}`);
+            }
+          }
+        }
+
+        if (!completed) {
+          await triageTicketPostFallback(id);
+        }
+      } catch {
+        await triageTicketPostFallback(id);
       } finally {
         button.disabled = false;
         button.textContent = 'Triage with AI Playbook';
       }
+    }
+
+    async function triageTicketPostFallback(id) {
+      const resp = await apiFetch(`/api/ops/tickets/${encodeURIComponent(id)}/triage`, { method: 'POST' });
+      const text = await resp.text();
+      if (!resp.ok) {
+        showToast('opsToast', `Triage failed (${resp.status}): ${text}`);
+        return;
+      }
+      const data = JSON.parse(text);
+      state.lastReceipt = data.receipt;
+      renderReceipt(data.receipt);
+      $('drawer').classList.add('open');
+      await loadTickets();
     }
 
     function renderReceipt(receipt) {
@@ -602,7 +874,7 @@
     }
 
     async function refreshAll() {
-      await Promise.all([refreshContext(), loadCustomers(), loadTickets(), loadAnalytics(), loadFacts()]);
+      await Promise.all([loadAiSources(), refreshContext(), loadCustomers(), loadTickets(), loadAnalytics(), loadFacts()]);
     }
 
     function escapeHtml(value) {
@@ -624,6 +896,12 @@
     $('reloadFactsBtn').addEventListener('click', loadFacts);
     $('refreshBtn').addEventListener('click', loadTickets);
     $('analyticsBtn').addEventListener('click', loadAnalytics);
+    $('aiRefreshBtn').addEventListener('click', loadAiSources);
+    $('aiResetBtn').addEventListener('click', resetAiSource);
+    $('aiUnreadyToggleBtn').addEventListener('click', () => {
+      state.showUnreadyAi = !state.showUnreadyAi;
+      renderAiSources();
+    });
 
     $('tenantSelect').addEventListener('change', async e => {
       state.tenant = e.target.value;

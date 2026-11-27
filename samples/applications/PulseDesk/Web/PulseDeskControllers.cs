@@ -1,8 +1,10 @@
 using Koan.AI;
+using Koan.AI.Web;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Tenancy;
 using Koan.Web.Controllers;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using PulseDesk.Domain;
 
@@ -129,5 +131,17 @@ public sealed class OpsController : ControllerBase
             receipt = traced.Receipt,
             ticket
         });
+    }
+
+    [HttpGet("tickets/{id}/triage/stream")]
+    public async Task<IActionResult> TriageStream(string id, CancellationToken ct)
+    {
+        var ticket = await Ticket.Get(id, ct).ConfigureAwait(false);
+        if (ticket is null)
+        {
+            return NotFound();
+        }
+
+        return this.StreamAiTrace(token => SupportTriage.Run(ticket, token), ct);
     }
 }

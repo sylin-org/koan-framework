@@ -48,6 +48,7 @@
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\DuckDb\Koan.Data.Connector.DuckDb.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\Ollama\Koan.AI.Connector.Ollama.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\OpenAI\Koan.AI.Connector.OpenAI.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Connectors\AI\Anthropic\Koan.AI.Connector.Anthropic.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\Gemini\Koan.AI.Connector.Gemini.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\ComfyUi\Koan.AI.Connector.ComfyUi.csproj" />
   </ItemGroup>

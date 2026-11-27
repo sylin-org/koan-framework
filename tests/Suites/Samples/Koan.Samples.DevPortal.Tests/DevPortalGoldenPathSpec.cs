@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
 using Koan.Core.Diagnostics;
@@ -55,6 +57,27 @@ public sealed class DevPortalGoldenPathSpec(DevPortalFixture fixture) : IClassFi
 
         (await Article.All(TestContext.Current.CancellationToken)).Should().HaveCount(3);
 
+        // Governed MCP surface exposes article_approve domain-verb tool and executes it over /mcp.
+        var mcpListResp = await CallMcp(client, new { jsonrpc = "2.0", id = 1, method = "tools/list" });
+        mcpListResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var mcpListJson = await mcpListResp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        mcpListJson.Should().Contain("article_approve");
+
+        var approveResp = await CallMcp(client, new
+        {
+            jsonrpc = "2.0",
+            id = 2,
+            method = "tools/call",
+            @params = new { name = "article_approve", arguments = new { id = "article-draft" } }
+        });
+        approveResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var approveBody = await approveResp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        approveBody.Should().Contain("Approved");
+
+        var approvedDraft = await Article.Get("article-draft", TestContext.Current.CancellationToken);
+        approvedDraft.Should().NotBeNull();
+        approvedDraft!.Status.Should().Be(ArticleStatus.Approved);
+
         var factsResponse = await client.GetAsync("/.well-known/Koan/facts");
         factsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         (await factsResponse.Content.ReadAsStringAsync()).Should().NotContain("CollectionFailed");
@@ -89,6 +112,17 @@ public sealed class DevPortalGoldenPathSpec(DevPortalFixture fixture) : IClassFi
 
     private static string[] ReadIds(JsonElement ids) =>
         ids.EnumerateArray().Select(id => id.GetString()!).ToArray();
+
+    private static Task<HttpResponseMessage> CallMcp(HttpClient client, object rpcBody)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(rpcBody), Encoding.UTF8, "application/json")
+        };
+        req.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("application/json"));
+        req.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("text/event-stream"));
+        return client.SendAsync(req, TestContext.Current.CancellationToken);
+    }
 
     private static async Task<JsonDocument> ReadJson(HttpResponseMessage response)
     {

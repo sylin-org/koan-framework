@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Koan.AI.Integration.Tests" />
+    <InternalsVisibleTo Include="Koan.Data.AI" />
     <InternalsVisibleTo Include="Koan.Tests.AI.Unit" />
   </ItemGroup>
   <ItemGroup>

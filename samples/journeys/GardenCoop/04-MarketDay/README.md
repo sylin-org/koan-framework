@@ -6,9 +6,9 @@ Chapter 4 completes the GardenCoop journey by bringing agentic AI, generated med
 
 | Change | Added / Updated | Outcome |
 |---|---|---|
-| Packages Added | `Koan.AI`, `Koan.AI.Web`, `Koan.Media.Core`, `Koan.Media.Web`, `Koan.Storage`, `Koan.Storage.Connector.Local`, `Koan.Data.Analytics`, `Koan.Data.Analytics.Web`, `Koan.Data.Connector.DuckDb`, `Koan.AI.Connector.Ollama`, `Koan.AI.Connector.OpenAI`, `Koan.AI.Connector.Gemini`, `Koan.AI.Connector.ComfyUi` | Playbooks, images, agents, local media storage, DuckDB analytics, and plug-and-play AI providers |
-| Domain & AI Types | `PosterAsset : MediaEntity`, `ProducePoster : AiImage<Produce>`, `MarketListing`, `HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>`, `GardenSteward : AiAgent` | Declarative AI workflows compiled at build time and surfaced in `/.well-known/Koan/facts` |
-| Analytics & Endpoints | `Reading.Configure()` (`Analytics.Question<Reading>`), `MarketDayController` (`POST /api/garden/market/prepare/{produceId}`, `POST /api/garden/market/steward`), `ReadingsAnalyticsController` | Traced listing studio, steward agent Q&A, `/media/{posterId}`, and `/api/garden/analytics/readings` |
+| Packages Added | `Koan.AI`, `Koan.AI.Web`, `Koan.Media.Core`, `Koan.Media.Web`, `Koan.Storage`, `Koan.Storage.Connector.Local`, `Koan.Data.Analytics`, `Koan.Data.Analytics.Web`, `Koan.Data.Connector.DuckDb`, `Koan.AI.Connector.Ollama`, `Koan.AI.Connector.OpenAI`, `Koan.AI.Connector.Anthropic`, `Koan.AI.Connector.Gemini`, `Koan.AI.Connector.ComfyUi` | Playbooks, images, agents, local media storage, DuckDB analytics, and plug-and-play Cloud, CLI, and local AI providers |
+| Domain & AI Types | `PosterAsset : MediaEntity`, `ProducePoster : AiImage<Produce>`, `MarketListing`, `[Mcp] HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>`, `GardenSteward : AiAgent`, `[Mcp] Reminder.MarkWatered(...)` | Declarative AI workflows compiled at build time, `harvest_listing_studio` & `reminder_mark_watered` MCP tools, and multi-turn `AiSession` memory |
+| Analytics & Endpoints | `Reading.Configure()` (`Analytics.Question<Reading>`), `MarketDayController` (`POST /api/garden/market/prepare/{produceId}`, `GET /api/garden/market/prepare/{produceId}/stream`, `POST /api/garden/market/steward`), `GET /ai/sources`, `POST /ai/sources/select`, `ReadingsAnalyticsController` | Traced & SSE-streamed listing studio, live Cloud/CLI runtime selector, steward multi-turn Q&A, `/media/{posterId}`, and `/api/garden/analytics/readings` |
 
 ## Run the cumulative result
 
@@ -20,13 +20,16 @@ dotnet run --project samples/journeys/GardenCoop/04-MarketDay -- --urls http://l
 
 Or on Windows, run `start.bat` inside `samples/journeys/GardenCoop/04-MarketDay`.
 
-Open <http://localhost:5094>. Switch between **Riverside Co-op** and **Hilltop Co-op**, then open the **Market Day Studio** tab to generate a traced produce listing + poster or ask the **Garden Steward** about plots, moisture readings, reminders, and harvest produce. Configure Ollama, OpenAI, Gemini, or ComfyUI in `appsettings.json` or environment variables to back chat and image generation with your preferred model runtime.
+Open <http://localhost:5094>. Switch between **Riverside Co-op** and **Hilltop Co-op**, use the **AI Runtime Selector Bar** (`GET /ai/sources`, `POST /ai/sources/select`) to inspect probed Cloud (`Anthropic`, `OpenAI`, `Gemini`), local subscription CLI (`claude`, `codex`, `gemini`), and local (`Ollama`, `ComfyUI`, `ONNX`) endpoints and switch the active chat/tool runtime live with zero restart. Then open **Market Day Studio** to stream a traced produce listing + poster (`HarvestListingStudio`) or have a multi-turn conversation with **Garden Steward** (`GardenSteward.InSession(...)`) over governed MCP tools (`reminder_mark_watered`, `harvest_listing_studio`, and entity tools).
 
 Useful inspection points:
 
+- `GET /ai/sources` & `POST /ai/sources/select` — live Cloud, CLI, and local AI runtime discovery and switching;
 - `POST /api/garden/market/prepare/heirloom-tomatoes` — runs `HarvestListingStudio` with `AiReceipt` trace;
+- `GET /api/garden/market/prepare/heirloom-tomatoes/stream` — streams live `Ai.StreamTrace` SSE events (`step.started`, `step.completed`, `completed`);
 - `GET /media/{posterId}` — serves the generated `PosterAsset` stored in `Koan.Media`;
-- `POST /api/garden/market/steward` — invokes `GardenSteward` with governed MCP tools;
+- `POST /api/garden/market/steward` — invokes `GardenSteward` with governed MCP tools and optional `sessionId` (`AiSession`);
+- `POST /mcp` (`tools/list`) — lists governed entity tools alongside `reminder_mark_watered` and `harvest_listing_studio`;
 - `GET /api/garden/analytics/readings/garden.reading.moisture-by-plot` — runs the declared `Reading` analytics question;
 - `GET /.well-known/Koan/facts` — includes `HarvestListingStudio` compiled playbook topology.
 

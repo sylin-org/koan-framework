@@ -1,4 +1,5 @@
 using Koan.AI;
+using Koan.Mcp;
 using Koan.Media;
 
 namespace GardenCoop.Models;
@@ -19,8 +20,12 @@ public sealed record HarvestPackage(
     JudgeVerdict Grounding,
     string? PosterId);
 
+[Mcp("Prepare a Market Day harvest listing, grounding check, and poster for a produce item")]
 public sealed class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
 {
+    public override Task<HarvestPackage> ExecuteAsync(Produce produce, CancellationToken ct = default)
+        => Run(produce, ct);
+
     public static async Task<HarvestPackage> Run(Produce produce, CancellationToken ct = default)
     {
         var listing = await produce.Understand<MarketListing>(ct: ct);

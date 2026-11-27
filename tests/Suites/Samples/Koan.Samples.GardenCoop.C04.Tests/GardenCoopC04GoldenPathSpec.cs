@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
@@ -64,10 +66,72 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
         var analyticsResponse = await client.GetAsync($"/api/garden/analytics/readings/{Reading.MoistureByPlotQuestion}");
         analyticsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // 4. /.well-known/Koan/facts includes HarvestListingStudio compiled playbook topology with zero CollectionFailed.
-        var factsResponse = await client.GetAsync("/.well-known/Koan/facts");
+        // 4. GET /ai/sources returns discovered Cloud, CLI, and local endpoints.
+        var sourcesResponse = await client.GetAsync("/ai/sources", TestContext.Current.CancellationToken);
+        sourcesResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var sourcesDoc = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
+        {
+            sourcesDoc.RootElement.GetProperty("endpoints").ValueKind.Should().Be(JsonValueKind.Array);
+            sourcesDoc.RootElement.GetProperty("endpoints").GetArrayLength().Should().BeGreaterThan(0);
+        }
+
+        // 5. GET /api/garden/market/prepare/heirloom-tomatoes/stream emits live SSE trace events.
+        var streamResponse = await client.GetAsync("/api/garden/market/prepare/heirloom-tomatoes/stream", TestContext.Current.CancellationToken);
+        streamResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        streamResponse.Content.Headers.ContentType?.MediaType.Should().Be("text/event-stream");
+        var sseText = await streamResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        sseText.Should().Contain("event: step.started");
+        sseText.Should().Contain("event: step.completed");
+        sseText.Should().Contain("event: completed");
+
+        // 6. MCP tools/list exposes reminder_mark_watered domain-verb tool and harvest_listing_studio playbook tool.
+        var mcpListRequest = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = new StringContent(
+                JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method = "tools/list" }),
+                Encoding.UTF8,
+                "application/json")
+        };
+        mcpListRequest.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("application/json"));
+        mcpListRequest.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("text/event-stream"));
+        var mcpListResponse = await client.SendAsync(mcpListRequest, TestContext.Current.CancellationToken);
+        mcpListResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var mcpListJson = await mcpListResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        mcpListJson.Should().Contain("reminder_mark_watered");
+        mcpListJson.Should().Contain("harvest_listing_studio");
+
+        // 7. GardenSteward multi-turn SessionId persists AiSession inside the active tenant.
+        const string stewardSessionId = "steward-golden-session";
+        var turn1 = await client.PostAsJsonAsync(
+            "/api/garden/market/steward",
+            new { prompt = "What produce is ready for Market Day?", sessionId = stewardSessionId },
+            TestContext.Current.CancellationToken);
+        turn1.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var turn2 = await client.PostAsJsonAsync(
+            "/api/garden/market/steward",
+            new { prompt = "Which bed needed watering?", sessionId = stewardSessionId },
+            TestContext.Current.CancellationToken);
+        turn2.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (Tenant.Use(GardenSeeder.RiversideTenantId))
+        {
+            var session = await AiSession.Get(stewardSessionId, TestContext.Current.CancellationToken);
+            session.Should().NotBeNull();
+            session!.AgentName.Should().Be(nameof(GardenSteward));
+            session.Turns.Should().HaveCount(4);
+        }
+
+        using (Tenant.Use(GardenSeeder.HilltopTenantId))
+        {
+            var hilltopSession = await AiSession.Get(stewardSessionId, TestContext.Current.CancellationToken);
+            hilltopSession.Should().BeNull();
+        }
+
+        // 8. /.well-known/Koan/facts includes HarvestListingStudio compiled playbook topology with zero CollectionFailed.
+        var factsResponse = await client.GetAsync("/.well-known/Koan/facts", TestContext.Current.CancellationToken);
         factsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        var factsJson = await factsResponse.Content.ReadAsStringAsync();
+        var factsJson = await factsResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         factsJson.Should().Contain("HarvestListingStudio");
         factsJson.Should().Contain("ProducePoster");
         factsJson.Should().Contain("MarketListing");
@@ -78,5 +142,5 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
         facts.Facts.Should().NotContain(fact => fact.State == KoanFactState.CollectionFailed);
     }
 
-    private sealed record StewardResponseDto(string Answer, AiReceipt Receipt);
+    private sealed record StewardResponseDto(string Answer, AiReceipt Receipt, string? SessionId = null);
 }

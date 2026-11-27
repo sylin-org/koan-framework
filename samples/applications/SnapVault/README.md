@@ -31,20 +31,21 @@ Events. Refreshing or restarting the application does not turn that work into an
 - [`PhotosController`](Controllers/PhotosController.cs) extends `EntityReadController<PhotoAsset>` (read-only CRUD; writes flow through `/upload`, `/bulk/delete`, `/favorite`, `/rate`, and `/restyle`).
 - [`PhotoRecipes`](Media/PhotoRecipes.cs) names the gallery transformations served on demand.
 
-## Zero-code multi-provider AI switching
+## Zero-code multi-provider AI switching (Cloud + CLI + Local)
 
 `SnapVault.csproj` references six Koan AI provider connectors out of the box—all non-blocking on `/health/ready`
-until configured or discovered:
+until configured or discovered. At startup, Koan probes every Cloud API, sandboxed local subscription CLI, and local
+runtime without spending tokens, and `Koan.AI.Web` (when referenced) exposes live inspection and runtime switching
+via `GET /ai/sources` and `POST /ai/sources/select` (or `Ai.Sources` in code):
 
+- **OpenAI (`openai` + `codex` CLI)** (`Koan.AI.Connector.OpenAI`) — set `OPENAI_API_KEY` (or `Koan:Ai:OpenAi:ApiKey`) for GPT vision, strict JSON Schema, embeddings, and `gpt-image-1` restyling, or sign in with local `codex` CLI (`Priority = 30`).
+- **Anthropic (`anthropic` + `claude` CLI)** (`Koan.AI.Connector.Anthropic`) — set `ANTHROPIC_API_KEY` for Claude vision and structured `PhotoCritique`, or sign in with local `claude` CLI (`Priority = 30`).
+- **Gemini (`gemini` + `gemini` CLI)** (`Koan.AI.Connector.Gemini`) — set `GEMINI_API_KEY` for Gemini vision, embeddings, and Nano Banana (`gemini-2.5-flash-image`) `POST /api/photos/{id}/restyle`, or sign in with local `gemini` CLI (`Priority = 30`).
 - **Ollama** (`Koan.AI.Connector.Ollama`) — auto-discovered local vision, chat, and embeddings (`nomic-embed-text`).
-- **OpenAI** (`Koan.AI.Connector.OpenAI`) — set `OPENAI_API_KEY` (or `Koan:Ai:OpenAi:ApiKey`) for GPT vision, strict JSON Schema, embeddings, and `gpt-image-1` restyling.
-- **Anthropic** (`Koan.AI.Connector.Anthropic`) — set `ANTHROPIC_API_KEY` for Claude vision and structured `PhotoCritique`.
-- **Gemini** (`Koan.AI.Connector.Gemini`) — set `GEMINI_API_KEY` for Gemini vision, embeddings, and Nano Banana (`gemini-2.5-flash-image`) `POST /api/photos/{id}/restyle`.
 - **ComfyUI** (`Koan.AI.Connector.ComfyUi`) — local node-graph image generation and restyling via `POST /api/photos/{id}/restyle`.
 - **ONNX** (`Koan.AI.Connector.Onnx`) — set `Koan:Ai:Onnx:ModelPath` (and optional `EvaluatorModelPath`) for in-process embeddings and `Ai.Rerank` search refinement.
 
-An unavailable AI provider never fails ingest or blocks readiness: uploads always complete with storage, EXIF, and
-recipes, and enrichment can be run or restyled later.
+Each unavailable or unauthenticated endpoint reports a concrete `setupHint` (`"Run 'claude auth login'"`, `"Set GEMINI_API_KEY..."`) without failing ingest or blocking readiness: uploads always complete with storage, EXIF, and recipes, and enrichment can be run or restyled later.
 
 ## Inspect the running application
 

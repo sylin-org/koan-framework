@@ -116,7 +116,7 @@ public sealed class SchemaBuilder
         if (keyType is null) throw new ArgumentNullException(nameof(keyType));
         if (method is null) throw new ArgumentNullException(nameof(method));
 
-        var bagKey = $"mcp:schema:verb:{method.MetadataToken}:{method}";
+        var bagKey = $"mcp:schema:verb:{method.DeclaringType?.FullName}:{Koan.Core.Reflection.DeclarationOrder.Of(method)}:{method}";
         return GetOrBuild(entityType, keyType, bagKey, () => BuildDomainVerbSchemaInternal(entityType, keyType, method));
     }
 

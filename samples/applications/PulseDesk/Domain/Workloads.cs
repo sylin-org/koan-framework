@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Koan.AI;
 using Koan.Data.Core;
+using Koan.Mcp;
 
 namespace PulseDesk.Domain;
 
@@ -44,6 +45,7 @@ public sealed class OpsInvestigator : AiAgent
     static OpsInvestigator() => MaxSteps<OpsInvestigator>(4);
 }
 
+[Mcp("Triage a customer support ticket with safety gating, investigation, and grounding verification")]
 public sealed class SupportTriage : AiPlaybook<Ticket, TriageResolution>
 {
     public override Task<TriageResolution> ExecuteAsync(Ticket input, CancellationToken ct = default)

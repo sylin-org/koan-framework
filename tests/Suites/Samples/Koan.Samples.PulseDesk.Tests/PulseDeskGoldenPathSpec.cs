@@ -128,7 +128,31 @@ public sealed class PulseDeskGoldenPathSpec(PulseDeskFixture fixture) : IClassFi
         var crossTenantGet = await Send(client, HttpMethod.Get, $"/api/tickets/{acmeTicketId}", adminCookie, "globex");
         crossTenantGet.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        // 5. /.well-known/Koan/facts includes SupportTriage compiled topology and zero CollectionFailed.
+        // 5. GET /ai/sources returns discovered Cloud, CLI, and local endpoints.
+        var sourcesResp = await Send(client, HttpMethod.Get, "/ai/sources", adminCookie, "acme");
+        sourcesResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var sourcesDoc = await ReadJson(sourcesResp))
+        {
+            sourcesDoc.RootElement.GetProperty("endpoints").ValueKind.Should().Be(JsonValueKind.Array);
+            sourcesDoc.RootElement.GetProperty("endpoints").GetArrayLength().Should().BeGreaterThan(0);
+        }
+
+        // 6. MCP tools/list exposes SupportTriage as governed playbook tool 'support_triage'.
+        var mcpListResp = await CallMcp(client, new { jsonrpc = "2.0", id = 2, method = "tools/list" }, adminCookie, "acme");
+        mcpListResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var mcpListJson = await mcpListResp.Content.ReadAsStringAsync(Ct);
+        mcpListJson.Should().Contain("support_triage");
+
+        // 7. GET /api/ops/tickets/{id}/triage/stream emits live Ai.StreamTrace SSE frames.
+        var streamResp = await Send(client, HttpMethod.Get, $"/api/ops/tickets/{acmeTicketId}/triage/stream", adminCookie, "acme");
+        streamResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        streamResp.Content.Headers.ContentType?.MediaType.Should().Be("text/event-stream");
+        var streamBody = await streamResp.Content.ReadAsStringAsync(Ct);
+        streamBody.Should().Contain("event: step.started");
+        streamBody.Should().Contain("event: step.completed");
+        streamBody.Should().Contain("event: completed");
+
+        // 8. /.well-known/Koan/facts includes SupportTriage compiled topology and zero CollectionFailed.
         var factsResp = await client.GetAsync("/.well-known/Koan/facts", Ct);
         factsResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var factsJson = await factsResp.Content.ReadAsStringAsync(Ct);

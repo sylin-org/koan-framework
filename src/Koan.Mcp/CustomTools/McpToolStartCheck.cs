@@ -5,12 +5,17 @@ namespace Koan.Mcp.CustomTools;
 
 /// <summary>Stops the host at start over what could never work (ARCH-0141). A name a client would refuse (ARCH-0142). Two tools of one name: a client sees one name, and only one of them would ever run. A tool whose ASP.NET
 /// policy names an authentication scheme: its evaluator authenticates that scheme again, from a credential a tool call does not carry, and the caller would be refused.</summary>
-internal sealed class McpToolStartCheck(McpEntityRegistry entities, McpCustomToolRegistry custom, IAuthorizationPolicyProvider? policies = null) : IHostedService
+internal sealed class McpToolStartCheck(
+    McpEntityRegistry entities,
+    McpCustomToolRegistry custom,
+    IAuthorizationPolicyProvider? policies = null,
+    McpAiWorkRegistry? aiWorks = null) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var names = entities.Registrations.SelectMany(registration => registration.Tools.Select(tool => tool.Name))
             .Concat(custom.Tools.Select(tool => tool.Name))
+            .Concat(aiWorks is null ? [] : aiWorks.Tools.Where(static tool => tool.IsMcpExposed).Select(static tool => tool.Name))
             .ToArray();
         var refused = names.Where(name => !ToolName.IsGood(name)).ToArray();
         if (refused.Length > 0)
