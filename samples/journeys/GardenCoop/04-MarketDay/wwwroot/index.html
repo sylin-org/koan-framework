@@ -10,16 +10,23 @@
   <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.3/angular.min.js"></script>
 </head>
 <body ng-controller="GardenController as vm">
-<main>
+<div class="app-shell" ng-class="{ 'inspector-collapsed': !vm.showInspector }">
+<main class="workspace-column">
   <header>
-    <h1>Garden Cooperative Journal</h1>
-    <p>Chapter 4 brings agentic Market Day AI playbooks, generated media posters, and DuckDB analytics to every co-op.</p>
-
-    <div class="persona-bar" aria-label="Persona and Co-op Switcher">
+    <div class="header-top">
       <div>
-        <strong ng-if="vm.activePersona">{{vm.activePersona.label}}</strong>
+        <h1>Garden Cooperative Journal</h1>
+        <p>Saturday Market Day stand prep, commune posters, bed care, and seasonal harvest.</p>
+      </div>
+      <button type="button" class="inspector-toggle" ng-click="vm.showInspector = !vm.showInspector" aria-expanded="{{vm.showInspector}}">
+        {{vm.showInspector ? 'Hide Koan Inspector' : 'Show Koan Inspector'}}
+      </button>
+    </div>
+
+    <div class="persona-bar" aria-label="Demo Member Switcher">
+      <div>
+        <span ng-if="vm.activePersona">Viewing as <strong>{{vm.activePersona.name}}</strong> · {{vm.coopDisplayName()}}</span>
         <span class="muted" ng-if="!vm.activePersona">Signing in…</span>
-        <span class="badge capability" ng-if="vm.activeTenant">Co-op: {{vm.activeTenant}}</span>
       </div>
       <div class="persona-actions">
         <button type="button"
@@ -32,215 +39,83 @@
       </div>
     </div>
 
-    <div class="ai-runtime-bar" aria-label="AI Runtime Selector">
-      <div class="ai-runtime-header">
-        <div class="ai-runtime-summary">
-          <strong>AI Runtime</strong>
-          <span class="badge capability" ng-if="vm.aiSources.activeChatSource">AI Brain (Ai): {{vm.endpointLabelById(vm.aiSources.activeChatSource)}}</span>
-          <span class="badge capability" ng-if="vm.activeUnderstandSource()">Understand: {{vm.endpointLabelById(vm.activeUnderstandSource())}}{{vm.isUnderstandPinned() ? ' (pinned)' : ' (auto)'}}</span>
-          <span class="badge capability" ng-if="vm.aiSources.endpoints.length">Verify (Judge): {{vm.activeVerifySource() ? vm.endpointLabelById(vm.activeVerifySource()) : 'System-2 fallback'}}</span>
-          <span class="badge capability" ng-if="vm.aiSources.endpoints.length">
-            Poster (Ai.Imagine): {{vm.activeImagineSource() ? (vm.imagineEndpointLabel({ id: vm.activeImagineSource(), name: vm.activeImagineSource() }) + (vm.isImaginePinned() ? ' (pinned)' : ' (auto)')) : 'awaiting ImageOut runtime'}}
-          </span>
-          <span class="badge capability" ng-if="vm.aiSources.activeEmbedSource">Embed: {{vm.endpointLabelById(vm.aiSources.activeEmbedSource)}}</span>
-          <span class="muted tiny" ng-if="!vm.aiSources.endpoints.length">Probing startup AI endpoints…</span>
-        </div>
-        <div class="actions">
-          <button type="button" class="secondary tiny" ng-if="vm.hasExplicitAiSelection()" ng-click="vm.resetAiSource()">Reset auto</button>
-          <button type="button" class="secondary tiny" ng-if="vm.unreadyEndpoints().length" ng-click="vm.showUnreadyAi = !vm.showUnreadyAi">
-            {{vm.showUnreadyAi ? 'Hide' : 'Show'}} {{vm.unreadyEndpoints().length}} unavailable
-          </button>
-          <button type="button" class="secondary tiny" ng-click="vm.loadAiSources()">Refresh AI</button>
-        </div>
-      </div>
-
-      <div class="ai-runtime-row" ng-if="vm.chatEndpoints().length">
-        <span class="ai-runtime-row-label">AI Brain (Ai)</span>
-        <div class="ai-runtime-pills">
-          <button type="button"
-                  class="runtime-pill"
-                  ng-repeat="ep in vm.chatEndpoints() track by ep.id"
-                  ng-class="{ 'active': vm.isEndpointActive(ep) }"
-                  ng-disabled="vm.selectingAiSource"
-                  ng-click="vm.selectAiSource(ep)"
-                  title="{{ep.detail || (ep.name + ' (' + (ep.capabilities || []).join(', ') + ')')}}">
-            <span>{{vm.endpointLabel(ep)}} ✓</span>
-            <span class="caps" ng-if="ep.capabilities && ep.capabilities.length">({{ep.capabilities.join('/')}})</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="ai-runtime-row" ng-if="vm.understandEndpoints().length">
-        <span class="ai-runtime-row-label">Understand (Ai.Understand)</span>
-        <div class="ai-runtime-pills" ng-if="vm.understandEndpoints().length > 1">
-          <button type="button"
-                  class="runtime-pill"
-                  ng-repeat="ep in vm.understandEndpoints() track by ep.id"
-                  ng-class="{ 'active': vm.isUnderstandActive(ep) }"
-                  ng-disabled="vm.selectingAiSource"
-                  ng-click="vm.selectUnderstandSource(ep)"
-                  title="Pin structured Understand&lt;T&gt; extraction to {{vm.endpointLabel(ep)}}">
-            <span>{{vm.endpointLabel(ep)}} ✓</span>
-            <span class="caps">{{vm.isUnderstandActive(ep) ? (vm.isUnderstandPinned() ? 'pinned' : 'follows Brain') : 'JsonSchema'}}</span>
-          </button>
-        </div>
-        <div class="ai-runtime-pills" ng-if="vm.understandEndpoints().length === 1">
-          <span class="runtime-pill passive">
-            <span>Follows AI Brain ({{vm.endpointLabelById(vm.activeUnderstandSource())}}) ✓</span>
-            <span class="caps">(JsonSchema)</span>
-          </span>
-        </div>
-      </div>
-
-      <div class="ai-runtime-row" ng-if="vm.aiSources.endpoints.length">
-        <span class="ai-runtime-row-label">Poster (Ai.Imagine)</span>
-        <div class="ai-runtime-pills" ng-if="vm.imagineEndpoints().length">
-          <button type="button"
-                  class="runtime-pill"
-                  ng-repeat="ep in vm.imagineEndpoints() track by ep.id"
-                  ng-class="{ 'active': vm.isImagineActive(ep) }"
-                  ng-disabled="vm.selectingAiSource"
-                  ng-click="vm.selectImagineSource(ep)"
-                  title="{{ep.detail || (ep.name + ' (Imagine)')}}">
-            <span>{{vm.imagineEndpointLabel(ep)}} ✓</span>
-            <span class="caps">{{vm.isImagineActive(ep) ? (vm.isImaginePinned() ? 'pinned' : 'auto') : 'Imagine'}}</span>
-          </button>
-        </div>
-        <div class="ai-runtime-pills" ng-if="!vm.imagineEndpoints().length">
-          <span class="muted tiny">No ImageOut runtime active — active AI Brain doesn't generate images</span>
-          <span class="runtime-pill unready"
-                ng-repeat="ep in vm.unreadyImagineEndpoints() track by ep.id"
-                title="{{ep.detail || ep.setupHint || 'Not configured'}}">
-            <span>{{vm.imagineEndpointLabel(ep)}} ({{ep.setupHint || 'not configured'}})</span>
-          </span>
-        </div>
-      </div>
-
-      <div class="ai-runtime-row" ng-if="vm.passiveEndpoints().length">
-        <span class="ai-runtime-row-label">Local / Embed</span>
-        <div class="ai-runtime-pills">
-          <span class="runtime-pill passive"
-                ng-repeat="ep in vm.passiveEndpoints() track by ep.id"
-                title="{{ep.detail || (ep.name + ' (' + (ep.capabilities || []).join(', ') + ')')}}">
-            <span>{{vm.endpointLabel(ep)}} ✓</span>
-            <span class="caps" ng-if="ep.capabilities && ep.capabilities.length">({{ep.capabilities.join('/')}})</span>
-          </span>
-        </div>
-      </div>
-
-      <p class="muted tiny" ng-if="vm.aiSourceError">{{vm.aiSourceError}}</p>
-
-      <div class="ai-unready-drawer" ng-if="vm.showUnreadyAi && vm.unreadyEndpoints().length">
-        <span class="runtime-pill unready"
-              ng-repeat="ep in vm.unreadyEndpoints() track by ep.id"
-              title="{{ep.detail || ep.setupHint || ep.state}}">
-          <strong>{{vm.endpointLabel(ep)}}</strong>
-          <span class="caps">[{{ep.state}}]</span>
-          <span class="caps" ng-if="ep.setupHint">· {{ep.setupHint}}</span>
-        </span>
-      </div>
-    </div>
-
     <nav class="view-tabs" aria-label="View toggle">
       <button type="button" ng-class="{ 'active': vm.view === 'market' }" ng-click="vm.setView('market')">
-        Market Day Studio
+        Market Day
       </button>
       <button type="button" ng-class="{ 'active': vm.view === 'dashboard' }" ng-click="vm.setView('dashboard')">
-        Dashboard
+        Garden Beds
       </button>
       <button type="button" ng-class="{ 'active': vm.view === 'admin' }" ng-click="vm.setView('admin')">
-        Admin
+        Co-op Roster
       </button>
       <button type="button" ng-class="{ 'active': vm.view === 'discovery' }" ng-click="vm.setView('discovery')">
-        Local discovery
+        Harvest Catalog
       </button>
     </nav>
   </header>
 
   <div ng-if="vm.view === 'market'" class="view-panel">
     <section>
-      <p class="chapter-kicker">New in Chapter 4 • HarvestListingStudio Playbook</p>
-      <h2>Market Day Studio</h2>
-      <p class="muted">Select a co-op harvest item to extract a structured <code>MarketListing</code>, verify grounding, render a <code>ProducePoster</code> into <code>Koan.Media</code>, and inspect the traced <code>AiReceipt</code>.</p>
+      <h2>Market Stand Card &amp; Chalkboard Poster</h2>
+      <p class="muted">Choose a harvest item to draft a Saturday stand card and chalkboard poster for {{vm.coopDisplayName()}}.</p>
       <div class="form-grid">
         <label for="marketProduce">Harvest item</label>
         <select id="marketProduce" ng-model="vm.selectedProduceId" ng-options="p.id as (p.name + ' (' + p.category + ')') for p in vm.produceList"></select>
 
         <div class="actions span-2">
           <button type="button" class="primary" ng-click="vm.prepareListing()" ng-disabled="vm.preparingMarket || !vm.selectedProduceId">
-            <span ng-if="!vm.preparingMarket">Generate Listing + Poster</span>
-            <span ng-if="vm.preparingMarket">Running HarvestListingStudio…</span>
+            <span ng-if="!vm.preparingMarket">Prepare Stand Card &amp; Poster</span>
+            <span ng-if="vm.preparingMarket">Preparing stand card &amp; poster…</span>
           </button>
         </div>
       </div>
 
       <p class="muted" ng-if="vm.marketError">{{vm.marketError}}</p>
 
-      <div class="step-ticker" ng-if="vm.prepareSteps.length">
-        <div class="step-ticker-item" ng-repeat="step in vm.prepareSteps track by $index">
-          <div>
-            <span class="step-dot" ng-class="step.status === 'done' ? 'done' : 'running'"></span>
-            <strong>{{step.name}}</strong>
-            <span class="muted" ng-if="step.kind && step.kind !== step.name"> [{{step.kind}}]</span>
-          </div>
-          <div class="muted tiny">
-            <span ng-if="step.provider">{{step.provider}}<span ng-if="step.model"> / {{step.model}}</span></span>
-            <span ng-if="step.latencyMs !== null && step.latencyMs !== undefined"> · {{step.latencyMs | number:0}} ms</span>
-            <span ng-if="step.status === 'running'">running…</span>
-          </div>
-        </div>
-      </div>
-
       <div class="market-result" ng-if="vm.marketPackage">
         <div>
-          <span class="badge capability">Grounding: {{vm.marketPackage.value.grounding.disposition}} ({{vm.marketPackage.value.grounding.confidence | number:2}})</span>
+          <span class="badge" ng-class="vm.marketPackage.value.grounding.disposition === 'Passed' ? 'acknowledged' : 'idle'">
+            {{vm.marketPackage.value.grounding.disposition === 'Passed' ? 'Verified against harvest notes' : 'Needs steward review'}}
+          </span>
           <h3>{{vm.marketPackage.value.listing.headline}}</h3>
           <p>{{vm.marketPackage.value.listing.story}}</p>
           <p><strong>Suggested price:</strong> ${{vm.marketPackage.value.listing.suggestedPriceUsd | number:2}}</p>
           <p ng-if="vm.marketPackage.value.listing.pairingIdeas.length">
             <strong>Pairings:</strong> {{vm.marketPackage.value.listing.pairingIdeas.join(', ')}}
           </p>
-          <div class="log-panel" style="margin-top:0.75rem">
-            <p><strong>AiReceipt</strong> • provider={{vm.marketPackage.receipt.provider || 'auto'}} • tokens={{vm.marketPackage.receipt.tokensIn}}→{{vm.marketPackage.receipt.tokensOut}}</p>
-            <p ng-repeat="step in vm.marketPackage.receipt.steps track by $index">
-              [{{step.kind}}] {{step.name}} ({{step.provider || '—'}} / {{step.model || '—'}})
-            </p>
-          </div>
         </div>
         <div>
           <img class="poster-preview"
                ng-if="vm.marketPackage.value.posterId"
                ng-src="/media/{{vm.marketPackage.value.posterId}}"
-               alt="Generated Market Day poster">
+               alt="Market Day poster for {{vm.marketPackage.value.listing.headline}}">
           <div class="bound-plot" ng-if="!vm.marketPackage.value.posterId">
-            <span class="caption">Multi-Provider Verb Routing</span>
-            <strong>Each AI verb routes to the best provider automatically</strong>
-            <p class="tiny" style="margin:0.25rem 0 0;"><code>Understand&lt;MarketListing&gt;</code> → {{vm.endpointLabelById(vm.activeUnderstandSource()) || vm.marketPackage.receipt.provider || 'active chat provider'}}</p>
-            <p class="tiny" style="margin:0.15rem 0 0;"><code>Verify</code> → <code>{{vm.activeVerifySource() || 'onnx'}}</code> (with System-2 escalation if borderline)</p>
-            <p class="tiny muted" style="margin:0.25rem 0 0;"><code>ProducePoster (Ai.Imagine)</code> → {{vm.marketPackage.value.posterRoutingNote || 'No ImageOut provider active yet.'}}</p>
+            <span class="caption">Poster preview</span>
+            <strong>Poster preview unavailable right now</strong>
+            <p class="muted tiny" style="margin:0.2rem 0 0;">Check Koan Inspector for AI provider status.</p>
           </div>
         </div>
       </div>
     </section>
 
     <section>
-      <p class="chapter-kicker">AiImage&lt;CommunePosterIdea&gt; • Tenant-Isolated Poster Studio</p>
       <h2>Commune Market Day Poster</h2>
-      <p class="muted">Render a Market Day banner for <strong>{{vm.communePosterForm.communeName}}</strong> using the active <code>Ai.Imagine</code> engine (<code>Gemini Nano Banana</code>, <code>OpenAI gpt-image-1</code>, or <code>ComfyUI</code>). Saved posters stay isolated per co-op tenant.</p>
+      <p class="muted">Create a welcoming Saturday banner for <strong>{{vm.communePosterForm.communeName || vm.coopDisplayName()}}</strong>.</p>
       <form class="form-grid" ng-submit="vm.renderCommunePoster()">
-        <label for="communeName">Co-op name</label>
+        <label for="communeName">Commune name</label>
         <input id="communeName" type="text" ng-model="vm.communePosterForm.communeName" required>
 
         <label for="communeTagline">Market tagline</label>
         <input id="communeTagline" type="text" ng-model="vm.communePosterForm.tagline" required>
 
-        <label for="communeTheme">Visual theme prompt</label>
+        <label for="communeTheme">Poster theme &amp; mood</label>
         <textarea id="communeTheme" rows="2" ng-model="vm.communePosterForm.visualTheme" required></textarea>
 
         <div class="actions span-2">
           <button type="submit" class="primary" ng-disabled="vm.renderingCommunePoster || !vm.communePosterForm.visualTheme.trim()">
-            <span ng-if="!vm.renderingCommunePoster">Render Commune Poster</span>
-            <span ng-if="vm.renderingCommunePoster">Rendering Poster…</span>
+            <span ng-if="!vm.renderingCommunePoster">Create Commune Poster</span>
+            <span ng-if="vm.renderingCommunePoster">Creating Poster…</span>
           </button>
           <button type="button" class="secondary" ng-click="vm.loadPosters()">Refresh Gallery</button>
         </div>
@@ -250,14 +125,9 @@
 
       <div class="market-result" ng-if="vm.communePosterResult">
         <div>
-          <span class="badge capability">Saved for {{vm.activeTenant}}</span>
+          <span class="badge acknowledged">Saved for {{vm.coopDisplayName()}}</span>
           <h3>{{vm.communePosterResult.title}}</h3>
-          <div class="log-panel" style="margin-top:0.75rem" ng-if="vm.communePosterResult.receipt">
-            <p><strong>AiReceipt</strong> • provider={{vm.communePosterResult.receipt.provider || 'auto'}}</p>
-            <p ng-repeat="step in vm.communePosterResult.receipt.steps track by $index">
-              [{{step.kind}}] {{step.name}} ({{step.provider || '—'}} / {{step.model || '—'}})
-            </p>
-          </div>
+          <p class="muted">Ready for Saturday morning stand flyers and co-op bulletin boards.</p>
         </div>
         <div>
           <img class="poster-preview"
@@ -267,10 +137,10 @@
       </div>
 
       <div ng-if="vm.communePosters.length" style="margin-top:1.25rem">
-        <h3>{{vm.activeTenant}} Poster Gallery ({{vm.communePosters.length}})</h3>
+        <h3>Co-op Poster Gallery ({{vm.communePosters.length}})</h3>
         <div class="poster-gallery">
           <article class="poster-card" ng-repeat="poster in vm.communePosters track by poster.id">
-            <img ng-src="/media/{{poster.id}}" alt="{{poster.title || poster.name}}">
+            <img ng-src="/media/{{poster.id}}" alt="{{poster.title || poster.name}}" loading="lazy">
             <span class="badge capability" ng-if="poster.kind">{{poster.kind}}</span>
             <strong>{{poster.title || poster.name}}</strong>
           </article>
@@ -279,15 +149,11 @@
     </section>
 
     <section>
-      <p class="chapter-kicker">GardenSteward • Governed MCP Agent</p>
       <div class="actions" style="justify-content:space-between;">
-        <h2 style="margin-bottom:0;">Ask Garden Steward</h2>
-        <div class="actions">
-          <span class="muted tiny">Session: <code>{{vm.stewardSessionId}}</code></span>
-          <button type="button" class="secondary tiny" ng-click="vm.resetStewardChat()">New chat</button>
-        </div>
+        <h2 style="margin-bottom:0;">Ask the Garden Steward</h2>
+        <button type="button" class="secondary" ng-click="vm.resetStewardChat()">New chat</button>
       </div>
-      <p class="muted"><code>GardenSteward</code> reasons over live plots, moisture readings, reminders, and produce via governed MCP tools—including <code>reminder_mark_watered</code> and multi-turn <code>AiSession</code> memory.</p>
+      <p class="muted">Ask about bed moisture, watering reminders, or Saturday's harvest.</p>
       <form class="discovery-form" ng-submit="vm.askSteward()">
         <div class="search-row">
           <input type="text" ng-model="vm.stewardPrompt" placeholder="Which beds need watering before Market Day?" required>
@@ -304,24 +170,20 @@
           <p style="margin:0 0 0.35rem">{{turn.prompt}}</p>
           <span class="caption">Garden Steward</span>
           <p style="margin:0.15rem 0; white-space:pre-line">{{turn.answer}}</p>
-          <small class="muted" ng-if="turn.receipt && turn.receipt.steps && turn.receipt.steps.length">
-            Provider={{turn.receipt.provider || 'auto'}} · Steps={{turn.receipt.steps.length}} · Tokens={{turn.receipt.tokensIn}}→{{turn.receipt.tokensOut}}
-          </small>
         </div>
       </div>
     </section>
 
     <section>
-      <p class="chapter-kicker">Koan.Data.Analytics • DuckDB</p>
-      <h2>Moisture Analytics Summary</h2>
-      <p class="muted">Declared on <code>Reading.Configure()</code> via <code>Analytics.Question&lt;Reading&gt;</code>.</p>
-      <button type="button" class="secondary" ng-click="vm.loadAnalytics()">Refresh Moisture Summary</button>
+      <h2>Soil Moisture by Bed</h2>
+      <p class="muted">Average moisture levels across {{vm.coopDisplayName()}} beds.</p>
+      <button type="button" class="secondary" ng-click="vm.loadAnalytics()">Refresh Summary</button>
       <div class="table-wrapper" style="margin-top:0.75rem" ng-if="vm.analyticsRows.length">
         <table>
           <thead>
             <tr>
-              <th>Plot Id</th>
-              <th>Average Soil Humidity (%)</th>
+              <th>Garden Bed</th>
+              <th>Average Soil Humidity</th>
             </tr>
           </thead>
           <tbody>
@@ -343,9 +205,9 @@
         <select id="sensor" ng-model="vm.form.sensorSerial" ng-options="s.serial as vm.sensorLabel(s) for s in vm.sensors" ng-change="vm.onSensorChange()" required></select>
 
         <div class="bound-plot span-2">
-          <span class="muted caption">Bound plot</span>
+          <span class="muted caption">Paired garden bed</span>
           <strong>{{vm.boundPlotName()}}</strong>
-          <small class="muted" ng-if="vm.boundPlotId()">Tenant-isolated inside {{vm.activeTenant}}.</small>
+          <small class="muted" ng-if="vm.boundPlotId()">Active in {{vm.coopDisplayName()}}.</small>
         </div>
 
         <label for="soilHumidity">Soil humidity (%)</label>
@@ -359,7 +221,9 @@
           <label for="auto">Simulate sensor loop</label>
         </div>
 
-        <button class="primary" ng-click="vm.submitReading()" ng-disabled="vm.posting">Send reading</button>
+        <div>
+          <button type="button" class="primary" ng-click="vm.submitReading()" ng-disabled="vm.posting">Send reading</button>
+        </div>
       </div>
     </section>
 
@@ -369,7 +233,7 @@
         <table>
           <thead>
             <tr>
-              <th>Plot</th>
+              <th>Bed</th>
               <th>Steward</th>
               <th>Status</th>
               <th>Notes</th>
@@ -378,14 +242,14 @@
           </thead>
           <tbody>
             <tr ng-repeat="reminder in vm.reminders track by reminder.id">
-              <td>{{vm.relation(reminder, 'plot').name || reminder.plotId}}</td>
-              <td>{{vm.relation(reminder, 'member').displayName || reminder.memberId}}</td>
+              <td>{{vm.relation(reminder, 'plot').name || 'Garden Bed'}}</td>
+              <td>{{vm.relation(reminder, 'member').displayName || 'Steward'}}</td>
               <td><span class="badge" ng-class="vm.statusClass(reminder.status)">{{reminder.status}}</span></td>
               <td>{{reminder.notes || '\u00A0'}}</td>
-              <td><button class="secondary" ng-click="vm.acknowledge(reminder)" ng-disabled="reminder.status !== 'Active'">Mark watered</button></td>
+              <td><button type="button" class="secondary" ng-click="vm.acknowledge(reminder)" ng-disabled="reminder.status !== 'Active'">Mark watered</button></td>
             </tr>
             <tr ng-if="!vm.reminders.length">
-              <td colspan="5" class="muted">No reminders yet for {{vm.activeTenant}}.</td>
+              <td colspan="5" class="muted">No reminders yet for {{vm.coopDisplayName()}}.</td>
             </tr>
           </tbody>
         </table>
@@ -394,31 +258,26 @@
 
     <section>
       <h2>Recent readings</h2>
+      <p class="muted" ng-if="!vm.currentReadings.length">Pick a sensor paired with a bed to see its latest moisture checks.</p>
       <ul class="muted" ng-if="vm.currentReadings.length" style="padding-left:1.2rem">
         <li ng-repeat="reading in vm.currentReadings track by reading.id">
           {{reading.sampledAt | date:'HH:mm:ss'}} → {{reading.soilHumidity | number:1}}% soil humidity<span ng-if="reading.temperatureC !== null && reading.temperatureC !== undefined">, {{reading.temperatureC | number:1}}°C</span>
         </li>
       </ul>
     </section>
-
-    <section>
-      <h2>Console echo</h2>
-      <div class="log-panel">
-        <p ng-repeat="entry in vm.consoleLog track by $index">{{entry}}</p>
-      </div>
-    </section>
   </div>
 
   <div ng-if="vm.view === 'admin'" class="view-panel admin-view">
     <section>
-      <h2>Co-op members ([Pii] Phone)</h2>
+      <h2>Co-op Members</h2>
+      <p class="muted">Stewards and neighbors active in {{vm.coopDisplayName()}}.</p>
       <div class="table-wrapper">
         <table>
-          <thead><tr><th>Member</th><th>Phone ([Pii])</th></tr></thead>
+          <thead><tr><th>Member</th><th>Phone</th></tr></thead>
           <tbody>
             <tr ng-repeat="member in vm.members track by member.id">
               <td>{{member.displayName}}</td>
-              <td><code>{{member.phone || '—'}}</code></td>
+              <td>{{member.phone || '—'}}</td>
             </tr>
           </tbody>
         </table>
@@ -429,7 +288,7 @@
       <h2>Sensor roster</h2>
       <div class="table-wrapper">
         <table>
-          <thead><tr><th>Serial</th><th>Display name</th><th>Bound plot</th><th>Capabilities</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Serial</th><th>Display name</th><th>Paired bed</th><th>Capabilities</th><th>Actions</th></tr></thead>
           <tbody>
             <tr ng-repeat="sensor in vm.sensors track by sensor.id">
               <td><code>{{sensor.serial}}</code></td>
@@ -449,23 +308,214 @@
   <div ng-if="vm.view === 'discovery'" class="view-panel discovery-view">
     <section>
       <h2>Find the harvest by meaning</h2>
-      <form class="discovery-form" ng-submit="vm.searchProduce()">
-        <div class="search-row">
-          <input type="search" ng-model="vm.produceQuery" placeholder="ripe red tomato" required>
-          <button type="submit" class="primary" ng-disabled="vm.searchingProduce || !vm.produceQuery.trim()">Search locally</button>
-        </div>
-      </form>
+      <p class="muted">Describe flavors, pairings, or textures—like 'crisp greens for wraps' or 'sweet glaze for tea'.</p>
+      <search>
+        <form class="discovery-form" ng-submit="vm.searchProduce()">
+          <label for="produceQuery">What are you looking for?</label>
+          <div class="search-row">
+            <input id="produceQuery" type="search" ng-model="vm.produceQuery" placeholder="e.g. ripe red tomato or crisp greens" required>
+            <button type="submit" class="primary" ng-disabled="vm.searchingProduce || !vm.produceQuery.trim()">Find produce</button>
+          </div>
+        </form>
+      </search>
       <div class="produce-grid" ng-if="vm.produceHits.length">
         <article class="produce-card" ng-repeat="hit in vm.produceHits track by hit.item.id">
           <span class="badge capability">{{hit.item.category}}</span>
           <h3>{{hit.item.name}}</h3>
           <p>{{hit.item.description}}</p>
-          <p class="muted">Semantic match {{hit.score | number:3}}</p>
         </article>
       </div>
     </section>
   </div>
 </main>
+
+<aside class="inspector-rail" aria-label="Koan Inspector" ng-if="vm.showInspector">
+  <div class="inspector-header">
+    <h2>Koan Inspector</h2>
+    <span class="tiny muted">Ch. 04</span>
+  </div>
+
+  <div class="inspector-section">
+    <div class="actions" style="justify-content:space-between; margin-bottom:0.4rem;">
+      <h3 style="margin:0;">AI Provider Switchboard</h3>
+      <div class="actions">
+        <button type="button" class="secondary tiny" ng-if="vm.hasExplicitAiSelection()" ng-click="vm.resetAiSource()">Reset</button>
+        <button type="button" class="secondary tiny" ng-click="vm.loadAiSources()">Refresh</button>
+      </div>
+    </div>
+
+    <div class="ai-switchboard">
+      <div class="ai-runtime-summary">
+        <span class="rail-badge" ng-if="vm.aiSources.activeChatSource">Brain: {{vm.endpointLabelById(vm.aiSources.activeChatSource)}}</span>
+        <span class="rail-badge" ng-if="vm.activeUnderstandSource()">Understand: {{vm.endpointLabelById(vm.activeUnderstandSource())}}{{vm.isUnderstandPinned() ? ' (pinned)' : ' (auto)'}}</span>
+        <span class="rail-badge" ng-if="vm.aiSources.endpoints.length">Verify: {{vm.activeVerifySource() ? vm.endpointLabelById(vm.activeVerifySource()) : 'System-2'}}</span>
+        <span class="rail-badge" ng-if="vm.aiSources.endpoints.length">Poster: {{vm.activeImagineSource() ? (vm.imagineEndpointLabel({ id: vm.activeImagineSource(), name: vm.activeImagineSource() }) + (vm.isImaginePinned() ? ' (pinned)' : ' (auto)')) : 'unready'}}</span>
+        <span class="rail-badge" ng-if="vm.aiSources.activeEmbedSource">Embed: {{vm.endpointLabelById(vm.aiSources.activeEmbedSource)}}</span>
+        <span class="muted tiny" ng-if="!vm.aiSources.endpoints.length">Probing startup AI endpoints…</span>
+      </div>
+
+      <div class="ai-runtime-row" ng-if="vm.chatEndpoints().length">
+        <span class="ai-runtime-row-label">AI Brain (Ai)</span>
+        <div class="ai-runtime-pills">
+          <button type="button"
+                  class="runtime-pill"
+                  ng-repeat="ep in vm.chatEndpoints() track by ep.id"
+                  ng-class="{ 'active': vm.isEndpointActive(ep) }"
+                  ng-disabled="vm.selectingAiSource"
+                  ng-click="vm.selectAiSource(ep)"
+                  title="{{ep.detail || (ep.name + ' (' + (ep.capabilities || []).join(', ') + ')')}}">
+            <span>{{vm.endpointLabel(ep)}} ✓</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="ai-runtime-row" ng-if="vm.understandEndpoints().length">
+        <span class="ai-runtime-row-label">Understand (Ai.Understand)</span>
+        <div class="ai-runtime-pills" ng-if="vm.understandEndpoints().length > 1">
+          <button type="button"
+                  class="runtime-pill"
+                  ng-repeat="ep in vm.understandEndpoints() track by ep.id"
+                  ng-class="{ 'active': vm.isUnderstandActive(ep) }"
+                  ng-disabled="vm.selectingAiSource"
+                  ng-click="vm.selectUnderstandSource(ep)">
+            <span>{{vm.endpointLabel(ep)}} ✓</span>
+            <span class="caps">{{vm.isUnderstandActive(ep) ? (vm.isUnderstandPinned() ? 'pinned' : 'auto') : 'schema'}}</span>
+          </button>
+        </div>
+        <div class="ai-runtime-pills" ng-if="vm.understandEndpoints().length === 1">
+          <span class="runtime-pill passive">Follows AI Brain ({{vm.endpointLabelById(vm.activeUnderstandSource())}}) ✓</span>
+        </div>
+      </div>
+
+      <div class="ai-runtime-row" ng-if="vm.aiSources.endpoints.length">
+        <span class="ai-runtime-row-label">Poster (Ai.Imagine)</span>
+        <div class="ai-runtime-pills" ng-if="vm.imagineEndpoints().length">
+          <button type="button"
+                  class="runtime-pill"
+                  ng-repeat="ep in vm.imagineEndpoints() track by ep.id"
+                  ng-class="{ 'active': vm.isImagineActive(ep) }"
+                  ng-disabled="vm.selectingAiSource"
+                  ng-click="vm.selectImagineSource(ep)"
+                  title="{{ep.detail || (ep.name + ' (Imagine)')}}">
+            <span>{{vm.imagineEndpointLabel(ep)}} ✓</span>
+            <span class="caps">{{vm.isImagineActive(ep) ? (vm.isImaginePinned() ? 'pinned' : 'auto') : 'Imagine'}}</span>
+          </button>
+        </div>
+        <div class="ai-runtime-pills" ng-if="!vm.imagineEndpoints().length">
+          <span class="muted tiny">No ImageOut runtime active</span>
+          <span class="runtime-pill unready"
+                ng-repeat="ep in vm.unreadyImagineEndpoints() track by ep.id"
+                title="{{ep.detail || ep.setupHint || 'Not configured'}}">
+            {{vm.imagineEndpointLabel(ep)}} ({{ep.setupHint || 'not configured'}})
+          </span>
+        </div>
+      </div>
+
+      <div class="ai-runtime-row" ng-if="vm.passiveEndpoints().length">
+        <span class="ai-runtime-row-label">Verify / Embed</span>
+        <div class="ai-runtime-pills">
+          <span class="runtime-pill passive"
+                ng-repeat="ep in vm.passiveEndpoints() track by ep.id"
+                title="{{ep.detail || (ep.name + ' (' + (ep.capabilities || []).join(', ') + ')')}}">
+            <span>{{vm.endpointLabel(ep)}} ✓</span>
+            <span class="caps" ng-if="ep.capabilities && ep.capabilities.length">({{ep.capabilities.join('/')}})</span>
+          </span>
+        </div>
+      </div>
+
+      <p class="muted tiny" ng-if="vm.aiSourceError">{{vm.aiSourceError}}</p>
+
+      <details ng-if="vm.unreadyEndpoints().length">
+        <summary>Show {{vm.unreadyEndpoints().length}} unavailable endpoints</summary>
+        <div class="ai-unready-drawer">
+          <span class="runtime-pill unready"
+                ng-repeat="ep in vm.unreadyEndpoints() track by ep.id"
+                title="{{ep.detail || ep.setupHint || ep.state}}">
+            <strong>{{vm.endpointLabel(ep)}}</strong>
+            <span class="caps">[{{ep.state}}]</span>
+            <span class="caps" ng-if="ep.setupHint">· {{ep.setupHint}}</span>
+          </span>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="inspector-section" ng-if="vm.preparingMarket || vm.prepareSteps.length || vm.marketPackage || (vm.communePosterResult && vm.communePosterResult.receipt) || vm.stewardHistory.length || vm.produceHits.length">
+    <h3>Live AI Execution &amp; Receipts</h3>
+
+    <div ng-if="vm.preparingMarket || vm.prepareSteps.length">
+      <p class="tiny" style="margin:0 0 0.25rem;"><strong>Live Pipeline Steps</strong></p>
+      <div class="step-ticker">
+        <div class="step-ticker-item" ng-repeat="step in vm.prepareSteps track by $index">
+          <div>
+            <span class="step-dot" ng-class="step.status === 'done' ? 'done' : 'running'"></span>
+            <strong>{{step.name}}</strong>
+            <span class="muted" ng-if="step.kind && step.kind !== step.name"> [{{step.kind}}]</span>
+          </div>
+          <div class="muted tiny">
+            <span ng-if="step.provider">{{step.provider}}<span ng-if="step.model"> / {{step.model}}</span></span>
+            <span ng-if="step.latencyMs !== null && step.latencyMs !== undefined"> · {{step.latencyMs | number:0}} ms</span>
+            <span ng-if="step.status === 'running'">running…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div ng-if="vm.marketPackage" style="margin-top:0.65rem;">
+      <p style="margin:0;"><strong>Stand Card Receipt</strong> · Grounding: <code>{{vm.marketPackage.value.grounding.disposition}}</code> ({{vm.marketPackage.value.grounding.confidence | number:2}})</p>
+      <p class="tiny" style="margin:0.2rem 0 0;">Providers: <code>{{vm.marketPackage.receipt.provider || 'auto'}}</code> · Tokens: {{vm.marketPackage.receipt.tokensIn}}→{{vm.marketPackage.receipt.tokensOut}}</p>
+      <p class="tiny" style="margin:0.2rem 0 0;" ng-if="!vm.marketPackage.value.posterId && vm.marketPackage.value.posterRoutingNote">{{vm.marketPackage.value.posterRoutingNote}}</p>
+      <details>
+        <summary>Inspect Stand Card AiReceipt</summary>
+        <pre class="log-panel" role="region" aria-label="Stand card AI receipt" tabindex="0"><code>{{vm.formatReceipt(vm.marketPackage.receipt)}}</code></pre>
+      </details>
+    </div>
+
+    <div ng-if="vm.communePosterResult && vm.communePosterResult.receipt" style="margin-top:0.65rem;">
+      <p style="margin:0;"><strong>Commune Poster Receipt</strong> · Provider: <code>{{vm.communePosterResult.receipt.provider || 'auto'}}</code> · Steps: {{(vm.communePosterResult.receipt.steps || []).length}}</p>
+      <details>
+        <summary>Inspect Commune Poster AiReceipt</summary>
+        <pre class="log-panel" role="region" aria-label="Commune poster AI receipt" tabindex="0"><code>{{vm.formatReceipt(vm.communePosterResult.receipt)}}</code></pre>
+      </details>
+    </div>
+
+    <div ng-if="vm.stewardHistory.length" style="margin-top:0.65rem;">
+      <p style="margin:0;"><strong>Steward Agent Telemetry</strong> · <code>AiSession</code>: <code>{{vm.stewardSessionId}}</code></p>
+      <p class="tiny" style="margin:0.2rem 0 0;" ng-if="vm.latestStewardReceipt()">
+        Provider: <code>{{vm.latestStewardReceipt().provider || 'auto'}}</code> · Steps: {{(vm.latestStewardReceipt().steps || []).length}} · Tokens: {{vm.latestStewardReceipt().tokensIn}}→{{vm.latestStewardReceipt().tokensOut}}
+      </p>
+    </div>
+
+    <div ng-if="vm.produceHits.length" style="margin-top:0.65rem;">
+      <p class="tiny" style="margin:0 0 0.25rem;"><strong>Search Similarity Scores</strong></p>
+      <ul class="score-list">
+        <li class="score-item" ng-repeat="hit in vm.produceHits track by hit.item.id">
+          <span>{{hit.item.name}}</span>
+          <code>{{hit.score | number:3}}</code>
+        </li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="inspector-section">
+    <details>
+      <summary>Chapter 04 · Active Koan Mechanics</summary>
+      <ul>
+        <li><code>HarvestListingStudio : AiPlaybook&lt;Produce, HarvestPackage&gt;</code></li>
+        <li><code>ProducePoster : AiImage&lt;Produce&gt;</code> &amp; <code>CommunePoster : AiImage&lt;CommunePosterIdea&gt;</code></li>
+        <li><code>GardenSteward : AiAgent</code> with <code>[Tools&lt;Plot, Reading, Reminder, Produce&gt;]</code>, <code>[Mcp]</code>, &amp; <code>InSession</code></li>
+        <li><code>Analytics.Question&lt;Reading&gt;</code> backed by DuckDB</li>
+        <li><code>[CurrentTenant]</code> = <code>{{vm.activeTenant}}</code> · <code>[Pii]</code> on <code>Member.Phone</code></li>
+      </ul>
+    </details>
+  </div>
+
+  <div class="inspector-section">
+    <h3>Live Event Stream</h3>
+    <pre class="log-panel" role="region" aria-label="Live event stream" tabindex="0"><code>{{vm.consoleLog.length ? vm.consoleLog.join('\n') : 'Events appear here as you prep stands, switch AI providers, or post readings.'}}</code></pre>
+  </div>
+</aside>
+</div>
 
 <script>
 angular.module('gardenApp', [])
@@ -493,7 +543,31 @@ angular.module('gardenApp', [])
   ];
   vm.activePersona = null;
   vm.activeTenant = 'riverside';
+  vm.showInspector = true;
   vm.view = 'market';
+
+  vm.coopDisplayName = function() {
+    if ((vm.activeTenant || '').toLowerCase() === 'hilltop') return 'Hilltop Co-op';
+    if ((vm.activeTenant || '').toLowerCase() === 'riverside') return 'Riverside Co-op';
+    return vm.activeTenant || 'Co-op';
+  };
+
+  vm.formatReceipt = function(receipt) {
+    if (!receipt) return '';
+    const lines = [];
+    lines.push('provider=' + (receipt.provider || 'auto') + '  tokens=' + (receipt.tokensIn || 0) + '->' + (receipt.tokensOut || 0));
+    const steps = receipt.steps || [];
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i];
+      lines.push('[' + (s.kind || 'Step') + '] ' + (s.name || 'step') + ' (' + (s.provider || '—') + ' / ' + (s.model || '—') + ')');
+    }
+    return lines.join('\n');
+  };
+
+  vm.latestStewardReceipt = function() {
+    if (!vm.stewardHistory.length) return null;
+    return vm.stewardHistory[vm.stewardHistory.length - 1].receipt || null;
+  };
   vm.aiSources = {
     activeChatSource: null,
     activeEmbedSource: null,
@@ -1015,7 +1089,7 @@ angular.module('gardenApp', [])
   vm.plotLabel = function(plotId) {
     if (!plotId) return 'Unassigned';
     const found = (vm.plots || []).find(function(p) { return p.id === plotId; });
-    return found ? (found.name + ' (' + plotId + ')') : plotId;
+    return found ? found.name : 'Garden Bed';
   };
 
   vm.loadAnalytics = function() {
@@ -1023,6 +1097,7 @@ angular.module('gardenApp', [])
       .then(function(res) {
         const raw = (res.data && res.data.rows) || [];
         vm.analyticsRows = raw.map(function(r) { return (r && r.values) ? r.values : r; });
+        vm.log('Refreshed soil moisture summary (' + vm.analyticsRows.length + ' beds).');
       })
       .catch(function() { vm.analyticsRows = []; });
   };
@@ -1032,7 +1107,10 @@ angular.module('gardenApp', [])
     if (!query || vm.searchingProduce) return;
     vm.searchingProduce = true;
     $http.get(apiRoot + '/produce/search', { params: { q: query, topK: 3 } })
-      .then(function(res) { vm.produceHits = res.data || []; })
+      .then(function(res) {
+        vm.produceHits = res.data || [];
+        vm.log('[' + vm.activeTenant + '] Harvest search found ' + vm.produceHits.length + ' match(es).');
+      })
       .finally(function() { vm.searchingProduce = false; });
   };
 
@@ -1134,6 +1212,7 @@ angular.module('gardenApp', [])
       temperatureC: vm.form.temperatureC,
       sampledAt: new Date().toISOString()
     }).then(function() {
+      vm.log('Posted reading for ' + vm.form.sensorSerial + ' → ' + vm.form.soilHumidity + '%');
       vm.loadReminders();
       if (vm.boundPlotId()) vm.loadRecent(vm.boundPlotId());
     }).finally(function() { vm.posting = false; });
@@ -1144,7 +1223,10 @@ angular.module('gardenApp', [])
     $http.post(apiRoot + '/reminders', {
       id: reminder.id, plotId: reminder.plotId, memberId: reminder.memberId,
       status: 'Acknowledged', notes: 'Watering done by hand.'
-    }).then(function() { vm.loadReminders(); });
+    }).then(function() {
+      vm.log('Marked reminder watered for ' + (vm.relation(reminder, 'plot').name || 'bed') + '.');
+      vm.loadReminders();
+    });
   };
 
   vm.toggleAuto = function() {
