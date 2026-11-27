@@ -53,12 +53,14 @@ public sealed class Todo : Entity
 }
 ```
 
-CRUD exposure remains a declaration:
+Read-only reference collections remain one-line declarations (`EntityReadController<T>`):
 
 ```csharp
 [Route("api/users")]
-public sealed class UserController : EntityController<User>;
+public sealed class UserController : EntityReadController<User>;
 ```
+
+`Todo` also implements `IConfiguredEntity` to declare an analytics question (`Analytics.Question<Todo>("open-todos", ...)`), exposed through `Koan.Data.Analytics.Web` at `/analytics/catalog`.
 
 The relationship operation keeps the same intent as cardinality changes:
 
@@ -72,10 +74,10 @@ Data.Core owns relationship discovery, batching, backend query negotiation, sour
 
 ## Referenced capability, activated behavior
 
-The project references SQLite, Web.Extensions, and Cache. Koan discovers and composes them during `AddKoan()`:
+The project references SQLite, Web.Extensions, Cache, Analytics, and DuckDB (in-process analytics engine). Koan discovers and composes them during `AddKoan()`:
 
-- SQLite becomes the sole data provider, so entities need no provider annotation.
-- Web.Extensions brings the web capability that discovers `EntityController<T>` declarations and serves the dashboard.
+- SQLite becomes the primary data provider (`[ProviderPriority(10)]`), so entities need no provider annotation.
+- Web.Extensions brings the web capability that discovers `EntityController<T>` / `EntityReadController<T>` declarations and serves the dashboard.
 - `[Cacheable(120)]` opts `Category` into the cache pipeline; entities without the attribute remain ordinary data entities.
 
 The source checkout also emits [koan.lock.json](koan.lock.json) through the repository's shared source-app policy. Package consumers receive the same composition target transitively from Koan.Core.
@@ -92,8 +94,8 @@ Startup reporting and the facts document expose selected modules, providers, cap
 ## Project map
 
 - `Program.cs` — application identity and Koan bootstrap
-- `User.cs`, `Category.cs`, `Todo.cs`, `TodoItem.cs` — business model
-- `*Controller.cs` — declared CRUD plus the three relationship demonstrations
+- `Todo.cs` — colocated business model (`Category`, `User`, `TodoItem`, `Todo` with `IConfiguredEntity` and `SeedDemo`)
+- `TodoController.cs` — `TodoController` (`EntityController<Todo>` + relationship endpoints) and read controllers (`EntityReadController<T>`)
 - `wwwroot/` — small, dependency-free executable explanation
 - `requests.http` — the complete API journey
 

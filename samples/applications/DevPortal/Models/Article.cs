@@ -1,20 +1,38 @@
+using System.ComponentModel.DataAnnotations;
+using Koan.Core;
+using TimestampAttribute = Koan.Data.Abstractions.Annotations.TimestampAttribute;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Transfers;
+using Koan.Web.OpenGraph;
 
 namespace DevPortal.Models;
 
-public sealed class Article : Entity
+public enum ArticleStatus { Draft, Approved }
+
+public enum PublicationChannel { Preview, Documents, Relational }
+
+public sealed class Article : Entity, IConfiguredEntity
 {
-    public string Title { get; set; } = string.Empty;
-    public string Summary { get; set; } = string.Empty;
+    [Required, MaxLength(140)] public string Title { get; set; } = string.Empty;
+    [MaxLength(500)] public string Summary { get; set; } = string.Empty;
     public ArticleStatus Status { get; set; } = ArticleStatus.Draft;
-    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+    [Timestamp(OnSave = true)] public DateTimeOffset UpdatedAt { get; set; }
+
+    public static void Configure()
+    {
+        SocialCards.For<Article>("/articles/{id}", id => Article.Get(id))
+            .Title(article => article.Title)
+            .Description(article => article.Summary)
+            .Url(article => $"/articles/{article.Id}")
+            .Type("article");
+
+        Article.Lifecycle.Transitions(a => a.Status, (ArticleStatus.Draft, ArticleStatus.Approved));
+    }
 
     public async Task Approve(CancellationToken ct = default)
     {
         Status = ArticleStatus.Approved;
-        UpdatedAt = DateTimeOffset.UtcNow;
         await this.Save(ct);
     }
 

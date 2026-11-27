@@ -23,10 +23,9 @@ the same canonical id. The invalid request returns `422` and leaves the stored c
 
 ## Read the business
 
-- `Customer : CanonEntity` declares the canonical shape and uses email as its aggregation key.
-- `CustomerPolicy` owns normalization, validation, display-name, and account-tier rules.
-- `CustomerValidationContributor` and `CustomerEnrichmentContributor` are thin adapters from those rules
-  to explicit Canon phases.
+- `Customer : CanonEntity` declares the canonical shape, uses `[MatchKey, Trim, Lowercase]` on `Email`, `[Trim]`/`[Uppercase]` hygiene attributes, `[Timestamp]` tracking, and overrides `OnIntake()` to strip non-phone characters.
+- `CustomerValidationContributor` rejects invalid arrivals during `CanonPipelinePhase.Validation`.
+- `CustomerEnrichmentContributor` derives `DisplayName` and `AccountTier` during `CanonPipelinePhase.Reconcile`.
 
 There is no Customer controller, pipeline registrar, or application module. `Program.cs` contains only
 the ordinary `AddKoan().AsWebApi()` host. Referencing `Koan.Canon.Web` adds discovery, runtime composition,

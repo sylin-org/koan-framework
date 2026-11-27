@@ -146,8 +146,7 @@ public sealed class DependencyGovernanceTests
                          .Where(path =>
                          {
                              var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-                             return !relative.StartsWith("samples/archive/", StringComparison.OrdinalIgnoreCase) &&
-                                    !relative.StartsWith("samples/applications/SharedApprovals/", StringComparison.OrdinalIgnoreCase);
+                             return !relative.StartsWith("samples/archive/", StringComparison.OrdinalIgnoreCase);
                          }))
             {
                 yield return path;

@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using DevPortal.Controllers;
-using DevPortal.Initialization;
+using DevPortal.Models;
 
 namespace Koan.Samples.DevPortal.Tests;
 
@@ -29,7 +29,7 @@ public sealed class DevPortalFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _ = typeof(DevPortalModule);
+        _ = typeof(Article);
         Directory.CreateDirectory(_dataDirectory);
         AppHost.Current = null;
 

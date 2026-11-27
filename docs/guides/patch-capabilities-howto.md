@@ -122,7 +122,7 @@ Exercise the actual endpoint and reload the stored Entity. Check the requested c
 fields, enum names, collection contents, and protected fields. Include a denied update and confirm
 that persistence stayed unchanged. Use the real connector when claiming storage compatibility.
 
-The [Shared Approvals sample](../../samples/applications/SharedApprovals/README.md) demonstrates a
-pending expense correction that retains omitted employee and receipt fields, followed by an approved
-expense whose protected business fields cannot be changed through PATCH. Its verifier exercises
-real HTTP responses and the subsequently stored result.
+For a package-consumer application, verify both directions against the running host: issue an
+allowed partial update (confirming omitted properties, collections, and attachments retain their
+stored values) and attempt a PATCH against a protected business member (confirming the endpoint
+refuses the edit and the subsequently stored Entity remains unchanged).
