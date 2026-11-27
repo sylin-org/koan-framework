@@ -16,7 +16,7 @@ internal static class Constants
         public const string ConnectionString = "inproc://onnx";
         public const string Policy = "Fallback";
         public const string Origin = "in-process";
-        public const int Priority = 50;
+        public const int Priority = 60;
     }
 
     internal static class LogActions

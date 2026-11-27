@@ -14,9 +14,9 @@ validation:
 
 # AI capabilities
 
-Koan's AI is local-first: connectors run in-process or on your machine, hosted frontier-model
-connectors deliberately do not ship, and embedding width is measured from your first document.
-Pick the capability; the node or leaf carries the constraints.
+Koan's AI supports both local-first providers (in-process ONNX, Ollama, LM Studio, llama.cpp, and
+ComfyUI) and hosted frontier providers (OpenAI, Anthropic, and Gemini), with embedding width
+measured from your first document. Pick the capability; the node or leaf carries the constraints.
 
 - **Semantic search** - index entities by meaning, query by intent:
   [semantic-search](ai/semantic-search.md)
@@ -29,15 +29,14 @@ Constraints that span steps live on the capability nodes - read them before writ
 
 ## Standing constraints
 
-- Local-first is the identity: connectors run in-process or on your machine, and hosted
-  frontier-model connectors deliberately do not ship.
+- Local providers run without external API keys; hosted connectors (OpenAI, Anthropic, Gemini)
+  activate cleanly when their API key is configured and stay inactive otherwise.
 - `Sylin.Koan.Data.AI` owns `[Embedding]` - no other package brings it in transitively; reference
   it explicitly whenever a save should produce a vector.
 - Capabilities marked *not assessed* on the product surface carry no guarantees.
 
 ## Do not, at this level
 
-- Do not promise hosted-model behavior, quote per-token pricing, or name connectors that do not
-  exist.
+- Do not hard-code API keys in source or quote per-token pricing as a framework contract.
 - Do not mix embedding models between indexing and querying - the constraint lives on the
   semantic-search node and it is absolute.

@@ -2,8 +2,9 @@
 
 ## Responsibility
 
-This package owns WordPiece tokenization, ONNX Runtime inference, attention-mask mean pooling, and optional L2
-normalization for an in-process embedding model. It contributes provider id `onnx` to the compiled AI provider plan.
+This package owns WordPiece tokenization, ONNX Runtime inference, attention-mask mean pooling, optional L2
+normalization, System-1 Joint-Embedding Verification (`Evaluate`), and document reranking (`Rerank`) for an in-process
+embedding or cross-encoder model. It contributes provider id `onnx` at `Priority = 60` to the compiled AI provider plan.
 
 ## Activation
 
@@ -11,8 +12,12 @@ normalization for an in-process embedding model. It contributes provider id `onn
 - No `ModelPath` means intentional inactivity.
 - A configured path must resolve to an existing ONNX model.
 - `VocabPath` defaults to `vocab.txt` beside the model and must exist.
-- The DI container owns and disposes the adapter and its `InferenceSession`.
-- A successful activation publishes one healthy `inproc://onnx` member with Embedding capability.
+- Optional `EvaluatorModelPath` (and `EvaluatorVocabPath`) loads a dedicated cross-encoder / sequence-classifier
+  session for `Evaluate` and `Rerank`; when omitted, both verbs run System-1 JEV / cosine similarity on the
+  already-loaded bi-encoder embedding session.
+- The DI container owns and disposes the adapter and its `InferenceSession` instances.
+- A successful activation publishes one healthy `inproc://onnx` member (`Priority = 60`) with `Embedding`, `Evaluate`,
+  and `Rerank` capabilities.
 - The adapter implements `IAiSourceInspector` and reports the loaded session and model directly. The generic AI
   health monitor therefore uses provider-owned inspection and never applies its HTTP compatibility probe to the
   in-process member. Candidates outside the canonical `onnx` / `inproc://onnx` identity report unavailable.

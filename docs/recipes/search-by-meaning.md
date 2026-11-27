@@ -15,15 +15,13 @@ validation:
     composition via facts, corrective failure on unknown embedding model
 gets_you: "Find Entities similar to a phrase, not a keyword."
 works_if: "The application has Entity types carrying text worth matching on."
-costs: "Runs entirely offline on the local path. The durable local index adds no service to operate."
+costs: "Local models run offline with no service to operate (ONNX) or a local model server (Ollama); hosted embeddings (OpenAI, Gemini) require an API key."
 ingredients:
   - "one | AI runtime | Sylin.Koan.AI"
-  - "one-or-more | model runtime, user's choice | Sylin.Koan.AI.Connector.Ollama, Sylin.Koan.AI.Connector.Onnx, Sylin.Koan.AI.Connector.LMStudio, Sylin.Koan.AI.Connector.LlamaCpp"
+  - "one-or-more | model runtime, user's choice | Sylin.Koan.AI.Connector.Ollama, Sylin.Koan.AI.Connector.Onnx, Sylin.Koan.AI.Connector.LMStudio, Sylin.Koan.AI.Connector.LlamaCpp, Sylin.Koan.AI.Connector.OpenAI, Sylin.Koan.AI.Connector.Gemini"
   - "one | embedding ownership on the Entity | Sylin.Koan.Data.AI"
   - "one | vector runtime | Sylin.Koan.Data.Vector"
   - "one | vector index, user's choice | Sylin.Koan.Data.Vector.Connector.SqliteVec, Sylin.Koan.Data.Vector.Connector.InMemory, Sylin.Koan.Data.Vector.Connector.PgVector, Sylin.Koan.Data.Vector.Connector.RedisVector, Sylin.Koan.Data.Vector.Connector.MongoAtlasVector, Sylin.Koan.Data.Vector.Connector.Qdrant, Sylin.Koan.Data.Vector.Connector.Weaviate, Sylin.Koan.Data.Vector.Connector.Milvus"
-absent:
-  - "hosted frontier embedding model | no OpenAI, Anthropic, or Gemini connector exists | run embeddings locally, or call the vendor directly with an HttpClient and store the vector yourself"
 ---
 
 # Search by meaning
@@ -32,11 +30,12 @@ A save produces a vector; a query compares vectors. The developer keeps writing 
 
 ## Choosing the pieces
 
-**Where the model runs.** Ollama is the usual answer — no key, nothing leaves the machine, costs RAM
+**Where the model runs.** Ollama is the usual local answer — no key, nothing leaves the machine, costs RAM
 and disk, and someone has to pull the model. ONNX runs in-process, which is the right answer when
 "don't make me run another container" is the real constraint; it suits embeddings particularly well.
 LM Studio fits a human who wants to swap models by hand. llama.cpp (`llama-server`) serves local
-GGUF models over an OpenAI-compatible HTTP endpoint.
+GGUF models over an OpenAI-compatible HTTP endpoint. For hosted frontier embeddings, OpenAI
+(`Sylin.Koan.AI.Connector.OpenAI`) and Gemini (`Sylin.Koan.AI.Connector.Gemini`) activate with an API key.
 
 **Where vectors live.** Weigh these against the deployment they described, not against a feature
 matrix:

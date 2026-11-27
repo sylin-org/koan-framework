@@ -1,0 +1,40 @@
+using Koan.AI.Connector.Gemini.Infrastructure;
+using Koan.AI.Connector.Gemini.Options;
+using Koan.AI.Providers;
+using Koan.Core;
+using Koan.Core.Modules;
+using Koan.Core.Provenance;
+using Koan.Core.Semantics.Contributions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Koan.AI.Connector.Gemini.Initialization;
+
+public sealed class GeminiAiModule : KoanModule, IContributeTo<AiProviderContributionTarget>
+{
+    public override void Register(IServiceCollection services)
+    {
+        services.AddKoanOptions<GeminiOptions>(Constants.Section);
+        services.TryAddSingleton(sp =>
+        {
+            var options = sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue;
+            var timeoutSeconds = options.RequestTimeoutSeconds > 0
+                ? options.RequestTimeoutSeconds
+                : Constants.Defaults.RequestTimeoutSeconds;
+            return new GeminiAdapter(
+                new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSeconds) },
+                sp.GetRequiredService<ILogger<GeminiAdapter>>(),
+                options);
+        });
+    }
+
+    public void Contribute(AiProviderContributionTarget target) =>
+        target.Add<GeminiAdapterContributor>(Constants.Adapter.Type);
+
+    public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env) =>
+        module.Describe(Version);
+}

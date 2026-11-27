@@ -53,6 +53,6 @@ or from disk once the package is restored
 (`~/.nuget/packages/sylin.koan.ai.connector.onnx/<version>/README.md`).
 
 When the scale outgrows the portable posture, the next rungs are the
-[Ollama connector](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Ollama/README.md) (local model server) and -
-when it exists - a hosted path. Re-indexing is part of that move; the constraint box travels with
+[Ollama connector](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Ollama/README.md) (local model server) or
+hosted embeddings (`Sylin.Koan.AI.Connector.OpenAI` or `Sylin.Koan.AI.Connector.Gemini`). Re-indexing is part of that move; the constraint box travels with
 you.

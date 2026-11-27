@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Description>Anthropic Claude provider for Koan AI (chat, streaming, vision, PDF documents, tool calling, prompt caching, and structured output).</Description>
+    <PackageTags>$(CommonPackageTags);ai;anthropic;claude;provider</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Koan.Tests.AI.Unit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />
+    <ProjectReference Include="..\..\..\Koan.AI\Koan.AI.csproj" />
+  </ItemGroup>
+</Project>

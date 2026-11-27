@@ -4,7 +4,7 @@ domain: framework
 title: "Koan connector matrix"
 audience: [ai-agents, developers, architects]
 status: current
-last_updated: 2026-11-26
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   status: generated
@@ -22,7 +22,7 @@ the capability map. Once the answer is yes, the map carries the exact package an
 |---|---|
 | Entity store | Cockroach · Couchbase · CouchDb · DuckDb · Firebird · InMemory · Json · Mongo · MySql · Postgres · Redis · SQL Server · SQLite |
 | Vector index | Chroma · Elasticsearch · InMemory · Milvus · MongoAtlasVector ⚠ · OpenSearch · PgVector ⚠ · Qdrant · RedisVector ⚠ · SqliteVec · Weaviate |
-| AI runtime | LlamaCpp · LM Studio · Ollama · ONNX |
+| AI runtime | Anthropic · ComfyUi · Gemini · LlamaCpp · LM Studio · Ollama · ONNX · OpenAI |
 | Object storage | Local · S3 ⚠ |
 | Cache tier | Redis ⚠ · SQLite |
 | Sign-in provider | Atproto ⚠ · Discord · Google · Microsoft · Test |

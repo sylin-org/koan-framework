@@ -4,7 +4,7 @@ domain: framework
 title: "Koan recipes"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-26
+last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
   status: generated
@@ -186,11 +186,9 @@ application and say what each would cost, rather than naming a package.
 
 **Works if** — The application already has images, or a way for users to send them.
 
-**Costs** — Runs offline with a local multimodal model, which is larger than a text model — plan for RAM and disk.
+**Costs** — Local multimodal models need extra RAM and disk; hosted providers (OpenAI, Anthropic, Gemini) need an API key and network access.
 
 **Needs** — AI runtime · multimodal model runtime, user's choice (one or more)
-
-**Not yet** — hosted vision model: no OpenAI, Anthropic, or Gemini connector exists
 
 [Open the recipe](read-an-image.md)
 
@@ -224,11 +222,9 @@ application and say what each would cost, rather than naming a package.
 
 **Works if** — The application has Entity types carrying text worth matching on.
 
-**Costs** — Runs entirely offline on the local path. The durable local index adds no service to operate.
+**Costs** — Local models run offline with no service to operate (ONNX) or a local model server (Ollama); hosted embeddings (OpenAI, Gemini) require an API key.
 
 **Needs** — AI runtime · model runtime, user's choice (one or more) · embedding ownership on the Entity · vector runtime · vector index, user's choice
-
-**Not yet** — hosted frontier embedding model: no OpenAI, Anthropic, or Gemini connector exists
 
 [Open the recipe](search-by-meaning.md)
 

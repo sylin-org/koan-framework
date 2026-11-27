@@ -56,8 +56,6 @@ var prompt = Prompt.Create(p => p
 string summary = await Client.Chat(prompt, new { orderId = order.Id });
 ```
 
-Reference `Sylin.Koan.AI.Prompt` only when the application needs an Entity-backed catalog of named versions.
-
 Category configuration can constrain source or model without leaking provider mechanics into business code. Named
 sources under `Koan:Ai:Sources` are the advanced routing surface; ordinary applications normally need only a provider
 reference and, when conventions cannot locate it, that provider's exact endpoint configuration.

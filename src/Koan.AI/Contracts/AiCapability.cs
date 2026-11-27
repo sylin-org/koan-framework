@@ -26,7 +26,6 @@ public static class AiCapability
 
     // ── Model Lifecycle ──
     public const string Pull = "Pull";
-    public const string Push = "Push";
     public const string ModelRemove = "ModelRemove";
     public const string ModelList = "ModelList";
 
@@ -34,12 +33,6 @@ public static class AiCapability
     public const string ServeGGUF = "Serve.GGUF";
     public const string ServeSafeTensors = "Serve.SafeTensors";
     public const string ServeONNX = "Serve.ONNX";
-    public const string Convert = "Convert";
-    public const string Quantize = "Quantize";
-
-    // ── Training ──
-    public const string Train = "Train";
-    public const string Align = "Align";
 
     // ── Generation (AI-0033) ──
     public const string Imagine = "Imagine";
