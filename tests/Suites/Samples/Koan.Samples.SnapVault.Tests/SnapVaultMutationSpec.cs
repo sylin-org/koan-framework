@@ -1,8 +1,18 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Koan.AI;
+using Koan.AI.Contracts;
+using Koan.AI.Contracts.Models;
+using Koan.AI.Contracts.Options;
+using Koan.Core.Json;
 using Koan.Data.Core;
 using Koan.Media.Web.Routing;
 using Koan.Tenancy;
@@ -13,18 +23,13 @@ using SnapVault.Configuration;
 using SnapVault.Controllers;
 using SnapVault.Models;
 using SnapVault.Services;
+using SnapVault.Services.AI;
 using Xunit;
 
 namespace Koan.Samples.SnapVault.Tests;
 
 /// <summary>
-/// SnapVault step 5c — the studio mutation surface. A real <c>AddKoan()</c> boot (ARCH-0079, in-memory) proves the
-/// two things that carry the most risk: (1) the §9.7 structural delete-cleanup — a photo removal evicts its cached
-/// recipe renders (<see cref="MediaDerivation"/>) and prunes its id from every collection, on the data layer so it
-/// fires on any delete path; and (2) the controller guards that the SPA depends on — rate clamping, INV-1 lowercase
-/// fact keys, the collection cap error carrying the word "limit", and the sealed raw EntityController write/delete
-/// verbs (405). Controllers are exercised directly (the guards touch no HttpContext); entity work runs under an
-/// operator subject (the studio sees its own tenant).
+/// Studio mutation surface, structural lifecycle cleanup, and v2 AI/read-controller contracts.
 /// </summary>
 [Collection("snapvault")]
 public sealed class SnapVaultMutationSpec
@@ -48,7 +53,6 @@ public sealed class SnapVaultMutationSpec
             var p1 = new PhotoAsset { EventId = ev.Id, OriginalFileName = "1.jpg" }; await p1.Save();
             var p2 = new PhotoAsset { EventId = ev.Id, OriginalFileName = "2.jpg" }; await p2.Save();
 
-            // A cached recipe render whose source is p0 (record only — the blob delete is best-effort in the hook).
             var render = new MediaDerivation
             {
                 Id = MediaDerivation.KeyFor(p0.Id, "fingerprint-1"),
@@ -58,16 +62,12 @@ public sealed class SnapVaultMutationSpec
             };
             await render.Save();
 
-            // A collection referencing all three in a deliberate order.
             var col = new Collection { Name = "Picks", PhotoIds = { p2.Id, p0.Id, p1.Id } }; await col.Save();
 
-            // Act — the ONE delete. The AfterRemove hook (PhotoAssetCleanup) does the rest.
             await p0.Remove();
 
-            // 1. p0's cached render is gone (targeted eviction by SourceMediaId).
             (await MediaDerivation.Query(d => d.SourceMediaId == p0.Id)).Should().BeEmpty();
 
-            // 2. p0 is pruned from the collection; the surviving members keep their relative order.
             var reloaded = await Collection.Get(col.Id, CancellationToken.None);
             reloaded!.PhotoIds.Should().Equal(p2.Id, p1.Id);
         }
@@ -106,7 +106,6 @@ public sealed class SnapVaultMutationSpec
             };
             await photo.Save();
 
-            // Request the lock with UPPERCASE — the stored fact key is lowercase, so the controller must normalize.
             (await Photos().ToggleFactLock(photo.Id, "MOOD")).Should().BeOfType<OkObjectResult>();
 
             var reloaded = await PhotoAsset.Get(photo.Id, CancellationToken.None);
@@ -125,7 +124,6 @@ public sealed class SnapVaultMutationSpec
             var p1 = new PhotoAsset { EventId = ev.Id, OriginalFileName = "1.jpg" }; await p1.Save();
             var col = new Collection { Name = "Tiny" }; await col.Save();
 
-            // A cap of 1 with two new (existing) photos → breach.
             var ctrl = new CollectionsController(Options.Create(new CollectionOptions { MaxPhotosPerCollection = 1 }));
             var result = await ctrl.AddPhotos(col.Id, new CollectionPhotosRequest { PhotoIds = { p0.Id, p1.Id } });
 
@@ -133,25 +131,127 @@ public sealed class SnapVaultMutationSpec
             var error = bad.Value!.GetType().GetProperty("error")!.GetValue(bad.Value)!.ToString();
             error.Should().Contain("limit");
 
-            // Nothing was added (the whole batch is refused, not partially applied).
             (await Collection.Get(col.Id, CancellationToken.None))!.PhotoIds.Should().BeEmpty();
         }
     }
 
-    [Fact(DisplayName = "seal: the raw EntityController write/delete verbs return 405 (photos enter via /upload only)")]
+    [Fact(DisplayName = "seal: EntityReadController does not expose raw write verbs while domain verbs succeed")]
     public async Task Raw_write_verbs_are_sealed()
     {
-        var ctrl = Photos();
+        var ct = TestContext.Current.CancellationToken;
+        PhotoAsset photo;
+        using (Tenant.Use("dev"))
+        {
+            var ev = new Event { Name = "Seal Shoot" }; await ev.Save(ct);
+            photo = new PhotoAsset { EventId = ev.Id, OriginalFileName = "seal.jpg" }; await photo.Save(ct);
+        }
 
-        static void Assert405(IActionResult r) =>
-            r.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(405);
+        using var client = _fx.CreateClient();
 
-        Assert405(await ctrl.Upsert(new PhotoAsset(), CancellationToken.None));
-        Assert405(await ctrl.UpsertMany(new[] { new PhotoAsset() }, CancellationToken.None));
-        Assert405(await ctrl.Patch("any-id", CancellationToken.None));
-        Assert405(await ctrl.Delete("any-id", CancellationToken.None));
-        Assert405(await ctrl.DeleteMany(new[] { "any-id" }, CancellationToken.None));
-        Assert405(await ctrl.DeleteByQuery("q", CancellationToken.None));
-        Assert405(await ctrl.DeleteAll(CancellationToken.None));
+        var postRaw = await client.PostAsJsonAsync("/api/photos", new { originalFileName = "rogue.jpg" }, ct);
+        postRaw.StatusCode.Should().BeOneOf(HttpStatusCode.MethodNotAllowed, HttpStatusCode.NotFound);
+
+        var deleteRaw = await client.DeleteAsync($"/api/photos/{photo.Id}", ct);
+        deleteRaw.StatusCode.Should().BeOneOf(HttpStatusCode.MethodNotAllowed, HttpStatusCode.NotFound);
+
+        using var patchReq = new HttpRequestMessage(HttpMethod.Patch, $"/api/photos/{photo.Id}")
+        {
+            Content = JsonContent.Create(new { eventId = "other" })
+        };
+        var patchRaw = await client.SendAsync(patchReq, ct);
+        patchRaw.StatusCode.Should().BeOneOf(HttpStatusCode.MethodNotAllowed, HttpStatusCode.NotFound);
+
+        var fav = await client.PostAsync($"/api/photos/{photo.Id}/favorite", null, ct);
+        fav.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var rate = await client.PostAsJsonAsync($"/api/photos/{photo.Id}/rate", new { rating = 5 }, ct);
+        rate.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact(DisplayName = "catalog: embedded analysis styles are seeded once and served in priority order")]
+    public async Task Analysis_styles_active_returns_seeded_catalog()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = _fx.CreateClient();
+
+        var res = await client.GetAsync("/api/analysis-styles/active", ct);
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        var styles = await res.Content.ReadFromJsonAsync<List<AnalysisStyleDefinition>>(ct);
+        styles.Should().NotBeNull();
+        styles!.Count.Should().BeGreaterThanOrEqualTo(15);
+        styles[0].Id.Should().Be("smart");
+        styles.Select(static s => s.Priority).Should().BeInAscendingOrder();
+    }
+
+    [Fact(DisplayName = "restyle: unknown photo returns 404; unconfigured image AI returns 503")]
+    public async Task Restyle_handles_missing_photo_and_unconfigured_provider()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        PhotoAsset photo;
+        using (Tenant.Use("dev"))
+        {
+            var ev = new Event { Name = "Restyle Shoot" }; await ev.Save(ct);
+            photo = new PhotoAsset { EventId = ev.Id, OriginalFileName = "restyle.jpg" }; await photo.Save(ct);
+        }
+
+        using var client = _fx.CreateClient();
+        (await client.PostAsync($"/api/photos/missing-{Stamp()}/restyle", null, ct))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PostAsync($"/api/photos/{photo.Id}/restyle", null, ct))
+            .StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Fact(DisplayName = "ai understand: PhotoCritique populates tags, mood, objects, and preserves locked holds")]
+    public async Task Regenerate_uses_photo_critique_and_preserves_locks()
+    {
+        var studio = "studio-" + Stamp();
+        var critique = new PhotoCritique(
+            Description: "Golden-hour mountain ridge overlooking misty pine forest.",
+            Tags: ["golden-hour", "mountains", "pine-forest"],
+            Mood: "serene",
+            DetectedObjects: ["mountain", "pine-tree"],
+            DominantColors: ["amber", "forest-green"],
+            Facts: [new PhotoFact("type", ["landscape"]), new PhotoFact("Mood", ["serene"])]);
+
+        var pipeline = new StubCritiquePipeline(JsonSerializer.Serialize(critique, KoanJson.WireOptions));
+        using (Ai.With(pipeline))
+        using (Tenant.Use(studio))
+        {
+            var ev = new Event { Name = "Vista" }; await ev.Save();
+            var photo = new PhotoAsset
+            {
+                EventId = ev.Id,
+                OriginalFileName = "ridge.jpg",
+                AiAnalysis = new AiAnalysis
+                {
+                    Summary = "Locked custom summary",
+                    SummaryLocked = true,
+                    Facts = { ["mood"] = "locked-mood" },
+                    LockedFactKeys = { "mood" },
+                },
+            };
+            await photo.Save();
+
+            var updated = await Svc<PhotoProcessingService>().RegenerateAIAnalysis(photo.Id, "landscape");
+            updated.MoodDescription.Should().Be("serene");
+            updated.DetectedObjects.Should().Equal("mountain", "pine-tree");
+            updated.AutoTags.Should().Contain("golden-hour");
+            updated.AiAnalysis!.Summary.Should().Be("Locked custom summary");
+            updated.AiAnalysis.Facts["mood"].Should().Be("locked-mood");
+            updated.AiAnalysis.Facts["type"].Should().Be("landscape");
+        }
+    }
+
+    private sealed class StubCritiquePipeline(string json) : IAiPipeline
+    {
+        public Task<AiChatResponse> Prompt(AiChatRequest request, CancellationToken ct = default)
+            => Task.FromResult(new AiChatResponse { Text = json, FinishReason = "stop" });
+
+        public Task<string> Prompt(string message, string? model = null, AiPromptOptions? opts = null, CancellationToken ct = default)
+            => Task.FromResult(json);
+
+        public IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, CancellationToken ct = default) => throw new NotSupportedException();
+        public IAsyncEnumerable<AiChatChunk> Stream(string message, string? model = null, AiPromptOptions? opts = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

@@ -22,7 +22,7 @@ This sits outside the 1.x compatibility guarantee, and it is measured rather tha
 
 ## What is proven
 
-[AotRelational](../../../samples/fundamentals/AotRelational/) writes and reads one entity through the
+[AotRelational](../../../tests/Fixtures/AotRelational/) writes and reads one entity through the
 ordinary `Entity<T>` surface, and publishes to a native **win-x64** executable that runs against
 **SQLite, PostgreSQL, CockroachDB, MySQL and SQL Server**. The application code is identical across
 all five; the connector reference and a connection string decide which store answers.

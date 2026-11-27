@@ -11,6 +11,30 @@
       "version": "1.0"
     },
     {
+      "id": "Koan.AI.Connector.Anthropic",
+      "version": "1.0"
+    },
+    {
+      "id": "Koan.AI.Connector.ComfyUi",
+      "version": "1.0"
+    },
+    {
+      "id": "Koan.AI.Connector.Gemini",
+      "version": "1.0"
+    },
+    {
+      "id": "Koan.AI.Connector.Ollama",
+      "version": "1.0"
+    },
+    {
+      "id": "Koan.AI.Connector.Onnx",
+      "version": "1.0"
+    },
+    {
+      "id": "Koan.AI.Connector.OpenAI",
+      "version": "1.0"
+    },
+    {
       "id": "Koan.Cache.Abstractions",
       "version": "1.0"
     },
@@ -122,7 +146,27 @@
     },
     {
       "kind": "project",
-      "id": "Koan.Core"
+      "id": "Koan.AI.Connector.Anthropic"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.AI.Connector.ComfyUi"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.AI.Connector.Gemini"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.AI.Connector.Ollama"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.AI.Connector.Onnx"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.AI.Connector.OpenAI"
     },
     {
       "kind": "project",
@@ -131,18 +175,6 @@
     {
       "kind": "project",
       "id": "Koan.Data.Connector.Sqlite"
-    },
-    {
-      "kind": "project",
-      "id": "Koan.Data.Core"
-    },
-    {
-      "kind": "project",
-      "id": "Koan.Data.Vector"
-    },
-    {
-      "kind": "project",
-      "id": "Koan.Data.Vector.Abstractions"
     },
     {
       "kind": "project",
@@ -158,15 +190,7 @@
     },
     {
       "kind": "project",
-      "id": "Koan.Media.Core"
-    },
-    {
-      "kind": "project",
       "id": "Koan.Media.Web"
-    },
-    {
-      "kind": "project",
-      "id": "Koan.Storage"
     },
     {
       "kind": "project",

@@ -529,6 +529,20 @@ public sealed class DataAiModule : KoanModule
             return;
         }
 
+        if (EntityContext.UncommittedScope is { } uncommitted)
+        {
+            var registry = AppHost.Current?.GetService(typeof(KoanContextCarrierRegistry)) as KoanContextCarrierRegistry;
+            var captured = registry?.Capture();
+            uncommitted.AfterCommit(async token =>
+            {
+                using var scope = captured is { Count: > 0 } && registry is not null
+                    ? registry.Restore(captured, ContextIngressTrust.HostTrusted)
+                    : null;
+                await EmbeddingWriter.Write(entity, metadata, content, ct: token).ConfigureAwait(false);
+            });
+            return;
+        }
+
         await EmbeddingWriter.Write(
             entity,
             metadata,

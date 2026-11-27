@@ -51,15 +51,11 @@ public sealed class CollectionsController : EntityController<Collection>
         if (request?.PhotoIds is null || request.PhotoIds.Count == 0)
             return BadRequest(new { error = "photoIds is required." });
 
-        // Verify existence + dedup against current membership BEFORE the cap check, so the cap counts only
-        // photos that will actually be added (an already-present or missing id never consumes capacity).
-        var toAdd = new List<string>();
-        foreach (var photoId in request.PhotoIds.Distinct())
-        {
-            if (collection.PhotoIds.Contains(photoId)) continue;
-            if (await PhotoAsset.Get(photoId, ct) is null) continue;   // deleted/foreign id — skip silently
-            toAdd.Add(photoId);
-        }
+        var existingSet = collection.PhotoIds.ToHashSet(StringComparer.Ordinal);
+        var candidates = request.PhotoIds.Distinct(StringComparer.Ordinal).Where(pid => !existingSet.Contains(pid)).ToList();
+        var loaded = candidates.Count == 0 ? [] : await PhotoAsset.Get(candidates, ct);
+        var foundIds = loaded.OfType<PhotoAsset>().Select(static p => p.Id).ToHashSet(StringComparer.Ordinal);
+        var toAdd = candidates.Where(foundIds.Contains).ToList();
 
         if (collection.PhotoIds.Count + toAdd.Count > _options.MaxPhotosPerCollection)
             return BadRequest(new

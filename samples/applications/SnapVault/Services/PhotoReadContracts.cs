@@ -18,16 +18,6 @@ public sealed record PhotoIndexResponse
     public bool HasPrevious { get; init; }
 }
 
-/// <summary>One event's paginated photos.</summary>
-public sealed record EventPhotosResponse
-{
-    public IReadOnlyList<PhotoMetadata> Photos { get; init; } = Array.Empty<PhotoMetadata>();
-    public int Page { get; init; }
-    public int PageSize { get; init; }
-    public int TotalCount { get; init; }
-    public int TotalPages { get; init; }
-}
-
 /// <summary>Available filter facets for the photo library.</summary>
 public sealed record FilterMetadata
 {

@@ -1,4 +1,3 @@
-using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Microsoft.Extensions.Logging;
 using SnapVault.Models;
@@ -20,7 +19,6 @@ public sealed class PhotoSetService
         _logger = logger;
     }
 
-    /// <summary>Create a session from a definition: compute the total count once, store the query params.</summary>
     public async Task<PhotoSetSession> CreateSession(PhotoSetDefinition definition, CancellationToken ct = default)
     {
         var totalCount = await ComputeTotalCount(definition, ct);
@@ -41,12 +39,10 @@ public sealed class PhotoSetService
         return session;
     }
 
-    /// <summary>Materialize a specific range using the session's stored query definition.</summary>
     public Task<List<PhotoAsset>> ExecuteQuery(PhotoSetSession session, int startIndex, int count, CancellationToken ct = default)
         => ExecuteQueryWithPagination(session.Context, session.CollectionId, session.EventId, session.SearchQuery,
             session.SearchAlpha ?? 0.5, session.SortBy, session.SortOrder, startIndex, count, ct);
 
-    /// <summary>Materialize the full ordered context used to locate a photo for lightbox navigation.</summary>
     public Task<List<PhotoAsset>> MaterializeContext(PhotoSetDefinition def, CancellationToken ct = default)
         => ExecuteQueryWithPagination(def.Context, def.CollectionId, def.EventId, def.SearchQuery,
             def.SearchAlpha ?? 0.5, def.SortBy, def.SortOrder, 0, int.MaxValue, ct);
@@ -56,22 +52,18 @@ public sealed class PhotoSetService
         switch (definition.Context)
         {
             case "all-photos":
-                var allResult = await PhotoAsset.AllWithCount(QueryDefinition.All.WithPagination(1, 1), ct);
-                return (int)allResult.TotalCount;
+                return (int)await PhotoAsset.Count.Exact(ct);
 
             case "favorites":
-                var favResult = await PhotoAsset.QueryWithCount(p => p.IsFavorite, QueryDefinition.All.WithPagination(1, 1), ct);
-                return (int)favResult.TotalCount;
+                return (int)await PhotoAsset.Count.Where(p => p.IsFavorite, ct: ct);
 
             case "collection":
                 if (string.IsNullOrEmpty(definition.CollectionId))
                     throw new ArgumentException("CollectionId required for collection context");
-                var collection = await Collection.Get(definition.CollectionId, ct);
-                if (collection == null)
-                    throw new KeyNotFoundException($"Collection {definition.CollectionId} not found");
+                var collection = await Collection.Get(definition.CollectionId, ct)
+                    ?? throw new KeyNotFoundException($"Collection {definition.CollectionId} not found");
                 if (collection.PhotoIds.Count == 0) return 0;
-                var collResult = await PhotoAsset.QueryWithCount(p => collection.PhotoIds.Contains(p.Id), QueryDefinition.All.WithPagination(1, 1), ct);
-                return (int)collResult.TotalCount;
+                return (int)await PhotoAsset.Count.Where(p => collection.PhotoIds.Contains(p.Id), ct: ct);
 
             case "search":
                 if (string.IsNullOrEmpty(definition.SearchQuery))
@@ -82,8 +74,7 @@ public sealed class PhotoSetService
             case "event":
                 if (string.IsNullOrEmpty(definition.EventId))
                     throw new ArgumentException("EventId required for event context");
-                var eventResult = await PhotoAsset.QueryWithCount(p => p.EventId == definition.EventId, QueryDefinition.All.WithPagination(1, 1), ct);
-                return (int)eventResult.TotalCount;
+                return (int)await PhotoAsset.Count.Where(p => p.EventId == definition.EventId, ct: ct);
 
             default:
                 throw new ArgumentException($"Unknown context: {definition.Context}");
@@ -96,9 +87,6 @@ public sealed class PhotoSetService
     {
         switch (context)
         {
-            // Fetch the tenant- and request-context-scoped set, sort globally, then window. Sample-scale fetch-then-sort is
-            // correct and simple; a production version would push the sort into the query (the
-            // default capturedAt??createdAt coalesce is what makes that non-trivial).
             case "all-photos":
                 var allItems = (await PhotoAsset.All(ct)).ToList();
                 return ApplySorting(allItems, sortBy, sortOrder).Skip(skip).Take(take).ToList();
@@ -117,22 +105,18 @@ public sealed class PhotoSetService
                 if (string.IsNullOrEmpty(collectionId))
                     throw new ArgumentException("CollectionId required for collection context");
                 var collection = await Collection.Get(collectionId, ct);
-                if (collection == null || collection.PhotoIds.Count == 0)
-                    return new List<PhotoAsset>();
-                // Page the id list in memory, batch-fetch, drop nulls (deleted-but-still-in-collection).
+                if (collection is null || collection.PhotoIds.Count == 0)
+                    return [];
                 var pageIds = collection.PhotoIds.Skip(skip).Take(take).ToList();
-                if (pageIds.Count == 0) return new List<PhotoAsset>();
+                if (pageIds.Count == 0) return [];
                 var photosWithNulls = await PhotoAsset.Get(pageIds, ct);
-                // Early return — preserve the collection's manual PhotoIds order (no sorting).
-                return photosWithNulls.Where(p => p != null).Select(p => p!).ToList();
+                return photosWithNulls.OfType<PhotoAsset>().ToList();
 
             case "search":
                 if (string.IsNullOrEmpty(searchQuery))
                     throw new ArgumentException("SearchQuery required for search context");
-                // Overflow-safe topK (skip+take can exceed int.MaxValue when MaterializeContext passes take=MaxValue).
                 var topK = (int)Math.Min((long)skip + take, int.MaxValue);
                 var searchResults = await _processingService.SemanticSearch(searchQuery, null, searchAlpha, topK, ct);
-                // Search is already relevance-sorted.
                 return searchResults.Skip(skip).Take(take).ToList();
 
             default:
@@ -148,7 +132,7 @@ public sealed class PhotoSetService
             "createdAt" => asc ? photos.OrderBy(p => p.CreatedAt) : photos.OrderByDescending(p => p.CreatedAt),
             "rating" => asc ? photos.OrderBy(p => p.Rating) : photos.OrderByDescending(p => p.Rating),
             "fileName" => asc ? photos.OrderBy(p => p.OriginalFileName) : photos.OrderByDescending(p => p.OriginalFileName),
-            _ => asc ? photos.OrderBy(p => p.CapturedAt ?? p.CreatedAt) : photos.OrderByDescending(p => p.CapturedAt ?? p.CreatedAt),   // capturedAt (default)
+            _ => asc ? photos.OrderBy(p => p.CapturedAt ?? p.CreatedAt) : photos.OrderByDescending(p => p.CapturedAt ?? p.CreatedAt),
         };
         return ordered.ToList();
     }

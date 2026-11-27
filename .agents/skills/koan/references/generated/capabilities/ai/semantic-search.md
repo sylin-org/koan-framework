@@ -114,6 +114,6 @@ When `Sylin.Koan.Web` is present, `EntityController<T>` also automatically expos
   query endpoint, provider limits
 - **Runnable exemplar:** GardenCoop chapter 2 - entity with
   [Embedding](https://github.com/sylin-org/koan-framework/blob/main/samples/journeys/GardenCoop/02-LocalDiscovery/Models/Produce.cs),
-  [search controller](https://github.com/sylin-org/koan-framework/blob/main/samples/journeys/GardenCoop/02-LocalDiscovery/Controllers/ProduceSearchController.cs),
+  [search controller](https://github.com/sylin-org/koan-framework/blob/main/samples/journeys/GardenCoop/02-LocalDiscovery/Controllers/GardenControllers.cs),
   [search page](https://github.com/sylin-org/koan-framework/blob/main/samples/journeys/GardenCoop/02-LocalDiscovery/wwwroot/index.html)
 - **Deep contract:** [AI and vector search how-to](../../guides/ai-vector-howto.md)

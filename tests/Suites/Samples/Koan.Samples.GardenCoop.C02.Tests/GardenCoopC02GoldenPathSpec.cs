@@ -1,9 +1,10 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
-using GardenCoop.Infrastructure;
 using GardenCoop.Models;
 using Koan.Core.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,10 +30,10 @@ public sealed class GardenCoopC02GoldenPathSpec(GardenCoopC02Fixture fixture)
         dashboardHtml.Should().Contain("Garden Cooperative Journal");
         dashboardHtml.Should().Contain("Find the harvest by meaning");
 
-        var plots = await client.GetFromJsonAsync<Plot[]>(GardenApiRoutes.Plots, Json);
-        var sensors = await client.GetFromJsonAsync<Sensor[]>(GardenApiRoutes.Sensors, Json);
-        var readings = await client.GetFromJsonAsync<Reading[]>(GardenApiRoutes.Readings, Json);
-        var reminders = await client.GetFromJsonAsync<Reminder[]>(GardenApiRoutes.Reminders, Json);
+        var plots = await client.GetFromJsonAsync<Plot[]>("/api/garden/plots", Json);
+        var sensors = await client.GetFromJsonAsync<Sensor[]>("/api/garden/sensors", Json);
+        var readings = await client.GetFromJsonAsync<Reading[]>("/api/garden/readings", Json);
+        var reminders = await client.GetFromJsonAsync<Reminder[]>("/api/garden/reminders", Json);
 
         plots.Should().HaveCount(3);
         sensors.Should().HaveCount(3);
@@ -49,22 +50,44 @@ public sealed class GardenCoopC02GoldenPathSpec(GardenCoopC02Fixture fixture)
             SampledAt = DateTimeOffset.UtcNow,
         };
 
-        var recoveryResponse = await client.PostAsJsonAsync(GardenApiRoutes.Readings, recovery);
+        var recoveryResponse = await client.PostAsJsonAsync("/api/garden/readings", recovery);
         recoveryResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        reminders = await client.GetFromJsonAsync<Reminder[]>(GardenApiRoutes.Reminders, Json);
+        reminders = await client.GetFromJsonAsync<Reminder[]>("/api/garden/reminders", Json);
         reminders.Should().ContainSingle(reminder =>
             reminder.PlotId == dryPlot.Id && reminder.Status == ReminderStatus.Acknowledged);
 
-        var produce = await client.GetFromJsonAsync<Produce[]>(GardenApiRoutes.Produce, Json);
+        var produce = await client.GetFromJsonAsync<Produce[]>("/api/garden/produce", Json);
         produce.Should().HaveCount(5);
 
-        var hits = await client.GetFromJsonAsync<SearchHit[]>(
-            $"/{GardenApiRoutes.ProduceSearch}?q=ripe%20red%20tomato&k=3");
+        var hits = await client.GetFromJsonAsync<SemanticSearchHit[]>(
+            "/api/garden/produce/search?q=ripe%20red%20tomato&topK=3",
+            Json);
         hits.Should().HaveCount(3);
-        hits![0].Id.Should().Be("heirloom-tomatoes");
-        hits[0].Name.Should().Be("Heirloom Tomatoes");
+        hits![0].Item.Id.Should().Be("heirloom-tomatoes");
+        hits[0].Item.Name.Should().Be("Heirloom Tomatoes");
         hits[0].Score.Should().BeGreaterThan(0.7);
+
+        using var mcpRequest = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = new StringContent(
+                """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""",
+                Encoding.UTF8,
+                "application/json")
+        };
+        mcpRequest.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("application/json"));
+        mcpRequest.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("text/event-stream"));
+
+        var mcpResponse = await client.SendAsync(mcpRequest);
+        mcpResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var mcpJson = await JsonDocument.ParseAsync(await mcpResponse.Content.ReadAsStreamAsync());
+        var toolNames = mcpJson.RootElement
+            .GetProperty("result")
+            .GetProperty("tools")
+            .EnumerateArray()
+            .Select(tool => tool.GetProperty("name").GetString()!)
+            .ToArray();
+        toolNames.Should().Contain("produce_semantic_search");
 
         (await client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -84,5 +107,5 @@ public sealed class GardenCoopC02GoldenPathSpec(GardenCoopC02Fixture fixture)
         facts.Facts.Should().NotContain(fact => fact.State == KoanFactState.CollectionFailed);
     }
 
-    public sealed record SearchHit(string Id, string Name, string Category, double Score);
+    public sealed record SemanticSearchHit(Produce Item, double Score);
 }

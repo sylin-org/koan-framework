@@ -8,6 +8,7 @@ using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Initialization;
 using Koan.AI.Pillars;
+using Koan.Core.Diagnostics;
 using Koan.Core.Provenance;
 using Microsoft.Extensions.Logging;
 
@@ -21,7 +22,8 @@ internal sealed class AiProvenancePublisher(
     IAiSourceRegistry sources,
     IProvenanceRegistry? provenance = null,
     ILogger<AiProvenancePublisher>? logger = null,
-    AiCompositionCatalog? catalog = null)
+    AiCompositionCatalog? catalog = null,
+    IKoanRuntimeFactRecorder? facts = null)
 {
     public async Task Publish(CancellationToken cancellationToken)
     {
@@ -135,19 +137,29 @@ internal sealed class AiProvenancePublisher(
             return;
         }
 
-        var summaries = playbooks
-            .OrderBy(static p => p.PlaybookType.FullName, StringComparer.Ordinal)
-            .Select(static p =>
-            {
-                var works = p.WorkTypes.Length == 0
-                    ? "none"
-                    : string.Join(", ", p.WorkTypes.Select(static t => t.Name));
-                var understands = p.UnderstandTypes.Length == 0
-                    ? "none"
-                    : string.Join(", ", p.UnderstandTypes.Select(static t => t.Name));
-                return $"{p.PlaybookType.Name} ({p.InputType.Name} -> {p.OutputType.Name}; work=[{works}]; understand=[{understands}])";
-            })
-            .ToArray();
+        var summaries = new List<string>(playbooks.Length);
+        foreach (var p in playbooks.OrderBy(static p => p.PlaybookType.FullName, StringComparer.Ordinal))
+        {
+            var works = p.WorkTypes.Length == 0
+                ? "none"
+                : string.Join(", ", p.WorkTypes.Select(static t => t.Name));
+            var understands = p.UnderstandTypes.Length == 0
+                ? "none"
+                : string.Join(", ", p.UnderstandTypes.Select(static t => t.Name));
+            var summary = $"{p.PlaybookType.Name} ({p.InputType.Name} -> {p.OutputType.Name}; work=[{works}]; understand=[{understands}])";
+            summaries.Add(summary);
+
+            facts?.Record(new KoanFactDescriptor(
+                Code: "koan.ai.playbook.compiled",
+                Kind: KoanFactKind.Discovery,
+                State: KoanFactState.Observed,
+                Subject: $"ai:playbook:{p.PlaybookType.Name}",
+                Summary: summary,
+                ReasonCode: "build-time-topology",
+                Correction: null,
+                Source: "Sylin.Koan.AI",
+                CorrelationId: $"ai:playbook:{p.PlaybookType.FullName}"));
+        }
 
         module.SetSetting(KoanAiProvenanceItems.Playbooks.Key, setting => setting
             .Label(KoanAiProvenanceItems.Playbooks.Label)

@@ -1,4 +1,6 @@
+using Koan.Core;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
@@ -12,7 +14,8 @@ public enum ReminderStatus
     Acknowledged
 }
 
-public sealed class Reminder : Entity
+[StreamChanges(Route = "api/garden/reminders/stream")]
+public sealed class Reminder : Entity, IConfiguredEntity
 {
     [Parent(typeof(Plot))]
     public string PlotId { get; set; } = "";
@@ -42,5 +45,21 @@ public sealed class Reminder : Entity
         Status = ReminderStatus.Acknowledged;
         Notes = notes;
         return this.Save(ct);
+    }
+
+    public static void Configure()
+    {
+        Reminder.Lifecycle
+            .AfterUpsert(ctx =>
+            {
+                var prior = ctx.Prior;
+                var was = prior?.Status ?? ReminderStatus.Idle;
+                var now = ctx.Current.Status;
+
+                if (was != ReminderStatus.Active && now == ReminderStatus.Active)
+                {
+                    Console.WriteLine($"[Journal] Sending email (fake) to steward of {ctx.Current.PlotId} about low soil humidity.");
+                }
+            });
     }
 }

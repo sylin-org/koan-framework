@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Canon;
+using Koan.Data.Abstractions.Annotations;
 
 namespace Koan.Canon.Internal;
 
@@ -61,14 +62,18 @@ internal sealed class ReconcileContributor<TModel> : ICanonPipelineContributor<T
             // (get-only, private setter surfaced publicly) must be skipped, not crashed on.
             if (!property.CanWrite || property.GetSetMethod(nonPublic: true) is null) continue;
 
+            var isClassified = property.IsDefined(typeof(ClassifiedAttribute), inherit: true);
             var incomingValue = property.GetValue(context.Entity);
             var existingValue = existingEntity is not null ? property.GetValue(existingEntity) : null;
             var existingFootprint = existingMetadata?.PropertyFootprints.GetValueOrDefault(property.Name);
 
             var evaluation = EvaluatePolicy(descriptor, incomingValue, existingValue, existingFootprint, now, arrivalToken, context.Metadata.Origin);
-            evaluation.Evidence["incoming"] = FormatValue(incomingValue);
-            evaluation.Evidence["existing"] = FormatValue(existingValue);
-            evaluation.Evidence["selected"] = FormatValue(evaluation.SelectedValue);
+            var formattedIncoming = FormatEvidenceValue(incomingValue, isClassified);
+            var formattedExisting = FormatEvidenceValue(existingValue, isClassified);
+            var formattedSelected = FormatEvidenceValue(evaluation.SelectedValue, isClassified);
+            evaluation.Evidence["incoming"] = formattedIncoming;
+            evaluation.Evidence["existing"] = formattedExisting;
+            evaluation.Evidence["selected"] = formattedSelected;
 
             property.SetValue(context.Entity, evaluation.SelectedValue);
 
@@ -78,7 +83,7 @@ internal sealed class ReconcileContributor<TModel> : ICanonPipelineContributor<T
                 SourceKey = evaluation.SourceKey,
                 ArrivalToken = evaluation.ArrivalToken,
                 ArrivedAt = evaluation.ArrivalAt,
-                Value = FormatValue(evaluation.SelectedValue),
+                Value = formattedSelected,
                 Policy = policy.ToString(),
                 Evidence = new Dictionary<string, string?>(evaluation.Evidence, StringComparer.OrdinalIgnoreCase)
             };
@@ -100,8 +105,8 @@ internal sealed class ReconcileContributor<TModel> : ICanonPipelineContributor<T
                     CanonicalId = context.Metadata.CanonicalId ?? context.Entity.Id,
                     EntityType = _entityType,
                     Property = property.Name,
-                    PreviousValue = FormatValue(existingValue),
-                    CurrentValue = FormatValue(evaluation.SelectedValue),
+                    PreviousValue = formattedExisting,
+                    CurrentValue = formattedSelected,
                     Policy = policy.ToString(),
                     Source = evaluation.SourceKey,
                     ArrivalToken = evaluation.ArrivalToken,
@@ -272,6 +277,12 @@ internal sealed class ReconcileContributor<TModel> : ICanonPipelineContributor<T
             IComparable comparable => comparable.CompareTo(right),
             _ => throw new InvalidOperationException($"Type '{left.GetType().Name}' does not implement IComparable and cannot be used with Min/Max policies.")
         };
+    }
+
+    private static string? FormatEvidenceValue(object? value, bool isClassified)
+    {
+        var formatted = FormatValue(value);
+        return isClassified && formatted is not null ? "[REDACTED]" : formatted;
     }
 
     private static string? FormatValue(object? value)

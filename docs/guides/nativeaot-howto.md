@@ -28,7 +28,7 @@ travel with application assets and connector-native libraries. The framework wir
 > Verified 2026-08-21 on the pinned .NET 10.0.302 SDK with 10.0.10 runtime packs, on **win-x64 only**:
 > [GardenCoop Chapter 1](../../samples/journeys/GardenCoop/01-GardenJournal/) (SQLite + Web) publishes to a native
 > win-x64 executable and serves its reminders endpoint with `/health/ready` green, and
-> [AotRelational](../../samples/fundamentals/AotRelational/) writes and reads through `Entity<T>` against **SQLite,
+> [AotRelational](../../tests/Fixtures/AotRelational/) writes and reads through `Entity<T>` against **SQLite,
 > PostgreSQL, CockroachDB, MySQL and SQL Server** containers.
 
 ## Diagnostic commands
@@ -222,12 +222,12 @@ Invoke-RestMethod http://127.0.0.1:5000/api/garden/reminders   # returns the der
 Invoke-RestMethod http://127.0.0.1:5000/health/ready           # 200
 ```
 
-**A server database.** [AotRelational](../../samples/fundamentals/AotRelational/) is one console app whose
+**A server database.** [AotRelational](../../tests/Fixtures/AotRelational/) is one console app whose
 source does not change across backends; `-p:Connector=` selects the driver, and it prints the adapter that
 took the call before it writes, so a fallback cannot pass as a proof:
 
 ```powershell
-dotnet publish samples/fundamentals/AotRelational/AotRelational.csproj `
+dotnet publish tests/Fixtures/AotRelational/AotRelational.csproj `
   -c Release -r win-x64 -p:KoanAot=true -p:Connector=Postgres `
   -p:IlcUseEnvironmentalTools=true -o artifacts/aot/Postgres
 

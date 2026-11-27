@@ -1,5 +1,5 @@
-using GardenCoop.Automation;
 using GardenCoop.Infrastructure;
+using GardenCoop.Models;
 using Koan.Core;
 using Koan.Core.Provenance;
 using Microsoft.Extensions.Configuration;
@@ -9,11 +9,9 @@ using Microsoft.Extensions.Logging;
 
 namespace GardenCoop.Initialization;
 
-/// <summary>Owns GardenCoop's business-rule composition, starter data, and startup explanation.</summary>
+/// <summary>Owns GardenCoop's starter data and startup explanation.</summary>
 public sealed class GardenCoopModule : KoanModule
 {
-    public override void Register(IServiceCollection services) => GardenAutomation.Configure();
-
     public override Task Start(IServiceProvider services, CancellationToken ct)
     {
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger<GardenCoopModule>();
@@ -22,11 +20,11 @@ public sealed class GardenCoopModule : KoanModule
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)
     {
-        module.Describe(Version, "Garden sensor binding and watering-reminder automation.");
+        module.Describe(Version, "Garden sensor binding and watering-reminder lifecycle.");
         module.SetSetting("automation", setting => setting
             .Label("Garden automation")
             .Description("Recent soil readings create or acknowledge one watering reminder per plot.")
-            .Value($"window={GardenAutomation.ReadingWindowSize}; dryBelow={GardenAutomation.DrySoilThreshold:F1}%")
+            .Value($"window={Reading.WindowSize}; dryBelow={Reading.DrySoilThreshold:F1}%")
             .Source(ProvenanceSettingSource.Custom)
             .State(ProvenanceSettingState.Configured));
     }

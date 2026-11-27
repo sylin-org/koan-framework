@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
-using GardenCoop.Infrastructure;
 using GardenCoop.Models;
 using Koan.Core.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,10 +21,10 @@ public sealed class GardenCoopC01GoldenPathSpec(GardenCoopC01Fixture fixture) : 
     {
         using var client = fixture.CreateClient();
 
-        var plots = await client.GetFromJsonAsync<Plot[]>(GardenApiRoutes.Plots, Json);
-        var sensors = await client.GetFromJsonAsync<Sensor[]>(GardenApiRoutes.Sensors, Json);
-        var readings = await client.GetFromJsonAsync<Reading[]>(GardenApiRoutes.Readings, Json);
-        var reminders = await client.GetFromJsonAsync<Reminder[]>(GardenApiRoutes.Reminders, Json);
+        var plots = await client.GetFromJsonAsync<Plot[]>("/api/garden/plots", Json);
+        var sensors = await client.GetFromJsonAsync<Sensor[]>("/api/garden/sensors", Json);
+        var readings = await client.GetFromJsonAsync<Reading[]>("/api/garden/readings", Json);
+        var reminders = await client.GetFromJsonAsync<Reminder[]>("/api/garden/reminders", Json);
 
         plots.Should().HaveCount(3);
         sensors.Should().HaveCount(3);
@@ -33,6 +32,10 @@ public sealed class GardenCoopC01GoldenPathSpec(GardenCoopC01Fixture fixture) : 
         reminders.Should().ContainSingle(reminder => reminder.Status == ReminderStatus.Active);
 
         var dryPlot = plots!.Single(plot => plot.Name == "Bed 3");
+        var recent = await client.GetFromJsonAsync<Reading[]>($"/api/garden/readings/recent/{dryPlot.Id}?take=2", Json);
+        recent.Should().HaveCount(2);
+        recent![0].SampledAt.Should().BeOnOrAfter(recent[1].SampledAt);
+
         var drySensor = sensors!.Single(sensor => sensor.PlotId == dryPlot.Id);
         var recovery = new Reading
         {
@@ -42,17 +45,27 @@ public sealed class GardenCoopC01GoldenPathSpec(GardenCoopC01Fixture fixture) : 
             SampledAt = DateTimeOffset.UtcNow,
         };
 
-        var response = await client.PostAsJsonAsync(GardenApiRoutes.Readings, recovery);
+        var response = await client.PostAsJsonAsync("/api/garden/readings", recovery);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        reminders = await client.GetFromJsonAsync<Reminder[]>(GardenApiRoutes.Reminders, Json);
+        reminders = await client.GetFromJsonAsync<Reminder[]>("/api/garden/reminders", Json);
         reminders.Should().ContainSingle(reminder =>
             reminder.PlotId == dryPlot.Id && reminder.Status == ReminderStatus.Acknowledged);
+
+        using (var sseCts = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+        using (var sseResponse = await client.GetAsync(
+            "/api/garden/reminders/stream",
+            HttpCompletionOption.ResponseHeadersRead,
+            sseCts.Token))
+        {
+            sseResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            sseResponse.Content.Headers.ContentType?.MediaType.Should().Be("text/event-stream");
+        }
 
         var factsResponse = await client.GetAsync("/.well-known/Koan/facts");
         factsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var factsJson = await factsResponse.Content.ReadAsStringAsync();
-        factsJson.Should().Contain("Sylin.GardenCoop.C01");
+        factsJson.Should().Contain("GardenCoop.C01");
         factsJson.Should().NotContain("CollectionFailed");
 
         var facts = fixture.Services.GetRequiredService<IKoanRuntimeFacts>().Current;
