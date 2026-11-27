@@ -5,15 +5,14 @@ using GardenCoop.Models;
 namespace GardenCoop.Infrastructure;
 
 /// <summary>
-/// Ensures the five starter listings on first run. <c>[Embedding]</c> on <see cref="Produce"/> turns their normal
+/// Ensures the five starter listings on first run. <c>[Embed]</c> on <see cref="Produce"/> turns their normal
 /// <c>Save()</c> into the local embed-and-index operation; this business catalog does not name either provider.
 /// </summary>
 internal static class ProduceCatalog
 {
     public static async Task EnsureStarterListings(ILogger logger, CancellationToken ct = default)
     {
-        var existing = await Produce.All(ct);
-        if (existing.Count > 0) return;
+        if (await Produce.Count > 0) return;
 
         Produce[] listings =
         {

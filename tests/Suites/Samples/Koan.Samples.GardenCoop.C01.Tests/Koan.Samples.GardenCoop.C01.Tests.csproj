@@ -11,6 +11,11 @@
     <ProjectReference Include="..\..\..\..\samples\journeys\GardenCoop\01-GardenJournal\GardenCoop.C01.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="..\..\..\..\samples\journeys\GardenCoop\01-GardenJournal\wwwroot\**\*"
+             Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

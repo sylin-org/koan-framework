@@ -32,7 +32,7 @@ public sealed class GardenCoopModule : KoanModule
             .Value($"window={Reading.WindowSize}; dryBelow={Reading.DrySoilThreshold:F1}%")
             .Source(ProvenanceSettingSource.Custom)
             .State(ProvenanceSettingState.Configured));
-        module.AddSetting("market-day", "HarvestListingStudio (Produce -> HarvestPackage), GardenSteward (MaxSteps=4)");
+        module.AddSetting("market-day", "HarvestListingStudio (Produce -> HarvestPackage), GardenSteward (MaxSteps=6)");
         module.AddNote("Analytics question 'garden.reading.moisture-by-plot' is declared on Reading.Configure().");
     }
 }

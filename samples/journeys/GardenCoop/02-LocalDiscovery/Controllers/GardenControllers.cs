@@ -24,14 +24,7 @@ public sealed class ReadingsController : EntityWriteController<Reading>
         [FromRoute] string plotId,
         [FromQuery] int take = Reading.WindowSize,
         CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(plotId))
-        {
-            return BadRequest("plotId is required.");
-        }
-
-        return Ok(await Reading.Recent(plotId, take, cancellationToken));
-    }
+        => Ok(await Reading.Recent(plotId, take, cancellationToken));
 }
 
 [Route("api/garden/produce")]

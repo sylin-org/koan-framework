@@ -89,6 +89,42 @@ public sealed class GardenCoopC02GoldenPathSpec(GardenCoopC02Fixture fixture)
             .ToArray();
         toolNames.Should().Contain("produce_semantic_search");
 
+        using var mcpCallRequest = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = new StringContent(
+                JsonSerializer.Serialize(new
+                {
+                    jsonrpc = "2.0",
+                    id = 2,
+                    method = "tools/call",
+                    @params = new
+                    {
+                        name = "produce_semantic_search",
+                        arguments = new { query = "ripe red tomato", topK = 2 }
+                    }
+                }),
+                Encoding.UTF8,
+                "application/json")
+        };
+        mcpCallRequest.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("application/json"));
+        mcpCallRequest.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("text/event-stream"));
+
+        var mcpCallResponse = await client.SendAsync(mcpCallRequest);
+        mcpCallResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var mcpCallText = await mcpCallResponse.Content.ReadAsStringAsync();
+        mcpCallText.Should().Contain("Heirloom Tomatoes");
+        mcpCallText.Should().Contain("heirloom-tomatoes");
+
+        using (var sseCts = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+        using (var sseResponse = await client.GetAsync(
+            "/api/garden/reminders/stream",
+            HttpCompletionOption.ResponseHeadersRead,
+            sseCts.Token))
+        {
+            sseResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+            sseResponse.Content.Headers.ContentType?.MediaType.Should().Be("text/event-stream");
+        }
+
         (await client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var factsResponse = await client.GetAsync("/.well-known/Koan/facts");

@@ -1,6 +1,7 @@
 using GardenCoop.Models;
 using Koan.Data.Analytics.Web.Controllers;
 using Koan.Web.Controllers;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GardenCoop.Controllers;
@@ -25,18 +26,14 @@ public sealed class ReadingsController : EntityWriteController<Reading>
         [FromRoute] string plotId,
         [FromQuery] int take = Reading.WindowSize,
         CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(plotId))
-        {
-            return BadRequest("plotId is required.");
-        }
-
-        return Ok(await Reading.Recent(plotId, take, cancellationToken));
-    }
+        => Ok(await Reading.Recent(plotId, take, cancellationToken));
 }
 
 [Route("api/garden/produce")]
 public sealed class ProduceController : EntityReadController<Produce>;
+
+[Authorize, Route("api/garden/market/posters")]
+public sealed class PostersController : EntityReadController<PosterAsset>;
 
 [Route("api/garden/analytics/readings")]
 public sealed class ReadingsAnalyticsController : AnalyticsController<Reading>;

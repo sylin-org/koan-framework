@@ -62,20 +62,67 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
         stewardBody!.Answer.Should().Contain("Heirloom Tomatoes");
         stewardBody.Receipt.Steps.Should().Contain(step => step.Kind == "Tool" && step.Name == "produce_collection");
 
-        // 3. Declared Reading analytics question runs via AnalyticsController<Reading>.
-        var analyticsResponse = await client.GetAsync($"/api/garden/analytics/readings/{Reading.MoistureByPlotQuestion}");
-        analyticsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        // 3. Declared Reading analytics question runs via AnalyticsController<Reading> and returns Bed 1 (~28.5) & Bed 3 (~17.6).
+        var plots = await client.GetFromJsonAsync<Plot[]>("/api/garden/plots", Json, TestContext.Current.CancellationToken);
+        var bed1Id = plots!.Single(p => p.Name == "Bed 1").Id;
+        var bed3Id = plots!.Single(p => p.Name == "Bed 3").Id;
 
-        // 4. GET /ai/sources returns discovered Cloud, CLI, and local endpoints, plus activeImagineSource & capabilitySelections.
+        var analyticsResponse = await client.GetAsync($"/api/garden/analytics/readings/{Reading.MoistureByPlotQuestion}", TestContext.Current.CancellationToken);
+        analyticsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var analyticsDoc = JsonDocument.Parse(await analyticsResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
+        {
+            var rows = analyticsDoc.RootElement.GetProperty("rows").EnumerateArray().ToArray();
+            rows.Should().HaveCount(2);
+            ExtractPlotAverage(rows, bed1Id).Should().BeApproximately(28.5, 0.05);
+            ExtractPlotAverage(rows, bed3Id).Should().BeApproximately(17.6, 0.05);
+        }
+
+        // 4. GET /ai/sources returns discovered endpoints and POST /ai/sources/select + reset round-trips cleanly.
         var sourcesResponse = await client.GetAsync("/ai/sources", TestContext.Current.CancellationToken);
         sourcesResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        string? selectableSourceId = null;
         using (var sourcesDoc = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
         {
             sourcesDoc.RootElement.TryGetProperty("activeImagineSource", out _).Should().BeTrue();
             sourcesDoc.RootElement.TryGetProperty("capabilitySelections", out var capSel).Should().BeTrue();
             capSel.ValueKind.Should().Be(JsonValueKind.Object);
-            sourcesDoc.RootElement.GetProperty("endpoints").ValueKind.Should().Be(JsonValueKind.Array);
-            sourcesDoc.RootElement.GetProperty("endpoints").GetArrayLength().Should().BeGreaterThan(0);
+            var endpoints = sourcesDoc.RootElement.GetProperty("endpoints");
+            endpoints.ValueKind.Should().Be(JsonValueKind.Array);
+            endpoints.GetArrayLength().Should().BeGreaterThan(0);
+
+            foreach (var ep in endpoints.EnumerateArray())
+            {
+                if (ep.GetProperty("state").GetString() == "Functional" &&
+                    ep.GetProperty("capabilities").EnumerateArray().Any(c => c.GetString() == "Chat"))
+                {
+                    selectableSourceId = ep.GetProperty("id").GetString();
+                    break;
+                }
+            }
+        }
+
+        selectableSourceId.Should().NotBeNullOrWhiteSpace();
+        var selectResponse = await client.PostAsJsonAsync(
+            "/ai/sources/select",
+            new { source = selectableSourceId },
+            TestContext.Current.CancellationToken);
+        selectResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var selectedDoc = JsonDocument.Parse(await selectResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
+        {
+            selectedDoc.RootElement.GetProperty("activeGlobalSource").GetString().Should().Be(selectableSourceId);
+        }
+
+        var resetResponse = await client.PostAsJsonAsync(
+            "/ai/sources/select",
+            new { reset = true },
+            TestContext.Current.CancellationToken);
+        resetResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var resetDoc = JsonDocument.Parse(await resetResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
+        {
+            var hasActiveGlobal = resetDoc.RootElement.TryGetProperty("activeGlobalSource", out var activeGlobal)
+                && activeGlobal.ValueKind != JsonValueKind.Null;
+            hasActiveGlobal.Should().BeFalse();
+            resetDoc.RootElement.GetProperty("capabilitySelections").EnumerateObject().Should().BeEmpty();
         }
 
         // 4b. POST /api/garden/market/commune-poster renders & saves tenant-isolated commune posters across Riverside and Hilltop.
@@ -131,7 +178,7 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
         sseText.Should().Contain("event: step.completed");
         sseText.Should().Contain("event: completed");
 
-        // 6. MCP tools/list exposes reminder_mark_watered domain-verb tool and harvest_listing_studio playbook tool.
+        // 6. MCP tools/list exposes domain-verb & playbook tools, and tools/call reminder_mark_watered acknowledges Bed 3.
         var mcpListRequest = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
             Content = new StringContent(
@@ -146,6 +193,37 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
         var mcpListJson = await mcpListResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         mcpListJson.Should().Contain("reminder_mark_watered");
         mcpListJson.Should().Contain("harvest_listing_studio");
+
+        var activeReminder = (await client.GetFromJsonAsync<Reminder[]>("/api/garden/reminders", Json, TestContext.Current.CancellationToken))!
+            .Single(r => r.PlotId == bed3Id && r.Status == ReminderStatus.Active);
+
+        var mcpMarkRequest = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = new StringContent(
+                JsonSerializer.Serialize(new
+                {
+                    jsonrpc = "2.0",
+                    id = 2,
+                    method = "tools/call",
+                    @params = new
+                    {
+                        name = "reminder_mark_watered",
+                        arguments = new { id = activeReminder.Id, notes = "Watered via MCP test" }
+                    }
+                }),
+                Encoding.UTF8,
+                "application/json")
+        };
+        mcpMarkRequest.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("application/json"));
+        mcpMarkRequest.Headers.Accept.Add(MediaTypeWithQualityHeaderValue.Parse("text/event-stream"));
+        var mcpMarkResponse = await client.SendAsync(mcpMarkRequest, TestContext.Current.CancellationToken);
+        mcpMarkResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var updatedReminders = await client.GetFromJsonAsync<Reminder[]>("/api/garden/reminders", Json, TestContext.Current.CancellationToken);
+        updatedReminders.Should().ContainSingle(r =>
+            r.Id == activeReminder.Id
+            && r.Status == ReminderStatus.Acknowledged
+            && r.Notes == "Watered via MCP test");
 
         // 7. GardenSteward multi-turn SessionId persists AiSession inside the active tenant.
         const string stewardSessionId = "steward-golden-session";
@@ -187,6 +265,21 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
         var facts = fixture.Services.GetRequiredService<IKoanRuntimeFacts>().Current;
         facts.Complete.Should().BeTrue();
         facts.Facts.Should().NotContain(fact => fact.State == KoanFactState.CollectionFailed);
+    }
+
+    private static double ExtractPlotAverage(JsonElement[] rows, string plotId)
+    {
+        foreach (var row in rows)
+        {
+            var values = row.TryGetProperty("values", out var v) ? v : row;
+            if (!values.EnumerateObject().Any(p => p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() == plotId))
+                continue;
+
+            var metric = values.EnumerateObject().First(p => p.Value.ValueKind == JsonValueKind.Number);
+            return metric.Value.GetDouble();
+        }
+
+        throw new InvalidOperationException($"Analytics row for plot '{plotId}' not found.");
     }
 
     private sealed record StewardResponseDto(string Answer, AiReceipt Receipt, string? SessionId = null);

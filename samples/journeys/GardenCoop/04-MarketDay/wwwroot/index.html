@@ -465,7 +465,7 @@
       <div ng-if="vm.marketPackage" style="margin-top:12px;">
         <p style="margin:0;"><strong>Stand Card Receipt</strong> · Grounding: <code>{{vm.marketPackage.value.grounding.disposition}}</code> ({{vm.marketPackage.value.grounding.confidence | number:2}})</p>
         <p style="margin:4px 0 0;">Providers: <code>{{vm.marketPackage.receipt.provider || 'auto'}}</code> · Tokens: {{vm.marketPackage.receipt.tokensIn}}→{{vm.marketPackage.receipt.tokensOut}}</p>
-        <p style="margin:4px 0 0;" ng-if="!vm.marketPackage.value.posterId && vm.marketPackage.value.posterRoutingNote">{{vm.marketPackage.value.posterRoutingNote}}</p>
+        <p style="margin:4px 0 0;" ng-if="!vm.marketPackage.value.posterId">Poster step skipped (no Imagine runtime active).</p>
         <details>
           <summary>Inspect Stand Card AiReceipt</summary>
           <pre class="log-panel" role="region" aria-label="Stand card AI receipt" tabindex="0"><code>{{vm.formatReceipt(vm.marketPackage.receipt)}}</code></pre>
@@ -890,7 +890,7 @@ angular.module('gardenApp', [])
   };
 
   vm.loadPosters = function() {
-    return $http.get(apiRoot + '/market/posters')
+    return $http.get(apiRoot + '/market/posters?sort=-CreatedAt')
       .then(function(res) { vm.communePosters = res.data || []; })
       .catch(function() { vm.communePosters = []; });
   };
