@@ -27,6 +27,8 @@ internal sealed class LMStudioAdapter : OpenAiCompatibleAdapterBase
             AiCapability.Chat,
             AiCapability.Embed,
             AiCapability.Streaming,
+            AiCapability.JsonMode,
+            AiCapability.JsonSchema,
             AiCapability.ModelList,
             AiCapability.ServeGGUF,
         }

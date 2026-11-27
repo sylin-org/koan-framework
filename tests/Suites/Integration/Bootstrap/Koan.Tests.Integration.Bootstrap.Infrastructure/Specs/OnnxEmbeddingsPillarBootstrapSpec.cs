@@ -105,15 +105,15 @@ public sealed class OnnxEmbeddingsPillarBootstrapSpec
         embedSources.Should().ContainSingle(s => s.Provider == adapter.Id,
             "the in-process ONNX source must advertise Embedding and point Provider at the adapter Id");
 
-        // End-to-end through the user-facing facade: Client.Embed must route through the source registry to
+        // End-to-end through the user-facing facade: Ai.Embed must route through the source registry to
         // the in-process ONNX adapter — the contract the sample's seed/search path relies on. AppHost.Current
         // is the static facade's resolution root; set it for this host (the suite runs serially) and restore.
         var previous = AppHost.Current;
         AppHost.Current = host.Services;
         try
         {
-            var vector = await Client.Embed("a basket of ripe red tomatoes");
-            vector.Length.Should().Be(384, "Client.Embed must reach the ONNX adapter and return its 384-dim vector");
+            var vector = await Ai.Embed("a basket of ripe red tomatoes");
+            vector.Length.Should().Be(384, "Ai.Embed must reach the ONNX adapter and return its 384-dim vector");
             vector.Any(v => v != 0f).Should().BeTrue("a real embedding is not all-zero");
         }
         finally

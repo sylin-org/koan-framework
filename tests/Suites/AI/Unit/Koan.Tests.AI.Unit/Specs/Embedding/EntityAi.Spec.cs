@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using AiClient = Koan.AI.Client;
+using AiClient = Koan.AI.Ai;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;

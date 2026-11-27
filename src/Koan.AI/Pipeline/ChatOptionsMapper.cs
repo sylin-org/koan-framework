@@ -16,6 +16,8 @@ internal static class ChatOptionsMapper
     private const string RouteStickyKey = "koan:ai:route:sticky";
     private const string ContextTagsKey = "koan:ai:context:tags";
     private const string ContextGroundingKey = "koan:ai:context:grounding";
+    private const string ResponseSchemaKey = "koan:ai:response-schema";
+    private const string ResponseSchemaNameKey = "koan:ai:response-schema-name";
 
     public static ChatOptions CreateChatOptions(AiChatRequest request)
     {
@@ -138,6 +140,17 @@ internal static class ChatOptionsMapper
                 options.AdditionalProperties[pair.Key] = pair.Value;
             }
         }
+
+        if (prompt.ResponseSchema is JsonElement responseSchema)
+        {
+            options.ResponseFormat ??= ChatResponseFormat.Json;
+            options.AdditionalProperties[ResponseSchemaKey] = responseSchema;
+        }
+
+        if (!string.IsNullOrWhiteSpace(prompt.ResponseSchemaName))
+        {
+            options.AdditionalProperties[ResponseSchemaNameKey] = prompt.ResponseSchemaName;
+        }
     }
 
     private static void ApplyRouteHints(ChatOptions options, AiRouteHints? hints)
@@ -199,6 +212,12 @@ internal static class ChatOptionsMapper
 
         var profile = TryGetAdditional<string>(options, ProfileKey);
         var think = TryGetAdditional<bool?>(options, ThinkKey);
+        JsonElement? responseSchema = options.AdditionalProperties is not null &&
+            options.AdditionalProperties.TryGetValue(ResponseSchemaKey, out var rawSchema) &&
+            rawSchema is JsonElement schemaEl
+                ? schemaEl.Clone()
+                : null;
+        var responseSchemaName = TryGetAdditional<string>(options, ResponseSchemaNameKey);
 
         IDictionary<string, JsonElement>? vendor = null;
         if (options.AdditionalProperties is { Count: > 0 })
@@ -206,7 +225,7 @@ internal static class ChatOptionsMapper
             vendor = new Dictionary<string, JsonElement>();
             foreach (var pair in options.AdditionalProperties)
             {
-                if (pair.Key is ProfileKey or ThinkKey or RouteSourceKey or LegacyRouteAdapterKey or RoutePolicyKey or RouteStickyKey or ContextTagsKey or ContextGroundingKey)
+                if (pair.Key is ProfileKey or ThinkKey or RouteSourceKey or LegacyRouteAdapterKey or RoutePolicyKey or RouteStickyKey or ContextTagsKey or ContextGroundingKey or ResponseSchemaKey or ResponseSchemaNameKey)
                 {
                     continue;
                 }
@@ -239,6 +258,8 @@ internal static class ChatOptionsMapper
                 ChatResponseFormatJson => "json",
                 _ => null,
             },
+            ResponseSchema = responseSchema,
+            ResponseSchemaName = responseSchemaName,
             Profile = profile,
             Think = think,
             VendorOptions = vendor,

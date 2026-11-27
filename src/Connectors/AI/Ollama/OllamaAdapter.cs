@@ -45,6 +45,8 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         AiCapability.Vision,
         AiCapability.Streaming,
         AiCapability.Tools,
+        AiCapability.JsonMode,
+        AiCapability.JsonSchema,
         AiCapability.Pull,
         AiCapability.ModelRemove,
         AiCapability.ModelList,
@@ -132,7 +134,11 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             body["think"] = thinkFlag;
         }
 
-        if (!string.IsNullOrWhiteSpace(request.Options?.ResponseFormat))
+        if (request.Options?.ResponseSchema is JsonElement ollamaSchema)
+        {
+            body["format"] = ollamaSchema;
+        }
+        else if (!string.IsNullOrWhiteSpace(request.Options?.ResponseFormat))
         {
             body["format"] = request.Options.ResponseFormat;
         }
@@ -181,7 +187,11 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             body["think"] = thinkFlag;
         }
 
-        if (!string.IsNullOrWhiteSpace(request.Options?.ResponseFormat))
+        if (request.Options?.ResponseSchema is JsonElement ollamaSchema)
+        {
+            body["format"] = ollamaSchema;
+        }
+        else if (!string.IsNullOrWhiteSpace(request.Options?.ResponseFormat))
         {
             body["format"] = request.Options.ResponseFormat;
         }
@@ -312,7 +322,11 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             streamBody["think"] = thinkFlag;
         }
 
-        if (!string.IsNullOrWhiteSpace(request.Options?.ResponseFormat))
+        if (request.Options?.ResponseSchema is JsonElement ollamaSchema)
+        {
+            streamBody["format"] = ollamaSchema;
+        }
+        else if (!string.IsNullOrWhiteSpace(request.Options?.ResponseFormat))
         {
             streamBody["format"] = request.Options.ResponseFormat;
         }

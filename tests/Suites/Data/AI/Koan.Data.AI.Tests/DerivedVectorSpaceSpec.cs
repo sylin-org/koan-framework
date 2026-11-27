@@ -114,7 +114,7 @@ public sealed class DerivedVectorSpaceSpec
         // The floor layer: nothing declares a width, so Koan asks the model that will actually produce the
         // vectors. Measuring beats a table of model names, which would be silently wrong the day a model ships
         // a new variant — and the error would only surface as a rejected write much later.
-        using var pipeline = Client.With(new FixedWidthPipeline(9));
+        using var pipeline = Ai.With(new FixedWidthPipeline(9));
         using var host = await Boot(_ => { });
 
         await Vector<MeasuredDoc>.Save("a", new float[9]);

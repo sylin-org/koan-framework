@@ -18,6 +18,7 @@ internal static class RegistryManifestLoader
     private static readonly Type ModuleType = typeof(KoanModule);
     private static readonly Type DiscoveryAdapterInterface = typeof(IServiceDiscoveryAdapter);
     private static readonly Type ConfiguredEntityInterface = typeof(IConfiguredEntity);
+    private const string ConfiguredAiInterfaceFullName = "Koan.AI.IConfiguredAi";
 
     private static readonly string[] SkipPrefixes =
     {
@@ -114,12 +115,26 @@ internal static class RegistryManifestLoader
                     discoveryAdapters.Add(new KoanRegistry.ServiceDiscoveryAdapterDescriptor(type));
                 }
 
-                if (!type.ContainsGenericParameters && ConfiguredEntityInterface.IsAssignableFrom(type))
+                if (!type.ContainsGenericParameters)
                 {
-                    var configure = ResolveEntityConfigureAction(type);
-                    if (configure is not null)
+                    if (ConfiguredEntityInterface.IsAssignableFrom(type))
                     {
-                        KoanRegistry.RegisterEntityConfiguration(type, configure);
+                        var configure = ResolveStaticConfigureAction(type, ConfiguredEntityInterface, nameof(IConfiguredEntity.Configure));
+                        if (configure is not null)
+                        {
+                            KoanRegistry.RegisterEntityConfiguration(type, configure);
+                        }
+                    }
+
+                    var configuredAiInterface = type.GetInterfaces()
+                        .FirstOrDefault(static iface => string.Equals(iface.FullName, ConfiguredAiInterfaceFullName, StringComparison.Ordinal));
+                    if (configuredAiInterface is not null)
+                    {
+                        var configure = ResolveStaticConfigureAction(type, configuredAiInterface, "Configure");
+                        if (configure is not null)
+                        {
+                            KoanRegistry.RegisterAiConfiguration(type, configure);
+                        }
                     }
                 }
 
@@ -185,15 +200,15 @@ internal static class RegistryManifestLoader
             static (module, target) =>
                 ((IContributeTo<TTarget>)module).Contribute((TTarget)target));
 
-    private static Action? ResolveEntityConfigureAction(Type type)
+    private static Action? ResolveStaticConfigureAction(Type type, Type interfaceType, string methodName)
     {
         MethodInfo? method = null;
         try
         {
-            var map = type.GetInterfaceMap(ConfiguredEntityInterface);
+            var map = type.GetInterfaceMap(interfaceType);
             for (var i = 0; i < map.InterfaceMethods.Length; i++)
             {
-                if (string.Equals(map.InterfaceMethods[i].Name, nameof(IConfiguredEntity.Configure), StringComparison.Ordinal)
+                if (string.Equals(map.InterfaceMethods[i].Name, methodName, StringComparison.Ordinal)
                     && map.InterfaceMethods[i].GetParameters().Length == 0)
                 {
                     method = map.TargetMethods[i];
@@ -207,7 +222,7 @@ internal static class RegistryManifestLoader
         }
 
         method ??= type.GetMethod(
-            nameof(IConfiguredEntity.Configure),
+            methodName,
             BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy,
             binder: null,
             types: Type.EmptyTypes,

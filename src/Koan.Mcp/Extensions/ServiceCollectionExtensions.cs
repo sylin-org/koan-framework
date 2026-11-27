@@ -32,6 +32,7 @@ internal static class McpServiceRegistration
         services.TryAddSingleton<RequestTranslator>();
         services.TryAddSingleton<ResponseTranslator>();
         services.TryAddSingleton<EndpointToolExecutor>();
+        services.TryAddSingleton<Koan.AI.IAiToolProvider, McpAiToolProvider>();
         services.TryAddSingleton<Koan.Mcp.Resources.McpSurfaceProjector>();
         services.TryAddSingleton<Koan.Mcp.Resources.AccessMapProjector>();
         services.TryAddSingleton<IMcpTransportDispatcher, StreamJsonRpcTransportDispatcher>();

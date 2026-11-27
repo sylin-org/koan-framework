@@ -3,7 +3,7 @@ using System;
 namespace Koan.AI.Contracts.Models;
 
 /// <summary>
-/// Rich result from a chat operation, returned by <c>Client.ChatResult()</c>.
+/// Rich result from a chat operation, returned by <c>Ai.ChatResult()</c>.
 /// </summary>
 public sealed record ChatResult
 {

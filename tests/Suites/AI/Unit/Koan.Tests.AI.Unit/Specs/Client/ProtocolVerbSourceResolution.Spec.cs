@@ -53,23 +53,23 @@ public sealed class ProtocolVerbSourceResolution : IDisposable
         return verb switch
         {
             "Imagine" => Text(source is null
-                ? await Koan.AI.Client.Imagine("p")
-                : await Koan.AI.Client.Imagine("p", new ImagineOptions { Source = source })),
+                ? await Koan.AI.Ai.Imagine("p")
+                : await Koan.AI.Ai.Imagine("p", new ImagineOptions { Source = source })),
             "Transcribe" => source is null
-                ? await Koan.AI.Client.Transcribe([1])
-                : await Koan.AI.Client.Transcribe([1], new TranscribeOptions { Source = source }),
+                ? await Koan.AI.Ai.Transcribe([1])
+                : await Koan.AI.Ai.Transcribe([1], new TranscribeOptions { Source = source }),
             "Speak" => Text(source is null
-                ? await Koan.AI.Client.Speak("t")
-                : await Koan.AI.Client.Speak("t", new SpeakOptions { Source = source })),
+                ? await Koan.AI.Ai.Speak("t")
+                : await Koan.AI.Ai.Speak("t", new SpeakOptions { Source = source })),
             "Rerank" => (source is null
-                ? await Koan.AI.Client.Rerank("q", ["d"])
-                : await Koan.AI.Client.Rerank("q", ["d"], new RerankOptions { Source = source }))[0].Document,
+                ? await Koan.AI.Ai.Rerank("q", ["d"])
+                : await Koan.AI.Ai.Rerank("q", ["d"], new RerankOptions { Source = source }))[0].Document,
             "Edit" => Text(source is null
-                ? await Koan.AI.Client.Edit([1], "i")
-                : await Koan.AI.Client.Edit([1], "i", new EditOptions { Source = source })),
+                ? await Koan.AI.Ai.Edit([1], "i")
+                : await Koan.AI.Ai.Edit([1], "i", new EditOptions { Source = source })),
             "Render" => Text(source is null
-                ? await Koan.AI.Client.Render("p")
-                : await Koan.AI.Client.Render("p", new RenderOptions { Source = source })),
+                ? await Koan.AI.Ai.Render("p")
+                : await Koan.AI.Ai.Render("p", new RenderOptions { Source = source })),
             _ => throw new ArgumentOutOfRangeException(nameof(verb))
         };
     }
@@ -78,12 +78,12 @@ public sealed class ProtocolVerbSourceResolution : IDisposable
 
     private static IDisposable ScopeFor(string verb, string source) => verb switch
     {
-        "Imagine" => Koan.AI.Client.Scope(imagine: source),
-        "Transcribe" => Koan.AI.Client.Scope(transcribe: source),
-        "Speak" => Koan.AI.Client.Scope(speak: source),
-        "Rerank" => Koan.AI.Client.Scope(rerank: source),
-        "Edit" => Koan.AI.Client.Scope(edit: source),
-        "Render" => Koan.AI.Client.Scope(render: source),
+        "Imagine" => Koan.AI.Ai.Scope(imagine: source),
+        "Transcribe" => Koan.AI.Ai.Scope(transcribe: source),
+        "Speak" => Koan.AI.Ai.Scope(speak: source),
+        "Rerank" => Koan.AI.Ai.Scope(rerank: source),
+        "Edit" => Koan.AI.Ai.Scope(edit: source),
+        "Render" => Koan.AI.Ai.Scope(render: source),
         _ => throw new ArgumentOutOfRangeException(nameof(verb))
     };
 

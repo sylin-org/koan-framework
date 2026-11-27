@@ -7,12 +7,13 @@ using Koan.Data.Core.Polymorphism;
 using Koan.Tests.Shared;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Media = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia;
-using Anime = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.Anime;
-using SpecialAnime = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.SpecialAnime;
-using Manga = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.Manga;
 
-namespace Koan.Tests.Data.Core.Specs.Entities;
+namespace Koan.Tests.Data.Core.Specs.Entities
+{
+    using Media = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia;
+    using Anime = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.Anime;
+    using SpecialAnime = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.SpecialAnime;
+    using Manga = Koan.Tests.Data.Core.Support.PolymorphicEntityTestMedia.Manga;
 
 public sealed class EntityPolymorphismRuntimeSpec
 {
@@ -370,4 +371,5 @@ public sealed class EntityPolymorphismRuntimeSpec
         public void ApplyOnWrite(object entity) => calls.Add($"write:{entity.GetType().Name}");
         public void ApplyOnRead(object entity) => calls.Add($"read:{entity.GetType().Name}");
     }
+}
 }

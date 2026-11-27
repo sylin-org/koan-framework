@@ -28,6 +28,17 @@ public record AiPromptOptions
     public string? ResponseFormat { get; init; }
 
     /// <summary>
+    /// Strict JSON Schema object constraining the model output structure.
+    /// Forwarded to OpenAI-compatible (<c>response_format.json_schema</c>) and Ollama (<c>format</c>) adapters.
+    /// </summary>
+    public JsonElement? ResponseSchema { get; init; }
+
+    /// <summary>
+    /// Optional sanitized schema identifier paired with <see cref="ResponseSchema"/>.
+    /// </summary>
+    public string? ResponseSchemaName { get; init; }
+
+    /// <summary>
     /// Vendor-specific passthrough options. Any unknown fields posted alongside known options
     /// will be captured here and forwarded by adapters that support vendor option bags.
     /// Example (Ollama): { "mirostat": 2, "repeat_penalty": 1.1 }.

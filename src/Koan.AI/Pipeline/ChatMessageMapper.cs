@@ -26,6 +26,18 @@ internal static class ChatMessageMapper
                     {
                         contents.Add(new TextContent(part.Text));
                     }
+                    else if (part.Type.Equals("image", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var mime = string.IsNullOrWhiteSpace(part.MimeType) ? "image/jpeg" : part.MimeType;
+                        if (part.Data is byte[] bytes)
+                        {
+                            contents.Add(new DataContent(bytes, mime));
+                        }
+                        else if (part.Data is ReadOnlyMemory<byte> memory)
+                        {
+                            contents.Add(new DataContent(memory, mime));
+                        }
+                    }
                     else if (part.Type.Equals("tool-call", StringComparison.OrdinalIgnoreCase))
                     {
                         if (TryReadToolCall(part, out var toolCall))
@@ -106,6 +118,17 @@ internal static class ChatMessageMapper
                             {
                                 textFragments.Add(textContent.Text);
                             }
+                            break;
+
+                        case DataContent dataContent:
+                            parts.Add(new AiMessagePart
+                            {
+                                Type = dataContent.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
+                                    ? "image"
+                                    : "data",
+                                Data = dataContent.Data.ToArray(),
+                                MimeType = dataContent.MediaType,
+                            });
                             break;
 
                         case FunctionCallContent callContent:

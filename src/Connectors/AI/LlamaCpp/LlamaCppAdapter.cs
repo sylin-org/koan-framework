@@ -29,6 +29,8 @@ internal sealed class LlamaCppAdapter : OpenAiCompatibleAdapterBase
             AiCapability.Chat,
             AiCapability.Embed,
             AiCapability.Streaming,
+            AiCapability.JsonMode,
+            AiCapability.JsonSchema,
             AiCapability.ModelList,
             AiCapability.ServeGGUF,
         }

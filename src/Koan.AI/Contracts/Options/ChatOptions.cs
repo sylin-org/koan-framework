@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json;
 using Koan.AI.Contracts.Models;
 
 namespace Koan.AI.Contracts.Options;
@@ -46,6 +47,12 @@ public sealed record ChatOptions
     /// - OpenAI/LMStudio: Maps to "response_format": { "type": "json_object" }
     /// </summary>
     public string? ResponseFormat { get; init; }
+
+    /// <summary>Strict JSON Schema object constraining the model output structure.</summary>
+    public JsonElement? ResponseSchema { get; init; }
+
+    /// <summary>Optional sanitized schema identifier paired with <see cref="ResponseSchema"/>.</summary>
+    public string? ResponseSchemaName { get; init; }
 
     /// <summary>Image data for multimodal/vision requests (absorbs former AiVisionOptions).</summary>
     public byte[]? Image { get; init; }

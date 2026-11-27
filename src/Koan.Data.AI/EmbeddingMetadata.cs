@@ -76,7 +76,7 @@ public class EmbeddingMetadata
 
     private static EmbeddingMetadata BuildMetadata(Type entityType)
     {
-        var attr = entityType.GetCustomAttribute<EmbeddingAttribute>();
+        var attr = entityType.GetCustomAttribute<EmbeddingAttribute>(inherit: true);
         if (attr is not null)
         {
             return BuildFromAttribute(entityType, attr);
@@ -180,18 +180,14 @@ public class EmbeddingMetadata
     private string BuildFromProperties(object entity)
     {
         var parts = new List<string>();
-        var entityType = entity.GetType();
 
         foreach (var propName in Properties)
         {
             if (Exclude.Contains(propName))
                 continue;
 
-            var prop = entityType.GetProperty(propName);
-            if (prop == null) continue;
-
-            var value = prop.GetValue(entity);
-            if (value == null) continue;
+            var (found, value) = ResolvePropertyPath(entity, propName);
+            if (!found || value == null) continue;
 
             if (value is string str && !string.IsNullOrWhiteSpace(str))
             {
@@ -360,7 +356,6 @@ public class EmbeddingMetadata
     private string RenderTemplate(object entity)
     {
         var result = Template!;
-        var entityType = entity.GetType();
 
         foreach (var propName in Properties)
         {
@@ -370,10 +365,9 @@ public class EmbeddingMetadata
                 continue;
             }
 
-            var prop = entityType.GetProperty(propName);
-            if (prop == null) continue;
+            var (found, value) = ResolvePropertyPath(entity, propName);
+            if (!found) continue;
 
-            var value = prop.GetValue(entity);
             string replacement = "";
 
             if (value is string str)
@@ -396,6 +390,38 @@ public class EmbeddingMetadata
         return result;
     }
 
+    private static (bool Found, object? Value) ResolvePropertyPath(object root, string path)
+    {
+        object? current = root;
+        var currentType = root.GetType();
+        var segments = path.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+        {
+            return (false, null);
+        }
+
+        foreach (var segment in segments)
+        {
+            var prop = currentType.GetProperty(segment, BindingFlags.Public | BindingFlags.Instance)
+                ?? currentType.GetProperty(segment, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (prop is null || !prop.CanRead)
+            {
+                return (false, null);
+            }
+
+            if (current is null)
+            {
+                return (true, null);
+            }
+
+            current = prop.GetValue(current);
+            currentType = Nullable.GetUnderlyingType(current?.GetType() ?? prop.PropertyType)
+                ?? (current?.GetType() ?? prop.PropertyType);
+        }
+
+        return (true, current);
+    }
+
     public string ComputeSignature(object entity)
     {
         var text = BuildEmbeddingText(entity);
@@ -412,7 +438,7 @@ public class EmbeddingMetadata
 
     private static string[] ExtractTemplateProperties(string template)
     {
-        var regex = new Regex(@"\{(\w+)\}", RegexOptions.Compiled);
+        var regex = new Regex(@"\{(\w+(?:\.\w+)*)\}", RegexOptions.Compiled);
         var matches = regex.Matches(template);
         return matches.Select(m => m.Groups[1].Value).Distinct().ToArray();
     }
@@ -458,18 +484,25 @@ public class EmbeddingMetadata
 
     private static void EnsureNoClassifiedProperties(Type entityType, string[] propertyNames, string source)
     {
-        var allProps = entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
         foreach (var name in propertyNames)
         {
-            foreach (var prop in allProps)
+            var currentType = entityType;
+            foreach (var segment in name.Split('.', StringSplitOptions.RemoveEmptyEntries))
             {
-                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) &&
-                    prop.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+                var prop = currentType.GetProperty(segment, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+                if (prop is null)
+                {
+                    break;
+                }
+
+                if (prop.IsDefined(typeof(ClassifiedAttribute), inherit: true))
                 {
                     throw new InvalidOperationException(
                         $"[Embedding({source})] on '{entityType.Name}' cannot reference [Classified] property '{prop.Name}'. " +
                         "Classified data must not be sent to an embedding model.");
                 }
+
+                currentType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
             }
         }
     }

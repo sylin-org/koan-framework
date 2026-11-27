@@ -19,7 +19,10 @@ public static class AiCapability
     public const string Tools = "Tools";
     public const string Streaming = "Streaming";
     public const string JsonMode = "JsonMode";
+    public const string JsonSchema = "JsonSchema";
     public const string BatchEmbed = "BatchEmbed";
+    public const string AudioIn = "AudioIn";
+    public const string PdfIn = "PdfIn";
 
     // ── Model Lifecycle ──
     public const string Pull = "Pull";
@@ -56,5 +59,6 @@ public static class AiCapability
     public const string Moderate = "Moderate";
 
     // ── Evaluation ──
+    public const string Evaluate = "Evaluate";
     public const string MetricCompute = "MetricCompute";
 }

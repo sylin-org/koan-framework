@@ -1,6 +1,7 @@
 ﻿using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.ComponentModel;
+using System.Reflection;
 using Koan.Core.Semantics;
 using Koan.Core.Semantics.Contributions;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,8 @@ public static partial class KoanRegistry
     // Generic [KoanDiscoverable] discovery: implementer types keyed by the marked interface Type (ARCH-0086).
     private static readonly ConcurrentDictionary<Type, ConcurrentDictionary<Type, byte>> _discoveredImplementors = new(TypeEqualityComparer.Instance);
     private static readonly ConcurrentDictionary<Type, Action> _entityConfigurations = new(TypeEqualityComparer.Instance);
+    private static readonly ConcurrentDictionary<Type, Action> _aiConfigurations = new(TypeEqualityComparer.Instance);
+    private static readonly ConcurrentDictionary<Type, AiPlaybookDescriptor> _aiPlaybooks = new(TypeEqualityComparer.Instance);
 
     public static void RegisterServiceDiscoveryAdapters(IEnumerable<ServiceDiscoveryAdapterDescriptor> descriptors)
     {
@@ -102,20 +105,10 @@ public static partial class KoanRegistry
     {
         ArgumentNullException.ThrowIfNull(services);
         var discovered = GetDiscoveredImplementors(contract);
-        var constitution = services
-            .Select(static descriptor => descriptor.ImplementationInstance)
-            .OfType<SemanticCompositionSession>()
-            .FirstOrDefault()?.Constitution;
-        if (constitution is null || constitution.IsDegraded || discovered.Length == 0) return discovered;
+        if (discovered.Length == 0) return discovered;
 
-        var active = constitution.ActiveDescriptors
-            .Select(static descriptor => descriptor.ImplementationType.Assembly)
-            .ToHashSet();
-        var inactive = constitution.InactiveDescriptors
-            .Select(static descriptor => descriptor.ImplementationType.Assembly)
-            .Where(assembly => !active.Contains(assembly))
-            .ToHashSet();
-        return inactive.Count == 0
+        var inactive = GetInactiveAssemblies(services);
+        return inactive is null
             ? discovered
             : discovered.Where(type => !inactive.Contains(type.Assembly)).ToArray();
     }
@@ -135,11 +128,72 @@ public static partial class KoanRegistry
         var entries = _entityConfigurations
             .OrderBy(static entry => entry.Key.AssemblyQualifiedName, StringComparer.Ordinal)
             .ToArray();
+        if (entries.Length == 0) return entries;
+
+        var inactive = GetInactiveAssemblies(services);
+        return inactive is null
+            ? entries
+            : entries.Where(entry => !inactive.Contains(entry.Key.Assembly)).ToArray();
+    }
+
+    /// <summary>Generated-code ABI for compile-time <c>Koan.AI.IConfiguredAi</c> declarations.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void RegisterAiConfiguration(Type aiType, Action configure)
+    {
+        ArgumentNullException.ThrowIfNull(aiType);
+        ArgumentNullException.ThrowIfNull(configure);
+        _aiConfigurations.TryAdd(aiType, configure);
+    }
+
+    public static KeyValuePair<Type, Action>[] GetAiConfigurations(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var entries = _aiConfigurations
+            .OrderBy(static entry => entry.Key.AssemblyQualifiedName, StringComparer.Ordinal)
+            .ToArray();
+        if (entries.Length == 0) return entries;
+
+        var inactive = GetInactiveAssemblies(services);
+        return inactive is null
+            ? entries
+            : entries.Where(entry => !inactive.Contains(entry.Key.Assembly)).ToArray();
+    }
+
+    /// <summary>Generated-code ABI for compile-time <c>Koan.AI.AiPlaybook&lt;TIn, TOut&gt;</c> declarations.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void RegisterAiPlaybook(Type playbookType, Type inputType, Type outputType, Type[] workTypes, Type[] understandTypes)
+    {
+        ArgumentNullException.ThrowIfNull(playbookType);
+        ArgumentNullException.ThrowIfNull(inputType);
+        ArgumentNullException.ThrowIfNull(outputType);
+        ArgumentNullException.ThrowIfNull(workTypes);
+        ArgumentNullException.ThrowIfNull(understandTypes);
+        _aiPlaybooks.TryAdd(
+            playbookType,
+            new AiPlaybookDescriptor(playbookType, inputType, outputType, workTypes, understandTypes));
+    }
+
+    public static AiPlaybookDescriptor[] GetAiPlaybooks(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var entries = _aiPlaybooks.Values
+            .OrderBy(static descriptor => descriptor.PlaybookType.AssemblyQualifiedName, StringComparer.Ordinal)
+            .ToArray();
+        if (entries.Length == 0) return entries;
+
+        var inactive = GetInactiveAssemblies(services);
+        return inactive is null
+            ? entries
+            : entries.Where(descriptor => !inactive.Contains(descriptor.PlaybookType.Assembly)).ToArray();
+    }
+
+    private static HashSet<Assembly>? GetInactiveAssemblies(IServiceCollection services)
+    {
         var constitution = services
             .Select(static descriptor => descriptor.ImplementationInstance)
             .OfType<SemanticCompositionSession>()
             .FirstOrDefault()?.Constitution;
-        if (constitution is null || constitution.IsDegraded || entries.Length == 0) return entries;
+        if (constitution is null || constitution.IsDegraded) return null;
 
         var active = constitution.ActiveDescriptors
             .Select(static descriptor => descriptor.ImplementationType.Assembly)
@@ -148,9 +202,7 @@ public static partial class KoanRegistry
             .Select(static descriptor => descriptor.ImplementationType.Assembly)
             .Where(assembly => !active.Contains(assembly))
             .ToHashSet();
-        return inactive.Count == 0
-            ? entries
-            : entries.Where(entry => !inactive.Contains(entry.Key.Assembly)).ToArray();
+        return inactive.Count == 0 ? null : inactive;
     }
 
     internal static void ResetForTesting()
@@ -159,7 +211,11 @@ public static partial class KoanRegistry
         _semanticModules.Clear();
         _discoveredImplementors.Clear();
         _entityConfigurations.Clear();
+        _aiConfigurations.Clear();
+        _aiPlaybooks.Clear();
     }
+
+    public readonly record struct AiPlaybookDescriptor(Type PlaybookType, Type InputType, Type OutputType, Type[] WorkTypes, Type[] UnderstandTypes);
 
     public readonly record struct ServiceDiscoveryAdapterDescriptor(
         [param: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]

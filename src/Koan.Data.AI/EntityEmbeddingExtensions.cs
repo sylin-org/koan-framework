@@ -151,11 +151,11 @@ public static class EntityEmbeddingExtensions
         EmbeddingMetadata metadata,
         CancellationToken ct)
     {
-        using (metadata.Source is not null ? Client.Scope(embed: metadata.Source) : null)
+        using (metadata.Source is not null ? Ai.Scope(embed: metadata.Source) : null)
         {
             return metadata.Model is not null
-                ? await Client.Embed(text, new EmbedOptions { Model = metadata.Model }, ct)
-                : await Client.Embed(text, ct);
+                ? await Ai.Embed(text, new EmbedOptions { Model = metadata.Model }, ct)
+                : await Ai.Embed(text, ct);
         }
     }
 

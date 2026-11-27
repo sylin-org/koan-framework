@@ -2,13 +2,16 @@ using System.Reflection;
 using Koan.AI;
 using Koan.AI.Contracts.Options;
 using Koan.Data.AI.Attributes;
+using Koan.Storage.Abstractions;
+using Koan.Storage.Extensions;
+using Koan.Storage.Model;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.Data.AI;
 
 /// <summary>
 /// Entity-aware AI operations. Bridges entity content extraction (EmbeddingMetadata)
-/// with AI operations (Client). Lives in Koan.Data.AI because it depends on both layers.
+/// with AI operations (Ai). Lives in Koan.Data.AI because it depends on both layers.
 ///
 /// Convention-first: works without [Embedding] attribute for on-demand operations.
 /// [Embedding] attribute gates auto-embed-on-save lifecycle, not these methods.
@@ -35,12 +38,12 @@ public static class EntityAi
             return [];
         }
 
-        using (metadata.Source is not null ? Client.Scope(embed: metadata.Source) : null)
+        using (metadata.Source is not null ? Ai.Scope(embed: metadata.Source) : null)
         {
             var options = metadata.Model is not null ? new EmbedOptions { Model = metadata.Model } : null;
             return options is not null
-                ? await Client.Embed(text, options, ct)
-                : await Client.Embed(text, ct);
+                ? await Ai.Embed(text, options, ct)
+                : await Ai.Embed(text, ct);
         }
     }
 
@@ -58,14 +61,14 @@ public static class EntityAi
             return new Koan.AI.Contracts.Models.EmbedResult { Vector = [], Dimension = 0 };
         }
 
-        using (metadata.Source is not null ? Client.Scope(embed: metadata.Source) : null)
+        using (metadata.Source is not null ? Ai.Scope(embed: metadata.Source) : null)
         {
             if (metadata.Model is null)
             {
-                return await Client.EmbedResult(text, ct);
+                return await Ai.EmbedResult(text, ct);
             }
 
-            var response = await Client.Embed(new Koan.AI.Contracts.Models.AiEmbeddingsRequest
+            var response = await Ai.Embed(new Koan.AI.Contracts.Models.AiEmbeddingsRequest
             {
                 Input = [text],
                 Model = metadata.Model
@@ -94,7 +97,7 @@ public static class EntityAi
         where TEntity : class
     {
         var options = BuildEntityContextOptions(entity);
-        return await Client.Chat(message, options, ct);
+        return await Ai.Chat(message, options, ct);
     }
 
     /// <summary>
@@ -106,7 +109,7 @@ public static class EntityAi
         where TEntity : class
     {
         var merged = MergeEntityContext(entity, options);
-        return await Client.Chat(message, merged, ct);
+        return await Ai.Chat(message, merged, ct);
     }
 
     /// <summary>
@@ -117,7 +120,7 @@ public static class EntityAi
         where TEntity : class
     {
         var options = BuildEntityContextOptions(entity);
-        return await Client.ChatResult(message, options, ct);
+        return await Ai.ChatResult(message, options, ct);
     }
 
     // ========================================================================
@@ -126,23 +129,22 @@ public static class EntityAi
 
     /// <summary>
     /// Extract text from an entity's binary content using OCR.
-    /// Scans for the first byte[] property by convention:
-    /// [MediaAnalysis] attribute → convention names (Data, Content, ImageData, Bytes, FileData).
+    /// Reads storage-backed objects (<see cref="IStorageObject"/>) or scans for the first byte[] property.
     /// </summary>
     public static async Task<string> Ocr<TEntity>(TEntity entity, CancellationToken ct = default)
         where TEntity : class
     {
-        var bytes = ExtractBytes(entity);
+        var bytes = await ExtractBytesAsync(entity, ct);
         if (bytes is null || bytes.Length == 0)
         {
             ResolveLogger()?.LogWarning(
                 "No binary content found on {EntityType} for OCR. " +
-                "Ensure the entity has a byte[] property (Data, Content, ImageData, Bytes, or FileData).",
+                "Ensure the entity is storage-backed or has a byte[] property (Data, Content, ImageData, Bytes, or FileData).",
                 typeof(TEntity).Name);
             return "";
         }
 
-        return await Client.Ocr(bytes, ct);
+        return await Ai.Ocr(bytes, ct);
     }
 
     /// <summary>
@@ -152,7 +154,7 @@ public static class EntityAi
         TEntity entity, OcrOptions options, CancellationToken ct = default)
         where TEntity : class
     {
-        var bytes = ExtractBytes(entity);
+        var bytes = await ExtractBytesAsync(entity, ct);
         if (bytes is null || bytes.Length == 0)
         {
             ResolveLogger()?.LogWarning(
@@ -161,7 +163,7 @@ public static class EntityAi
             return "";
         }
 
-        return await Client.Ocr(bytes, options, ct);
+        return await Ai.Ocr(bytes, options, ct);
     }
 
     /// <summary>
@@ -171,7 +173,7 @@ public static class EntityAi
         TEntity entity, CancellationToken ct = default)
         where TEntity : class
     {
-        var bytes = ExtractBytes(entity);
+        var bytes = await ExtractBytesAsync(entity, ct);
         if (bytes is null || bytes.Length == 0)
         {
             ResolveLogger()?.LogWarning(
@@ -180,7 +182,7 @@ public static class EntityAi
             return new Koan.AI.Contracts.Models.OcrResult { Text = "" };
         }
 
-        return await Client.OcrResult(bytes, ct);
+        return await Ai.OcrResult(bytes, ct);
     }
 
     // ========================================================================
@@ -242,6 +244,22 @@ public static class EntityAi
 
     private static readonly string[] BytePropertyConventions =
         ["Data", "Content", "ImageData", "Bytes", "FileData", "RawBytes", "Binary"];
+
+    internal static async ValueTask<byte[]?> ExtractBytesAsync<TEntity>(TEntity entity, CancellationToken ct = default)
+        where TEntity : class
+    {
+        if (entity is StorageEntity storageEntity && !string.IsNullOrWhiteSpace(storageEntity.Key))
+        {
+            return await storageEntity.ReadAllBytes(ct).ConfigureAwait(false);
+        }
+
+        if (entity is IStorageObject storageObj && !string.IsNullOrWhiteSpace(storageObj.Key))
+        {
+            return await storageObj.ReadAllBytes(ct).ConfigureAwait(false);
+        }
+
+        return ExtractBytes(entity);
+    }
 
     internal static byte[]? ExtractBytes<TEntity>(TEntity entity) where TEntity : class
     {

@@ -6,7 +6,7 @@ namespace Koan.Mcp;
 /// Marks an entity for Model Context Protocol exposure.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
-public sealed class McpEntityAttribute : Attribute
+public class McpEntityAttribute : Attribute
 {
     /// <summary>
     /// Optional tool namespace override. Defaults to the entity name.
@@ -63,4 +63,17 @@ public sealed class McpEntityAttribute : Attribute
     }
 
     internal McpExposureMode? ExposureMode => _exposure;
+}
+
+/// <summary>
+/// Concise alias for <see cref="McpEntityAttribute"/> defaulting to tool-only exposure.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+public sealed class McpAttribute : McpEntityAttribute
+{
+    public McpAttribute(string? description = null)
+    {
+        Description = description;
+        Exposure = McpExposureMode.Tools;
+    }
 }
