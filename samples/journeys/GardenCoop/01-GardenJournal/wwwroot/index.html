@@ -19,7 +19,7 @@
         <p>Shared bed moisture readings and watering reminders for neighborhood stewards.</p>
       </div>
       <button type="button" class="inspector-toggle" ng-click="vm.showInspector = !vm.showInspector" aria-expanded="{{vm.showInspector}}">
-        {{vm.showInspector ? 'Hide Koan Inspector' : 'Show Koan Inspector'}}
+        {{vm.showInspector ? 'Hide Side Rail' : 'Show Side Rail'}}
       </button>
     </div>
     <nav class="view-tabs" aria-label="View toggle">
@@ -239,46 +239,53 @@
   </div>
 </main>
 
-<aside class="inspector-rail" aria-label="Koan Inspector" ng-if="vm.showInspector">
-  <div class="inspector-header">
-    <h2>Koan Inspector</h2>
-    <span class="tiny muted">Ch. 01</span>
-  </div>
+<aside class="inspector-rail" aria-label="Configuration and Backend Activity" ng-if="vm.showInspector">
+  <div class="rail-config-pane">
+    <div class="rail-pane-header">
+      <h2>Configuration · Sensor &amp; Stream Controls</h2>
+      <span class="rail-chapter-tag">Ch. 01</span>
+    </div>
 
-  <div class="inspector-section">
-    <h3>Chapter 01 · Entity &amp; Write-Path Automation</h3>
-    <ul>
-      <li><code>Plot : Entity&lt;Plot&gt;</code>, <code>Sensor : Entity&lt;Sensor&gt;</code>, <code>Reading : Entity&lt;Reading&gt;</code>, and <code>Reminder : Entity&lt;Reminder&gt;</code>.</li>
-      <li><code>EntityController&lt;T&gt;</code> exposes REST + relationship expansion (<code>?with=plot,member</code>).</li>
-      <li>Write-path automation evaluates dryness as readings land and pushes SSE updates over <code>/api/garden/reminders/stream</code>.</li>
-    </ul>
-  </div>
+    <div class="rail-section">
+      <div class="toggle">
+        <input id="rail-auto" type="checkbox" ng-model="vm.auto.enabled" ng-change="vm.toggleAuto()" aria-label="Toggle sensor simulation from rail">
+        <label for="rail-auto">Simulate sensor loop</label>
+      </div>
 
-  <div class="inspector-section">
-    <h3>Live State</h3>
-    <div class="inspector-kv">
-      <div class="inspector-stat">
-        <span class="label">Active view</span>
-        <span class="value">{{vm.view}}</span>
+      <div class="rail-badge-row">
+        <span class="rail-badge">Beds: {{vm.plots.length}}</span>
+        <span class="rail-badge">Sensors: {{vm.sensors.length}}</span>
+        <span class="rail-badge">Active reminders: {{vm.activeReminderCount()}}</span>
       </div>
-      <div class="inspector-stat">
-        <span class="label">Plots</span>
-        <span class="value">{{vm.plots.length}}</span>
-      </div>
-      <div class="inspector-stat">
-        <span class="label">Sensors</span>
-        <span class="value">{{vm.sensors.length}}</span>
-      </div>
-      <div class="inspector-stat">
-        <span class="label">Active reminders</span>
-        <span class="value">{{vm.activeReminderCount()}}</span>
+
+      <div class="rail-actions">
+        <span class="muted">Live SSE: <code>/api/garden/reminders/stream</code></span>
+        <button type="button" class="rail-btn" ng-click="vm.reconnectReminderStream()">Reconnect Stream</button>
       </div>
     </div>
   </div>
 
-  <div class="inspector-section">
-    <h3>Live Event Stream</h3>
-    <pre class="log-panel" role="region" aria-label="Live event stream" tabindex="0"><code>{{vm.consoleLog.length ? vm.consoleLog.join('\n') : 'Logs appear here as you post readings or run the simulator.'}}</code></pre>
+  <div class="rail-backend-pane">
+    <div class="rail-pane-header">
+      <h2>Backend Activity</h2>
+      <span class="rail-chapter-tag">Ch. 01</span>
+    </div>
+
+    <div class="rail-section">
+      <details open>
+        <summary>Under the Hood · Koan Mechanics</summary>
+        <ul>
+          <li><code>Plot : Entity&lt;Plot&gt;</code>, <code>Sensor : Entity&lt;Sensor&gt;</code>, <code>Reading : Entity&lt;Reading&gt;</code>, and <code>Reminder : Entity&lt;Reminder&gt;</code>.</li>
+          <li><code>EntityController&lt;T&gt;</code> exposes REST + relationship expansion (<code>?with=plot,member</code>).</li>
+          <li>Write-path automation evaluates dryness as readings land and pushes SSE updates over <code>/api/garden/reminders/stream</code>.</li>
+        </ul>
+      </details>
+    </div>
+
+    <div class="rail-section">
+      <h3 class="rail-kicker">Live Backend Event Stream</h3>
+      <pre class="log-panel" role="region" aria-label="Live event stream" tabindex="0"><code>{{vm.consoleLog.length ? vm.consoleLog.join('\n') : 'Logs appear here as you post readings or run the simulator.'}}</code></pre>
+    </div>
   </div>
 </aside>
 </div>
@@ -769,6 +776,15 @@ angular.module('gardenApp', [])
     reminderStream.addEventListener('change', function() {
       vm.loadReminders();
     });
+  };
+
+  vm.reconnectReminderStream = function() {
+    if (reminderStream) {
+      reminderStream.close();
+      reminderStream = null;
+    }
+    vm.connectReminderStream();
+    vm.log('Reconnected live reminder SSE stream.');
   };
 
   vm.init = function() {

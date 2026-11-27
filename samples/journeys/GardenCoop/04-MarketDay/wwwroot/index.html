@@ -19,7 +19,7 @@
         <p>Saturday Market Day stand prep, commune posters, bed care, and seasonal harvest.</p>
       </div>
       <button type="button" class="inspector-toggle" ng-click="vm.showInspector = !vm.showInspector" aria-expanded="{{vm.showInspector}}">
-        {{vm.showInspector ? 'Hide Koan Inspector' : 'Show Koan Inspector'}}
+        {{vm.showInspector ? 'Hide Side Rail' : 'Show Side Rail'}}
       </button>
     </div>
 
@@ -93,7 +93,7 @@
           <div class="bound-plot" ng-if="!vm.marketPackage.value.posterId">
             <span class="caption">Poster preview</span>
             <strong>Poster preview unavailable right now</strong>
-            <p class="muted tiny" style="margin:0.2rem 0 0;">Check Koan Inspector for AI provider status.</p>
+            <p class="muted tiny" style="margin:0.2rem 0 0;">Check the Configuration side rail for poster studio status.</p>
           </div>
         </div>
       </div>
@@ -329,18 +329,13 @@
   </div>
 </main>
 
-<aside class="inspector-rail" aria-label="Koan Inspector" ng-if="vm.showInspector">
-  <div class="inspector-header">
-    <h2>Koan Inspector</h2>
-    <span class="tiny muted">Ch. 04</span>
-  </div>
-
-  <div class="inspector-section">
-    <div class="actions" style="justify-content:space-between; margin-bottom:0.4rem;">
-      <h3 style="margin:0;">AI Provider Switchboard</h3>
+<aside class="inspector-rail" aria-label="Configuration and Backend Activity" ng-if="vm.showInspector">
+  <div class="rail-config-pane">
+    <div class="rail-pane-header">
+      <h2>Configuration · AI Providers</h2>
       <div class="actions">
-        <button type="button" class="secondary tiny" ng-if="vm.hasExplicitAiSelection()" ng-click="vm.resetAiSource()">Reset</button>
-        <button type="button" class="secondary tiny" ng-click="vm.loadAiSources()">Refresh</button>
+        <button type="button" class="rail-btn" ng-if="vm.hasExplicitAiSelection()" ng-click="vm.resetAiSource()">Reset</button>
+        <button type="button" class="rail-btn" ng-click="vm.loadAiSources()">Refresh</button>
       </div>
     </div>
 
@@ -351,7 +346,7 @@
         <span class="rail-badge" ng-if="vm.aiSources.endpoints.length">Verify: {{vm.activeVerifySource() ? vm.endpointLabelById(vm.activeVerifySource()) : 'System-2'}}</span>
         <span class="rail-badge" ng-if="vm.aiSources.endpoints.length">Poster: {{vm.activeImagineSource() ? (vm.imagineEndpointLabel({ id: vm.activeImagineSource(), name: vm.activeImagineSource() }) + (vm.isImaginePinned() ? ' (pinned)' : ' (auto)')) : 'unready'}}</span>
         <span class="rail-badge" ng-if="vm.aiSources.activeEmbedSource">Embed: {{vm.endpointLabelById(vm.aiSources.activeEmbedSource)}}</span>
-        <span class="muted tiny" ng-if="!vm.aiSources.endpoints.length">Probing startup AI endpoints…</span>
+        <span class="muted" ng-if="!vm.aiSources.endpoints.length">Probing startup AI endpoints…</span>
       </div>
 
       <div class="ai-runtime-row" ng-if="vm.chatEndpoints().length">
@@ -402,7 +397,7 @@
           </button>
         </div>
         <div class="ai-runtime-pills" ng-if="!vm.imagineEndpoints().length">
-          <span class="muted tiny">No ImageOut runtime active</span>
+          <span class="muted">No ImageOut runtime active</span>
           <span class="runtime-pill unready"
                 ng-repeat="ep in vm.unreadyImagineEndpoints() track by ep.id"
                 title="{{ep.detail || ep.setupHint || 'Not configured'}}">
@@ -423,7 +418,7 @@
         </div>
       </div>
 
-      <p class="muted tiny" ng-if="vm.aiSourceError">{{vm.aiSourceError}}</p>
+      <p class="muted" ng-if="vm.aiSourceError" style="margin:0;">{{vm.aiSourceError}}</p>
 
       <details ng-if="vm.unreadyEndpoints().length">
         <summary>Show {{vm.unreadyEndpoints().length}} unavailable endpoints</summary>
@@ -440,79 +435,86 @@
     </div>
   </div>
 
-  <div class="inspector-section" ng-if="vm.preparingMarket || vm.prepareSteps.length || vm.marketPackage || (vm.communePosterResult && vm.communePosterResult.receipt) || vm.stewardHistory.length || vm.produceHits.length">
-    <h3>Live AI Execution &amp; Receipts</h3>
+  <div class="rail-backend-pane">
+    <div class="rail-pane-header">
+      <h2>Backend Activity</h2>
+      <span class="rail-chapter-tag">Ch. 04</span>
+    </div>
 
-    <div ng-if="vm.preparingMarket || vm.prepareSteps.length">
-      <p class="tiny" style="margin:0 0 0.25rem;"><strong>Live Pipeline Steps</strong></p>
-      <div class="step-ticker">
-        <div class="step-ticker-item" ng-repeat="step in vm.prepareSteps track by $index">
-          <div>
-            <span class="step-dot" ng-class="step.status === 'done' ? 'done' : 'running'"></span>
-            <strong>{{step.name}}</strong>
-            <span class="muted" ng-if="step.kind && step.kind !== step.name"> [{{step.kind}}]</span>
-          </div>
-          <div class="muted tiny">
-            <span ng-if="step.provider">{{step.provider}}<span ng-if="step.model"> / {{step.model}}</span></span>
-            <span ng-if="step.latencyMs !== null && step.latencyMs !== undefined"> · {{step.latencyMs | number:0}} ms</span>
-            <span ng-if="step.status === 'running'">running…</span>
+    <div class="rail-section" ng-if="vm.preparingMarket || vm.prepareSteps.length || vm.marketPackage || (vm.communePosterResult && vm.communePosterResult.receipt) || vm.stewardHistory.length || vm.produceHits.length">
+      <h3 class="rail-kicker">Live Execution &amp; Telemetry</h3>
+
+      <div ng-if="vm.preparingMarket || vm.prepareSteps.length">
+        <p style="margin:0 0 6px;"><strong>Live Pipeline Steps</strong></p>
+        <div class="step-ticker">
+          <div class="step-ticker-item" ng-repeat="step in vm.prepareSteps track by $index">
+            <div>
+              <span class="step-dot" ng-class="step.status === 'done' ? 'done' : 'running'"></span>
+              <strong>{{step.name}}</strong>
+              <span class="muted" ng-if="step.kind && step.kind !== step.name"> [{{step.kind}}]</span>
+            </div>
+            <div class="muted">
+              <span ng-if="step.provider">{{step.provider}}<span ng-if="step.model"> / {{step.model}}</span></span>
+              <span ng-if="step.latencyMs !== null && step.latencyMs !== undefined"> · {{step.latencyMs | number:0}} ms</span>
+              <span ng-if="step.status === 'running'">running…</span>
+            </div>
           </div>
         </div>
       </div>
+
+      <div ng-if="vm.marketPackage" style="margin-top:12px;">
+        <p style="margin:0;"><strong>Stand Card Receipt</strong> · Grounding: <code>{{vm.marketPackage.value.grounding.disposition}}</code> ({{vm.marketPackage.value.grounding.confidence | number:2}})</p>
+        <p style="margin:4px 0 0;">Providers: <code>{{vm.marketPackage.receipt.provider || 'auto'}}</code> · Tokens: {{vm.marketPackage.receipt.tokensIn}}→{{vm.marketPackage.receipt.tokensOut}}</p>
+        <p style="margin:4px 0 0;" ng-if="!vm.marketPackage.value.posterId && vm.marketPackage.value.posterRoutingNote">{{vm.marketPackage.value.posterRoutingNote}}</p>
+        <details>
+          <summary>Inspect Stand Card AiReceipt</summary>
+          <pre class="log-panel" role="region" aria-label="Stand card AI receipt" tabindex="0"><code>{{vm.formatReceipt(vm.marketPackage.receipt)}}</code></pre>
+        </details>
+      </div>
+
+      <div ng-if="vm.communePosterResult && vm.communePosterResult.receipt" style="margin-top:12px;">
+        <p style="margin:0;"><strong>Commune Poster Receipt</strong> · Provider: <code>{{vm.communePosterResult.receipt.provider || 'auto'}}</code> · Steps: {{(vm.communePosterResult.receipt.steps || []).length}}</p>
+        <details>
+          <summary>Inspect Commune Poster AiReceipt</summary>
+          <pre class="log-panel" role="region" aria-label="Commune poster AI receipt" tabindex="0"><code>{{vm.formatReceipt(vm.communePosterResult.receipt)}}</code></pre>
+        </details>
+      </div>
+
+      <div ng-if="vm.stewardHistory.length" style="margin-top:12px;">
+        <p style="margin:0;"><strong>Steward Agent Telemetry</strong> · <code>AiSession</code>: <code>{{vm.stewardSessionId}}</code></p>
+        <p style="margin:4px 0 0;" ng-if="vm.latestStewardReceipt()">
+          Provider: <code>{{vm.latestStewardReceipt().provider || 'auto'}}</code> · Steps: {{(vm.latestStewardReceipt().steps || []).length}} · Tokens: {{vm.latestStewardReceipt().tokensIn}}→{{vm.latestStewardReceipt().tokensOut}}
+        </p>
+      </div>
+
+      <div ng-if="vm.produceHits.length" style="margin-top:12px;">
+        <p style="margin:0 0 4px;"><strong>Produce.Search Similarity Scores</strong></p>
+        <ul class="score-list">
+          <li class="score-item" ng-repeat="hit in vm.produceHits track by hit.item.id">
+            <span>{{hit.item.name}}</span>
+            <code>{{hit.score | number:3}}</code>
+          </li>
+        </ul>
+      </div>
     </div>
 
-    <div ng-if="vm.marketPackage" style="margin-top:0.65rem;">
-      <p style="margin:0;"><strong>Stand Card Receipt</strong> · Grounding: <code>{{vm.marketPackage.value.grounding.disposition}}</code> ({{vm.marketPackage.value.grounding.confidence | number:2}})</p>
-      <p class="tiny" style="margin:0.2rem 0 0;">Providers: <code>{{vm.marketPackage.receipt.provider || 'auto'}}</code> · Tokens: {{vm.marketPackage.receipt.tokensIn}}→{{vm.marketPackage.receipt.tokensOut}}</p>
-      <p class="tiny" style="margin:0.2rem 0 0;" ng-if="!vm.marketPackage.value.posterId && vm.marketPackage.value.posterRoutingNote">{{vm.marketPackage.value.posterRoutingNote}}</p>
+    <div class="rail-section">
       <details>
-        <summary>Inspect Stand Card AiReceipt</summary>
-        <pre class="log-panel" role="region" aria-label="Stand card AI receipt" tabindex="0"><code>{{vm.formatReceipt(vm.marketPackage.receipt)}}</code></pre>
+        <summary>Under the Hood · Koan Mechanics</summary>
+        <ul>
+          <li><code>HarvestListingStudio : AiPlaybook&lt;Produce, HarvestPackage&gt;</code></li>
+          <li><code>ProducePoster : AiImage&lt;Produce&gt;</code> &amp; <code>CommunePoster : AiImage&lt;CommunePosterIdea&gt;</code></li>
+          <li><code>GardenSteward : AiAgent</code> with <code>[Tools&lt;Plot, Reading, Reminder, Produce&gt;]</code>, <code>[Mcp]</code>, &amp; <code>InSession</code></li>
+          <li><code>Analytics.Question&lt;Reading&gt;</code> backed by DuckDB</li>
+          <li><code>[CurrentTenant]</code> = <code>{{vm.activeTenant}}</code> · <code>[Pii]</code> on <code>Member.Phone</code></li>
+        </ul>
       </details>
     </div>
 
-    <div ng-if="vm.communePosterResult && vm.communePosterResult.receipt" style="margin-top:0.65rem;">
-      <p style="margin:0;"><strong>Commune Poster Receipt</strong> · Provider: <code>{{vm.communePosterResult.receipt.provider || 'auto'}}</code> · Steps: {{(vm.communePosterResult.receipt.steps || []).length}}</p>
-      <details>
-        <summary>Inspect Commune Poster AiReceipt</summary>
-        <pre class="log-panel" role="region" aria-label="Commune poster AI receipt" tabindex="0"><code>{{vm.formatReceipt(vm.communePosterResult.receipt)}}</code></pre>
-      </details>
+    <div class="rail-section">
+      <h3 class="rail-kicker">Live Backend Event Stream</h3>
+      <pre class="log-panel" role="region" aria-label="Live event stream" tabindex="0"><code>{{vm.consoleLog.length ? vm.consoleLog.join('\n') : 'Events appear here as you prep stands, switch AI providers, or post readings.'}}</code></pre>
     </div>
-
-    <div ng-if="vm.stewardHistory.length" style="margin-top:0.65rem;">
-      <p style="margin:0;"><strong>Steward Agent Telemetry</strong> · <code>AiSession</code>: <code>{{vm.stewardSessionId}}</code></p>
-      <p class="tiny" style="margin:0.2rem 0 0;" ng-if="vm.latestStewardReceipt()">
-        Provider: <code>{{vm.latestStewardReceipt().provider || 'auto'}}</code> · Steps: {{(vm.latestStewardReceipt().steps || []).length}} · Tokens: {{vm.latestStewardReceipt().tokensIn}}→{{vm.latestStewardReceipt().tokensOut}}
-      </p>
-    </div>
-
-    <div ng-if="vm.produceHits.length" style="margin-top:0.65rem;">
-      <p class="tiny" style="margin:0 0 0.25rem;"><strong>Search Similarity Scores</strong></p>
-      <ul class="score-list">
-        <li class="score-item" ng-repeat="hit in vm.produceHits track by hit.item.id">
-          <span>{{hit.item.name}}</span>
-          <code>{{hit.score | number:3}}</code>
-        </li>
-      </ul>
-    </div>
-  </div>
-
-  <div class="inspector-section">
-    <details>
-      <summary>Chapter 04 · Active Koan Mechanics</summary>
-      <ul>
-        <li><code>HarvestListingStudio : AiPlaybook&lt;Produce, HarvestPackage&gt;</code></li>
-        <li><code>ProducePoster : AiImage&lt;Produce&gt;</code> &amp; <code>CommunePoster : AiImage&lt;CommunePosterIdea&gt;</code></li>
-        <li><code>GardenSteward : AiAgent</code> with <code>[Tools&lt;Plot, Reading, Reminder, Produce&gt;]</code>, <code>[Mcp]</code>, &amp; <code>InSession</code></li>
-        <li><code>Analytics.Question&lt;Reading&gt;</code> backed by DuckDB</li>
-        <li><code>[CurrentTenant]</code> = <code>{{vm.activeTenant}}</code> · <code>[Pii]</code> on <code>Member.Phone</code></li>
-      </ul>
-    </details>
-  </div>
-
-  <div class="inspector-section">
-    <h3>Live Event Stream</h3>
-    <pre class="log-panel" role="region" aria-label="Live event stream" tabindex="0"><code>{{vm.consoleLog.length ? vm.consoleLog.join('\n') : 'Events appear here as you prep stands, switch AI providers, or post readings.'}}</code></pre>
   </div>
 </aside>
 </div>
