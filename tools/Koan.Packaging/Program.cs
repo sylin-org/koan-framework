@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Koan.Packaging.Infrastructure;
+using Koan.Packaging.Models;
 using Koan.Packaging.Services;
 
 return await PackagingProgram.RunAsync(args);
@@ -94,16 +95,58 @@ internal static class PackagingProgram
                     Console.WriteLine($"inventory  {packages.Count} package project(s)");
                     return 0;
                 }
-                case "stamp-dependents":
+                case "plan-release":
                 {
-                    // PMC-062: floors stamp at pack time, versions advance on directory-touching
-                    // commits — without this pass, a shared-package fix never reaches dependents.
-                    var stamper = new DependencyStamper(root, processRunner);
-                    var report = await stamper.StampAsync(cancellationToken);
-                    foreach (var packageId in report.Changed)
-                        Console.WriteLine($"stamp      {packageId} (dependency versions moved)");
-                    Console.WriteLine($"stamp      {report.Changed.Count} stamped, {report.Unchanged} unchanged" +
-                        (report.Changed.Count > 0 ? " — commit, then re-run until quiescent" : string.Empty));
+                    var inventoryPath = options.Value("inventory");
+                    var outputPath = options.Value("output");
+                    var propsPath = options.Value("props");
+                    var markdownPath = options.Value("markdown");
+                    var headSha = options.Value("head-sha");
+                    var offline = options.Has("offline");
+
+                    IReadOnlyCollection<PackageProject> packages;
+                    if (!string.IsNullOrWhiteSpace(inventoryPath))
+                    {
+                        var resolvedInventory = Path.GetFullPath(inventoryPath);
+                        if (!File.Exists(resolvedInventory))
+                            throw new InvalidOperationException($"Package inventory '{resolvedInventory}' does not exist.");
+                        packages = JsonSerializer.Deserialize<PackageProject[]>(
+                            await File.ReadAllTextAsync(resolvedInventory, cancellationToken),
+                            new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                            ?? throw new InvalidOperationException($"Package inventory '{resolvedInventory}' is empty.");
+                    }
+                    else
+                    {
+                        packages = await repository.DiscoverPackagesAsync(cancellationToken);
+                    }
+
+                    using var feedClient = new HttpNuGetFeedClient();
+                    var gitReader = new GitProvenanceReader(root, processRunner);
+                    var planner = new ReleasePlanner(root, feedClient, gitReader);
+                    var plan = await planner.PlanAsync(packages, offline: offline, headShaOverride: headSha, cancellationToken: cancellationToken);
+
+                    foreach (var pkg in plan.Packages)
+                    {
+                        var marker = pkg.Publish ? "new" : "published";
+                        Console.WriteLine($"PLAN|{pkg.PackageId}|{pkg.Version}|{marker}|{pkg.Reason}");
+                    }
+
+                    await WriteOutputAsync(outputPath, ReleasePlanner.ToJson(plan), cancellationToken);
+                    if (!string.IsNullOrWhiteSpace(propsPath))
+                    {
+                        await WriteOutputAsync(propsPath, ReleasePlanner.ToProps(plan), cancellationToken);
+                    }
+                    if (!string.IsNullOrWhiteSpace(markdownPath))
+                    {
+                        await WriteOutputAsync(markdownPath, ReleasePlanner.ToMarkdown(plan), cancellationToken);
+                    }
+
+                    var publishing = plan.Packages.Where(pkg => pkg.Publish).ToArray();
+                    Console.WriteLine($"RELEASE-PLAN|train={plan.Train}|inventory={plan.Packages.Count}|publish={publishing.Length}");
+                    foreach (var pkg in publishing)
+                    {
+                        Console.WriteLine($"RELEASE-PLAN|PUBLISH|{pkg.PackageId}|{pkg.Version}|{pkg.Reason}");
+                    }
                     return 0;
                 }
                 case "help":
@@ -126,7 +169,7 @@ internal static class PackagingProgram
         Koan package inventory
 
           inventory       [--output PATH]
-          stamp-dependents
+          plan-release    [--inventory PATH] [--output PATH] [--props PATH] [--markdown PATH] [--head-sha SHA] [--offline]
           quality         [--output PATH] [--markdown PATH]
           product-surface [--output PATH] [--markdown PATH] [--check]
         """);

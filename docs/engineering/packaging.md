@@ -4,12 +4,12 @@ domain: engineering
 title: "NuGet packaging policy"
 audience: [developers, maintainers, ai-agents]
 status: current
-last_updated: 2026-08-14
-framework_version: v1.0.0
+last_updated: 2026-11-27
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-17
+  date_last_tested: 2026-11-27
   status: reviewed
-  scope: front matter normalized against the docs lint; prose not re-verified
+  scope: stateless provenance packaging policy (BUILD-0075)
 ---
 
 # NuGet packaging policy
@@ -17,7 +17,8 @@ validation:
 ## Package contract
 
 One packable SDK project owns one package ID. Standard MSBuild and NuGet metadata describe the
-artifact; the root NBGV version supplies its identity.
+artifact; root `version.json` sets the train and `ReleasePlanner` computes per-package release versions
+statelessly from NuGet `.nuspec` provenance (`KoanReleaseVersionsProps`).
 
 Every packable project under `src/`, `packaging/`, or the top level of `templates/` must:
 
@@ -34,7 +35,7 @@ same package.
 ## Release inventory
 
 The packaging tool evaluates every active project and includes every unambiguous `IsPackable=true`
-project in the train. That evaluated inventory currently contains 94 packages. Code under
+project in the train. That evaluated inventory currently contains 100 packages. Code under
 `shelved/` and projects with `IsPackable=false` are excluded.
 
 `product/claims.json` documents capability maturity, guarantees, and evidence. It does not select
@@ -51,14 +52,16 @@ dotnet run --project tools/Koan.Packaging -- product-surface --check
 
 ## Release proof
 
-A fast-forward push of `main` starts the release workflow. `scripts/plan-release.ps1` resolves every
-project's version and subtracts what nuget.org already has; `scripts/pack-release.ps1` builds and packs
-only that difference; `scripts/verify-release.ps1` restores and runs the checked-in
-`tests/PackageConsumers/AppJson` application against the staged feed plus nuget.org, proving the real
-package mix; `scripts/publish-release.ps1` pushes the planned set from a job that never built anything.
+Pushing to `main` (or manually triggering `Release`) starts the workflow. `scripts/plan-release.ps1`
+computes every project's next version statelessly from `nuget.org` `.nuspec` provenance and the Git
+DAG; `scripts/pack-release.ps1` builds once with `KoanReleaseVersionsProps` and packs changed
+packages with `--no-build`; `scripts/verify-release.ps1` restores and runs `tests/PackageConsumers/AppJson`
+against the staged feed plus `nuget.org` (plus template smoke validation); `scripts/publish-release.ps1`
+pushes the planned set from a separate credentialed job.
 
 Dependency-only bundles and templates follow the same inventory, planning, and verification path as
 assembly packages. Content-only packages do not receive an assembly API baseline.
 
-See [Versioning](versioning.md), [NuGet publishing](nuget-publishing.md), and
-[ARCH-0125](../decisions/ARCH-0125-per-project-package-versions.md).
+See [Versioning](versioning.md), [NuGet publishing](nuget-publishing.md),
+[ARCH-0125](../decisions/ARCH-0125-per-project-package-versions.md), and
+[BUILD-0075](../decisions/BUILD-0075-stateless-provenance-per-package-releases.md).

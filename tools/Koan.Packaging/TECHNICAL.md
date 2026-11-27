@@ -2,34 +2,28 @@
 
 ## Boundary
 
-The tool is a source-read-only repository inspector and package-contract boundary. It owns
-evaluated package discovery, structural package quality reporting, product-surface compilation,
-and generated-surface drift verification.
+The tool is a read-only repository inspector, release planner, and package-contract boundary. It
+owns evaluated package discovery, stateless NuGet-provenance planning, structural package quality
+reporting, product-surface compilation, and generated-surface drift verification.
 
-`RepositoryInspector` asks MSBuild for packability, package metadata, ProjectReferences, and standard
-pack properties. It rejects missing or malformed package identity and resolves each package's nearest
-ancestor NBGV `version.json`; every active package must resolve to the repository root owner.
+`RepositoryInspector` asks MSBuild for packability, package metadata, `ProjectReference` items,
+and `$(KoanReleaseTrain)`. It rejects missing or malformed package identity, requires the single root
+`version.json`, and rejects any per-project `version.json` file ([BUILD-0075](../../docs/decisions/BUILD-0075-stateless-provenance-per-package-releases.md)).
 
-`PackageGraph`, `PackageQualityCompiler`, and `ProductSurfaceCompiler` consume that evaluated snapshot.
-They do not mutate source, Git, artifacts, or registries. Family test projects and workflows—not this
-inventory tool—own behavioral execution.
+`PackageGraph`, `ReleasePlanner`, `PackageQualityCompiler`, and `ProductSurfaceCompiler` consume that
+evaluated snapshot without mutating source, Git state, or registries.
 
 ## Commands
 
 - `inventory [--output PATH]`
+- `plan-release [--inventory PATH] [--output PATH] [--props PATH] [--markdown PATH] [--head-sha SHA] [--offline]`
 - `quality [--output PATH] [--markdown PATH]`
 - `product-surface [--output PATH] [--markdown PATH] [--check]`
 
 `product-surface --check` compiles the current claims and evaluated package graph, then compares the
-checked-in Markdown projection without writing it. JSON is emitted on demand for release tooling.
-Every package inherits the root release train; supported claims include their public dependency
-closure. The evaluated package list—not claim maturity—is the release inventory.
+checked-in Markdown projection without writing it. `plan-release` emits `release-plan.json`, an
+optional MSBuild `package-versions.g.props` version/baseline assignment file, and an optional
+Markdown release receipt.
 
-Behavioral evidence stays with the family that owns it. Deterministic suites run through the green
-ratchet, real provider boundaries run as direct workflow jobs or Forge conformance, and clean-consumer
-tests prove package-only use. This keeps ordinary `dotnet test` and family-specific diagnostics as the
-single execution model.
-
-Release compilation, package-only consumer probes, staging, publication, and recovery are deliberately
-outside this tool. The release path uses standard `dotnet pack` and `dotnet nuget push` in one explicit
-workflow.
+Release compilation (`dotnet build` / `dotnet pack --no-build`), package-only consumer probes,
+staging, NuGet push, and GitHub Releases live in `scripts/*-release.ps1` and `.github/workflows/release.yml`.

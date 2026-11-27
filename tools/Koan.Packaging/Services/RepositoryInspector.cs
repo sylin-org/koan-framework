@@ -56,7 +56,7 @@ internal sealed class RepositoryInspector(string repositoryRoot, ProcessRunner p
             "dotnet",
             [
                 "msbuild", project, "-nologo",
-                "-getProperty:IsPackable,PackageId,PackageType,TargetFramework,TargetFrameworks,PackAsTool,IsRoslynComponent,IncludeBuildOutput,SuppressDependenciesWhenPacking,IncludeSymbols,PackageReadmeFile,Description,PackageTags,PackageIcon,PackageProjectUrl,RepositoryUrl,PackageLicenseExpression,PackageReleaseNotes",
+                "-getProperty:IsPackable,PackageId,PackageType,TargetFramework,TargetFrameworks,PackAsTool,IsRoslynComponent,IncludeBuildOutput,SuppressDependenciesWhenPacking,IncludeSymbols,PackageReadmeFile,Description,PackageTags,PackageIcon,PackageProjectUrl,RepositoryUrl,PackageLicenseExpression,PackageReleaseNotes,KoanReleaseTrain",
                 "-getItem:ProjectReference", "-p:PublicRelease=true"
             ],
             repositoryRoot,
@@ -73,14 +73,14 @@ internal sealed class RepositoryInspector(string repositoryRoot, ProcessRunner p
         }
 
         var projectDirectory = Path.GetDirectoryName(project)!;
-        var versionOwner = ResolveVersionOwner(project, projectDirectory, packageId);
-        var expectedOwner = Relative(Path.Combine(projectDirectory, ReleaseTrain.FileName));
-        if (!string.Equals(versionOwner, expectedOwner, StringComparison.OrdinalIgnoreCase))
+        var rootTrain = ValidateReleaseTrainOwnership(project, projectDirectory, packageId);
+        var evaluatedTrain = ReadString(properties, "KoanReleaseTrain");
+        if (!string.IsNullOrWhiteSpace(evaluatedTrain) &&
+            !string.Equals(evaluatedTrain.Trim(), rootTrain.ToString(), StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                $"Packable package '{packageId}' owned by '{Relative(project)}' resolves versioning from " +
-                $"'{versionOwner}'. Add '{expectedOwner}' so the package owns its own version and only " +
-                $"its own changes advance it.");
+                $"Packable package '{packageId}' owned by '{Relative(project)}' evaluates KoanReleaseTrain='{evaluatedTrain}', " +
+                $"which does not match root '{ReleaseTrain.FileName}' ('{rootTrain}').");
         }
 
         var references = new List<string>();
@@ -149,7 +149,7 @@ internal sealed class RepositoryInspector(string repositoryRoot, ProcessRunner p
 
     private string? RelativeIfExists(string path) => File.Exists(path) ? Relative(path) : null;
 
-    private string ResolveVersionOwner(
+    private ReleaseTrain ValidateReleaseTrainOwnership(
         string project,
         string projectDirectory,
         string packageId)
@@ -165,29 +165,35 @@ internal sealed class RepositoryInspector(string repositoryRoot, ProcessRunner p
                 break;
             }
 
+            var isRoot = string.Equals(current, root, StringComparison.OrdinalIgnoreCase);
             var versionPath = Path.Combine(current, ReleaseTrain.FileName);
             if (File.Exists(versionPath))
             {
                 var relativeVersionPath = Relative(versionPath);
+                if (!isRoot)
+                {
+                    throw new InvalidOperationException(
+                        $"Packable {owner} declares a per-project '{relativeVersionPath}'. " +
+                        $"Remove it: only the repository root '{ReleaseTrain.FileName}' owns the release train (BUILD-0075).");
+                }
+
                 try
                 {
-                    _ = ReleaseTrain.ParseJson(File.ReadAllText(versionPath));
-                    return relativeVersionPath;
+                    return ReleaseTrain.ParseJson(File.ReadAllText(versionPath));
                 }
                 catch (Exception error) when (error is JsonException or InvalidOperationException)
                 {
                     throw new InvalidOperationException(
-                        $"Packable {owner} has invalid version configuration at '{relativeVersionPath}': {error.Message}",
+                        $"Packable {owner} has invalid release train configuration at '{relativeVersionPath}': {error.Message}",
                         error);
                 }
             }
 
-            if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase)) break;
+            if (isRoot) break;
         }
 
         throw new InvalidOperationException(
-            $"Packable {owner} has no '{ReleaseTrain.FileName}' between its project directory and the repository root. " +
-            "Add a version owner for the package or let it inherit the root release train.");
+            $"Packable {owner} requires root '{ReleaseTrain.FileName}' at the repository root.");
     }
 
     private string Relative(string path) => Path.GetRelativePath(repositoryRoot, path).Replace('\\', '/');

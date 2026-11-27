@@ -1,7 +1,0 @@
-{
-  "Sylin.Koan.Core": "2.0.0",
-  "Sylin.Koan.Web.Auth.Abstractions": "2.0.0",
-  "Sylin.Koan.Web": "2.0.0",
-  "Sylin.Koan.Security.Trust": "2.0.0",
-  "$transitive": "DB81D0C2088C9EC322949E89F90B481251545CA98624EB044D034E5A20CA43D4"
-}

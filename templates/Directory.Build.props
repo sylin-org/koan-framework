@@ -4,7 +4,12 @@
        The template pack is a content-only NuGet (PackageType=Template) whose "projects" under
        koan-web/ and koan-console/ are template SOURCES copied verbatim by `dotnet new`, never
        built here. Inheriting the framework's root build props (SourceLink, analyzers, the
-       GenerateDocumentationFile and icon/readme machinery) conflicts with content-only packing
-       (NU5017). Stopping props inheritance keeps the pack self-contained; the companion targets
-       file still imports the shared release guard and pack policies. -->
+       props (generateDocumentationFile, icon/readme, SourceLink conflicts with NU5017). Stopping
+       props inheritance keeps the pack self-contained; the companion targets file still imports the
+       shared release guard and pack policies. -->
+  <PropertyGroup>
+    <KoanReleaseTrain Condition="'$(KoanReleaseTrain)' == ''">2.0</KoanReleaseTrain>
+    <Version Condition="'$(Version)' == ''">$(KoanReleaseTrain).0</Version>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)</PackageVersion>
+  </PropertyGroup>
 </Project>
