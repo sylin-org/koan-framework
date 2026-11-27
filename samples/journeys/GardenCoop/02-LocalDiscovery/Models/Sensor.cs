@@ -16,7 +16,7 @@ public enum SensorCapabilities
     GpsLocation = 8
 }
 
-public sealed class Sensor : Entity<string>, IConfiguredEntity
+public class Sensor : Entity<string>, IConfiguredEntity
 {
     public string Serial => Id;
 

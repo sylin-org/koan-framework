@@ -12,7 +12,7 @@ namespace SnapVault.Initialization;
 /// local-first studio surface. Applied to management controllers and studio write/aggregate actions.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
-public sealed class OperatorOnlyAttribute : Attribute, IAuthorizationFilter
+public class OperatorOnlyAttribute : Attribute, IAuthorizationFilter
 {
     public void OnAuthorization(AuthorizationFilterContext context)
     {

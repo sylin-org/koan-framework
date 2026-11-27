@@ -16,7 +16,7 @@ namespace SnapVault.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/proofing")]
-public sealed class ProofingController : ControllerBase
+public class ProofingController : ControllerBase
 {
     private readonly ProofingService _proofing;
 

@@ -10,19 +10,19 @@ using Koan.Data.Core.Relationships;
 namespace TaskGraph;
 
 [Cacheable(120)]
-public sealed class Category : Entity
+public class Category : Entity
 {
     [Required, MaxLength(120)] public string Name { get; set; } = string.Empty;
     [MaxLength(500)] public string Description { get; set; } = string.Empty;
 }
 
-public sealed class User : Entity
+public class User : Entity
 {
     [Required, MaxLength(120)] public string Name { get; set; } = string.Empty;
     [Required, EmailAddress, MaxLength(254)] public string Email { get; set; } = string.Empty;
 }
 
-public sealed class TodoItem : Entity
+public class TodoItem : Entity
 {
     [Required, MaxLength(240)] public string Description { get; set; } = string.Empty;
     public bool IsCompleted { get; set; }
@@ -32,7 +32,7 @@ public sealed class TodoItem : Entity
     public string TodoId { get; set; } = string.Empty;
 }
 
-public sealed class Todo : Entity, IConfiguredEntity
+public class Todo : Entity, IConfiguredEntity
 {
     [Required, MaxLength(120)] public string Title { get; set; } = string.Empty;
     [MaxLength(500)] public string Description { get; set; } = string.Empty;
@@ -87,4 +87,4 @@ public sealed class Todo : Entity, IConfiguredEntity
     }
 }
 
-public sealed record DemoSeedResult(int Users, int Categories, int Todos, int TodoItems, string RepresentativeTodoId);
+public record DemoSeedResult(int Users, int Categories, int Todos, int TodoItems, string RepresentativeTodoId);

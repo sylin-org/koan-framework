@@ -12,7 +12,7 @@ namespace SnapVault.Services;
 /// <c>PhotoAsset.IsFavorite</c>/<c>Rating</c> — and the studio reads the client's selections back. Whether the guest
 /// can see the photo at all is enforced by the upstream request contributor; this service only records the marks.
 /// </summary>
-public sealed class ProofingService
+public class ProofingService
 {
     /// <summary>Set/update the guest's mark on one photo (deterministic per (guest, photo) — idempotent upsert).</summary>
     public async Task<ProofSelection> SetSelectionAsync(

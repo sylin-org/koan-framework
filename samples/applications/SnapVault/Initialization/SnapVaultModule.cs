@@ -16,7 +16,7 @@ namespace SnapVault.Initialization;
 /// <summary>
 /// Owns SnapVault's configuration, domain services, access posture, seed data, and boot report.
 /// </summary>
-public sealed class SnapVaultModule : KoanModule
+public class SnapVaultModule : KoanModule
 {
     public override void Register(IServiceCollection services)
     {

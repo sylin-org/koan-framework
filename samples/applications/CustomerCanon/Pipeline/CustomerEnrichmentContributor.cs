@@ -3,7 +3,7 @@ using Koan.Canon;
 
 namespace CustomerCanon.Pipeline;
 
-internal sealed class CustomerEnrichmentContributor : ICanonPipelineContributor<Customer>
+internal class CustomerEnrichmentContributor : ICanonPipelineContributor<Customer>
 {
     private static readonly HashSet<string> PremiumCountries = new(StringComparer.Ordinal)
         { "AU", "CA", "DE", "FR", "GB", "JP", "US" };

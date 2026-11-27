@@ -14,7 +14,7 @@ namespace GardenCoop.Models;
 
 [Access(read: Access.Authenticated, write: Access.Authenticated)]
 [Mcp("Sensor soil humidity and temperature readings", Name = "reading")]
-public sealed class Reading : Entity, IConfiguredEntity
+public class Reading : Entity, IConfiguredEntity
 {
     public const int WindowSize = 8;
     public const double DrySoilThreshold = 20.0;

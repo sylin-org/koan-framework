@@ -12,7 +12,7 @@ namespace SnapVault.Initialization;
 /// hold a current durable grant for that exact event. An authorized studio member may use the same selector as a
 /// narrowing view. The resulting PhotoAsset predicate reaches every Entity-backed read through Web's Data projection.
 /// </summary>
-internal sealed class SnapVaultContextContributor : IWebContextContributor
+internal class SnapVaultContextContributor : IWebContextContributor
 {
     public int Order => 200;
 

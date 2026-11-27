@@ -8,7 +8,7 @@ namespace SnapVault.Services;
 /// and gets a <c>sessionId</c>; later calls reuse it to window on demand. Search / favorites / collection / all-photos
 /// all flow through here via <see cref="PhotoSetDefinition.Context"/> — there is no separate /search call.
 /// </summary>
-public sealed record PhotoSetDefinition
+public record PhotoSetDefinition
 {
     /// <summary>all-photos · favorites · collection · search · event.</summary>
     public string Context { get; init; } = "all-photos";
@@ -21,7 +21,7 @@ public sealed record PhotoSetDefinition
     public string SortOrder { get; init; } = "desc";        // asc · desc
 }
 
-public sealed record PhotoSetQueryRequest
+public record PhotoSetQueryRequest
 {
     public int StartIndex { get; init; }
     public int Count { get; init; } = 50;
@@ -29,7 +29,7 @@ public sealed record PhotoSetQueryRequest
     public PhotoSetDefinition? Definition { get; init; }
 }
 
-public sealed record PhotoSetQueryResponse
+public record PhotoSetQueryResponse
 {
     public string SessionId { get; init; } = "";
     public IReadOnlyList<PhotoMetadata> Photos { get; init; } = Array.Empty<PhotoMetadata>();
@@ -42,7 +42,7 @@ public sealed record PhotoSetQueryResponse
 /// Lightweight photo metadata for the grid. Media recipe URLs derive from <see cref="Id"/> instead of storing
 /// derivative foreign keys.
 /// </summary>
-public sealed record PhotoMetadata
+public record PhotoMetadata
 {
     public string Id { get; init; } = "";
     public string FileName { get; init; } = "";

@@ -15,7 +15,7 @@ public enum ReminderStatus
 
 [Access(read: Access.Authenticated, write: Access.Authenticated)]
 [StreamChanges(Route = "api/garden/reminders/stream")]
-public sealed class Reminder : Entity
+public class Reminder : Entity
 {
     [Parent(typeof(Plot))]
     public string PlotId { get; set; } = "";

@@ -12,7 +12,7 @@ namespace SnapVault.Controllers;
 /// </summary>
 [Route("api/analysis-styles")]
 [Pagination(Mode = PaginationMode.Off)]
-public sealed class AnalysisStylesController : EntityReadController<AnalysisStyle>
+public class AnalysisStylesController : EntityReadController<AnalysisStyle>
 {
     [HttpGet("active")]
     public async Task<ActionResult<IEnumerable<AnalysisStyleDefinition>>> GetActive(CancellationToken ct = default)

@@ -4,7 +4,7 @@ using Koan.Data.Core.Model;
 
 namespace LocalChecklist;
 
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     [Required, MaxLength(140)]
     public string Title { get; set; } = string.Empty;

@@ -11,7 +11,7 @@ namespace Koan.FirstUse.Domain;
 [Mcp("A business request awaiting a decision", Name = "approval")]
 [Access(read: Access.Anyone, write: Access.Anyone, remove: "origin:local")]
 [StreamChanges]
-public sealed class Approval : Entity
+public class Approval : Entity
 {
     [Required, MaxLength(200)]
     public string Subject { get; set; } = "";

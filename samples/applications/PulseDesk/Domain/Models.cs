@@ -26,7 +26,7 @@ public enum TicketStatus
     Resolved
 }
 
-public sealed record TriageResolution(
+public record TriageResolution(
     string Summary,
     string SuggestedReply,
     string RootCause,
@@ -35,7 +35,7 @@ public sealed record TriageResolution(
     bool Quarantined);
 
 [Mcp("Customer profile", Name = "customer")]
-public sealed class Customer : CanonEntity
+public class Customer : CanonEntity
 {
     [MatchKey, Trim, Lowercase]
     public string Email { get; set; } = "";
@@ -59,7 +59,7 @@ public sealed class Customer : CanonEntity
 [Embed("{Subject}\n{Body}")]
 [StreamChanges]
 [Mcp("Customer support ticket", Name = "ticket")]
-public sealed class Ticket : Entity, IConfiguredEntity
+public class Ticket : Entity, IConfiguredEntity
 {
     [Required, MaxLength(180)]
     public string Subject { get; set; } = "";

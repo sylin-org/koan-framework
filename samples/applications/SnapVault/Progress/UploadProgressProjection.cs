@@ -17,7 +17,7 @@ public static class UploadProgressProjection
     public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
     public static readonly TimeSpan MaxStreamDuration = TimeSpan.FromMinutes(30);
 
-    public sealed record Snapshot(
+    public record Snapshot(
         IReadOnlyList<PhotoProgressEvent> Photos,
         bool IsComplete,
         JobCompletionEvent? Completion);

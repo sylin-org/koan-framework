@@ -32,10 +32,10 @@ await app.RunAsync();
 ```
 
 ```csharp
-public sealed class Todo : Entity;
+public class Todo : Entity;
 
 [Route("api/todos")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;
 ```
 
 ```csharp

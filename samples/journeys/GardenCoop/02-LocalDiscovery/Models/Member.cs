@@ -4,7 +4,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace GardenCoop.Models;
 
-public sealed class Member : Entity
+public class Member : Entity
 {
     [Required]
     public string DisplayName { get; set; } = "";

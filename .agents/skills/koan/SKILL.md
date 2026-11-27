@@ -42,7 +42,7 @@ using System.ComponentModel.DataAnnotations;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 
-public sealed class Recipe : Entity
+public class Recipe : Entity
 {
     [Required, MaxLength(140)]
     public string Title { get; set; } = "";
@@ -59,7 +59,7 @@ using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Mvc;
 
 [Route("api/recipes")]
-public sealed class RecipesController : EntityController<Recipe>;
+public class RecipesController : EntityController<Recipe>;
 ```
 
 ```json
@@ -87,7 +87,7 @@ Teach and preserve Koan's semantic shape:
 Keep the ordinary path expressive:
 
 ```csharp
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     [Required, MaxLength(140)]
     public string Title { get; set; } = "";
@@ -104,14 +104,14 @@ One Entity can acquire semantic indexing, an agent surface, and HTTP projection 
 ```csharp
 [Embedding(Template = "{Title}. {Summary}")]
 [McpEntity(Name = "knowledge", Description = "Curated knowledge")]
-public sealed class KnowledgeItem : Entity
+public class KnowledgeItem : Entity
 {
     public string Title { get; set; } = "";
     public string Summary { get; set; } = "";
 }
 
 [Route("api/knowledge")]
-public sealed class KnowledgeController : EntityController<KnowledgeItem>;
+public class KnowledgeController : EntityController<KnowledgeItem>;
 
 var answer = await Client.Chat("Summarize today's knowledge.", ct);
 var meaning = await Client.Embed("provider-neutral composition", ct);
@@ -135,7 +135,7 @@ Use lower-level data or provider APIs only when the requested behavior cannot be
 Work that must survive a restart is an Entity that owns its own execution:
 
 ```csharp
-public sealed class Review : Entity, IKoanJob<Review>
+public class Review : Entity, IKoanJob<Review>
 {
     public static Task Execute(Review review, JobContext context, CancellationToken ct) => ...;
 }

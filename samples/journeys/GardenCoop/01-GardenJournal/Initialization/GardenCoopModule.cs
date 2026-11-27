@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace GardenCoop.Initialization;
 
 /// <summary>Owns GardenCoop's starter data and startup explanation.</summary>
-public sealed class GardenCoopModule : KoanModule
+public class GardenCoopModule : KoanModule
 {
     public override Task Start(IServiceProvider services, CancellationToken ct)
     {

@@ -6,7 +6,7 @@ using Koan.Web.Authorization;
 namespace GardenCoop.Models;
 
 [Access(read: Access.Authenticated, write: "is:steward,is:admin", remove: "is:admin")]
-public sealed class Plot : Entity
+public class Plot : Entity
 {
     [Required]
     public string Name { get; set; } = "";

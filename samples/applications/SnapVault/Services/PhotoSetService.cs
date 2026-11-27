@@ -8,7 +8,7 @@ namespace SnapVault.Services;
 /// On-demand photo-set sessions store a query definition rather than an id snapshot. Reads inherit tenant and
 /// access isolation: an operator is unconstrained within one studio, while a guest is event-scoped.
 /// </summary>
-public sealed class PhotoSetService
+public class PhotoSetService
 {
     private readonly PhotoProcessingService _processingService;
     private readonly ILogger<PhotoSetService> _logger;

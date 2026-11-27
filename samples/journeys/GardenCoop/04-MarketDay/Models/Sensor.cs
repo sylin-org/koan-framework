@@ -18,7 +18,7 @@ public enum SensorCapabilities
 }
 
 [Access(read: Access.Authenticated, write: "is:steward,is:admin")]
-public sealed class Sensor : Entity<string>, IConfiguredEntity
+public class Sensor : Entity<string>, IConfiguredEntity
 {
     public string Serial => Id;
 

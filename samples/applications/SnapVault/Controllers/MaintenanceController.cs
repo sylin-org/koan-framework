@@ -17,7 +17,7 @@ namespace SnapVault.Controllers;
 [ApiController]
 [Route("api/maintenance")]
 [OperatorOnly]
-public sealed class MaintenanceController : ControllerBase
+public class MaintenanceController : ControllerBase
 {
     private const double BytesPerGB = 1024.0 * 1024 * 1024;
     private const double BytesPerMB = 1024.0 * 1024;
@@ -150,7 +150,7 @@ public sealed class MaintenanceController : ControllerBase
 }
 
 /// <summary>Storage stats shape the settings page reads (fields are camelCased on the wire).</summary>
-public sealed class StorageStats
+public class StorageStats
 {
     public double HotTierGB { get; set; }
     public double WarmTierGB { get; set; }
