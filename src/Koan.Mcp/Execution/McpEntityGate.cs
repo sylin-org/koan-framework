@@ -66,6 +66,55 @@ public static class McpEntityGate
         return AccessGateEvaluator.Describe(actionGate);                                // a disclosed door + its needs
     }
 
+    public static string? DoorNeeds(IAccessGateCache gateCache, Type entityType, McpToolDefinition tool, ClaimsPrincipal? user)
+    {
+        if (gateCache is null) throw new ArgumentNullException(nameof(gateCache));
+        if (entityType is null) throw new ArgumentNullException(nameof(entityType));
+        if (tool is null) throw new ArgumentNullException(nameof(tool));
+        if (user is null) return null;
+        if (entityType.GetCustomAttribute<DoorAttribute>(inherit: true) is null) return null;
+
+        var action = ActionFor(tool);
+        ActionGate actionGate;
+        if (tool.DomainMethod is { } domainMethod && domainMethod.GetCustomAttribute<AccessAttribute>(inherit: true) is { } methodAccess)
+        {
+            actionGate = AccessGateParser.Parse(domainMethod.Name, methodAccess.Read, methodAccess.Write, methodAccess.Remove, methodAccess.All).For(action);
+        }
+        else
+        {
+            actionGate = gateCache.GetOrCompile(entityType).For(action);
+        }
+
+        if (actionGate.IsOpen) return null;
+        var decision = AccessGateEvaluator.Evaluate(actionGate, user, ownerSatisfied: user.Identity?.IsAuthenticated == true);
+        if (decision is AuthorizeDecision.Allow) return null;
+        if (AccessGateEvaluator.RequiresRole(actionGate)) return null;
+        return AccessGateEvaluator.Describe(actionGate);
+    }
+
+    /// <summary>Maps a tool definition (CRUD, semantic search, or domain verb) to the gate's action.</summary>
+    public static string ActionFor(McpToolDefinition tool)
+    {
+        if (tool.DomainMethod is { } method)
+        {
+            if (method.IsDefined(typeof(McpReadOnlyAttribute), inherit: true))
+            {
+                return EntityAuthorizeActions.Read;
+            }
+
+            if (method.GetCustomAttribute<AccessAttribute>(inherit: true) is { } access)
+            {
+                if (access.Write is not null || access.All is not null) return EntityAuthorizeActions.Write;
+                if (access.Read is not null) return EntityAuthorizeActions.Read;
+                if (access.Remove is not null) return EntityAuthorizeActions.Remove;
+            }
+
+            return EntityAuthorizeActions.Write;
+        }
+
+        return ActionFor(tool.Operation);
+    }
+
     /// <summary>Maps a 12-op endpoint operation to the gate's three-verb action — the SAME read/write/remove split
     /// the endpoint service enforces (mutations→write, deletes→remove, everything else→read).</summary>
     public static string ActionFor(EntityEndpointOperationKind operation) => operation switch

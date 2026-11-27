@@ -1,3 +1,4 @@
+using Koan.AI.Cli;
 using Koan.AI.Connector.Gemini.Infrastructure;
 using Koan.AI.Connector.Gemini.Options;
 using Koan.AI.Providers;
@@ -30,10 +31,21 @@ public sealed class GeminiAiModule : KoanModule, IContributeTo<AiProviderContrib
                 sp.GetRequiredService<ILogger<GeminiAdapter>>(),
                 options);
         });
+        services.TryAddSingleton(sp =>
+        {
+            var options = sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue;
+            return new GeminiCliAdapter(
+                sp.GetRequiredService<ILogger<GeminiCliAdapter>>(),
+                options,
+                sp.GetService<ICliProcessRunner>());
+        });
     }
 
-    public void Contribute(AiProviderContributionTarget target) =>
+    public void Contribute(AiProviderContributionTarget target)
+    {
         target.Add<GeminiAdapterContributor>(Constants.Adapter.Type);
+        target.Add<GeminiCliAdapterContributor>(Constants.Cli.Type);
+    }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env) =>
         module.Describe(Version);

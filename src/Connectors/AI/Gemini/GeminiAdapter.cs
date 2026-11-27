@@ -723,6 +723,13 @@ internal sealed class GeminiAdapter :
                         part.Data is not null ? JsonSerializer.Serialize(part.Data, part.Data.GetType(), WireJsonOptions) : "");
                     parts.Add(CreateFunctionResponsePart(toolName, rawResult));
                 }
+                else if (TryResolveTextAttachment(part, out var textAttachment))
+                {
+                    parts.Add(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["text"] = textAttachment
+                    });
+                }
                 else if (TryResolveInlineData(part, out var mimeType, out var base64Data))
                 {
                     parts.Add(new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
@@ -803,8 +810,78 @@ internal sealed class GeminiAdapter :
         return false;
     }
 
+    private static bool TryResolveTextAttachment(AiMessagePart part, out string text)
+    {
+        if (part.Data is AiAttachment attachment)
+        {
+            if (IsTextMimeType(attachment.MimeType))
+            {
+                var decoded = Encoding.UTF8.GetString(attachment.Data);
+                text = !string.IsNullOrWhiteSpace(attachment.FileName)
+                    ? $"--- {attachment.FileName} ---\n{decoded}"
+                    : decoded;
+                return true;
+            }
+
+            text = "";
+            return false;
+        }
+
+        if ((part.Type.Equals("data", StringComparison.OrdinalIgnoreCase) ||
+             part.Type.Equals("file", StringComparison.OrdinalIgnoreCase) ||
+             part.Type.Equals("binary", StringComparison.OrdinalIgnoreCase) ||
+             part.Type.Equals("attachment", StringComparison.OrdinalIgnoreCase)) &&
+            IsTextMimeType(part.MimeType))
+        {
+            string? decoded = part.Data switch
+            {
+                byte[] bytes => Encoding.UTF8.GetString(bytes),
+                ReadOnlyMemory<byte> memory => Encoding.UTF8.GetString(memory.Span),
+                string str => str,
+                _ => null
+            };
+
+            if (decoded is not null)
+            {
+                var label = !string.IsNullOrWhiteSpace(part.FileName) ? part.FileName : part.Text;
+                text = !string.IsNullOrWhiteSpace(label)
+                    ? $"--- {label} ---\n{decoded}"
+                    : decoded;
+                return true;
+            }
+        }
+
+        text = "";
+        return false;
+    }
+
+    private static bool IsTextMimeType(string? mimeType)
+    {
+        if (string.IsNullOrWhiteSpace(mimeType))
+        {
+            return false;
+        }
+
+        var trimmed = mimeType.Trim();
+        return trimmed.StartsWith("text/", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("application/xml", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("application/x-yaml", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("application/yaml", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("application/csv", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool TryResolveInlineData(AiMessagePart part, out string mimeType, out string base64Data)
     {
+        if (part.Data is AiAttachment attachment)
+        {
+            mimeType = string.IsNullOrWhiteSpace(attachment.MimeType)
+                ? "application/octet-stream"
+                : attachment.MimeType.Trim();
+            base64Data = Convert.ToBase64String(attachment.Data);
+            return attachment.Data.Length > 0;
+        }
+
         mimeType = !string.IsNullOrWhiteSpace(part.MimeType)
             ? part.MimeType.Trim()
             : part.Type.ToLowerInvariant() switch
@@ -851,6 +928,8 @@ internal sealed class GeminiAdapter :
                 part.Type.Equals("audio", StringComparison.OrdinalIgnoreCase) ||
                 part.Type.Equals("pdf", StringComparison.OrdinalIgnoreCase) ||
                 part.Type.Equals("data", StringComparison.OrdinalIgnoreCase) ||
+                part.Type.Equals("file", StringComparison.OrdinalIgnoreCase) ||
+                part.Type.Equals("attachment", StringComparison.OrdinalIgnoreCase) ||
                 part.Type.Equals("binary", StringComparison.OrdinalIgnoreCase))
             {
                 base64Data = str;

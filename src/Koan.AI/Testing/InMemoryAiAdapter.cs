@@ -619,6 +619,16 @@ internal sealed class InMemoryAiProviderActivator : IAiProviderActivator
             ]
         };
 
+        services.GetService<IAiEndpointCatalog>()?.Register(new AiEndpointDescriptor(
+            Id: InMemoryAiAdapter.ProviderId,
+            Name: adapter.Name,
+            ProviderFamily: "inmemory",
+            Transport: "inmemory",
+            State: AiEndpointState.Functional,
+            Version: "1.0",
+            Capabilities: adapter.Capabilities.OrderBy(static c => c, StringComparer.OrdinalIgnoreCase).ToArray(),
+            BaselinePriority: 1000));
+
         return ValueTask.FromResult<AiProviderActivation?>(new AiProviderActivation
         {
             Adapter = adapter,

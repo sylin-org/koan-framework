@@ -66,9 +66,10 @@ public class McpEntityAttribute : Attribute
 }
 
 /// <summary>
-/// Concise alias for <see cref="McpEntityAttribute"/> defaulting to tool-only exposure.
+/// Concise alias for <see cref="McpEntityAttribute"/> defaulting to tool-only exposure,
+/// and marker for domain verb instance methods on MCP-exposed entities.
 /// </summary>
-[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
 public sealed class McpAttribute : McpEntityAttribute
 {
     public McpAttribute(string? description = null)

@@ -26,9 +26,22 @@ internal static class ChatMessageMapper
                     {
                         contents.Add(new TextContent(part.Text));
                     }
-                    else if (part.Type.Equals("image", StringComparison.OrdinalIgnoreCase))
+                    else if (part.Type.Equals("image", StringComparison.OrdinalIgnoreCase)
+                        || part.Type.Equals("pdf", StringComparison.OrdinalIgnoreCase)
+                        || part.Type.Equals("audio", StringComparison.OrdinalIgnoreCase)
+                        || part.Type.Equals("binary", StringComparison.OrdinalIgnoreCase)
+                        || part.Type.Equals("data", StringComparison.OrdinalIgnoreCase)
+                        || part.Type.Equals("file", StringComparison.OrdinalIgnoreCase))
                     {
-                        var mime = string.IsNullOrWhiteSpace(part.MimeType) ? "image/jpeg" : part.MimeType;
+                        var mime = string.IsNullOrWhiteSpace(part.MimeType)
+                            ? part.Type.ToLowerInvariant() switch
+                            {
+                                "image" => "image/jpeg",
+                                "pdf" => "application/pdf",
+                                "audio" => "audio/mpeg",
+                                _ => "application/octet-stream"
+                            }
+                            : part.MimeType;
                         if (part.Data is byte[] bytes)
                         {
                             contents.Add(new DataContent(bytes, mime));
@@ -121,13 +134,19 @@ internal static class ChatMessageMapper
                             break;
 
                         case DataContent dataContent:
+                            var mediaType = dataContent.MediaType;
+                            var partType = mediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
+                                ? "image"
+                                : string.Equals(mediaType, "application/pdf", StringComparison.OrdinalIgnoreCase)
+                                    ? "pdf"
+                                    : mediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true
+                                        ? "audio"
+                                        : "data";
                             parts.Add(new AiMessagePart
                             {
-                                Type = dataContent.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
-                                    ? "image"
-                                    : "data",
+                                Type = partType,
                                 Data = dataContent.Data.ToArray(),
-                                MimeType = dataContent.MediaType,
+                                MimeType = mediaType,
                             });
                             break;
 

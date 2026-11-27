@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -488,12 +489,28 @@ public sealed class McpRpcHandler
             var metadata = new JsonObject
             {
                 ["entity"] = registration.DisplayName,
-                ["operation"] = tool.IsSemanticSearch ? "SemanticSearch" : tool.Operation.ToString(),
+                ["operation"] = tool.IsSemanticSearch
+                    ? "SemanticSearch"
+                    : tool.DomainMethod is not null
+                        ? tool.DomainMethod.Name
+                        : tool.Operation.ToString(),
                 ["returnsCollection"] = tool.ReturnsCollection,
                 ["isMutation"] = tool.IsMutation
             };
 
-            var (readOnly, destructive, idempotent) = HintsForOperation(tool.Operation);
+            bool readOnly;
+            bool destructive;
+            bool idempotent;
+            if (tool.DomainMethod is { } domainMethod)
+            {
+                readOnly = domainMethod.IsDefined(typeof(McpReadOnlyAttribute), inherit: true) || !tool.IsMutation;
+                destructive = domainMethod.IsDefined(typeof(McpDestructiveAttribute), inherit: true) || tool.IsMutation;
+                idempotent = domainMethod.IsDefined(typeof(McpIdempotentAttribute), inherit: true);
+            }
+            else
+            {
+                (readOnly, destructive, idempotent) = HintsForOperation(tool.Operation);
+            }
 
             return new ToolDescriptor
             {

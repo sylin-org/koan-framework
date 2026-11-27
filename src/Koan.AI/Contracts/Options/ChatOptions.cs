@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text.Json;
+using Koan.AI;
 using Koan.AI.Contracts.Models;
 
 namespace Koan.AI.Contracts.Options;
@@ -61,6 +62,12 @@ public sealed record ChatOptions
     public string? ImageMimeType { get; init; }
 
     /// <summary>
+    /// First-class multimodal attachments (images, PDFs, audio, text, JSON, CSV).
+    /// Merged with <see cref="Image"/> and binary <see cref="AiMessagePart"/>s via <see cref="GetEffectiveAttachments"/>.
+    /// </summary>
+    public IReadOnlyList<AiAttachment>? Attachments { get; init; }
+
+    /// <summary>
     /// Override source for this request.
     /// Takes precedence over scope and routing configuration.
     /// </summary>
@@ -74,5 +81,12 @@ public sealed record ChatOptions
 
     /// <summary>Functions the model may call natively. Providers without native tool support ignore this; callers must keep a text-protocol fallback.</summary>
     public IReadOnlyList<AiToolDefinition>? Tools { get; init; }
+
+    /// <summary>
+    /// Merges <see cref="Image"/>/<see cref="ImageMimeType"/>, <see cref="Attachments"/>, and binary
+    /// <see cref="AiMessagePart"/>s into one canonical attachment list without duplicating bytes.
+    /// </summary>
+    public IReadOnlyList<AiAttachment> GetEffectiveAttachments()
+        => AiAttachmentNormalizer.FromChatOptions(this);
 }
 

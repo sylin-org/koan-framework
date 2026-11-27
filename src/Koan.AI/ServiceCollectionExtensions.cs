@@ -54,6 +54,7 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, AiSourcesHealthContributor>());
 
         // Register infrastructure
+        services.TryAddSingleton<IAiEndpointCatalog, AiEndpointCatalog>();
         services.TryAddSingleton<InMemoryAdapterRegistry>();
         services.TryAddSingleton<IAiAdapterRegistry>(sp => sp.GetRequiredService<InMemoryAdapterRegistry>());
         services.TryAddSingleton<IAiRecipeProvider>(sp =>
@@ -68,7 +69,8 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptions<AiOptions>>(),
             sp.GetService<IAiRecipeProvider>(),
             sp.GetService<IAiModelAdvisor>(),
-            sp.GetService<ILogger<AiCategoryRouter>>()));
+            sp.GetService<ILogger<AiCategoryRouter>>(),
+            sp.GetService<IAiEndpointCatalog>()));
 
         services.TryAddSingleton<IChatClient, AdapterBackedChatClient>();
         services.TryAddSingleton<IEmbeddingGenerator<string, Embedding<float>>, AdapterBackedEmbeddingGenerator>();

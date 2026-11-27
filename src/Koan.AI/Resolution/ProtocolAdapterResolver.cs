@@ -17,15 +17,23 @@ internal static class ProtocolAdapterResolver
     /// <param name="sources">The registered AI sources.</param>
     /// <param name="capability">The capability name being resolved.</param>
     /// <param name="source">The explicit source, else the scoped one, as merged by the caller; null when none is in play.</param>
+    /// <param name="endpointCatalog">Optional endpoint catalog consulted for per-capability live source selection.</param>
     public static TAdapter Resolve<TAdapter>(
         IAiAdapterRegistry adapters,
         IAiSourceRegistry sources,
         string capability,
-        string? source)
+        string? source,
+        IAiEndpointCatalog? endpointCatalog = null)
         where TAdapter : class, IAiAdapter
-        => string.IsNullOrWhiteSpace(source)
+    {
+        var effectiveSource = !string.IsNullOrWhiteSpace(source)
+            ? source
+            : endpointCatalog?.GetSelectedSource(capability);
+
+        return string.IsNullOrWhiteSpace(effectiveSource)
             ? Elect<TAdapter>(adapters, sources, capability)
-            : FromSource<TAdapter>(adapters, sources, capability, source);
+            : FromSource<TAdapter>(adapters, sources, capability, effectiveSource);
+    }
 
     private static TAdapter FromSource<TAdapter>(
         IAiAdapterRegistry adapters,

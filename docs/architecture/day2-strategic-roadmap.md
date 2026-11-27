@@ -38,27 +38,38 @@ flowchart TD
 
 ---
 
-## Wave 8 Bridge — Agentic Symmetry, Domain-Verb Tools & Compile-Time AI Superpowers
+## Wave 8 Bridge — Dual Cloud/CLI Transports, Unified Attachments & Agentic Symmetry
 
-1. **Domain Verbs as Governed Tools (`[Mcp]` on `Entity` Instance Methods):**
+1. **Dual Cloud + Local Subscription CLI Endpoints, Startup Discovery & Live Selection:**
+   - `Sylin.Koan.AI.Connector.OpenAI` (`openai` + `codex`), `Sylin.Koan.AI.Connector.Anthropic`
+     (`anthropic` + `claude`), and `Sylin.Koan.AI.Connector.Gemini` (`gemini` + `gemini` CLI) each
+     contribute both a Cloud HTTP endpoint (`Priority = 50`) and a sandboxed local CLI endpoint
+     (`Priority = 30`) over one shared `IAiAdapter` and multi-file `AiAttachment` contract (`byte[]`,
+     `MediaEntity`, `IStorageObject`, images, PDFs, text).
+   - Startup discovery probes every referenced Cloud, CLI, and local endpoint without spending
+     tokens (`Functional`, `Unauthenticated`, `Unavailable` + `SetupHint`), elects a deterministic
+     default when multiple providers are simultaneously functional, and exposes live runtime
+     inspection and switching via `Ai.Sources` / `IAiSourceControl` and `Koan.AI.Web`
+     (`GET /ai/sources`, `POST /ai/sources/select`).
+2. **Domain Verbs as Governed Tools (`[Mcp]` on `Entity` Instance Methods):**
    - Public instance methods on an `[Mcp]` `Entity` decorated with `[Mcp("...")]` and optional
      `[Access(...)]` project `{entity}_{method_snake_case}` tools into both MCP `tools/list` and
      `[Tools<TEntity>]` for `AiAgent`.
    - Runtime execution loads the entity inside ambient `Tenant` `Scope`, enforces `[Access]` and
      `[Version]` optimistic concurrency, executes the domain verb, converts `Refusal` to `Problem`,
      and redacts `[Classified]` properties on returned state.
-2. **Compile-Time AI Guardrails (`KOAN008`–`KOAN009`) & NativeAOT `AiWorkShape`:**
+3. **Compile-Time AI Guardrails (`KOAN008`–`KOAN009`) & NativeAOT `AiWorkShape`:**
    - `KOAN008` rejects `[Tools<T>]` when `IEntity` `T` lacks `[Mcp]` / `[McpEntity]`.
    - `KOAN009` rejects `[Prompt("...")]` and `[Embed("...")]` templates referencing non-existent
      `{Property}` or `{Dotted.Path}` placeholders on the target type.
    - `RegistrySourceGenerator` compiles `[Prompt]`, `[Tools<...>]`, and `[AiEvaluator]` metadata so
      `AiAgent` and `AiJudge` run reflection-free under NativeAOT.
-3. **System-1 → System-2 `Uncertain` Cascade (`Ai.Judge`):**
+4. **System-1 → System-2 `Uncertain` Cascade (`Ai.Judge`):**
    - Local `IEvaluatorAdapter` (`Onnx` JEV, ~2 ms, zero token cost) resolves `Passed` and `Rejected`
      verdicts locally and escalates only `Uncertain` grey-band evaluations to a configured System-2
      structured-schema provider (`OpenAI`, `Anthropic`, `Gemini`, `Ollama`), recording both steps in
      `AiTraceScope`.
-4. **Full `IAiWork<TIn, TOut>` Symmetry:**
+5. **Full `IAiWork<TIn, TOut>` Symmetry:**
    - `[Mcp("...")]` on `AiPlaybook<TIn, TOut>` and `AiAgent` (loading `TIn` by `{ id }` inside
      ambient `Scope` when `TIn : IEntity`), plus hierarchical `[Tools<TEntity, TPlaybook, TAgent>]`
      with nested `AiStepReceipt` traces.

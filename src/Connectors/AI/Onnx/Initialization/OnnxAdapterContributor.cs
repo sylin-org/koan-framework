@@ -26,9 +26,21 @@ internal sealed class OnnxAdapterContributor : IAiProviderActivator
     {
         var options = services.GetService<IOptions<OnnxOptions>>()?.Value ?? new OnnxOptions();
         var logger = services.GetService<ILogger<OnnxAdapterContributor>>() ?? NullLogger<OnnxAdapterContributor>.Instance;
+        var catalog = services.GetService<IAiEndpointCatalog>();
 
         if (string.IsNullOrWhiteSpace(options.ModelPath))
         {
+            RegisterDescriptor(
+                catalog,
+                options,
+                AiEndpointState.Unavailable,
+                capabilities: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    AiCapability.Embed,
+                    AiCapability.Evaluate,
+                    AiCapability.Rerank
+                },
+                detail: "Koan:Ai:Onnx:ModelPath is not configured.");
             KoanLog.BootInfo(logger, LogAction, "inactive",
                 ("reason", "model-not-configured"));
             return ValueTask.FromResult<AiProviderActivation?>(null);
@@ -36,6 +48,13 @@ internal sealed class OnnxAdapterContributor : IAiProviderActivator
 
         var adapter = services.GetRequiredService<OnnxEmbeddingAdapter>();
         var source = BuildSource(adapter);
+
+        RegisterDescriptor(
+            catalog,
+            options,
+            AiEndpointState.Functional,
+            capabilities: adapter.Capabilities,
+            detail: $"Model: {options.ModelName} (dim={adapter.Dimension})");
 
         KoanLog.BootInfo(logger, LogAction, "ready",
             ("model", options.ModelName),
@@ -47,6 +66,26 @@ internal sealed class OnnxAdapterContributor : IAiProviderActivator
             Adapter = adapter,
             Sources = [source]
         });
+    }
+
+    private static void RegisterDescriptor(
+        IAiEndpointCatalog? catalog,
+        OnnxOptions options,
+        AiEndpointState state,
+        IReadOnlySet<string> capabilities,
+        string? detail)
+    {
+        catalog?.Register(new AiEndpointDescriptor(
+            Id: Constants.Adapter.Type,
+            Name: $"{Constants.Adapter.DisplayName} ({options.ModelName})",
+            ProviderFamily: Constants.Adapter.Type,
+            Transport: "in-process",
+            State: state,
+            Version: null,
+            Capabilities: capabilities,
+            BaselinePriority: Constants.Source.Priority,
+            SetupHint: "Set Koan:Ai:Onnx:ModelPath to enable in-process ONNX embeddings",
+            Detail: detail));
     }
 
     internal static OnnxEmbeddingAdapter CreateAdapter(IServiceProvider services)

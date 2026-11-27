@@ -87,7 +87,7 @@ public sealed class EntityCatalogResourceProvider : IMcpResourceProvider
                 ["verbs"] = new JsonArray(verbs.Select(tool => (JsonNode?)new JsonObject
                 {
                     ["name"] = tool.Name,
-                    ["operation"] = tool.Operation.ToString(),
+                    ["operation"] = tool.DomainMethod?.Name ?? tool.Operation.ToString(),
                     ["isMutation"] = tool.IsMutation
                 }).ToArray()),
                 // AN7: the navigable graph — edges as routes (target + via field), never verbs.
@@ -101,7 +101,7 @@ public sealed class EntityCatalogResourceProvider : IMcpResourceProvider
                 entity["doors"] = new JsonArray(doors.Select(door => (JsonNode?)new JsonObject
                 {
                     ["name"] = door.Tool.Name,
-                    ["operation"] = door.Tool.Operation.ToString(),
+                    ["operation"] = door.Tool.DomainMethod?.Name ?? door.Tool.Operation.ToString(),
                     ["needs"] = door.Needs
                 }).ToArray());
             }

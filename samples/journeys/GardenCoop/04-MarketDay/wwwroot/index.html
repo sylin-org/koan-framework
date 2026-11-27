@@ -130,8 +130,8 @@
           </thead>
           <tbody>
             <tr ng-repeat="row in vm.analyticsRows track by $index">
-              <td>{{row.plotId || row.PlotId || 'Unassigned'}}</td>
-              <td>{{(row.average_SoilHumidity || row.Average_SoilHumidity) | number:1}}%</td>
+              <td>{{vm.plotLabel(row.PlotId || row.plotId)}}</td>
+              <td>{{(row.average_SoilHumidity !== undefined ? row.average_SoilHumidity : (row.Average_SoilHumidity !== undefined ? row.Average_SoilHumidity : row.value)) | number:1}}%</td>
             </tr>
           </tbody>
         </table>
@@ -364,7 +364,9 @@ angular.module('gardenApp', [])
         vm.log('HarvestListingStudio prepared ' + vm.selectedProduceId + ' (poster=' + (res.data.value && res.data.value.posterId) + ').');
       })
       .catch(function(err) {
-        vm.marketError = 'Market studio error (' + (err && err.status) + '): ' + ((err && err.data && err.data.title) || 'configure an AI chat/image provider or use test host.');
+        const title = err && err.data && err.data.title;
+        const detail = err && err.data && err.data.detail;
+        vm.marketError = (title ? (title + (detail ? ' — ' + detail : '')) : ('Market studio error (' + (err && err.status) + '): configure GEMINI_API_KEY, OPENAI_API_KEY, or local Ollama / ComfyUI.'));
       })
       .finally(function() { vm.preparingMarket = false; });
   };
@@ -380,14 +382,25 @@ angular.module('gardenApp', [])
         vm.log('GardenSteward answered prompt.');
       })
       .catch(function(err) {
-        vm.stewardError = 'GardenSteward unavailable (' + (err && err.status) + ').';
+        const title = err && err.data && err.data.title;
+        const detail = err && err.data && err.data.detail;
+        vm.stewardError = (title ? (title + (detail ? ' — ' + detail : '')) : ('GardenSteward unavailable (' + (err && err.status) + ').'));
       })
       .finally(function() { vm.askingSteward = false; });
   };
 
+  vm.plotLabel = function(plotId) {
+    if (!plotId) return 'Unassigned';
+    const found = (vm.plots || []).find(function(p) { return p.id === plotId; });
+    return found ? (found.name + ' (' + plotId + ')') : plotId;
+  };
+
   vm.loadAnalytics = function() {
     return $http.get(apiRoot + '/analytics/readings/garden.reading.moisture-by-plot')
-      .then(function(res) { vm.analyticsRows = (res.data && res.data.rows) || []; })
+      .then(function(res) {
+        const raw = (res.data && res.data.rows) || [];
+        vm.analyticsRows = raw.map(function(r) { return (r && r.values) ? r.values : r; });
+      })
       .catch(function() { vm.analyticsRows = []; });
   };
 

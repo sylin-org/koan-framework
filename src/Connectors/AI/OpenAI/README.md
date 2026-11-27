@@ -45,7 +45,12 @@ Set `OPENAI_API_KEY` in the environment, or configure `Koan:Ai:OpenAI`:
         "TranscribeModel": "gpt-4o-mini-transcribe",
         "SpeakModel": "gpt-4o-mini-tts",
         "DefaultVoice": "alloy",
-        "Priority": 50
+        "Priority": 52,
+        "CliPriority": 31,
+        "Transport": "auto",
+        "AllowCliInProduction": false,
+        "CliExecutable": "codex",
+        "CliModel": null
       }
     }
   }
@@ -54,10 +59,14 @@ Set `OPENAI_API_KEY` in the environment, or configure `Koan:Ai:OpenAI`:
 
 Compatible endpoints (OpenRouter `https://openrouter.ai/api`, Groq, Azure OpenAI, vLLM) are supported via `Koan:Ai:OpenAI:BaseUrl` or `ConnectionStrings:OpenAI`.
 
+When `Transport` is `"auto"` or `"cli"` (and allowed outside Production or via `AllowCliInProduction`), Koan also probes the local Codex CLI (`codex`) and registers `openai-cli` (`Priority = 31`) for `Chat`, `Streaming`, `Vision`, `PdfIn`, `JsonSchema`, and `Tools` when authenticated (`~/.codex/auth.json` or `OPENAI_API_KEY`).
+
 ## Runtime contract
 
 - Startup performs zero blocking network calls.
-- When `ApiKey` (config or `OPENAI_API_KEY`), a custom `BaseUrl`, or `ConnectionStrings:OpenAI` is present, the provider activates and publishes source `openai`.
+- When `ApiKey` (config or `OPENAI_API_KEY`), a custom `BaseUrl`, or `ConnectionStrings:OpenAI` is present, the provider activates and publishes source `openai` (`Priority = 52`).
+- When the Codex CLI is installed and authenticated, `openai-cli` activates at `CliPriority` (`31`); media/embedding capabilities remain on `openai`.
+- Endpoint states (`openai` and `openai-cli`) are published to `IAiEndpointCatalog` for `/ai/sources` inspection.
 - When none is configured, the provider logs `inactive (reason=api-key-not-configured)` and leaves routing to other configured providers.
 - Cancellation, authentication, and HTTP errors propagate directly to the caller.
 

@@ -44,27 +44,45 @@ internal sealed class McpVerbVisibility : IDisposable
             : new McpVerbVisibility(scopes.CreateScope(), null, user);
 
     /// <summary>A <c>null</c> principal is STDIO local trust and sees every verb.</summary>
-    public async Task<bool> Allows(Type entityType, EntityEndpointOperationKind operation, CancellationToken ct = default)
+    public Task<bool> Allows(Type entityType, EntityEndpointOperationKind operation, CancellationToken ct = default)
+        => AllowsAction(entityType, McpEntityGate.ActionFor(operation), ct);
+
+    private async Task<bool> AllowsAction(Type entityType, string action, CancellationToken ct = default)
     {
         if (_user is null) return true;
-        var action = McpEntityGate.ActionFor(operation);
         if (_memo.TryGetValue((entityType, action), out var known)) return known;
 
         var allowed = _compiledOnly is not null
-            ? McpEntityGate.CoarseAllows(_compiledOnly, entityType, operation, _user)
+            ? AccessGateEvaluator.Evaluate(_compiledOnly.GetOrCompile(entityType).For(action), _user, ownerSatisfied: _user.Identity?.IsAuthenticated == true) is AuthorizeDecision.Allow
             : await EntityAuthorization.Decide(_authorize, _user, action, entityType, ct).ConfigureAwait(false) is null;
         _memo[(entityType, action)] = allowed;
         return allowed;
     }
 
-    /// <summary>Answers whether this caller may invoke an entity tool, checking both the entity gate and any
-    /// controller/action <c>[Access]</c> or <c>[RequireScope]</c> gate (<c>RouteAccess.Judged</c>).</summary>
+    /// <summary>Answers whether this caller may invoke an entity tool, checking the entity gate, domain-verb
+    /// <c>[Access]</c> policy, and any controller/action <c>[Access]</c> or <c>[RequireScope]</c> gate.</summary>
     public async Task<bool> Allows(McpEntityRegistration registration, McpToolDefinition tool, CancellationToken ct = default)
     {
-        if (!await Allows(registration.EntityType, tool.Operation, ct).ConfigureAwait(false)) return false;
-        if (tool.ControllerAction is { } action && ControllerSurface.IsControllerGateJudged(action, registration.Realization))
+        if (tool.DomainMethod is { } domainMethod)
         {
-            return await Allows(action, McpEntityGate.ActionFor(tool.Operation), ct).ConfigureAwait(false);
+            if (_user is null) return true;
+            var action = McpEntityGate.ActionFor(tool);
+            if (domainMethod.GetCustomAttribute<AccessAttribute>(inherit: true) is { } methodAccess)
+            {
+                if (_memo.TryGetValue((domainMethod, action), out var known)) return known;
+                var actionGate = AccessGateParser.Parse(domainMethod.Name, methodAccess.Read, methodAccess.Write, methodAccess.Remove, methodAccess.All).For(action);
+                var allowed = AccessGateEvaluator.Evaluate(actionGate, _user, ownerSatisfied: _user.Identity?.IsAuthenticated == true) is AuthorizeDecision.Allow;
+                _memo[(domainMethod, action)] = allowed;
+                return allowed;
+            }
+
+            return await AllowsAction(registration.EntityType, action, ct).ConfigureAwait(false);
+        }
+
+        if (!await Allows(registration.EntityType, tool.Operation, ct).ConfigureAwait(false)) return false;
+        if (tool.ControllerAction is { } actionMethod && ControllerSurface.IsControllerGateJudged(actionMethod, registration.Realization))
+        {
+            return await Allows(actionMethod, McpEntityGate.ActionFor(tool.Operation), ct).ConfigureAwait(false);
         }
         return true;
     }

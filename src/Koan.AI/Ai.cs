@@ -16,6 +16,7 @@ using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Resolution;
+using Koan.AI.Sources;
 using Koan.Core.Hosting.App;
 using Koan.Core.Json;
 
@@ -33,6 +34,11 @@ public static class Ai
     private const string AdapterSelectionOperation = "AI adapter selection";
 
     private static readonly AsyncLocal<IAiPipeline?> _override = new();
+
+    /// <summary>
+    /// Discovery catalog and live runtime source selection for Cloud, CLI, and Local AI endpoints.
+    /// </summary>
+    public static AiSourceSelector Sources { get; } = new();
 
     /// <summary>
     /// Override the AI pipeline for the current async context (useful for testing).
@@ -159,6 +165,46 @@ public static class Ai
         return ExecuteUnderstandWithRepairAsync<T>(request, ct);
     }
 
+    /// <summary>
+    /// Extract and validate a strongly typed object <typeparamref name="T"/> from text input and one or more
+    /// <see cref="AiAttachment"/> payloads using compiled <see cref="AiShape{T}"/> JSON Schema constraints
+    /// and one bounded repair retry.
+    /// </summary>
+    public static Task<T> Understand<T>(
+        string input,
+        IReadOnlyList<AiAttachment> attachments,
+        string? instruction = null,
+        ChatOptions? options = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(attachments);
+        if (string.IsNullOrWhiteSpace(input) && attachments.Count == 0)
+            throw new ArgumentException("Input or attachments are required.", nameof(input));
+
+        var effectiveInput = string.IsNullOrWhiteSpace(input)
+            ? (AiShape<T>.DefaultPrompt ?? $"Analyze the provided content and return a JSON object matching {typeof(T).Name}.")
+            : input;
+
+        var effectiveInstruction = !string.IsNullOrWhiteSpace(instruction)
+            ? instruction
+            : AiShape<T>.DefaultPrompt;
+
+        var systemPrompt = BuildUnderstandSystemPrompt<T>(effectiveInstruction, options?.SystemPrompt);
+        var mergedAttachments = AiAttachmentNormalizer.Merge(options?.Attachments, attachments);
+
+        var chatOptions = (options ?? new ChatOptions()) with
+        {
+            SystemPrompt = systemPrompt,
+            Attachments = mergedAttachments,
+            ResponseFormat = options?.ResponseFormat ?? "json_object",
+            ResponseSchema = options?.ResponseSchema ?? AiShape<T>.Schema,
+            ResponseSchemaName = options?.ResponseSchemaName ?? AiShape<T>.SchemaName
+        };
+
+        var request = BuildChatRequest(effectiveInput, chatOptions);
+        return ExecuteUnderstandWithRepairAsync<T>(request, ct);
+    }
+
     // ========================================================================
     // Judge (candidate + optional reference -> JudgeVerdict)
     // ========================================================================
@@ -166,6 +212,8 @@ public static class Ai
     /// <summary>
     /// Evaluate a candidate output using <see cref="IEvaluatorAdapter"/> when available,
     /// <see cref="IRerankAdapter"/> when a reference is supplied, or structured <see cref="Understand{T}(string, string?, ChatOptions?, CancellationToken)"/> fallback.
+    /// When System-1 produces an <see cref="JudgeDisposition.Uncertain"/> verdict and <paramref name="escalateUncertain"/> is true,
+    /// escalates to System-2 structured LLM evaluation when a Chat adapter is available.
     /// </summary>
     public static async Task<JudgeVerdict> Judge(
         string candidate,
@@ -175,6 +223,7 @@ public static class Ai
         double rejectBelow = 0.35,
         string? source = null,
         string? model = null,
+        bool escalateUncertain = true,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(candidate))
@@ -201,7 +250,19 @@ public static class Ai
                 TokensOut: null,
                 Latency: sw.Elapsed));
 
-            return ToJudgeVerdict(eval.Score, eval.Reason, eval.Model ?? model, passAbove, rejectBelow);
+            var verdict = ToJudgeVerdict(eval.Score, eval.Reason, eval.Model ?? model, passAbove, rejectBelow);
+            return await TryEscalateUncertainJudgeAsync(
+                verdict,
+                evaluator,
+                candidate,
+                reference,
+                instruction,
+                passAbove,
+                rejectBelow,
+                source,
+                model,
+                escalateUncertain,
+                ct).ConfigureAwait(false);
         }
 
         if (!string.IsNullOrWhiteSpace(reference) &&
@@ -227,7 +288,19 @@ public static class Ai
                 TokensOut: null,
                 Latency: sw.Elapsed));
 
-            return ToJudgeVerdict(score, $"Rerank score: {score:F3}", rerank.Model ?? model, passAbove, rejectBelow);
+            var verdict = ToJudgeVerdict(score, $"Rerank score: {score:F3}", rerank.Model ?? model, passAbove, rejectBelow);
+            return await TryEscalateUncertainJudgeAsync(
+                verdict,
+                reranker,
+                candidate,
+                reference,
+                instruction,
+                passAbove,
+                rejectBelow,
+                source,
+                model,
+                escalateUncertain,
+                ct).ConfigureAwait(false);
         }
 
         var prompt = BuildJudgePrompt(candidate, reference, instruction);
@@ -264,6 +337,26 @@ public static class Ai
     public static async Task<string> Chat(string message, ChatOptions options, CancellationToken ct = default)
     {
         var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
+        return response.Text;
+    }
+
+    /// <summary>
+    /// Chat with AI attaching one or more files/images/documents.
+    /// </summary>
+    public static async Task<string> Chat(
+        string message,
+        IReadOnlyList<AiAttachment> attachments,
+        ChatOptions? options = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(attachments);
+        var mergedAttachments = AiAttachmentNormalizer.Merge(options?.Attachments, attachments);
+        var chatOptions = (options ?? new ChatOptions()) with
+        {
+            Attachments = mergedAttachments
+        };
+
+        var response = await ExecutePromptAsync(BuildChatRequest(message, chatOptions), "Chat", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -1692,6 +1785,13 @@ public static class Ai
     // ========================================================================
 
     /// <summary>
+    /// Create a scoped routing context directing all AI categories to <paramref name="sourceId"/>
+    /// within the current async flow.
+    /// </summary>
+    public static AiCategoryScope Scope(string sourceId)
+        => Scope(all: sourceId);
+
+    /// <summary>
     /// Create a scoped routing context with per-category overrides.
     /// Categories: "all" applies to all categories; named parameters target specific categories.
     /// </summary>
@@ -1882,20 +1982,43 @@ public static class Ai
             messages.Insert(0, new AiMessage("system", options.SystemPrompt));
         }
 
-        if (options?.Image is { Length: > 0 })
+        var directAttachments = AiAttachmentNormalizer.Merge(
+            options?.Image is { Length: > 0 } imageBytes
+                ? [new AiAttachment(
+                    imageBytes,
+                    string.IsNullOrWhiteSpace(options.ImageMimeType) ? "image/jpeg" : options.ImageMimeType.Trim())]
+                : null,
+            options?.Attachments);
+
+        if (directAttachments.Count > 0)
         {
-            var idx = messages.FindLastIndex(m => m.Role == "user");
+            var idx = messages.FindLastIndex(static m => m.Role.Equals("user", StringComparison.OrdinalIgnoreCase));
             if (idx >= 0)
             {
                 var userMsg = messages[idx];
-                messages[idx] = userMsg with
+                var parts = userMsg.Parts is { Count: > 0 }
+                    ? new List<AiMessagePart>(userMsg.Parts)
+                    : !string.IsNullOrEmpty(userMsg.Content)
+                        ? [new AiMessagePart { Type = "text", Text = userMsg.Content }]
+                        : new List<AiMessagePart>();
+
+                foreach (var attachment in directAttachments)
                 {
-                    Parts = new List<AiMessagePart>
+                    if (parts.Any(p => ReferenceEquals(p.Data, attachment.Data)))
                     {
-                        new() { Type = "text", Text = userMsg.Content },
-                        new() { Type = "image", Data = options.Image, MimeType = options.ImageMimeType ?? "image/jpeg" }
+                        continue;
                     }
-                };
+
+                    parts.Add(new AiMessagePart
+                    {
+                        Type = AiAttachmentNormalizer.MapPartType(attachment.MimeType),
+                        Data = attachment.Data,
+                        MimeType = attachment.MimeType,
+                        FileName = attachment.FileName
+                    });
+                }
+
+                messages[idx] = userMsg with { Parts = parts };
             }
         }
 
@@ -1950,10 +2073,11 @@ public static class Ai
     {
         var adapters = AppHost.GetRequiredService<IAiAdapterRegistry>(AdapterSelectionOperation);
         var sources = AppHost.GetRequiredService<IAiSourceRegistry>(AdapterSelectionOperation);
+        var endpointCatalog = AppHost.Current?.GetService(typeof(IAiEndpointCatalog)) as IAiEndpointCatalog;
 
         var (source, _) = AiCategoryScope.ResolveMerged(capability, sourceOverride);
 
-        return ProtocolAdapterResolver.Resolve<TAdapter>(adapters, sources, capability, source);
+        return ProtocolAdapterResolver.Resolve<TAdapter>(adapters, sources, capability, source, endpointCatalog);
     }
 
     private static bool TryFindAdapter<TAdapter>(string capability, string? sourceOverride, out TAdapter? adapter)
@@ -1968,10 +2092,12 @@ public static class Ai
 
         IAiAdapterRegistry? adapters;
         IAiSourceRegistry? sources;
+        IAiEndpointCatalog? endpointCatalog;
         try
         {
             adapters = services.GetService(typeof(IAiAdapterRegistry)) as IAiAdapterRegistry;
             sources = services.GetService(typeof(IAiSourceRegistry)) as IAiSourceRegistry;
+            endpointCatalog = services.GetService(typeof(IAiEndpointCatalog)) as IAiEndpointCatalog;
         }
         catch (ObjectDisposedException)
         {
@@ -1984,6 +2110,11 @@ public static class Ai
         }
 
         var (source, _) = AiCategoryScope.ResolveMerged(capability, sourceOverride);
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            source = endpointCatalog?.GetSelectedSource(capability);
+        }
+
         if (!string.IsNullOrWhiteSpace(source))
         {
             var sep = source.IndexOf("::", StringComparison.Ordinal);
@@ -2024,13 +2155,76 @@ public static class Ai
             return false;
         }
 
-        adapter = ProtocolAdapterResolver.Resolve<TAdapter>(adapters, sources, capability, null);
+        adapter = ProtocolAdapterResolver.Resolve<TAdapter>(adapters, sources, capability, null, endpointCatalog);
         return true;
     }
 
     // ========================================================================
     // Internal — Prompt Builders & Helpers
     // ========================================================================
+
+    private static async Task<JudgeVerdict> TryEscalateUncertainJudgeAsync(
+        JudgeVerdict system1Verdict,
+        IAiAdapter system1Adapter,
+        string candidate,
+        string? reference,
+        string? instruction,
+        double passAbove,
+        double rejectBelow,
+        string? source,
+        string? model,
+        bool escalateUncertain,
+        CancellationToken ct)
+    {
+        if (system1Verdict.Disposition != JudgeDisposition.Uncertain || !escalateUncertain)
+        {
+            return system1Verdict;
+        }
+
+        var hasPipelineOverride = _override.Value is not null;
+        IAiAdapter? chatAdapter = null;
+        var hasChatAdapter = false;
+        try
+        {
+            hasChatAdapter = TryFindAdapter<IAiAdapter>(AiCapability.Chat, source, out chatAdapter);
+        }
+        catch (InvalidOperationException)
+        {
+            hasChatAdapter = false;
+            chatAdapter = null;
+        }
+
+        if (!hasPipelineOverride && (!hasChatAdapter || ReferenceEquals(chatAdapter, system1Adapter)))
+        {
+            return system1Verdict;
+        }
+
+        var sw = Stopwatch.StartNew();
+        var prompt = BuildJudgePrompt(candidate, reference, instruction);
+        var dto = await Understand<JudgeScoreDto>(
+            prompt,
+            instruction: "Evaluate the candidate objectively and return JSON with score (0.0 to 1.0) and why.",
+            options: new ChatOptions
+            {
+                Source = source,
+                Model = model,
+                Temperature = 0.0
+            },
+            ct: ct).ConfigureAwait(false);
+        sw.Stop();
+
+        AiTraceScope.Record(new AiStepReceipt(
+            Name: "Judge",
+            Kind: "JudgeEscalation",
+            Provider: chatAdapter?.Id,
+            Model: model,
+            TokensIn: null,
+            TokensOut: null,
+            Latency: sw.Elapsed,
+            Note: $"system1={system1Verdict.Confidence:F3}"));
+
+        return ToJudgeVerdict(dto.Score, dto.Why, model, passAbove, rejectBelow);
+    }
 
     private static JudgeVerdict ToJudgeVerdict(
         double rawScore,

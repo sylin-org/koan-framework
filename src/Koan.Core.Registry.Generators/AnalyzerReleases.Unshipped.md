@@ -11,6 +11,8 @@ KOAN004 | Koan.Data | Warning | [Timestamp] and [Parent] cannot be combined with
 KOAN005 | Koan.AI | Warning | [Understand<T>] requires an accessible writable non-init property assignable from T.
 KOAN006 | Koan.Classification | Warning | [Classified] properties cannot be referenced in [Prompt] templates or prompt interpolations without [AllowClassifiedAi].
 KOAN007 | Koan.AI | Warning | [Understand<T>] cannot target object/dynamic or declare public readable object/dynamic properties.
+KOAN008 | Koan.AI | Warning | [Tools<T>] target entities implementing IEntity must carry [Mcp] or [McpEntity].
+KOAN009 | Koan.AI | Warning | [Prompt] and [Embed]/[Embedding] templates must reference valid public readable properties on their target type.
 KOAN0002 | Koan.Semantics | Error | Semantic contributions require a concrete KoanModule.
 KOAN0003 | Koan.Semantics | Error | A Koan assembly has exactly one concrete activation module.
 KOAN0004 | Koan.Data | Error | Entity family variants close the generated root companion over themselves.

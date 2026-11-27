@@ -197,6 +197,169 @@ public sealed class EntityAnnotationAnalyzerSpec
         koan007.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("GoodShapeEntity"));
     }
 
+    private const string Wave8Preamble = """
+        using System;
+        using Koan.AI;
+        using Koan.Data.Abstractions;
+        using Koan.Data.Abstractions.Annotations;
+        using Koan.Data.AI.Attributes;
+        using Koan.Mcp;
+
+        namespace Koan.Data.Abstractions
+        {
+            public interface IEntity { }
+        }
+
+        namespace Koan.Data.Abstractions.Annotations
+        {
+            [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+            public class ClassifiedAttribute : Attribute { }
+
+            public sealed class PiiAttribute : ClassifiedAttribute { }
+            public sealed class SecretAttribute : ClassifiedAttribute { }
+        }
+
+        namespace Koan.Mcp
+        {
+            [AttributeUsage(AttributeTargets.Class)]
+            public class McpEntityAttribute : Attribute { }
+
+            [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true)]
+            public sealed class McpAttribute : McpEntityAttribute
+            {
+                public McpAttribute(string? description = null) { }
+            }
+        }
+
+        namespace Koan.Data.AI.Attributes
+        {
+            [AttributeUsage(AttributeTargets.Class)]
+            public class EmbeddingAttribute : Attribute
+            {
+                public string? Template { get; set; }
+            }
+
+            [AttributeUsage(AttributeTargets.Class)]
+            public sealed class EmbedAttribute : EmbeddingAttribute
+            {
+                public EmbedAttribute(string? template = null) { Template = template; }
+            }
+        }
+
+        namespace Koan.AI
+        {
+            [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
+            public sealed class PromptAttribute : Attribute
+            {
+                public PromptAttribute(string template) { Template = template; }
+                public string Template { get; }
+            }
+
+            [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
+            public class ToolsAttribute(params Type[] entityTypes) : Attribute { }
+
+            public sealed class ToolsAttribute<T1>() : ToolsAttribute(typeof(T1));
+
+            public abstract class AiImage<TInput> { }
+            public abstract class AiJudge<TInput> { }
+        }
+        """;
+
+    [Fact]
+    public async Task KOAN008_fires_when_Tools_target_entity_lacks_Mcp_and_is_silent_when_Mcp_is_present()
+    {
+        const string source = Wave8Preamble + """
+            namespace Sample
+            {
+                public sealed class UnexposedEntity : IEntity
+                {
+                    public string Title { get; set; } = "";
+                }
+
+                [Mcp("Exposed entity")]
+                public sealed class ExposedEntity : IEntity
+                {
+                    public string Title { get; set; } = "";
+                }
+
+                [McpEntity]
+                public sealed class ExposedViaMcpEntityAttr : IEntity
+                {
+                    public string Title { get; set; } = "";
+                }
+
+                [Tools<UnexposedEntity>]
+                public sealed class BadAgent { }
+
+                [Tools<ExposedEntity>]
+                public sealed class GoodAgent { }
+
+                [Tools<ExposedViaMcpEntityAttr>]
+                public sealed class GoodAgentViaMcpEntity { }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        var koan008 = diagnostics.Where(static d => d.Id == "KOAN008").ToArray();
+
+        koan008.Should().ContainSingle();
+        var msg = koan008[0].GetMessage();
+        msg.Should().Contain("BadAgent");
+        msg.Should().Contain("UnexposedEntity");
+        koan008.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("GoodAgent"));
+    }
+
+    [Fact]
+    public async Task KOAN009_fires_on_missing_Prompt_or_Embed_property_and_is_silent_on_valid_properties_and_dotted_paths()
+    {
+        const string source = Wave8Preamble + """
+            namespace Sample
+            {
+                public sealed class Critique
+                {
+                    public string Caption { get; set; } = "";
+                }
+
+                public sealed class PosterInput
+                {
+                    public string Theme { get; set; } = "";
+                    public Critique? Critique { get; set; }
+                }
+
+                [Prompt("Poster for {Theme} ({NonExistentProp})")]
+                public sealed class BadPromptImage : AiImage<PosterInput> { }
+
+                [Prompt("Poster for {Theme}: {Critique.Caption}")]
+                public sealed class GoodPromptImage : AiImage<PosterInput> { }
+
+                [Embed("{Title}. {Bad.Path}")]
+                public sealed class BadEmbedEntity : IEntity
+                {
+                    public string Title { get; set; } = "";
+                    public Critique? Critique { get; set; }
+                }
+
+                [Embed("{Title}. {Critique.Caption}")]
+                public sealed class GoodEmbedEntity : IEntity
+                {
+                    public string Title { get; set; } = "";
+                    public Critique? Critique { get; set; }
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        var koan009 = diagnostics.Where(static d => d.Id == "KOAN009").ToArray();
+
+        koan009.Should().HaveCount(2);
+        koan009.Select(static d => d.GetMessage()).Should().Contain(m =>
+            m.Contains("BadPromptImage") && m.Contains("NonExistentProp"));
+        koan009.Select(static d => d.GetMessage()).Should().Contain(m =>
+            m.Contains("BadEmbedEntity") && m.Contains("Bad"));
+        koan009.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("GoodPromptImage"));
+        koan009.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("GoodEmbedEntity"));
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
     {
         var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);

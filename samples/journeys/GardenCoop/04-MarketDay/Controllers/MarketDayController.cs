@@ -2,6 +2,7 @@ using GardenCoop.Models;
 using Koan.AI;
 using Koan.Data.Core;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GardenCoop.Controllers;
@@ -25,8 +26,20 @@ public sealed class MarketDayController : ControllerBase
             return NotFound($"Produce '{produceId}' was not found in this co-op.");
         }
 
-        var traced = await AiPlaybook.RunTraced(token => HarvestListingStudio.Run(produce, token), ct);
-        return Ok(traced);
+        try
+        {
+            var traced = await AiPlaybook.RunTraced(token => HarvestListingStudio.Run(produce, token), ct);
+            return Ok(traced);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+            {
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Title = "No generative AI runtime is active yet",
+                Detail = $"{ex.Message} Set GEMINI_API_KEY (includes Nano Banana poster generation), OPENAI_API_KEY, or start local Ollama / ComfyUI and retry."
+            });
+        }
     }
 
     [HttpPost("steward")]
@@ -39,7 +52,19 @@ public sealed class MarketDayController : ControllerBase
             return BadRequest("Prompt is required.");
         }
 
-        var traced = await GardenSteward.AskTraced(request.Prompt, User, ct);
-        return Ok(new StewardResponse(traced.Value, traced.Receipt));
+        try
+        {
+            var traced = await GardenSteward.AskTraced(request.Prompt, User, ct);
+            return Ok(new StewardResponse(traced.Value, traced.Receipt));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+            {
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Title = "No chat/tool AI runtime is active yet",
+                Detail = $"{ex.Message} Set GEMINI_API_KEY, OPENAI_API_KEY, or start local Ollama and retry."
+            });
+        }
     }
 }

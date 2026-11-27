@@ -91,7 +91,7 @@ public sealed class SelfResourceProvider : IMcpResourceProvider
             ["verbs"] = new JsonArray(v.Verbs.Select(tool => (JsonNode?)new JsonObject
             {
                 ["name"] = tool.Name,
-                ["operation"] = tool.Operation.ToString(),
+                ["operation"] = tool.DomainMethod?.Name ?? tool.Operation.ToString(),
                 ["isMutation"] = tool.IsMutation
             }).ToArray())
         }).ToArray());

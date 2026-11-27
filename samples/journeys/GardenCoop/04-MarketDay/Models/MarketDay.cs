@@ -17,7 +17,7 @@ public sealed record MarketListing(
 public sealed record HarvestPackage(
     MarketListing Listing,
     JudgeVerdict Grounding,
-    string PosterId);
+    string? PosterId);
 
 public sealed class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
 {
@@ -25,8 +25,19 @@ public sealed class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
     {
         var listing = await produce.Understand<MarketListing>(ct: ct);
         var check = await listing.Story.Verify(against: produce.Description, ct: ct);
-        var poster = await ProducePoster.Render(produce, ct).SaveTo<PosterAsset>(ct: ct);
-        return new HarvestPackage(listing, check, poster.Id);
+
+        string? posterId = null;
+        try
+        {
+            var poster = await ProducePoster.Render(produce, ct).SaveTo<PosterAsset>(ct: ct);
+            posterId = poster.Id;
+        }
+        catch (InvalidOperationException)
+        {
+            // Text-only runtimes (e.g. Ollama without ComfyUI/Gemini/OpenAI) still complete listing + ONNX grounding.
+        }
+
+        return new HarvestPackage(listing, check, posterId);
     }
 }
 

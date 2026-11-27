@@ -734,9 +734,15 @@ internal sealed class OpenAiAdapter :
 
     private static object MapMessagePart(AiMessagePart part)
     {
-        if (part.Type.Equals("image", StringComparison.OrdinalIgnoreCase) ||
-            (part.Type.Equals("data", StringComparison.OrdinalIgnoreCase) &&
-             part.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true))
+        if (part.Data is AiAttachment attachment)
+        {
+            return MapAttachment(attachment);
+        }
+
+        var isImage = part.Type.Equals("image", StringComparison.OrdinalIgnoreCase) ||
+            (IsAttachmentContainerType(part.Type) &&
+             part.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true);
+        if (isImage)
         {
             var url = ResolveImageUrl(part);
             if (!string.IsNullOrWhiteSpace(url))
@@ -752,15 +758,17 @@ internal sealed class OpenAiAdapter :
             }
         }
 
-        if (part.Type.Equals("pdf", StringComparison.OrdinalIgnoreCase) ||
-            ((part.Type.Equals("data", StringComparison.OrdinalIgnoreCase) ||
-              part.Type.Equals("file", StringComparison.OrdinalIgnoreCase)) &&
-             string.Equals(part.MimeType, "application/pdf", StringComparison.OrdinalIgnoreCase)))
+        var isPdf = part.Type.Equals("pdf", StringComparison.OrdinalIgnoreCase) ||
+            (IsAttachmentContainerType(part.Type) &&
+             string.Equals(part.MimeType, "application/pdf", StringComparison.OrdinalIgnoreCase));
+        if (isPdf)
         {
             var fileData = ResolveDataUri(part, "application/pdf");
             if (!string.IsNullOrWhiteSpace(fileData))
             {
-                var filename = !string.IsNullOrWhiteSpace(part.Text) ? part.Text : "document.pdf";
+                var filename = !string.IsNullOrWhiteSpace(part.FileName)
+                    ? part.FileName
+                    : (!string.IsNullOrWhiteSpace(part.Text) ? part.Text : "document.pdf");
                 return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
                 {
                     ["type"] = "file",
@@ -773,11 +781,90 @@ internal sealed class OpenAiAdapter :
             }
         }
 
+        if (IsAttachmentContainerType(part.Type) && TryResolveTextAttachment(part, out var attachmentText))
+        {
+            return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["type"] = "text",
+                ["text"] = attachmentText
+            };
+        }
+
         return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
             ["type"] = "text",
             ["text"] = part.Text ?? ""
         };
+    }
+
+    private static object MapAttachment(AiAttachment attachment)
+    {
+        var mime = string.IsNullOrWhiteSpace(attachment.MimeType) ? "application/octet-stream" : attachment.MimeType.Trim();
+        if (mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["type"] = "image_url",
+                ["image_url"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["url"] = $"data:{mime};base64,{Convert.ToBase64String(attachment.Data)}"
+                }
+            };
+        }
+
+        if (string.Equals(mime, "application/pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            var filename = !string.IsNullOrWhiteSpace(attachment.FileName) ? attachment.FileName : "document.pdf";
+            return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["type"] = "file",
+                ["file"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["filename"] = filename,
+                    ["file_data"] = $"data:application/pdf;base64,{Convert.ToBase64String(attachment.Data)}"
+                }
+            };
+        }
+
+        var text = Encoding.UTF8.GetString(attachment.Data);
+        var formatted = !string.IsNullOrWhiteSpace(attachment.FileName)
+            ? $"--- {attachment.FileName} ---\n{text}"
+            : text;
+
+        return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["type"] = "text",
+            ["text"] = formatted
+        };
+    }
+
+    private static bool IsAttachmentContainerType(string type) =>
+        type.Equals("data", StringComparison.OrdinalIgnoreCase) ||
+        type.Equals("file", StringComparison.OrdinalIgnoreCase) ||
+        type.Equals("binary", StringComparison.OrdinalIgnoreCase) ||
+        type.Equals("attachment", StringComparison.OrdinalIgnoreCase);
+
+    private static bool TryResolveTextAttachment(AiMessagePart part, out string text)
+    {
+        string? decoded = part.Data switch
+        {
+            byte[] bytes => Encoding.UTF8.GetString(bytes),
+            ReadOnlyMemory<byte> memory => Encoding.UTF8.GetString(memory.Span),
+            string str => str,
+            _ => null
+        };
+
+        if (decoded is null)
+        {
+            text = "";
+            return false;
+        }
+
+        var label = !string.IsNullOrWhiteSpace(part.FileName) ? part.FileName : part.Text;
+        text = !string.IsNullOrWhiteSpace(label)
+            ? $"--- {label} ---\n{decoded}"
+            : decoded;
+        return true;
     }
 
     private static AiToolCall? TryReadToolCall(AiMessagePart part)
