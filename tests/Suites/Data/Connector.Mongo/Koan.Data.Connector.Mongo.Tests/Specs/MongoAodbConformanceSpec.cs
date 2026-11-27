@@ -20,41 +20,56 @@ public sealed class MongoAodbConformanceSpec(MongoFixture fixture, ITestOutputHe
     public async Task Inspection_lists_complete_and_resumable_bounded_pages()
     {
         RequireBackingStore();
-        var expected = new HashSet<string>(StringComparer.Ordinal);
-        for (var index = 0; index < 3; index++)
-            expected.Add((await SeedAsync(new BsonDocument("ordinal", index))).Name);
-
-        await using var host = await BootAsync();
-        var inspector = KoanData.Source("Default").Inspect();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        string? continuation = null;
-        var sawMore = false;
-        var completed = false;
-
-        for (var pageNumber = 0; pageNumber < 2048; pageNumber++)
+        // Use an isolated database on the shared container so collection counts from earlier
+        // partition-creating specs in the assembly cannot trip InspectedCollections (1024).
+        var dbName = $"koan_list_{Guid.CreateVersion7():N}";
+        var client = new MongoClient(Fixture.ConnectionString);
+        try
         {
-            var page = await inspector.Containers(1, continuation, TestContext.Current.CancellationToken);
-            page.Containers.Should().HaveCountLessThanOrEqualTo(1);
-            foreach (var container in page.Containers) seen.Add(container.Address.Name);
+            var expected = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < 3; index++)
+                expected.Add((await SeedAsync(dbName, new BsonDocument("ordinal", index))).Name);
 
-            if (page.Completion == StorageContainerPageCompletion.MoreAvailable)
+            await using var host = await BootAsync(new Dictionary<string, string?>
             {
-                sawMore = true;
-                page.Continuation.Should().StartWith("koan-source-v1.");
-                page.Continuation.Should().NotBe(continuation);
-                continuation = page.Continuation;
-                continue;
+                ["Koan:Data:Sources:Default:Database"] = dbName,
+                ["Koan:Data:Mongo:Database"] = dbName,
+            });
+            var inspector = KoanData.Source("Default").Inspect();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            string? continuation = null;
+            var sawMore = false;
+            var completed = false;
+
+            for (var pageNumber = 0; pageNumber < 2048; pageNumber++)
+            {
+                var page = await inspector.Containers(1, continuation, TestContext.Current.CancellationToken);
+                page.Containers.Should().HaveCountLessThanOrEqualTo(1);
+                foreach (var container in page.Containers) seen.Add(container.Address.Name);
+
+                if (page.Completion == StorageContainerPageCompletion.MoreAvailable)
+                {
+                    sawMore = true;
+                    page.Continuation.Should().StartWith("koan-source-v1.");
+                    page.Continuation.Should().NotBe(continuation);
+                    continuation = page.Continuation;
+                    continue;
+                }
+
+                page.Completion.Should().Be(StorageContainerPageCompletion.Complete);
+                page.Continuation.Should().BeNull();
+                completed = true;
+                break;
             }
 
-            page.Completion.Should().Be(StorageContainerPageCompletion.Complete);
-            page.Continuation.Should().BeNull();
-            completed = true;
-            break;
+            completed.Should().BeTrue("a bounded listing below MongoDB's safety ceiling must terminate as complete");
+            sawMore.Should().BeTrue();
+            expected.All(seen.Contains).Should().BeTrue();
         }
-
-        completed.Should().BeTrue("a bounded listing below MongoDB's safety ceiling must terminate as complete");
-        sawMore.Should().BeTrue();
-        expected.All(seen.Contains).Should().BeTrue();
+        finally
+        {
+            await client.DropDatabaseAsync(dbName, CancellationToken.None);
+        }
     }
 
     [Fact(DisplayName = "D-02/source-bound-resolution/Adapter: MongoDB resolves safe addresses and rejects cross-source references")]
@@ -214,12 +229,16 @@ public sealed class MongoAodbConformanceSpec(MongoFixture fixture, ITestOutputHe
             [$"Koan:Data:Sources:{source}:Access"] = access.ToString()
         };
 
+    private Task<(string Name, IMongoCollection<BsonDocument> Collection)> SeedAsync(
+        params BsonDocument[] documents) => SeedAsync(Fixture.Database, documents);
+
     private async Task<(string Name, IMongoCollection<BsonDocument> Collection)> SeedAsync(
+        string database,
         params BsonDocument[] documents)
     {
         var name = $"forge_{Guid.CreateVersion7():N}";
         var collection = new MongoClient(Fixture.ConnectionString)
-            .GetDatabase(Fixture.Database)
+            .GetDatabase(database)
             .GetCollection<BsonDocument>(name);
         await collection.InsertManyAsync(documents, cancellationToken: TestContext.Current.CancellationToken);
         return (name, collection);

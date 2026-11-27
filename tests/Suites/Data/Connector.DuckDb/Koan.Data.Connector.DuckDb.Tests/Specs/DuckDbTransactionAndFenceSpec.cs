@@ -4,6 +4,7 @@ using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Transactions;
 using Microsoft.Extensions.DependencyInjection;
@@ -102,21 +103,26 @@ public sealed class DuckDbTransactionAndFenceSpec(DuckDbFixture fixture, ITestOu
         using var _ = Lease(NewPartition("duck-web0074"));
 
         await new FenceProbe { Label = "kept" }.Save();
+        var tableName = StorageNameGenerator.Generate(
+            typeof(FenceProbe),
+            EntityContext.Current?.Partition,
+            host.Services.GetRequiredService<DuckDbAdapterFactory>().GetNamingCapability(host.Services));
+        var quotedTable = $"\"{tableName}\"";
         var repo = (IRawQueryRepository<FenceProbe, string>)host.Services
             .GetRequiredService<IDataService>()
             .GetRepository<FenceProbe, string>();
 
         // Multi-statement raw read refused outside hold
-        await FluentActions.Invoking(() => Data<FenceProbe, string>.QueryRaw("1 = 1; DELETE FROM KOAN_DUCKDB_FENCE_PROBE"))
+        await FluentActions.Invoking(() => Data<FenceProbe, string>.QueryRaw($"1 = 1; DELETE FROM {quotedTable}"))
             .Should().ThrowAsync<NotSupportedException>()
             .WithMessage("*exactly one statement*");
-        await FluentActions.Invoking(() => repo.CountRaw("1 = 1; DELETE FROM KOAN_DUCKDB_FENCE_PROBE", null))
+        await FluentActions.Invoking(() => repo.CountRaw($"1 = 1; DELETE FROM {quotedTable}", null))
             .Should().ThrowAsync<NotSupportedException>()
             .WithMessage("*exactly one statement*");
 
         // Outside hold: Read-labelled SQL instruction runs inside BEGIN TRANSACTION READ ONLY and engine rejects write
         await FluentActions.Invoking(() => Data<FenceProbe, string>.Execute<int>(
-                InstructionSql.NonQuery("DELETE FROM \"KOAN_DUCKDB_FENCE_PROBE\"", DataOperationEffect.Read)))
+                InstructionSql.NonQuery($"DELETE FROM {quotedTable}", DataOperationEffect.Read)))
             .Should().ThrowAsync<DuckDBException>()
             .WithMessage("*read-only*");
 
@@ -129,7 +135,7 @@ public sealed class DuckDbTransactionAndFenceSpec(DuckDbFixture fixture, ITestOu
             (await Data<FenceProbe, string>.QueryRaw("1 = 1")).Should().HaveCount(2);
 
             await FluentActions.Invoking(() => Data<FenceProbe, string>.Execute<int>(
-                    InstructionSql.NonQuery("DELETE FROM \"KOAN_DUCKDB_FENCE_PROBE\"", DataOperationEffect.Read)))
+                    InstructionSql.NonQuery($"DELETE FROM {quotedTable}", DataOperationEffect.Read)))
                 .Should().ThrowAsync<NotSupportedException>();
 
             await EntityContext.Commit();

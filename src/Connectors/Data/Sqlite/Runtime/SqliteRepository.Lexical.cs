@@ -6,6 +6,7 @@ using Koan.Data.Core;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Orchestration;
+using Microsoft.Data.Sqlite;
 
 namespace Koan.Data.Connector.Sqlite.Runtime;
 
@@ -48,23 +49,34 @@ internal sealed partial class SqliteRepository<TEntity, TKey> : ILexicalSearchRe
             $" ORDER BY bm25({index}), {string.Join(", ", plan.IdentityRoots.Select(static root => $"koan_row.{SqliteDialect.Quote(root)}"))}" +
             $" LIMIT {query.Limit} OFFSET {query.Offset}";
 
-        await using var session = await OpenSession(ct).ConfigureAwait(false);
-        return await AdoCommands.QueryEntitiesAsync(
-            session.Connection,
-            sql,
-            parameters,
-            session.Transaction,
-            reader =>
+        // SQLite FTS5 raises SQLITE_SCHEMA (17, "vtable constructor failed") if another connection bumps the schema
+        // cookie while the virtual table initializes; re-preparing on a fresh session succeeds once settled.
+        for (var attempt = 0; ; attempt++)
+        {
+            await using var session = await OpenSession(ct).ConfigureAwait(false);
+            try
             {
-                var score = reader.GetOrdinal("koan_score");
-                var excerpt = query.Snippet is null ? -1 : reader.GetOrdinal("koan_snippet");
-                var entity = plan.Hydrate(reader);
-                return new LexicalMatch<TKey>(
-                    entity.Id,
-                    reader.GetDouble(score),
-                    excerpt < 0 || reader.IsDBNull(excerpt) ? null : reader.GetString(excerpt));
-            },
-            ct).ConfigureAwait(false);
+                return await AdoCommands.QueryEntitiesAsync(
+                    session.Connection,
+                    sql,
+                    parameters,
+                    session.Transaction,
+                    reader =>
+                    {
+                        var score = reader.GetOrdinal("koan_score");
+                        var excerpt = query.Snippet is null ? -1 : reader.GetOrdinal("koan_snippet");
+                        var entity = plan.Hydrate(reader);
+                        return new LexicalMatch<TKey>(
+                            entity.Id,
+                            reader.GetDouble(score),
+                            excerpt < 0 || reader.IsDBNull(excerpt) ? null : reader.GetString(excerpt));
+                    },
+                    ct).ConfigureAwait(false);
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 17 && attempt < 2)
+            {
+            }
+        }
     }
 
     public async Task<long> Rebuild(CancellationToken ct = default)

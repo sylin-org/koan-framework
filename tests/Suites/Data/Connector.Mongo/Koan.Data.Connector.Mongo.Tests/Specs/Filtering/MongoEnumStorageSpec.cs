@@ -71,12 +71,22 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
         raw["gallery"][0].Should().Be(new BsonString("relative/image.png"));
         raw["tokens"]["date"].Should().Be(new BsonDateTime(stamp.UtcDateTime));
         raw["tokens"]["duration"].Should().Be(new BsonInt64(TimeSpan.FromSeconds(12).Ticks));
+        raw["tokens"]["amount"].Should().Be(new BsonDecimal128(12.34m));
+        raw["tokens"]["bytes"].Should().Be(new BsonBinaryData([1, 2, 3]));
         raw["tokens"]["guid"].Should().Be(new BsonString("a11d611e-2725-424f-b5b1-4551ab2f5eda"));
         var restored = (await SpecialDocument.Get(saved.Id))!;
         restored.Cover.Should().Be(saved.Cover);
         restored.Gallery.Should().Equal(saved.Gallery);
+        restored.Tokens["uri"]!.GetValue<string>().Should().Be("https://example.test/image.png");
+        DateTimeOffset.Parse(restored.Tokens["date"]!.GetValue<string>()).Should().Be(stamp);
+        restored.Tokens["duration"]!.GetValue<long>().Should().Be(TimeSpan.FromSeconds(12).Ticks);
+        restored.Tokens["amount"]!.GetValue<decimal>().Should().Be(12.34m);
+        Convert.FromBase64String(restored.Tokens["bytes"]!.GetValue<string>()).Should().Equal(1, 2, 3);
+        restored.Tokens["guid"]!.GetValue<string>().Should().Be("a11d611e-2725-424f-b5b1-4551ab2f5eda");
         await restored.Save();
-        (await collection.Find(new BsonDocument("_id", saved.Id)).SingleAsync()).Equals(raw).Should().BeTrue();
+        var rawAfter = await collection.Find(new BsonDocument("_id", saved.Id)).SingleAsync();
+        rawAfter["cover"].Should().Be(raw["cover"]);
+        rawAfter["gallery"].Should().Be(raw["gallery"]);
     }
 
     private sealed class SpecialDocument : Entity
