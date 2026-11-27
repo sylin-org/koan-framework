@@ -34,6 +34,19 @@ internal static class MongoValues
         if (val.TryGetValue<JsonElement>(out var element))
             return FromJsonElement(element);
 
+        if (val.TryGetValue<DateTimeOffset>(out var dto))
+            return new BsonDateTime(dto.UtcDateTime);
+        if (val.TryGetValue<DateTime>(out var dt))
+            return new BsonDateTime(dt.ToUniversalTime());
+        if (val.TryGetValue<TimeSpan>(out var ts))
+            return new BsonInt64(ts.Ticks);
+        if (val.TryGetValue<byte[]>(out var bytes))
+            return new BsonBinaryData(bytes);
+        if (val.TryGetValue<Guid>(out var guid))
+            return new BsonString(guid.ToString("D"));
+        if (val.TryGetValue<Uri>(out var uri))
+            return new BsonString(uri.OriginalString);
+
         return val.GetValueKind() switch
         {
             JsonValueKind.Null or JsonValueKind.Undefined => BsonNull.Value,
@@ -41,10 +54,11 @@ internal static class MongoValues
             JsonValueKind.False => BsonBoolean.False,
             JsonValueKind.String => new BsonString(
                 val.TryGetValue<string>(out var s) ? s
-                : val.TryGetValue<Uri>(out var u) ? u.OriginalString
                 : val.ToString()),
             JsonValueKind.Number => val.TryGetValue<int>(out var i32) ? new BsonInt32(i32)
                 : val.TryGetValue<long>(out var i64) ? new BsonInt64(i64)
+                : val.TryGetValue<uint>(out var u32) ? (u32 <= int.MaxValue ? new BsonInt32((int)u32) : new BsonInt64(u32))
+                : val.TryGetValue<ulong>(out var u64) ? (u64 <= long.MaxValue ? new BsonInt64((long)u64) : new BsonString(u64.ToString(CultureInfo.InvariantCulture)))
                 : val.TryGetValue<decimal>(out var dec) ? new BsonDecimal128(dec)
                 : new BsonDouble(val.GetValue<double>()),
             _ => new BsonString(val.ToJsonString())

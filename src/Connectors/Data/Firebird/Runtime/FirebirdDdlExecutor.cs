@@ -430,9 +430,9 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
         if (type.IsEnum) type = typeof(string);
         if (type == typeof(bool)) return "BOOLEAN";
-        if (type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort)) return "SMALLINT";
-        if (type == typeof(int) || type == typeof(uint)) return "INTEGER";
-        if (type == typeof(long) || type == typeof(ulong) || type == typeof(TimeSpan)) return "BIGINT";
+        if (type == typeof(byte) || type == typeof(sbyte) || type == typeof(short)) return "SMALLINT";
+        if (type == typeof(ushort) || type == typeof(int)) return "INTEGER";
+        if (type == typeof(uint) || type == typeof(long) || type == typeof(ulong) || type == typeof(TimeSpan)) return "BIGINT";
         if (type == typeof(float)) return "FLOAT";
         if (type == typeof(double)) return "DOUBLE PRECISION";
         if (type == typeof(decimal)) return "DECIMAL(38, 10)";

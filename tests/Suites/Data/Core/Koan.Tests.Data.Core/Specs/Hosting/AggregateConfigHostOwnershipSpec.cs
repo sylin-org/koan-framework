@@ -156,11 +156,14 @@ public sealed class AggregateConfigHostOwnershipSpec
         RecordingAdapterFactory factory,
         int? repositoryEntries = null)
         => KoanIntegrationHost.Configure()
-            // A cache this small holds what its spec names: a default route that holds would fill it with the tables it makes at start (ARCH-0142).
+            // A cache this small holds what its spec names: a default route that holds would fill it with the tables it makes at start (ARCH-0142),
+            // and background workers (Jobs/Embedding) must not claim the capacity slot before the spec resolves its entities.
             .WithSetting("Koan:Data:Sources:Default:Adapter", repositoryEntries is null ? null : RecordingAdapterFactory.ProviderId)
+            .WithSetting("Koan:Data:AI:EmbeddingWorker:Enabled", "false")
             .ConfigureServices(services =>
             {
                 services.AddKoan();
+                services.Configure<Koan.Jobs.JobsOptions>(options => options.EnableWorker = false);
                 services.AddSingleton<IDataAdapterFactory>(factory);
                 if (repositoryEntries is not null)
                     services.Configure<DataRuntimeOptions>(options =>

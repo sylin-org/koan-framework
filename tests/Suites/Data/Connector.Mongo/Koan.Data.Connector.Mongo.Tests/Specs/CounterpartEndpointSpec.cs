@@ -88,13 +88,13 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         context.Items[AccessProjection.RequestKey] = true;
         var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage>>();
         var result = await endpoint.Query(new() { Context = context, Set = state.Content });
-        result.ShortCircuitResult.Should().BeOfType<BadRequestObjectResult>();
+        result.ShortCircuitResult.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
         result.Payload.Should().BeNull();
         result.Items.Should().BeEmpty();
         context.Items.Should().NotContainKey(AccessProjection.ManifestKey);
         var collection = await endpoint.GetCollection(new() { Context = Context(scope.ServiceProvider), Set = state.Content,
             Policy = Koan.Web.Attributes.PaginationPolicy.Resolve(scope.ServiceProvider, null) });
-        collection.ShortCircuitResult.Should().BeOfType<BadRequestObjectResult>();
+        collection.ShortCircuitResult.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
         collection.Payload.Should().BeNull();
         collection.Items.Should().BeEmpty();
         await host.StopAsync();
@@ -115,7 +115,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         using var scope = host.Services.CreateScope();
         var endpoint = scope.ServiceProvider.GetRequiredService<IEntityEndpointService<CounterpartPage>>();
         var result = await endpoint.GetById(new() { Context = Context(scope.ServiceProvider), Id = "visible", Set = state.Content });
-        result.ShortCircuitResult.Should().BeOfType<BadRequestObjectResult>();
+        result.ShortCircuitResult.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
         result.Payload.Should().BeNull();
         await host.StopAsync();
     }
@@ -262,7 +262,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         var response = await endpoint.Query(new() { Context = context, Set = state.Content });
         if (change == "project-throws")
             response.ShortCircuitResult.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(500);
-        else response.ShortCircuitResult.Should().BeOfType<BadRequestObjectResult>();
+        else response.ShortCircuitResult.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
         response.Payload.Should().BeNull();
         response.Items.Should().BeEmpty();
         context.Items.Should().NotContainKey(AccessProjection.ManifestKey);
@@ -480,7 +480,7 @@ public sealed class CounterpartEndpointSpec(MongoFixture mongo)
         {
             case "delete":
                 (await endpoint.Delete(new() { Context = context, Id = "hidden", Set = state.Content }))
-                    .ShortCircuitResult.Should().BeOfType<NotFoundResult>();
+                    .ShortCircuitResult.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(404);
                 (await endpoint.Delete(new() { Context = context, Id = "visible", Set = state.Content }))
                     .ShortCircuitResult.Should().BeNull();
                 break;
