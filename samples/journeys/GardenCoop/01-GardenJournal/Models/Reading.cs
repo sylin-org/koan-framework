@@ -9,7 +9,7 @@ using Koan.Data.Core.Sorting;
 
 namespace GardenCoop.Models;
 
-public sealed class Reading : Entity, IConfiguredEntity
+public class Reading : Entity, IConfiguredEntity
 {
     public const int WindowSize = 8;
     public const double DrySoilThreshold = 20.0;

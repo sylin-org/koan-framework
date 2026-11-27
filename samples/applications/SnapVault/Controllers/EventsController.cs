@@ -13,6 +13,6 @@ namespace SnapVault.Controllers;
 [Route("api/events")]
 [Pagination(Mode = PaginationMode.Off)]
 [OperatorOnly]
-public sealed class EventsController : EntityController<Event>
+public class EventsController : EntityController<Event>
 {
 }

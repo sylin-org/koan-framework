@@ -6,15 +6,15 @@ using SnapVault.Models;
 
 namespace SnapVault.Services.AI;
 
-public sealed record FactField(string Key, string[] Examples, bool Mandatory = false);
+public record FactField(string Key, string[] Examples, bool Mandatory = false);
 
 /// <summary>
 /// Embedded catalog of standard fact fields and system analysis styles, plus prompt assembly for vision analysis.
 /// </summary>
-public sealed class AnalysisCatalog
+public class AnalysisCatalog
 {
     private const string ResourceName = "SnapVault.Resources.analysis-catalog.json";
-    private sealed record CatalogPayload(List<FactField> Fields, List<AnalysisStyle> Styles);
+    private record CatalogPayload(List<FactField> Fields, List<AnalysisStyle> Styles);
 
     private static readonly Lazy<CatalogPayload> Catalog = new(LoadCatalog);
 

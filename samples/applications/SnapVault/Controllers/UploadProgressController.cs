@@ -24,7 +24,7 @@ namespace SnapVault.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/photos")]
-public sealed class UploadProgressController : ControllerBase
+public class UploadProgressController : ControllerBase
 {
     [HttpGet("progress/{batchId}")]
     public IActionResult Progress(string batchId)

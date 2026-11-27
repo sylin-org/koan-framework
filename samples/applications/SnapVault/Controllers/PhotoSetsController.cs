@@ -12,7 +12,7 @@ namespace SnapVault.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/photosets")]
-public sealed class PhotoSetsController : ControllerBase
+public class PhotoSetsController : ControllerBase
 {
     private readonly PhotoSetService _service;
 

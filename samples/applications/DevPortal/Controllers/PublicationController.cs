@@ -7,7 +7,7 @@ namespace DevPortal.Controllers;
 
 [ApiController]
 [Route("api/publication")]
-public sealed class PublicationController(ILogger<PublicationController> logger) : ControllerBase
+public class PublicationController(ILogger<PublicationController> logger) : ControllerBase
 {
     [HttpPost("reset")]
     public async Task<IActionResult> Reset(CancellationToken ct)

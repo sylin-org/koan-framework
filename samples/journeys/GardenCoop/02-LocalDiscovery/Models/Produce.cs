@@ -10,7 +10,7 @@ namespace GardenCoop.Models;
 /// </summary>
 [Embed("{Name}. {Description}")]
 [Mcp("Seasonal garden harvest catalog", Name = "produce")]
-public sealed class Produce : Entity
+public class Produce : Entity
 {
     public string Name { get; set; } = "";
     public string Category { get; set; } = "";

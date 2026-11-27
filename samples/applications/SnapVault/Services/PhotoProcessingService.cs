@@ -29,7 +29,7 @@ namespace SnapVault.Services;
 /// Processes studio uploads through storage, EXIF extraction, daily-event organization, optional AI vision,
 /// restyling, and attribute-driven embedding.
 /// </summary>
-public sealed class PhotoProcessingService
+public class PhotoProcessingService
 {
     private readonly ILogger<PhotoProcessingService> _logger;
     private readonly AnalysisCatalog _catalog;

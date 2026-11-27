@@ -11,14 +11,14 @@ using PulseDesk.Domain;
 namespace PulseDesk.Web;
 
 [Route("api/tickets")]
-public sealed class TicketsController : EntityController<Ticket>;
+public class TicketsController : EntityController<Ticket>;
 
 [Route("api/customers")]
-public sealed class CustomersController : EntityReadController<Customer>;
+public class CustomersController : EntityReadController<Customer>;
 
 [ApiController]
 [Route("api/ops")]
-public sealed class OpsController : ControllerBase
+public class OpsController : ControllerBase
 {
     [HttpGet("context")]
     public IActionResult GetContext()

@@ -8,7 +8,7 @@ namespace GardenCoop.Models;
 
 [Access(read: Access.Authenticated, write: "is:steward,is:admin", remove: "is:admin")]
 [Mcp("Garden plots managed by co-op members", Name = "plot")]
-public sealed class Plot : Entity
+public class Plot : Entity
 {
     [Required]
     public string Name { get; set; } = "";

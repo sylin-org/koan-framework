@@ -43,7 +43,7 @@ await app.RunAsync();
 Relationships are declared where the business says they exist:
 
 ```csharp
-public sealed class Todo : Entity
+public class Todo : Entity
 {
     [Parent(typeof(User))]
     public string UserId { get; set; } = string.Empty;
@@ -57,7 +57,7 @@ Read-only reference collections remain one-line declarations (`EntityReadControl
 
 ```csharp
 [Route("api/users")]
-public sealed class UserController : EntityReadController<User>;
+public class UserController : EntityReadController<User>;
 ```
 
 `Todo` also implements `IConfiguredEntity` to declare an analytics question (`Analytics.Question<Todo>("open-todos", ...)`), exposed through `Koan.Data.Analytics.Web` at `/analytics/catalog`.

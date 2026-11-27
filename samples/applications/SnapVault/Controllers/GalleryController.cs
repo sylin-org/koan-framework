@@ -12,7 +12,7 @@ namespace SnapVault.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/gallery")]
-public sealed class GalleryController : ControllerBase
+public class GalleryController : ControllerBase
 {
     private readonly GalleryGrantService _grants;
 

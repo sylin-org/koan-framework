@@ -19,7 +19,7 @@ namespace PulseDesk.Initialization;
 
 [After(typeof(TenancyModule))]
 [After(typeof(AiModule))]
-public sealed class PulseDeskModule : KoanModule
+public class PulseDeskModule : KoanModule
 {
     public override async Task Start(IServiceProvider services, CancellationToken ct)
     {

@@ -9,7 +9,7 @@ namespace SnapVault.Services;
 /// integrity-checked operation record. The guest's PhotoAsset reads fail closed when the grants are gone; the record
 /// describes completed writes and is not an external erasure attestation.
 /// </summary>
-public sealed class SnapVaultDeprovisioningService
+public class SnapVaultDeprovisioningService
 {
     private readonly DeprovisioningService _platform;
     public SnapVaultDeprovisioningService(DeprovisioningService platform) => _platform = platform;

@@ -20,7 +20,7 @@ namespace SnapVault.Controllers;
 [Route("api/photos")]
 [Pagination(Mode = PaginationMode.On, DefaultSize = 30, MaxSize = 200, DefaultSort = "-id")]
 [OperatorOnly]
-public sealed class PhotosController : EntityReadController<PhotoAsset>
+public class PhotosController : EntityReadController<PhotoAsset>
 {
     private const int MaxFilesPerBatch = 10;
     private const long MaxFileBytes = 25L * 1024 * 1024;

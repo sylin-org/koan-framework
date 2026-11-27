@@ -19,7 +19,7 @@ namespace SnapVault.Models;
 /// </summary>
 [JobAction(PhotoProcessingJob.Ingest, Timeout = "00:15:00", MaxAttempts = 3)]
 [JobAction(PhotoProcessingJob.Reanalyze, Timeout = "00:10:00", MaxAttempts = 3)]
-public sealed class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
+public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
 {
     public const string Ingest = nameof(Ingest);
     public const string Reanalyze = nameof(Reanalyze);

@@ -14,7 +14,7 @@ namespace GardenCoop.Initialization;
 
 /// <summary>Owns GardenCoop's Market Day starter data and startup explanation.</summary>
 [After(typeof(AiModule))]
-public sealed class GardenCoopModule : KoanModule
+public class GardenCoopModule : KoanModule
 {
     public override async Task Start(IServiceProvider services, CancellationToken ct)
     {

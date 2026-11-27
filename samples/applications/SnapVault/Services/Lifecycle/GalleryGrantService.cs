@@ -13,14 +13,14 @@ public enum GalleryGrantOutcome
     EventNotFound,
 }
 
-public sealed record GalleryGrantResult(GalleryGrantOutcome Outcome, GalleryGrant? Grant);
+public record GalleryGrantResult(GalleryGrantOutcome Outcome, GalleryGrant? Grant);
 
 /// <summary>
 /// The studio's explicit gallery-access command. An operator grants a known durable person access to one event; the
 /// resulting membership establishes tenant entry and the <see cref="GalleryGrant"/> constrains photo access to that
 /// event. Deterministic IDs make retries converge after a partial provider failure.
 /// </summary>
-public sealed class GalleryGrantService
+public class GalleryGrantService
 {
     public async Task<GalleryGrantResult> GrantAsync(
         string studioTenantId,

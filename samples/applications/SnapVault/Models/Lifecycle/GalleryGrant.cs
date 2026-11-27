@@ -19,7 +19,7 @@ namespace SnapVault.Models;
 /// </para>
 /// </summary>
 [HostScoped]
-public sealed class GalleryGrant : Entity
+public class GalleryGrant : Entity
 {
     public static class Permission
     {

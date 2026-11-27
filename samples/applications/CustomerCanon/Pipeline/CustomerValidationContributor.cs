@@ -4,7 +4,7 @@ using Koan.Canon;
 
 namespace CustomerCanon.Pipeline;
 
-internal sealed partial class CustomerValidationContributor : ICanonPipelineContributor<Customer>
+internal partial class CustomerValidationContributor : ICanonPipelineContributor<Customer>
 {
     public CanonPipelinePhase Phase => CanonPipelinePhase.Validation;
 

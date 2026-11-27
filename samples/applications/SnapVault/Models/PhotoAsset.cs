@@ -154,12 +154,12 @@ public class PhotoAsset : MediaEntity, IConfiguredEntity
     }
 }
 
-public sealed record PhotoFact(
+public record PhotoFact(
     [property: Description("Lowercase fact key (e.g., type, style, composition, lighting, setting, mood, subject 1)")] string Key,
     [property: Description("Concrete lowercase values for this fact")] IReadOnlyList<string> Values);
 
 [Prompt("Analyze the image clearly and concisely. Return concrete tags, a single-sentence description, mood, detected objects, dominant colors, and lowercase structured facts.")]
-public sealed record PhotoCritique(
+public record PhotoCritique(
     [property: Description("Single concise sentence (20-60 words) describing subject, setting, lighting, and aesthetic cues")] string Description,
     [property: Description("6-10 lowercase hyphenated searchable keywords")] IReadOnlyList<string> Tags,
     [property: Description("Overall emotional mood or atmosphere")] string Mood,
@@ -168,7 +168,7 @@ public sealed record PhotoCritique(
     [property: Description("Structured lowercase facts about the image")] IReadOnlyList<PhotoFact> Facts);
 
 [Prompt("Artistic editorial restyle of {FileName}: {AiSummary}")]
-public sealed class PhotoRestyle : AiImage<PhotoAsset>;
+public class PhotoRestyle : AiImage<PhotoAsset>;
 
 public class GpsCoordinates
 {

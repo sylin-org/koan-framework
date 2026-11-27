@@ -18,7 +18,7 @@ namespace SnapVault.Controllers;
 [Route("api/collections")]
 [Pagination(Mode = PaginationMode.Off)]
 [OperatorOnly]
-public sealed class CollectionsController : EntityController<Collection>
+public class CollectionsController : EntityController<Collection>
 {
     private readonly CollectionOptions _options;
 

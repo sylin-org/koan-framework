@@ -14,7 +14,7 @@ public enum ArticleStatus { Draft, Approved }
 public enum PublicationChannel { Preview, Documents, Relational }
 
 [Mcp("Developer portal article", Name = "article")]
-public sealed class Article : Entity, IConfiguredEntity
+public class Article : Entity, IConfiguredEntity
 {
     [Required, MaxLength(140)] public string Title { get; set; } = string.Empty;
     [MaxLength(500)] public string Summary { get; set; } = string.Empty;

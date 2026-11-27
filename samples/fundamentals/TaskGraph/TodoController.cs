@@ -1,4 +1,4 @@
-﻿using Koan.Data.Core;
+using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Web.Attributes;
 using Koan.Web.Controllers;
@@ -8,7 +8,7 @@ namespace TaskGraph;
 
 [Route("api/todos")]
 [Pagination(Mode = PaginationMode.Required, DefaultSize = 10, MaxSize = 200)]
-public sealed class TodoController : EntityController<Todo>
+public class TodoController : EntityController<Todo>
 {
     [HttpPost("reset-demo")]
     public async Task<IActionResult> ResetDemo(CancellationToken ct) => Ok(await Todo.SeedDemo(ct));
@@ -41,12 +41,12 @@ public sealed class TodoController : EntityController<Todo>
 
 [Route("api/categories")]
 [Pagination(Mode = PaginationMode.Required, DefaultSize = 10, MaxSize = 200)]
-public sealed class CategoryController : EntityReadController<Category>;
+public class CategoryController : EntityReadController<Category>;
 
 [Route("api/users")]
 [Pagination(Mode = PaginationMode.Required, DefaultSize = 10, MaxSize = 200)]
-public sealed class UserController : EntityReadController<User>;
+public class UserController : EntityReadController<User>;
 
 [Route("api/todo-items")]
 [Pagination(Mode = PaginationMode.Required, DefaultSize = 10, MaxSize = 200)]
-public sealed class TodoItemController : EntityReadController<TodoItem>;
+public class TodoItemController : EntityReadController<TodoItem>;

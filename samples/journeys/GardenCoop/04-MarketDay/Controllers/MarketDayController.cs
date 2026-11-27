@@ -11,12 +11,12 @@ namespace GardenCoop.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/garden/market")]
-public sealed class MarketDayController : ControllerBase
+public class MarketDayController : ControllerBase
 {
-    public sealed record StewardPromptRequest(string Prompt, string? SessionId = null);
-    public sealed record StewardResponse(string Answer, AiReceipt Receipt, string? SessionId = null);
-    public sealed record CommunePosterRequest(string CommuneName, string Tagline, string VisualTheme);
-    public sealed record CommunePosterResponse(string PosterId, string Title, AiReceipt Receipt);
+    public record StewardPromptRequest(string Prompt, string? SessionId = null);
+    public record StewardResponse(string Answer, AiReceipt Receipt, string? SessionId = null);
+    public record CommunePosterRequest(string CommuneName, string Tagline, string VisualTheme);
+    public record CommunePosterResponse(string PosterId, string Title, AiReceipt Receipt);
 
     [HttpPost("commune-poster")]
     public async Task<ActionResult<CommunePosterResponse>> CreateCommunePoster(

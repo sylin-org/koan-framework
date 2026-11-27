@@ -10,7 +10,7 @@ namespace SnapVault.Models;
 /// enforcement remains the missing grant and membership. <c>IAmbientExempt</c> keeps the operational record outside
 /// the tenant relationship it describes.
 /// </summary>
-public sealed class ClientAccessClosureReceipt : Entity, IAmbientExempt
+public class ClientAccessClosureReceipt : Entity, IAmbientExempt
 {
     public string GuestIdentityId { get; set; } = "";
     public string StudioTenantId { get; set; } = "";

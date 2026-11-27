@@ -15,6 +15,6 @@ namespace SnapVault.Models;
 /// studio before reading it.
 /// </summary>
 [StorageBinding(Profile = "cold", Container = "staging")]
-public sealed class UploadStaging : StorageEntity
+public class UploadStaging : StorageEntity
 {
 }

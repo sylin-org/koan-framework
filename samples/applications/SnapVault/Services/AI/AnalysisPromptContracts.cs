@@ -3,7 +3,7 @@ using SnapVault.Models;
 namespace SnapVault.Services.AI;
 
 /// <summary>Image and camera values available to analysis-prompt templates.</summary>
-public sealed record PhotoContext(
+public record PhotoContext(
     string PhotoId,
     int Width,
     int Height,
@@ -13,7 +13,7 @@ public sealed record PhotoContext(
     Dictionary<string, string>? ExifData);
 
 /// <summary>An analysis style projected for the application UI.</summary>
-public sealed record AnalysisStyleDefinition(
+public record AnalysisStyleDefinition(
     string Id,
     string Label,
     string Icon,

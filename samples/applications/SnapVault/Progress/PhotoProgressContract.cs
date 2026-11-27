@@ -4,7 +4,7 @@ namespace SnapVault.Progress;
 /// Server-Sent Event payloads projected from the durable Jobs ledger for
 /// <c>GET /api/photos/progress/{batchId}</c>.
 /// </summary>
-public sealed record PhotoProgressEvent
+public record PhotoProgressEvent
 {
     /// <summary>The upload batch to which the browser subscribed.</summary>
     public string JobId { get; init; } = "";
@@ -33,7 +33,7 @@ public sealed record PhotoProgressEvent
 }
 
 /// <summary>Terminal SSE frame: emitted once, when every job in the batch has settled, then the stream closes.</summary>
-public sealed record JobCompletionEvent
+public record JobCompletionEvent
 {
     public string JobId { get; init; } = "";
 

@@ -3,4 +3,4 @@ using Koan.Web.Controllers;
 
 namespace DevPortal.Controllers;
 
-public sealed class ArticlesController : EntityReadController<Article>;
+public class ArticlesController : EntityReadController<Article>;
