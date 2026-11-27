@@ -14,6 +14,35 @@ namespace Koan.AI.Cli;
 /// </summary>
 public abstract class CliAdapterBase : IChatAdapter, IDisposable
 {
+    protected const string HostToolEnvelopeSchemaJson = """
+        {
+          "type": "object",
+          "properties": {
+            "tool_calls": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "arguments_json": { "type": "string" }
+                },
+                "required": ["name", "arguments_json"],
+                "additionalProperties": false
+              }
+            },
+            "text": { "type": "string" }
+          },
+          "required": ["tool_calls", "text"],
+          "additionalProperties": false
+        }
+        """;
+
+    protected const string HostToolBridgeSystemDirective =
+        "RUNTIME TOOL BRIDGE: Native CLI/API tool_use blocks are disabled in this subprocess runtime (invoking native tools will fail with 'No such tool available'). " +
+        "Host-managed data and domain actions are executed by the host application between turns. " +
+        "When you need one or more host actions, respond ONLY with the JSON envelope populating \"tool_calls\" (you may batch multiple independent actions in a single turn; set each item's \"arguments_json\" to a JSON-serialized object string such as \"{}\") and set \"text\" to \"\". " +
+        "Once [tool:...] results give you enough facts, return \"tool_calls\": [] and write your complete answer in \"text\".";
+
     private readonly SemaphoreSlim _concurrencyGate;
     private readonly ICliProcessRunner _processRunner;
     private int _disposed;
@@ -208,6 +237,189 @@ public abstract class CliAdapterBase : IChatAdapter, IDisposable
         sb.AppendLine("Otherwise, respond directly with your final answer.");
         sb.AppendLine();
     }
+
+    protected static void AppendHostToolsCatalog(
+        StringBuilder sb,
+        IReadOnlyList<AiToolDefinition> tools,
+        bool includeInlineEnvelopeSchema = false)
+    {
+        sb.AppendLine("Host-managed actions (request via the JSON tool_calls array ONLY — NEVER invoke as native runtime tools):");
+        foreach (var tool in tools)
+        {
+            sb.Append("- ").Append(tool.Name);
+            if (!string.IsNullOrWhiteSpace(tool.Description))
+            {
+                sb.Append(": ").Append(tool.Description);
+            }
+
+            if (!string.IsNullOrWhiteSpace(tool.ParametersSchema))
+            {
+                sb.Append(" | parameters: ").Append(tool.ParametersSchema);
+            }
+
+            sb.AppendLine();
+        }
+
+        if (includeInlineEnvelopeSchema)
+        {
+            sb.AppendLine("Respond ONLY with valid JSON matching this envelope schema (populate tool_calls when requesting host actions, otherwise set tool_calls to [] and populate text):");
+            sb.AppendLine(HostToolEnvelopeSchemaJson);
+        }
+
+        sb.AppendLine();
+    }
+
+    protected static string ExtractMessageContent(AiMessage message)
+    {
+        if (message.Parts is { Count: > 0 })
+        {
+            var sb = new StringBuilder();
+            var hasTextPart = false;
+
+            foreach (var part in message.Parts)
+            {
+                if (part.Type.Equals("text", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(part.Text))
+                {
+                    if (sb.Length > 0) sb.AppendLine();
+                    sb.Append(part.Text);
+                    hasTextPart = true;
+                }
+                else if (part.Type.Equals("tool-call", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (sb.Length > 0) sb.AppendLine();
+                    if (part.Data is AiToolCall call)
+                    {
+                        var args = string.IsNullOrWhiteSpace(call.ArgumentsJson) ? "{}" : call.ArgumentsJson;
+                        sb.Append("[requested host action ").Append(call.Name).Append('(').Append(args).Append(")]");
+                    }
+                    else
+                    {
+                        var raw = string.IsNullOrWhiteSpace(part.Text) ? "{}" : part.Text;
+                        sb.Append("[requested host action (").Append(raw).Append(")]");
+                    }
+                }
+                else if (part.Type.Equals("tool-result", StringComparison.OrdinalIgnoreCase))
+                {
+                    var text = part.Text ?? part.Data?.ToString();
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        if (sb.Length > 0) sb.AppendLine();
+                        sb.Append(text);
+                    }
+                }
+            }
+
+            if (!hasTextPart && !string.IsNullOrWhiteSpace(message.Content))
+            {
+                sb.Insert(0, message.Content + Environment.NewLine);
+            }
+
+            if (sb.Length > 0)
+            {
+                return sb.ToString();
+            }
+        }
+
+        return message.Content ?? string.Empty;
+    }
+
+    protected static bool TryParseHostToolEnvelope(
+        string text,
+        out string responseText,
+        out IReadOnlyList<AiToolCall>? toolCalls)
+    {
+        try
+        {
+            var candidate = ExtractJsonPayload(text);
+            if (string.IsNullOrWhiteSpace(candidate) || !candidate.StartsWith('{'))
+            {
+                responseText = text;
+                toolCalls = null;
+                return false;
+            }
+
+            using var doc = JsonDocument.Parse(candidate);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                responseText = text;
+                toolCalls = null;
+                return false;
+            }
+
+            var hasToolCallsProp = TryGetPropertyCaseInsensitive(doc.RootElement, "tool_calls", out var callsEl);
+            var hasTextProp = TryGetPropertyCaseInsensitive(doc.RootElement, "text", out var textEl);
+            if (!hasToolCallsProp && !hasTextProp)
+            {
+                responseText = text;
+                toolCalls = null;
+                return false;
+            }
+
+            var parsedCalls = new List<AiToolCall>();
+            if (hasToolCallsProp && callsEl.ValueKind == JsonValueKind.Array)
+            {
+                var idx = 0;
+                foreach (var callEl in callsEl.EnumerateArray())
+                {
+                    if (callEl.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    var name = TryGetPropertyCaseInsensitive(callEl, "name", out var nameEl) &&
+                               nameEl.ValueKind == JsonValueKind.String
+                        ? nameEl.GetString()
+                        : null;
+                    if (string.IsNullOrWhiteSpace(name))
+                    {
+                        continue;
+                    }
+
+                    var id = TryGetPropertyCaseInsensitive(callEl, "id", out var idEl) &&
+                             idEl.ValueKind == JsonValueKind.String
+                        ? idEl.GetString()
+                        : null;
+
+                    var argsJson = "{}";
+                    if (TryGetPropertyCaseInsensitive(callEl, "arguments_json", out var argsJsonEl))
+                    {
+                        argsJson = NormalizeArgumentsJson(argsJsonEl);
+                    }
+                    else if (TryGetPropertyCaseInsensitive(callEl, "arguments", out var argsObjEl))
+                    {
+                        argsJson = NormalizeArgumentsJson(argsObjEl);
+                    }
+
+                    ++idx;
+                    parsedCalls.Add(new AiToolCall
+                    {
+                        Id = string.IsNullOrWhiteSpace(id) ? $"call_{idx}" : id,
+                        Name = name,
+                        ArgumentsJson = argsJson
+                    });
+                }
+            }
+
+            responseText = hasTextProp && textEl.ValueKind == JsonValueKind.String
+                ? textEl.GetString() ?? string.Empty
+                : string.Empty;
+            toolCalls = parsedCalls.Count > 0 ? parsedCalls : null;
+            return true;
+        }
+        catch (JsonException)
+        {
+            responseText = text;
+            toolCalls = null;
+            return false;
+        }
+    }
+
+    private static string NormalizeArgumentsJson(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Null or JsonValueKind.Undefined => "{}",
+        JsonValueKind.String => string.IsNullOrWhiteSpace(element.GetString()) ? "{}" : element.GetString()!,
+        _ => element.GetRawText()
+    };
 
     /// <summary>
     /// Extracts JSON from raw CLI stdout, stripping markdown fences or surrounding prose when present.

@@ -67,5 +67,5 @@ public sealed class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
 [Prompt("You are the co-op Garden Steward helping members prepare for Market Day using live garden plots, moisture readings, reminders, and harvest produce.")]
 public sealed class GardenSteward : AiAgent, IConfiguredAi
 {
-    public static void Configure() => MaxSteps<GardenSteward>(4);
+    public static void Configure() => MaxSteps<GardenSteward>(6);
 }
