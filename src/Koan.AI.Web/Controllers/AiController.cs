@@ -216,6 +216,9 @@ public sealed class AiController : ControllerBase
             activeChatSource,
             activeEmbedSource,
             activeImageSource,
+            activeImagineSource = activeImageSource,
+            activeGlobalSource = selectedGlobal,
+            capabilitySelections = selectedByCapability ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
             endpoints = items
         };
     }
@@ -303,6 +306,16 @@ public sealed class AiController : ControllerBase
             }
         }
 
+        var globalSelected = _endpointCatalog?.SelectedSourceId;
+        if (!string.IsNullOrWhiteSpace(globalSelected) && _sourceRegistry is not null)
+        {
+            var globalSource = _sourceRegistry.GetSource(globalSelected);
+            if (globalSource is not null && globalSource.IsEnabled && SourceSupportsCapability(globalSource, capability))
+            {
+                return globalSource.Name;
+            }
+        }
+
         if (_sourceRegistry is not null)
         {
             var elected = _sourceRegistry.GetAllSources()
@@ -326,10 +339,12 @@ public sealed class AiController : ControllerBase
 
     private bool SourceSupportsCapability(AiSourceDefinition source, string capability)
     {
-        var aliases = capability.Equals(AiCapability.Embed, StringComparison.OrdinalIgnoreCase) ||
-                      capability.Equals("Embedding", StringComparison.OrdinalIgnoreCase)
-            ? new[] { AiCapability.Embed, "Embedding" }
-            : new[] { capability };
+        var normalized = AiCapabilityAliases.Normalize(capability);
+        var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { capability, normalized };
+        if (normalized.Equals("Embedding", StringComparison.OrdinalIgnoreCase))
+        {
+            aliases.Add(AiCapability.Embed);
+        }
 
         foreach (var alias in aliases)
         {

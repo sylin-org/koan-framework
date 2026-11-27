@@ -2228,6 +2228,23 @@ public static class Ai
             return false;
         }
 
+        // Default "Ai" fallback applies only when that source is enabled and supports the requested capability.
+        var defaultSourceId = endpointCatalog?.SelectedSourceId;
+        if (!string.IsNullOrWhiteSpace(defaultSourceId))
+        {
+            var defaultDefinition = sources.GetSource(defaultSourceId.Trim());
+            if (defaultDefinition is not null && defaultDefinition.IsEnabled)
+            {
+                var defaultAdapter = adapters.Get(defaultDefinition.Provider) as TAdapter;
+                if (defaultAdapter is not null &&
+                    (string.IsNullOrWhiteSpace(capability) || defaultAdapter.Capabilities.Count == 0 || defaultAdapter.HasCapability(capability)))
+                {
+                    adapter = defaultAdapter;
+                    return true;
+                }
+            }
+        }
+
         var allSources = sources.GetAllSources();
         var hasCandidate = adapters.All
             .OfType<TAdapter>()

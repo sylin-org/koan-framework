@@ -9,6 +9,9 @@ public sealed class CommunicationOptions
     public Dictionary<string, CommunicationChannelOptions> Channels { get; set; } =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Optional deployment pin for the default Transport channel when <see cref="TransportProvider"/> is not set.</summary>
+    public string? Provider { get; set; }
+
     /// <summary>Optional deployment pin for the default Transport channel.</summary>
     public string? TransportProvider { get; set; }
 

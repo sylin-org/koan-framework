@@ -15,6 +15,68 @@ public sealed class MarketDayController : ControllerBase
 {
     public sealed record StewardPromptRequest(string Prompt, string? SessionId = null);
     public sealed record StewardResponse(string Answer, AiReceipt Receipt, string? SessionId = null);
+    public sealed record CommunePosterRequest(string CommuneName, string Tagline, string VisualTheme);
+    public sealed record CommunePosterResponse(string PosterId, string Title, AiReceipt Receipt);
+
+    [HttpGet("posters")]
+    public async Task<ActionResult<IReadOnlyList<PosterAsset>>> GetPosters(CancellationToken ct = default)
+    {
+        var posters = await PosterAsset.All(ct);
+        var ordered = posters
+            .OrderByDescending(static p => p.CreatedAt)
+            .ToArray();
+        return Ok(ordered);
+    }
+
+    [HttpPost("commune-poster")]
+    public async Task<ActionResult<CommunePosterResponse>> CreateCommunePoster(
+        [FromBody] CommunePosterRequest? request,
+        CancellationToken ct = default)
+    {
+        if (request is null ||
+            string.IsNullOrWhiteSpace(request.CommuneName) ||
+            string.IsNullOrWhiteSpace(request.VisualTheme))
+        {
+            return BadRequest("CommuneName and VisualTheme are required.");
+        }
+
+        var idea = new CommunePosterIdea(
+            request.CommuneName.Trim(),
+            string.IsNullOrWhiteSpace(request.Tagline) ? "Market Day" : request.Tagline.Trim(),
+            request.VisualTheme.Trim());
+
+        var title = $"{idea.CommuneName} — {idea.Tagline}";
+        var slug = new string(idea.CommuneName
+            .ToLowerInvariant()
+            .Select(ch => char.IsLetterOrDigit(ch) ? ch : '-')
+            .ToArray())
+            .Trim('-');
+        if (string.IsNullOrWhiteSpace(slug))
+        {
+            slug = "commune";
+        }
+
+        try
+        {
+            var traced = await Ai.Traced(() => CommunePoster.Render(idea, ct).SaveTo(new PosterAsset
+            {
+                Name = $"{slug}-{Guid.NewGuid().ToString("N")[..8]}.png",
+                Title = title,
+                Kind = "commune"
+            }, ct));
+
+            return Ok(new CommunePosterResponse(traced.Value.Id, title, traced.Receipt));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+            {
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Title = "No image generation (Imagine) AI runtime is active yet",
+                Detail = $"{ex.Message} Set GEMINI_API_KEY (Nano Banana image generation), OPENAI_API_KEY (gpt-image-1), or start local ComfyUI and retry."
+            });
+        }
+    }
 
     [HttpPost("prepare/{produceId}")]
     public async Task<ActionResult<AiTraced<HarvestPackage>>> PrepareListing(

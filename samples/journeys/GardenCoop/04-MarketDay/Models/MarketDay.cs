@@ -4,10 +4,22 @@ using Koan.Media;
 
 namespace GardenCoop.Models;
 
-public sealed class PosterAsset : MediaEntity;
+public sealed class PosterAsset : MediaEntity
+{
+    public string? Title { get; set; }
+    public string? Kind { get; set; }
+}
 
 [Prompt("Vibrant farmer's market chalkboard illustration for {Name}: {Description}, warm morning sunlight")]
 public sealed class ProducePoster : AiImage<Produce>;
+
+public sealed record CommunePosterIdea(
+    string CommuneName,
+    string Tagline,
+    string VisualTheme);
+
+[Prompt("Community farmer's market poster for {CommuneName} ('{Tagline}'): {VisualTheme}")]
+public sealed class CommunePoster : AiImage<CommunePosterIdea>;
 
 public sealed record MarketListing(
     string Headline,
@@ -34,7 +46,12 @@ public sealed class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
         string? posterId = null;
         try
         {
-            var poster = await ProducePoster.Render(produce, ct).SaveTo<PosterAsset>(ct: ct);
+            var poster = await ProducePoster.Render(produce, ct).SaveTo(new PosterAsset
+            {
+                Name = $"{produce.Id}-{Guid.NewGuid().ToString("N")[..8]}.png",
+                Title = produce.Name,
+                Kind = "produce"
+            }, ct);
             posterId = poster.Id;
         }
         catch (InvalidOperationException)

@@ -35,8 +35,34 @@ internal sealed class CacheTopology
                 CacheCaps.Describe(candidate.Value, candidate.Id)))
             .ToArray();
 
-        LocalRoute = Select(catalog, CacheStorePlacement.Local, options.Value.LocalProvider);
-        RemoteRoute = Select(catalog, CacheStorePlacement.Remote, options.Value.RemoteProvider);
+        var localPin = options.Value.LocalProvider;
+        var remotePin = options.Value.RemoteProvider;
+        var generalPin = options.Value.Provider;
+        if (!string.IsNullOrWhiteSpace(generalPin)
+            && (string.IsNullOrWhiteSpace(localPin) || string.IsNullOrWhiteSpace(remotePin)))
+        {
+            var matched = catalog.Find(generalPin);
+            if (matched is null)
+            {
+                var choices = catalog.Candidates.Select(static candidate => candidate.Id).ToArray();
+                throw new InvalidOperationException(
+                    $"Koan Cache cannot select provider '{generalPin}' because it is not registered. " +
+                    $"Candidates: {(choices.Length == 0 ? "none" : string.Join(", ", choices))}. " +
+                    "Correct the provider name or reference the intended adapter; Koan will not weaken an explicit pin.");
+            }
+
+            if (matched.Placement == CacheStorePlacement.Local && string.IsNullOrWhiteSpace(localPin))
+            {
+                localPin = generalPin;
+            }
+            else if (matched.Placement == CacheStorePlacement.Remote && string.IsNullOrWhiteSpace(remotePin))
+            {
+                remotePin = generalPin;
+            }
+        }
+
+        LocalRoute = Select(catalog, CacheStorePlacement.Local, localPin);
+        RemoteRoute = Select(catalog, CacheStorePlacement.Remote, remotePin);
 
         if (IsLayered)
             logger.LogInformation("Koan.Cache topology: layered (L1={Local}, L2={Remote}).", Local!.Name, Remote!.Name);

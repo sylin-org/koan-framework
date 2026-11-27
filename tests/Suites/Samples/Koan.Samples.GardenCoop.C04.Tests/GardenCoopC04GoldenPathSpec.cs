@@ -66,14 +66,61 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
         var analyticsResponse = await client.GetAsync($"/api/garden/analytics/readings/{Reading.MoistureByPlotQuestion}");
         analyticsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // 4. GET /ai/sources returns discovered Cloud, CLI, and local endpoints.
+        // 4. GET /ai/sources returns discovered Cloud, CLI, and local endpoints, plus activeImagineSource & capabilitySelections.
         var sourcesResponse = await client.GetAsync("/ai/sources", TestContext.Current.CancellationToken);
         sourcesResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         using (var sourcesDoc = JsonDocument.Parse(await sourcesResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
         {
+            sourcesDoc.RootElement.TryGetProperty("activeImagineSource", out _).Should().BeTrue();
+            sourcesDoc.RootElement.TryGetProperty("capabilitySelections", out var capSel).Should().BeTrue();
+            capSel.ValueKind.Should().Be(JsonValueKind.Object);
             sourcesDoc.RootElement.GetProperty("endpoints").ValueKind.Should().Be(JsonValueKind.Array);
             sourcesDoc.RootElement.GetProperty("endpoints").GetArrayLength().Should().BeGreaterThan(0);
         }
+
+        // 4b. POST /api/garden/market/commune-poster renders & saves tenant-isolated commune posters across Riverside and Hilltop.
+        var riversidePosterResponse = await client.PostAsJsonAsync(
+            "/api/garden/market/commune-poster",
+            new
+            {
+                communeName = "Riverside Co-op",
+                tagline = "Saturday Creekside Harvest",
+                visualTheme = "Sunlit riverbend community garden market banner, woodblock illustration"
+            },
+            TestContext.Current.CancellationToken);
+        riversidePosterResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var riversidePosterBody = await riversidePosterResponse.Content.ReadFromJsonAsync<CommunePosterResponseDto>(Json, TestContext.Current.CancellationToken);
+        riversidePosterBody.Should().NotBeNull();
+        riversidePosterBody!.PosterId.Should().NotBeNullOrWhiteSpace();
+        riversidePosterBody.Title.Should().Contain("Riverside Co-op");
+        riversidePosterBody.Receipt.Steps.Select(s => s.Kind).Should().Contain("Imagine");
+
+        using var hilltopClient = await fixture.CreateAuthenticatedClientAsync("devon", GardenSeeder.HilltopTenantId);
+        var hilltopPosterResponse = await hilltopClient.PostAsJsonAsync(
+            "/api/garden/market/commune-poster",
+            new
+            {
+                communeName = "Hilltop Co-op",
+                tagline = "Terrace Orchard Sunrise Fair",
+                visualTheme = "Breezy terraced hilltop orchard harvest fair poster, vintage screenprint"
+            },
+            TestContext.Current.CancellationToken);
+        hilltopPosterResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var hilltopPosterBody = await hilltopPosterResponse.Content.ReadFromJsonAsync<CommunePosterResponseDto>(Json, TestContext.Current.CancellationToken);
+        hilltopPosterBody.Should().NotBeNull();
+        hilltopPosterBody!.PosterId.Should().NotBeNullOrWhiteSpace();
+        hilltopPosterBody.Title.Should().Contain("Hilltop Co-op");
+        hilltopPosterBody.Receipt.Steps.Select(s => s.Kind).Should().Contain("Imagine");
+
+        var riversidePostersList = await client.GetFromJsonAsync<List<PosterAssetDto>>("/api/garden/market/posters", Json, TestContext.Current.CancellationToken);
+        riversidePostersList.Should().NotBeNull();
+        riversidePostersList!.Select(p => p.Id).Should().Contain(riversidePosterBody.PosterId);
+        riversidePostersList.Select(p => p.Id).Should().NotContain(hilltopPosterBody.PosterId);
+
+        var hilltopPostersList = await hilltopClient.GetFromJsonAsync<List<PosterAssetDto>>("/api/garden/market/posters", Json, TestContext.Current.CancellationToken);
+        hilltopPostersList.Should().NotBeNull();
+        hilltopPostersList!.Select(p => p.Id).Should().Contain(hilltopPosterBody.PosterId);
+        hilltopPostersList.Select(p => p.Id).Should().NotContain(riversidePosterBody.PosterId);
 
         // 5. GET /api/garden/market/prepare/heirloom-tomatoes/stream emits live SSE trace events.
         var streamResponse = await client.GetAsync("/api/garden/market/prepare/heirloom-tomatoes/stream", TestContext.Current.CancellationToken);
@@ -143,4 +190,6 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
     }
 
     private sealed record StewardResponseDto(string Answer, AiReceipt Receipt, string? SessionId = null);
+    private sealed record CommunePosterResponseDto(string PosterId, string Title, AiReceipt Receipt);
+    private sealed record PosterAssetDto(string Id, string? Title, string? Kind);
 }

@@ -90,13 +90,17 @@ public sealed class AiSourceSelector
         if (!string.IsNullOrWhiteSpace(capability))
         {
             var trimmedCapability = capability.Trim();
+            var normalizedCapability = AiCapabilityAliases.Normalize(trimmedCapability);
             if (!SupportsCapability(source, descriptor, adapterRegistry, trimmedCapability))
             {
+                var usable = GetUsableSourcesForCapability(catalog, sourceRegistry, adapterRegistry, trimmedCapability);
+                var usableText = usable.Count == 0 ? "(none)" : string.Join(", ", usable);
                 throw new InvalidOperationException(
-                    $"AI source '{source.Name}' does not support capability '{trimmedCapability}'.");
+                    $"AI source '{source.Name}' does not support capability '{normalizedCapability}'. " +
+                    $"Usable sources for '{normalizedCapability}': {usableText}.");
             }
 
-            catalog.SetSelectedSource(source.Name, trimmedCapability);
+            catalog.SetSelectedSource(source.Name, normalizedCapability);
             return;
         }
 
@@ -275,16 +279,33 @@ public sealed class AiSourceSelector
     }
 
     private static string[] ExpandCapabilityAliases(string capability)
-    {
-        var trimmed = capability.Trim();
-        if (trimmed.Equals(AiCapability.Embed, StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("Embedding", StringComparison.OrdinalIgnoreCase))
-        {
-            return [AiCapability.Embed, "Embedding"];
-        }
+        => AiCapabilityAliases.ExpandAliases(capability);
 
-        return [trimmed];
-    }
+    private static IReadOnlyList<string> GetUsableSourcesForCapability(
+        IAiEndpointCatalog catalog,
+        IAiSourceRegistry sourceRegistry,
+        IAiAdapterRegistry? adapterRegistry,
+        string capability)
+        => sourceRegistry.GetAllSources()
+            .Where(s =>
+            {
+                if (!s.IsEnabled)
+                {
+                    return false;
+                }
+
+                var ep = catalog.Get(s.Name);
+                if (ep is not null && ep.State != AiEndpointState.Functional)
+                {
+                    return false;
+                }
+
+                return SupportsCapability(s, ep, adapterRegistry, capability);
+            })
+            .OrderByDescending(static s => s.Priority)
+            .ThenBy(static s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(static s => s.Name)
+            .ToArray();
 
     private static IReadOnlyCollection<string> CollectCapabilities(
         AiSourceDefinition source,

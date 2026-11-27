@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using Koan.Core;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Infrastructure;
 using Microsoft.Extensions.Configuration;
@@ -96,6 +97,13 @@ public sealed class DataSourceRegistry
         {
             var sourceName = sourceConfig.Key;
             var adapter = sourceConfig[ConfigurationConstants.Sources.Adapter];
+            if (string.IsNullOrWhiteSpace(adapter))
+            {
+                adapter = string.Equals(sourceName, "Default", StringComparison.OrdinalIgnoreCase)
+                    ? KoanProviderPreferences.Get(config, "Data", "Default") ?? KoanProviderPreferences.Get(config, "Data")
+                    : KoanProviderPreferences.Get(config, "Data", sourceName);
+            }
+
             var connectionString = sourceConfig[ConfigurationConstants.Sources.Connection] ?? "";
             var storageLifecycle = ReadPolicyValue(
                 sourceConfig,
@@ -140,16 +148,48 @@ public sealed class DataSourceRegistry
                 adapter ?? "(none)");
         }
 
+        // Register named sources declared under Koan:Providers:Data.<Source> / Koan:Providers:Data:<Source>
+        // when not already explicitly configured under Koan:Data:Sources:<Name>.
+        foreach (var (subKey, provider) in KoanProviderPreferences.GetSubKeys(config, "Data"))
+        {
+            if (string.Equals(subKey, "Default", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!_sources.ContainsKey(subKey))
+            {
+                RegisterSource(new SourceDefinition(
+                    subKey,
+                    provider,
+                    "",
+                    new Dictionary<string, string>()));
+
+                logger?.LogDebug(
+                    "Discovered source '{SourceName}' with adapter '{Adapter}' from Koan:Providers",
+                    subKey,
+                    provider);
+            }
+        }
+
         // Always ensure "Default" source exists (may have empty adapter → resolved by priority)
         if (!_sources.ContainsKey("Default"))
         {
+            var defaultAdapter = KoanProviderPreferences.Get(config, "Data")
+                ?? KoanProviderPreferences.Get(config, "Data", "Default")
+                ?? "";
+
             RegisterSource(new SourceDefinition(
                 "Default",
-                "",
+                defaultAdapter,
                 "",
                 new Dictionary<string, string>()));
 
-            logger?.LogDebug("Created implicit 'Default' source with no adapter (uses priority resolution)");
+            logger?.LogDebug(
+                string.IsNullOrEmpty(defaultAdapter)
+                    ? "Created implicit 'Default' source with no adapter (uses priority resolution)"
+                    : "Created 'Default' source with adapter '{Adapter}' from Koan:Providers",
+                defaultAdapter);
         }
     }
 

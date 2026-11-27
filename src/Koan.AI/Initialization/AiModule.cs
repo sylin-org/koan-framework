@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Koan.AI.Contracts;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Infrastructure;
 using Koan.AI.Pillars;
 using Koan.AI.Providers;
 using Koan.AI.Testing;
 using Koan.Core;
+using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Hosting.Registry;
 using Koan.Core.Provenance;
@@ -63,9 +65,66 @@ public sealed class AiModule : KoanModule
         await services.GetRequiredService<AiProviderPlanInitializer>()
             .Initialize(ct)
             .ConfigureAwait(false);
+
+        ApplyConfiguredProviderSelections(services);
+
         await services.GetRequiredService<AiProvenancePublisher>()
             .Publish(ct)
             .ConfigureAwait(false);
+    }
+
+    private static void ApplyConfiguredProviderSelections(IServiceProvider services)
+    {
+        var cfg = services.GetService<IConfiguration>();
+        if (cfg is null)
+        {
+            return;
+        }
+
+        using var scope = AppHost.PushScope(services);
+
+        var defaultAi = cfg["Koan:Providers:Ai"] ?? cfg["Koan:Ai:Provider"];
+        if (!string.IsNullOrWhiteSpace(defaultAi))
+        {
+            Ai.Sources.Select(defaultAi.Trim());
+        }
+
+        // Collect verb-namespaced overrides from lowest to highest precedence:
+        // Koan:Ai:Providers:<Verb> -> Koan:Providers:Ai:<Verb> -> Koan:Providers:Ai.<Verb>
+        var verbSelections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var child in cfg.GetSection("Koan:Ai:Providers").GetChildren())
+        {
+            if (!string.IsNullOrWhiteSpace(child.Value))
+            {
+                verbSelections[AiCapabilityAliases.Normalize(child.Key)] = child.Value.Trim();
+            }
+        }
+
+        var providersSection = cfg.GetSection("Koan:Providers");
+        foreach (var child in providersSection.GetSection("Ai").GetChildren())
+        {
+            if (!string.IsNullOrWhiteSpace(child.Value))
+            {
+                verbSelections[AiCapabilityAliases.Normalize(child.Key)] = child.Value.Trim();
+            }
+        }
+
+        foreach (var child in providersSection.GetChildren())
+        {
+            if (child.Key.StartsWith("Ai.", StringComparison.OrdinalIgnoreCase) &&
+                child.Key.Length > 3 &&
+                !string.IsNullOrWhiteSpace(child.Value))
+            {
+                var verb = child.Key[3..];
+                verbSelections[AiCapabilityAliases.Normalize(verb)] = child.Value.Trim();
+            }
+        }
+
+        foreach (var (verb, provider) in verbSelections)
+        {
+            Ai.Sources.Select(provider, verb);
+        }
     }
 
     public override void Report(Koan.Core.Provenance.ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)

@@ -42,27 +42,45 @@ internal sealed class StorageRoutingPlan : IDisposable
         {
             if (configured.Profiles is null || configured.Profiles.Count == 0)
             {
-                if (!TrySynthesizeDefaultLocalProfile(
-                        configured,
-                        providers,
-                        references,
-                        allowImplicitLocalDefault,
-                        out var defaultLocal))
+                if (!string.IsNullOrWhiteSpace(configured.Provider))
                 {
-                    throw new InvalidOperationException(
-                        "Koan Storage has no profiles. Configure at least one Koan:Storage:Profiles entry with a container.");
-                }
+                    var exact = providers.Find(configured.Provider)
+                        ?? throw MissingProvider(StorageConstants.DefaultProfile, configured.Provider, providers.Candidates);
 
-                routes.Add(
-                    StorageConstants.DefaultProfile,
-                    Route(
+                    routes.Add(
                         StorageConstants.DefaultProfile,
+                        Route(
+                            StorageConstants.DefaultProfile,
+                            StorageConstants.DefaultProfile,
+                            exact,
+                            ProviderIntentPosture.Required,
+                            "explicit-provider"));
+                    DefaultProfile = StorageConstants.DefaultProfile;
+                }
+                else
+                {
+                    if (!TrySynthesizeDefaultLocalProfile(
+                            configured,
+                            providers,
+                            references,
+                            allowImplicitLocalDefault,
+                            out var defaultLocal))
+                    {
+                        throw new InvalidOperationException(
+                            "Koan Storage has no profiles. Configure at least one Koan:Storage:Profiles entry with a container.");
+                    }
+
+                    routes.Add(
                         StorageConstants.DefaultProfile,
-                        defaultLocal!,
-                        ProviderIntentPosture.Automatic,
-                        "implicit-local-default",
-                        directIntent: references?.IsPresent == true));
-                DefaultProfile = StorageConstants.DefaultProfile;
+                        Route(
+                            StorageConstants.DefaultProfile,
+                            StorageConstants.DefaultProfile,
+                            defaultLocal!,
+                            ProviderIntentPosture.Automatic,
+                            "implicit-local-default",
+                            directIntent: references?.IsPresent == true));
+                    DefaultProfile = StorageConstants.DefaultProfile;
+                }
             }
             else
             {
@@ -133,17 +151,52 @@ internal sealed class StorageRoutingPlan : IDisposable
     {
         defaultLocal = null;
         if (!allowImplicitLocalDefault) return false;
-        if ((options.Profiles?.Count ?? 0) > 0 || !string.IsNullOrWhiteSpace(options.DefaultProfile))
+        if ((options.Profiles?.Count ?? 0) > 0
+            || !string.IsNullOrWhiteSpace(options.DefaultProfile)
+            || !string.IsNullOrWhiteSpace(options.Provider))
             return false;
 
         var candidate = providers.Best(StorageProviderPlacement.Local);
-        if (candidate is null) return false;
+        if (candidate is not null)
+        {
+            if (IsDirectOrApplicationSupplied(candidate, providers, references))
+            {
+                defaultLocal = candidate;
+                return true;
+            }
 
-        if (references is not null && !providers.IsDirect(candidate, references))
+            return false;
+        }
+
+        var nonComposite = providers.Candidates
+            .Where(static item => item.Placement != StorageProviderPlacement.Composite)
+            .ToArray();
+        if (nonComposite.Length == 1)
+        {
+            var single = nonComposite[0];
+            if (IsDirectOrApplicationSupplied(single, providers, references))
+            {
+                defaultLocal = single;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsDirectOrApplicationSupplied(
+        StorageProviderCandidate candidate,
+        StorageProviderCatalog providers,
+        KoanApplicationReferenceManifest? references)
+    {
+        if (references is null || providers.IsDirect(candidate, references))
+            return true;
+
+        if (references.IsPresent)
             return false;
 
-        defaultLocal = candidate;
-        return true;
+        var ns = candidate.Provider.GetType().Namespace ?? string.Empty;
+        return !ns.StartsWith("Koan.Storage.Connector.", StringComparison.Ordinal);
     }
 
     public string? DefaultProfile { get; }

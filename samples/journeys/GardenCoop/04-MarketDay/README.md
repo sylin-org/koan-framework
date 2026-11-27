@@ -7,8 +7,23 @@ Chapter 4 completes the GardenCoop journey by bringing agentic AI, generated med
 | Change | Added / Updated | Outcome |
 |---|---|---|
 | Packages Added | `Koan.AI`, `Koan.AI.Web`, `Koan.Media.Core`, `Koan.Media.Web`, `Koan.Storage`, `Koan.Storage.Connector.Local`, `Koan.Data.Analytics`, `Koan.Data.Analytics.Web`, `Koan.Data.Connector.DuckDb`, `Koan.AI.Connector.Ollama`, `Koan.AI.Connector.OpenAI`, `Koan.AI.Connector.Anthropic`, `Koan.AI.Connector.Gemini`, `Koan.AI.Connector.ComfyUi` | Playbooks, images, agents, local media storage, DuckDB analytics, and plug-and-play Cloud, CLI, and local AI providers |
-| Domain & AI Types | `PosterAsset : MediaEntity`, `ProducePoster : AiImage<Produce>`, `MarketListing`, `[Mcp] HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>`, `GardenSteward : AiAgent`, `[Mcp] Reminder.MarkWatered(...)` | Declarative AI workflows compiled at build time, `harvest_listing_studio` & `reminder_mark_watered` MCP tools, and multi-turn `AiSession` memory |
-| Analytics & Endpoints | `Reading.Configure()` (`Analytics.Question<Reading>`), `MarketDayController` (`POST /api/garden/market/prepare/{produceId}`, `GET /api/garden/market/prepare/{produceId}/stream`, `POST /api/garden/market/steward`), `GET /ai/sources`, `POST /ai/sources/select`, `ReadingsAnalyticsController` | Traced & SSE-streamed listing studio, live Cloud/CLI runtime selector, steward multi-turn Q&A, `/media/{posterId}`, and `/api/garden/analytics/readings` |
+| Domain & AI Types | `PosterAsset : MediaEntity`, `ProducePoster : AiImage<Produce>`, `CommunePoster : AiImage<CommunePosterIdea>`, `MarketListing`, `[Mcp] HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>`, `GardenSteward : AiAgent`, `[Mcp] Reminder.MarkWatered(...)` | Declarative AI workflows compiled at build time, `harvest_listing_studio` & `reminder_mark_watered` MCP tools, commune & produce posters, and multi-turn `AiSession` memory |
+| Analytics & Endpoints | `Reading.Configure()` (`Analytics.Question<Reading>`), `MarketDayController` (`POST /api/garden/market/prepare/{produceId}`, `GET /api/garden/market/prepare/{produceId}/stream`, `POST /api/garden/market/commune-poster`, `GET /api/garden/market/posters`, `POST /api/garden/market/steward`), `GET /ai/sources`, `POST /ai/sources/select`, `ReadingsAnalyticsController` | Traced & SSE-streamed listing studio, live Cloud/CLI & ImageGen (`Ai` + `Ai.Imagine`) selector, tenant-isolated commune poster gallery, steward multi-turn Q&A, `/media/{posterId}`, and `/api/garden/analytics/readings` |
+
+## Optional `Koan:Providers` switchboard
+
+To pin a default AI brain and a dedicated poster engine in `appsettings.json`:
+
+```json
+"Koan": {
+  "Providers": {
+    "Ai": "anthropic-cli",
+    "Ai.Imagine": "gemini"
+  }
+}
+```
+
+`"Ai"` applies to every capability it supports (`Chat`, `Understand`, `Tools`, `Vision`) while letting `Embed` route to `onnx` and `Ai.Imagine` route to `gemini` (Nano Banana), `openai` (`gpt-image-1`), or `comfyui`.
 
 ## Run the cumulative result
 

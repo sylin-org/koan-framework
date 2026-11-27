@@ -56,7 +56,7 @@ public sealed class Customer : CanonEntity
     }
 }
 
-[Embed("{Subject}\n{Body}", Model = "all-MiniLM-L6-v2", Dimensions = 384)]
+[Embed("{Subject}\n{Body}")]
 [StreamChanges]
 [Mcp("Customer support ticket", Name = "ticket")]
 public sealed class Ticket : Entity, IConfiguredEntity

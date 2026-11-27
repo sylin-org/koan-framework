@@ -8,7 +8,7 @@ namespace GardenCoop.Models;
 /// A produce listing in the co-op. <c>[Embed]</c> makes a normal <c>Save()</c> index its business description
 /// for semantic search, while <c>[Mcp]</c> projects governed read and semantic-search tools.
 /// </summary>
-[Embed("{Name}. {Description}", Model = "all-MiniLM-L6-v2", Dimensions = 384)]
+[Embed("{Name}. {Description}")]
 [Mcp("Seasonal garden harvest catalog", Name = "produce")]
 public sealed class Produce : Entity
 {

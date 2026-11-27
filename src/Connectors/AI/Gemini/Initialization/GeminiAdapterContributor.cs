@@ -119,7 +119,11 @@ internal sealed class GeminiAdapterContributor : IAiProviderActivator
         new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
         {
             ["Chat"] = new() { Model = options.DefaultModel },
-            ["Embedding"] = new() { Model = options.EmbeddingModel },
+            ["Embedding"] = new()
+            {
+                Model = options.EmbeddingModel,
+                Dimensions = ResolveEmbeddingDimensions(options.EmbeddingModel)
+            },
             [AiCapability.Vision] = new() { Model = options.DefaultModel },
             [AiCapability.AudioIn] = new() { Model = options.DefaultModel },
             [AiCapability.PdfIn] = new() { Model = options.DefaultModel },
@@ -129,6 +133,14 @@ internal sealed class GeminiAdapterContributor : IAiProviderActivator
             [AiCapability.Imagine] = new() { Model = options.ImageModel },
             [AiCapability.Edit] = new() { Model = options.ImageModel }
         };
+
+    private static int ResolveEmbeddingDimensions(string? model) => model?.Trim().ToLowerInvariant() switch
+    {
+        "gemini-embedding-001" => 3072,
+        "text-embedding-004" or "embedding-001" => 768,
+        var value when value is not null && value.StartsWith("gemini-embedding", StringComparison.Ordinal) => 768,
+        _ => 0
+    };
 
     private static Uri? FirstEndpoint(AiSourceDefinition? source)
     {

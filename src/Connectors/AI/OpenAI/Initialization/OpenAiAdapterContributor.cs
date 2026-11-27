@@ -132,7 +132,12 @@ internal sealed class OpenAiAdapterContributor : IAiProviderActivator
         new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
         {
             [AiCapability.Chat] = new() { Model = options.DefaultModel, AutoDownload = false },
-            ["Embedding"] = new() { Model = options.EmbeddingModel, AutoDownload = false },
+            ["Embedding"] = new()
+            {
+                Model = options.EmbeddingModel,
+                Dimensions = ResolveEmbeddingDimensions(options.EmbeddingModel),
+                AutoDownload = false
+            },
             [AiCapability.Vision] = new() { Model = options.DefaultModel, AutoDownload = false },
             [AiCapability.PdfIn] = new() { Model = options.DefaultModel, AutoDownload = false },
             [AiCapability.Streaming] = new() { Model = options.DefaultModel, AutoDownload = false },
@@ -143,6 +148,13 @@ internal sealed class OpenAiAdapterContributor : IAiProviderActivator
             [AiCapability.Transcribe] = new() { Model = options.TranscribeModel, AutoDownload = false },
             [AiCapability.Speak] = new() { Model = options.SpeakModel, AutoDownload = false }
         };
+
+    private static int ResolveEmbeddingDimensions(string? model) => model?.Trim().ToLowerInvariant() switch
+    {
+        "text-embedding-3-large" => 3072,
+        "text-embedding-3-small" or "text-embedding-ada-002" => 1536,
+        _ => 0
+    };
 
     private static Uri? FirstEndpoint(AiSourceDefinition? source)
     {
