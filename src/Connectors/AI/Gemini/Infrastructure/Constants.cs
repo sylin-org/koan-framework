@@ -21,7 +21,7 @@ internal static class Constants
         public const string Origin = "cli";
         public const string Policy = "Fallback";
         public const string DefaultSentinelModel = "default";
-        public const string SetupHint = "Install @google/gemini-cli and run 'gemini'";
+        public const string SetupHint = "Install @google/gemini-cli (or Antigravity CLI 'agy') and sign in";
     }
 
     public static class EnvVars

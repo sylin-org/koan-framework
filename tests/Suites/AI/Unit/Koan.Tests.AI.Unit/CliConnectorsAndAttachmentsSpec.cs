@@ -673,6 +673,127 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             .Should().BeEquivalentTo(["anthropic-cli", "onnx", "gemini"]);
     }
 
+    [Fact]
+    public async Task OpenAiCliAdapter_Imagine_reads_generated_image_from_codex_thread_dir_and_cleans_up()
+    {
+        var exe = CreateDummyExecutable("codex");
+        var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02 };
+        var threadId = "test-thread-" + Guid.NewGuid().ToString("N");
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var threadDir = Path.Combine(userHome, ".codex", "generated_images", threadId);
+
+        var runner = new RecordingCliProcessRunner(_ =>
+        {
+            Directory.CreateDirectory(threadDir);
+            var imgPath = Path.Combine(threadDir, "exec-sample.png");
+            File.WriteAllBytes(imgPath, pngBytes);
+            var messageJson = JsonSerializer.Serialize($"Generated image.\n\nPath: `{imgPath}`");
+            return new CliProcessResult(
+                ExitCode: 0,
+                StandardOutput: string.Join("\n",
+                    $"{{\"type\":\"thread.started\",\"thread_id\":\"{threadId}\"}}",
+                    "{\"type\":\"turn.started\"}",
+                    $"{{\"type\":\"item.completed\",\"item\":{{\"id\":\"item_0\",\"type\":\"agent_message\",\"text\":{messageJson}}}}}",
+                    "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":100,\"output_tokens\":20}}"),
+                StandardError: string.Empty);
+        });
+
+        try
+        {
+            using var adapter = new OpenAiCliAdapter(
+                NullLogger<OpenAiCliAdapter>.Instance,
+                new OpenAiOptions { CliExecutable = exe },
+                runner);
+
+            var response = await adapter.Imagine(
+                new ImagineRequest { Prompt = "Chalkboard sign for Crisp Lettuce", Model = "gpt-image-1" },
+                TestContext.Current.CancellationToken);
+
+            response.Image.Should().Equal(pngBytes);
+            response.Format.Should().Be(ImageFormat.Png);
+
+            var captured = runner.LastRequest!;
+            captured.Arguments.Should().ContainInOrder("exec", "-", "--ephemeral", "--skip-git-repo-check", "--json", "-s", "workspace-write");
+            captured.Arguments.Should().Contain("features.image_generation=true");
+            captured.Arguments.Should().NotContain("gpt-image-1");
+            Directory.Exists(threadDir).Should().BeFalse("Codex thread generated_images directory must be cleaned up after reading");
+            Directory.Exists(captured.WorkingDirectory).Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(threadDir))
+            {
+                Directory.Delete(threadDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task GeminiCliAdapter_agy_flavor_handles_json_schema_and_Imagine_poster_file()
+    {
+        var exe = CreateDummyExecutable("agy");
+        var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x0A, 0x0B };
+
+        var callCount = 0;
+        var runner = new RecordingCliProcessRunner(req =>
+        {
+            callCount++;
+            if (callCount == 1)
+            {
+                return new CliProcessResult(
+                    ExitCode: 0,
+                    StandardOutput: """
+                        {"conversation_id":"conv-1","status":"SUCCESS","response":"{\"verdict\":\"agy-ok\",\"confidence\":0.97}","structured_output":{"verdict":"agy-ok","confidence":0.97},"usage":{"input_tokens":120,"output_tokens":15}}
+                        """,
+                    StandardError: string.Empty);
+            }
+
+            File.WriteAllBytes(Path.Combine(req.WorkingDirectory, "poster.png"), pngBytes);
+            return new CliProcessResult(
+                ExitCode: 0,
+                StandardOutput: """
+                    {"conversation_id":"conv-2","status":"SUCCESS","response":"poster.png","usage":{"input_tokens":200,"output_tokens":10}}
+                    """,
+                StandardError: string.Empty);
+        });
+
+        using var adapter = new GeminiCliAdapter(
+            NullLogger<GeminiCliAdapter>.Instance,
+            new GeminiOptions { CliExecutable = exe },
+            runner);
+
+        var chatResponse = await adapter.Chat(new AiChatRequest
+        {
+            Messages = [new AiMessage("user", "Check item")],
+            Options = new AiPromptOptions
+            {
+                ResponseSchema = AiShape<StructuredVerdict>.Schema,
+                ResponseSchemaName = AiShape<StructuredVerdict>.SchemaName
+            }
+        }, TestContext.Current.CancellationToken);
+
+        chatResponse.Text.Should().Be("""{"verdict":"agy-ok","confidence":0.97}""");
+        chatResponse.TokensIn.Should().Be(120);
+        chatResponse.TokensOut.Should().Be(15);
+
+        var chatCaptured = runner.LastRequest!;
+        chatCaptured.Arguments.Should().ContainInOrder("--output-format", "json");
+        chatCaptured.Arguments.Should().Contain(["--sandbox", "--disable-slash-commands", "--json-schema"]);
+        chatCaptured.Arguments.Should().Contain(arg => arg.StartsWith("--print=", StringComparison.Ordinal));
+
+        var imagineResponse = await adapter.Imagine(
+            new ImagineRequest { Prompt = "Sunlit market poster", Model = "gemini-2.5-flash-image" },
+            TestContext.Current.CancellationToken);
+
+        imagineResponse.Image.Should().Equal(pngBytes);
+        imagineResponse.Format.Should().Be(ImageFormat.Png);
+
+        var imagineCaptured = runner.LastRequest!;
+        imagineCaptured.Arguments.Should().Contain(["--sandbox", "--dangerously-skip-permissions", "--disable-slash-commands"]);
+        imagineCaptured.Arguments.Should().NotContain("gemini-2.5-flash-image");
+        Directory.Exists(imagineCaptured.WorkingDirectory).Should().BeFalse();
+    }
+
     private static AiSourceDefinition CreateChatSource(string id, int priority) => new()
     {
         Name = id,
