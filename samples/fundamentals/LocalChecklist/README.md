@@ -33,6 +33,7 @@ The model owns its business state and verb:
 ```csharp
 public sealed class Todo : Entity
 {
+    [Required, MaxLength(140)]
     public string Title { get; set; } = string.Empty;
     public bool Done { get; set; }
 

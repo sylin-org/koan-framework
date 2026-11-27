@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Publish the AotRelational sample under NativeAOT and run it against a real store.
+  Publish the AotRelational fixture under NativeAOT and run it against a real store.
 
 .DESCRIPTION
   The NativeAOT claim is the one capability in this repository that no suite can express: ILC forbids
@@ -55,8 +55,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$project = Join-Path $repoRoot 'samples/fundamentals/AotRelational/AotRelational.csproj'
-if (-not (Test-Path $project)) { throw "AotRelational sample not found at $project" }
+$project = Join-Path $repoRoot 'tests/Fixtures/AotRelational/AotRelational.csproj'
+if (-not (Test-Path $project)) { throw "AotRelational fixture not found at $project" }
 
 # The build regenerates the sample's composition lockfile from whichever connector it just referenced,
 # and that file is tracked. Running the matrix would otherwise leave the tree dirty with the last cell's

@@ -27,6 +27,18 @@
       "version": "1.0"
     },
     {
+      "id": "Koan.Data.Analytics",
+      "version": "1.0"
+    },
+    {
+      "id": "Koan.Data.Analytics.Web",
+      "version": "1.0"
+    },
+    {
+      "id": "Koan.Data.Connector.DuckDb",
+      "version": "1.0"
+    },
+    {
       "id": "Koan.Data.Connector.Sqlite",
       "version": "1.0"
     },
@@ -55,6 +67,18 @@
     {
       "kind": "project",
       "id": "Koan.Cache"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Analytics"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Analytics.Web"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Connector.DuckDb"
     },
     {
       "kind": "project",

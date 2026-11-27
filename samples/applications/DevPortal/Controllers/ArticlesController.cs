@@ -1,6 +1,6 @@
-using Koan.Web.Controllers;
 using DevPortal.Models;
+using Koan.Web.Controllers;
 
 namespace DevPortal.Controllers;
 
-public sealed class ArticlesController : EntityController<Article>;
+public sealed class ArticlesController : EntityReadController<Article>;

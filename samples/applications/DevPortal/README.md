@@ -42,17 +42,22 @@ await Article.Copy(article => article.Status == ArticleStatus.Approved)
     .Run(ct);
 ```
 
-`ArticleController : EntityController<Article>` exposes the normal editorial CRUD API. The custom
+`ArticlesController : EntityReadController<Article>` exposes the read-only editorial API. The custom
 `PublicationController` owns only the reset, publish, and channel-read workflow.
 
-The application module also states how an article should appear when shared:
+`Article` implements `IConfiguredEntity` to declare its lifecycle transitions and how an article appears when shared:
 
 ```csharp
-SocialCards.For<Article>("/articles/{id}", id => Article.Get(id))
-    .Title(article => article.Title)
-    .Description(article => article.Summary)
-    .Url(article => $"/articles/{article.Id}")
-    .Type("article");
+public static void Configure()
+{
+    SocialCards.For<Article>("/articles/{id}", id => Article.Get(id))
+        .Title(article => article.Title)
+        .Description(article => article.Summary)
+        .Url(article => $"/articles/{article.Id}")
+        .Type("article");
+
+    Article.Lifecycle.Transitions(a => a.Status, (ArticleStatus.Draft, ArticleStatus.Approved));
+}
 ```
 
 Referencing `Koan.Web.OpenGraph` contributes the request-pipeline behavior automatically. The application

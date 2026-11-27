@@ -1,12 +1,41 @@
+using System.ComponentModel.DataAnnotations;
+using Koan.Cache.Abstractions.Policies;
+using Koan.Core;
+using Koan.Data.Abstractions;
+using Koan.Data.Analytics;
+using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
 
 namespace TaskGraph;
 
-public sealed class Todo : Entity
+[Cacheable(120)]
+public sealed class Category : Entity
 {
-    public string Title { get; set; } = string.Empty;
-    public string Description { get; set; } = string.Empty;
+    [Required, MaxLength(120)] public string Name { get; set; } = string.Empty;
+    [MaxLength(500)] public string Description { get; set; } = string.Empty;
+}
+
+public sealed class User : Entity
+{
+    [Required, MaxLength(120)] public string Name { get; set; } = string.Empty;
+    [Required, EmailAddress, MaxLength(254)] public string Email { get; set; } = string.Empty;
+}
+
+public sealed class TodoItem : Entity
+{
+    [Required, MaxLength(240)] public string Description { get; set; } = string.Empty;
+    public bool IsCompleted { get; set; }
+    [Range(1, 5)] public int Priority { get; set; } = 1;
+
+    [Parent(typeof(Todo))]
+    public string TodoId { get; set; } = string.Empty;
+}
+
+public sealed class Todo : Entity, IConfiguredEntity
+{
+    [Required, MaxLength(120)] public string Title { get; set; } = string.Empty;
+    [MaxLength(500)] public string Description { get; set; } = string.Empty;
     public bool IsCompleted { get; set; }
 
     [Parent(typeof(User))]
@@ -14,4 +43,48 @@ public sealed class Todo : Entity
 
     [Parent(typeof(Category))]
     public string CategoryId { get; set; } = string.Empty;
+
+    public static void Configure() =>
+        Analytics.Question<Todo>("open-todos", q => q.Where(t => !t.IsCompleted).Count());
+
+    public static async Task<DemoSeedResult> SeedDemo(CancellationToken ct = default)
+    {
+        await TodoItem.RemoveAll(RemoveStrategy.Safe, ct);
+        await Todo.RemoveAll(RemoveStrategy.Safe, ct);
+        await User.RemoveAll(RemoveStrategy.Safe, ct);
+        await Category.RemoveAll(RemoveStrategy.Safe, ct);
+
+        User[] users =
+        [
+            new() { Id = "user-alex", Name = "Alex Rivera", Email = "alex@example.test" },
+            new() { Id = "user-sam", Name = "Sam Chen", Email = "sam@example.test" }
+        ];
+        Category[] categories =
+        [
+            new() { Id = "category-work", Name = "Work", Description = "Work that advances the release." },
+            new() { Id = "category-home", Name = "Home", Description = "Life outside the release." }
+        ];
+        Todo[] todos =
+        [
+            new() { Id = "todo-proposal", Title = "Review the project proposal", Description = "Confirm that scope and outcomes describe the same product.", UserId = users[0].Id, CategoryId = categories[0].Id },
+            new() { Id = "todo-release-notes", Title = "Write release notes", Description = "Explain the value in language customers recognize.", UserId = users[0].Id, CategoryId = categories[0].Id },
+            new() { Id = "todo-groceries", Title = "Buy groceries", Description = "Restock ingredients for dinner.", UserId = users[1].Id, CategoryId = categories[1].Id }
+        ];
+        TodoItem[] items =
+        [
+            new() { Id = "item-scope", TodoId = todos[0].Id, Description = "Check the scope", Priority = 1, IsCompleted = true },
+            new() { Id = "item-outcomes", TodoId = todos[0].Id, Description = "Check the outcomes", Priority = 2 },
+            new() { Id = "item-highlights", TodoId = todos[1].Id, Description = "Summarize the highlights", Priority = 1 },
+            new() { Id = "item-produce", TodoId = todos[2].Id, Description = "Choose fresh produce", Priority = 1 }
+        ];
+
+        await users.Save(ct);
+        await categories.Save(ct);
+        await todos.Save(ct);
+        await items.Save(ct);
+
+        return new(users.Length, categories.Length, todos.Length, items.Length, todos[0].Id);
+    }
 }
+
+public sealed record DemoSeedResult(int Users, int Categories, int Todos, int TodoItems, string RepresentativeTodoId);
