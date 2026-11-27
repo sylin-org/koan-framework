@@ -1,9 +1,9 @@
 {
-  "Sylin.Koan.Data.Abstractions": "1.0.80",
-  "Sylin.Koan.Data.Vector.Abstractions": "1.0.43",
-  "Sylin.Koan.Data.Vector": "1.0.61",
-  "Sylin.Koan.Data.Vector.SearchEngine": "1.0.732",
-  "Sylin.Koan.Data.Core": "1.0.174",
-  "Sylin.Koan.Core": "1.0.56",
-  "$transitive": "5D50D92B5AA14643650D103ABEEF797E16742CF34AB69D16DFF143A815322577"
+  "Sylin.Koan.Data.Abstractions": "1.0.81",
+  "Sylin.Koan.Data.Vector.Abstractions": "1.0.44",
+  "Sylin.Koan.Data.Vector": "1.0.62",
+  "Sylin.Koan.Data.Vector.SearchEngine": "1.0.733",
+  "Sylin.Koan.Data.Core": "1.0.175",
+  "Sylin.Koan.Core": "1.0.57",
+  "$transitive": "408960D4B1B9381F2E7DC1720FD4594FA5F9B4A6B7C9E720FDE5742C22184203"
 }

@@ -43,14 +43,14 @@ internal static class ProtocolAdapterResolver
             var memberContext = separator < 0 ? string.Empty : $" for member reference '{sourceHint}'";
             throw new InvalidOperationException(
                 $"Source '{name}' not found{memberContext}. " +
-                $"Usable sources for capability '{capability}': {Choices(UsableSources<TAdapter>(adapters, sources))}");
+                $"Usable sources for capability '{capability}': {Choices(UsableSources<TAdapter>(adapters, sources, capability))}");
         }
 
         if (!source.IsEnabled)
         {
             throw new InvalidOperationException(
                 $"AI source '{source.Name}' is disabled. Enable it through IAiSourceControl or select another source. " +
-                $"Usable sources for capability '{capability}': {Choices(UsableSources<TAdapter>(adapters, sources))}");
+                $"Usable sources for capability '{capability}': {Choices(UsableSources<TAdapter>(adapters, sources, capability))}");
         }
 
         var adapter = adapters.Get(source.Provider)
@@ -58,10 +58,14 @@ internal static class ProtocolAdapterResolver
                 $"No adapter found for provider '{source.Provider}' of source '{source.Name}'. " +
                 $"Available adapters: {Choices(adapters.All.Select(candidate => candidate.Id))}");
 
-        return adapter as TAdapter
-            ?? throw new InvalidOperationException(
-                $"Source '{source.Name}' (provider '{source.Provider}') does not support capability '{capability}'. " +
-                $"Usable sources: {Choices(UsableSources<TAdapter>(adapters, sources))}");
+        if (adapter is TAdapter typed && SupportsCapability(typed, capability))
+        {
+            return typed;
+        }
+
+        throw new InvalidOperationException(
+            $"Source '{source.Name}' (provider '{source.Provider}') does not support capability '{capability}'. " +
+            $"Usable sources: {Choices(UsableSources<TAdapter>(adapters, sources, capability))}");
     }
 
     private static TAdapter Elect<TAdapter>(
@@ -71,7 +75,10 @@ internal static class ProtocolAdapterResolver
         where TAdapter : class, IAiAdapter
     {
         var all = sources.GetAllSources();
-        var implementing = adapters.All.OfType<TAdapter>().ToArray();
+        var implementing = adapters.All
+            .OfType<TAdapter>()
+            .Where(adapter => SupportsCapability(adapter, capability))
+            .ToArray();
 
         // A provider is a candidate unless every source that names it is disabled.
         var candidates = implementing
@@ -121,10 +128,20 @@ internal static class ProtocolAdapterResolver
         => sources.Where(source => string.Equals(source.Provider?.Trim(), adapter.Id?.Trim(), StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
-    private static IEnumerable<string> UsableSources<TAdapter>(IAiAdapterRegistry adapters, IAiSourceRegistry sources)
+    private static bool SupportsCapability(IAiAdapter adapter, string capability)
+        => string.IsNullOrWhiteSpace(capability)
+           || adapter.Capabilities.Count == 0
+           || adapter.HasCapability(capability);
+
+    private static IEnumerable<string> UsableSources<TAdapter>(
+        IAiAdapterRegistry adapters,
+        IAiSourceRegistry sources,
+        string capability)
         where TAdapter : class, IAiAdapter
         => sources.GetAllSources()
-            .Where(source => source.IsEnabled && adapters.Get(source.Provider) is TAdapter)
+            .Where(source => source.IsEnabled
+                && adapters.Get(source.Provider) is TAdapter typed
+                && SupportsCapability(typed, capability))
             .OrderByDescending(source => source.Priority)
             .ThenBy(source => source.Name, StringComparer.OrdinalIgnoreCase)
             .Select(source => source.Name);

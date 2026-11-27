@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Koan.AI.Connector.ComfyUi</AssemblyName>
+    <RootNamespace>Koan.AI.Connector.ComfyUi</RootNamespace>
+    <Description>ComfyUI provider for Koan AI: local workflow-driven image generation (Imagine) and image editing (Edit) with auto-discovery.</Description>
+    <PackageTags>$(CommonPackageTags);ai;comfyui;image;diffusion;provider</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Koan.Tests.AI.Unit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />
+    <ProjectReference Include="..\..\..\Koan.AI\Koan.AI.csproj" />
+  </ItemGroup>
+</Project>

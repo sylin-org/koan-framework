@@ -12,12 +12,10 @@ validation:
   scope: docs/recipes/read-an-image.md
 gets_you: "Text out of a picture — the words on a receipt, or a description of what is in a photo."
 works_if: "The application already has images, or a way for users to send them."
-costs: "Runs offline with a local multimodal model, which is larger than a text model — plan for RAM and disk."
+costs: "Local multimodal models need extra RAM and disk; hosted providers (OpenAI, Anthropic, Gemini) need an API key and network access."
 ingredients:
   - "one | AI runtime | Sylin.Koan.AI"
-  - "one-or-more | multimodal model runtime, user's choice | Sylin.Koan.AI.Connector.Ollama, Sylin.Koan.AI.Connector.LMStudio, Sylin.Koan.AI.Connector.LlamaCpp"
-absent:
-  - "hosted vision model | no OpenAI, Anthropic, or Gemini connector exists | run a local multimodal model, or call the vendor directly with an HttpClient"
+  - "one-or-more | multimodal model runtime, user's choice | Sylin.Koan.AI.Connector.Ollama, Sylin.Koan.AI.Connector.LMStudio, Sylin.Koan.AI.Connector.LlamaCpp, Sylin.Koan.AI.Connector.OpenAI, Sylin.Koan.AI.Connector.Anthropic, Sylin.Koan.AI.Connector.Gemini"
 ---
 
 # Read or describe an image

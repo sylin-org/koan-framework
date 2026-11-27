@@ -29,10 +29,15 @@ public sealed class OnnxAiModule : KoanModule, IContributeTo<AiProviderContribut
     {
         module.Describe(Version);
         var modelPath = cfg[$"{OnnxOptions.Section}:ModelPath"];
-        module.AddSetting("Embeddings", "ONNX Runtime (in-process)");
+        var evaluatorModelPath = cfg[$"{OnnxOptions.Section}:EvaluatorModelPath"];
+        module.AddSetting("Capabilities", "Embedding, Evaluate (System-1 JEV), Rerank");
         module.AddSetting("Model", string.IsNullOrWhiteSpace(modelPath) ? "(not configured)" : modelPath);
+        if (!string.IsNullOrWhiteSpace(evaluatorModelPath))
+        {
+            module.AddSetting("EvaluatorModel", evaluatorModelPath);
+        }
         module.AddNote(string.IsNullOrWhiteSpace(modelPath)
-            ? "Set Koan:Ai:Onnx:ModelPath to activate in-process embeddings."
-            : "In-process embeddings active — no model server required.");
+            ? "Set Koan:Ai:Onnx:ModelPath to activate in-process embeddings, JEV evaluation, and reranking."
+            : "In-process ONNX active (Priority=60) — no model server required.");
     }
 }

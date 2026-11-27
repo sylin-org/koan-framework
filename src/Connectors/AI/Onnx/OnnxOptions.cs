@@ -30,4 +30,10 @@ public sealed class OnnxOptions
 
     /// <summary>Fallback dimension when it can't be read from the model's output metadata.</summary>
     public int Dimension { get; set; } = 384;
+
+    /// <summary>Optional path to a cross-encoder / sequence-classifier ONNX model for <c>Evaluate</c> and <c>Rerank</c>. When unset, System-1 JEV uses the bi-encoder embedding session.</summary>
+    public string? EvaluatorModelPath { get; set; }
+
+    /// <summary>Optional path to the WordPiece vocabulary for <see cref="EvaluatorModelPath"/>. Defaults to <c>vocab.txt</c> beside the evaluator model, or falls back to the primary tokenizer.</summary>
+    public string? EvaluatorVocabPath { get; set; }
 }

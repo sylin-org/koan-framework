@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using FastBertTokenizer;
 using Koan.AI.Connector.Onnx.Infrastructure;
+using Koan.AI.Contracts;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Providers;
 using Koan.Core.Logging;
@@ -73,26 +74,72 @@ internal sealed class OnnxAdapterContributor : IAiProviderActivator
                 .GetAwaiter().GetResult();
 
         var session = new InferenceSession(modelPath);
-        return new OnnxEmbeddingAdapter(options, session, tokenizer);
+        InferenceSession? evaluatorSession = null;
+        BertTokenizer? evaluatorTokenizer = null;
+
+        if (!string.IsNullOrWhiteSpace(options.EvaluatorModelPath))
+        {
+            try
+            {
+                var evalModelPath = Resolve(options.EvaluatorModelPath);
+                if (!File.Exists(evalModelPath))
+                    throw new FileNotFoundException(
+                        $"ONNX evaluator model not found at '{evalModelPath}'. Set Koan:Ai:Onnx:EvaluatorModelPath to a valid ONNX cross-encoder model.",
+                        evalModelPath);
+
+                if (options.EvaluatorVocabPath is { Length: > 0 } ev)
+                {
+                    var evalVocabPath = Resolve(ev);
+                    if (!File.Exists(evalVocabPath))
+                        throw new FileNotFoundException(
+                            $"ONNX evaluator vocabulary not found at '{evalVocabPath}'. Set Koan:Ai:Onnx:EvaluatorVocabPath to a valid vocab.txt.",
+                            evalVocabPath);
+
+                    evaluatorTokenizer = new BertTokenizer();
+                    using var evalReader = File.OpenText(evalVocabPath);
+                    evaluatorTokenizer.LoadVocabularyAsync(evalReader, convertInputToLowercase: options.LowercaseInput)
+                        .GetAwaiter().GetResult();
+                }
+                else
+                {
+                    var siblingVocab = Path.Combine(Path.GetDirectoryName(evalModelPath) ?? ".", "vocab.txt");
+                    if (File.Exists(siblingVocab))
+                    {
+                        evaluatorTokenizer = new BertTokenizer();
+                        using var evalReader = File.OpenText(siblingVocab);
+                        evaluatorTokenizer.LoadVocabularyAsync(evalReader, convertInputToLowercase: options.LowercaseInput)
+                            .GetAwaiter().GetResult();
+                    }
+                }
+
+                evaluatorSession = new InferenceSession(evalModelPath);
+            }
+            catch
+            {
+                evaluatorSession?.Dispose();
+                session.Dispose();
+                throw;
+            }
+        }
+
+        return new OnnxEmbeddingAdapter(options, session, tokenizer, evaluatorSession, evaluatorTokenizer);
     }
 
     /// <summary>
     /// Publishes the in-process adapter as an AI <i>source</i> so the high-level facade
-    /// (<c>Koan.AI.Client.Embed</c>) and the <c>[Embedding]</c> worker route to it — not just the low-level
-    /// adapter registry. Mirrors the Ollama source: the router elects a source by the <c>Embedding</c>
-    /// capability and resolves its adapter via <c>IAiAdapterRegistry.Get(source.Provider)</c> (which matches
-    /// the adapter's provider-level <see cref="OnnxEmbeddingAdapter.Id"/> = <c>onnx</c>), and the embedded
-    /// model is the source's default model — a usage-time concern carried in the <c>Embedding</c> capability,
-    /// exactly as Ollama carries its default model. The single member's connection string is a placeholder:
-    /// an in-process adapter needs no endpoint.
+    /// (<c>Koan.AI.Ai.Embed</c>, <c>Koan.AI.Ai.Judge</c>, <c>Koan.AI.Ai.Rerank</c>) and the <c>[Embedding]</c>
+    /// worker route to it. Mirrors the Ollama source: the router elects a source by capability and resolves its
+    /// adapter via <c>IAiAdapterRegistry.Get(source.Provider)</c>. Priority is <c>60</c> so the in-process tier
+    /// wins Embedding, Evaluate, and Rerank over priority-50 cloud connectors.
     /// </summary>
-    private static AiSourceDefinition BuildSource(OnnxEmbeddingAdapter adapter)
+    internal static AiSourceDefinition BuildSource(OnnxEmbeddingAdapter adapter)
     {
         var capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
         {
-            // Embedding-only with the embedded model as the default. AutoDownload is an Ollama-ism; the model
-            // travels with the app here, so it must be off.
+            // AutoDownload is an Ollama-ism; the model travels with the app here, so it must be off.
             ["Embedding"] = new AiCapabilityConfig { Model = adapter.DefaultModel, AutoDownload = false },
+            [AiCapability.Evaluate] = new AiCapabilityConfig { Model = adapter.DefaultModel, AutoDownload = false },
+            [AiCapability.Rerank] = new AiCapabilityConfig { Model = adapter.DefaultModel, AutoDownload = false },
         };
 
         var source = new AiSourceDefinition

@@ -237,7 +237,10 @@ internal sealed class AiCategoryRouter
                 return capabilitySources.First();
 
             var allSources = _sourceRegistry.GetAllSources();
-            var enabledSources = allSources.Where(source => source.IsEnabled).ToArray();
+            var enabledSources = allSources
+                .Where(source => source.IsEnabled)
+                .OrderByDescending(source => source.Priority)
+                .ToArray();
             if (enabledSources.Length > 0)
             {
                 _logger?.LogWarning(

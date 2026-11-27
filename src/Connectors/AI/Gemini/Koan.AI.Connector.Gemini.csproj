@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Koan.AI.Connector.Gemini</AssemblyName>
+    <RootNamespace>Koan.AI.Connector.Gemini</RootNamespace>
+    <Description>Google Gemini provider for Koan AI: chat, streaming, embeddings, vision, audio, PDF, tools, structured output, and Nano Banana image generation and editing.</Description>
+    <PackageTags>$(CommonPackageTags);ai;gemini;google;imagen;nano-banana;provider</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Koan.Tests.AI.Unit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />
+    <ProjectReference Include="..\..\..\Koan.AI\Koan.AI.csproj" />
+  </ItemGroup>
+</Project>

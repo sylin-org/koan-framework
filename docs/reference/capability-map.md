@@ -195,8 +195,8 @@ cache adapter is assessed; recommend either only when the developer asks, and sa
 
 For "I want to add AI", start from the [recipe index](../recipes/index.md) rather than this table.
 "Add AI" is several different projects with different runtimes and operating costs, and the index says
-which ones this application is actually close to. It also states what does not exist: Koan's AI
-connectors are local-first, and there is no OpenAI, Anthropic, or Gemini connector.
+which ones this application is actually close to. Koan supports both local-first providers (Ollama,
+LM Studio, ONNX, llama.cpp, ComfyUI) and hosted frontier providers (OpenAI, Anthropic, Gemini).
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
@@ -205,7 +205,11 @@ connectors are local-first, and there is no OpenAI, Anthropic, or Gemini connect
 | LM Studio | `Sylin.Koan.AI.Connector.LMStudio` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/LMStudio/README.md) |
 | ONNX (in-process) | `Sylin.Koan.AI.Connector.Onnx` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Onnx/README.md) |
 | llama.cpp (llama-server) | `Sylin.Koan.AI.Connector.LlamaCpp` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/LlamaCpp/README.md) |
-| Inspectable prompts and HTTP projection | `Sylin.Koan.AI.Prompt` · `Sylin.Koan.AI.Web` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Prompt/README.md) |
+| OpenAI (chat, streaming, embeddings, vision, tools, JSON schema, image generation & editing) | `Sylin.Koan.AI.Connector.OpenAI` | **an OpenAI API key** (`OPENAI_API_KEY` or `Koan:Ai:OpenAI:ApiKey`) | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/OpenAI/README.md) |
+| Anthropic Claude (chat, streaming, vision, PDF, tools, JSON schema) | `Sylin.Koan.AI.Connector.Anthropic` | **an Anthropic API key** (`ANTHROPIC_API_KEY` or `Koan:Ai:Anthropic:ApiKey`) | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Anthropic/README.md) |
+| Google Gemini & Nano Banana (chat, streaming, embeddings, vision, audio, PDF, tools, JSON schema, image generation & editing) | `Sylin.Koan.AI.Connector.Gemini` | **a Gemini API key** (`GEMINI_API_KEY`, `GOOGLE_API_KEY`, or `Koan:Ai:Gemini:ApiKey`) | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Gemini/README.md) |
+| ComfyUI (local workflow image generation & editing) | `Sylin.Koan.AI.Connector.ComfyUi` | **a reachable ComfyUI instance** (local port 8188 or configured endpoint) | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/ComfyUi/README.md) |
+| HTTP projection for AI operations | `Sylin.Koan.AI.Web` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI.Web/README.md) |
 | `[Embedding]` on an Entity, and `Entity.Ai` search/embed operations | `Sylin.Koan.Data.AI` — **not assessed** | **an AI connector** to compute embeddings and **a vector connector** to store them | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.AI/README.md) |
 | Entity vector semantics | `Sylin.Koan.Data.Vector` | **one vector connector** from the rows below | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.Vector.Abstractions/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/ai/vector.md) |
 | In-memory vector index | `Sylin.Koan.Data.Vector.Connector.InMemory` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Data/Vector/InMemory/README.md) |

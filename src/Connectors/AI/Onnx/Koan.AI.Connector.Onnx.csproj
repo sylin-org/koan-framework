@@ -5,9 +5,12 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Koan.AI.Connector.Onnx</AssemblyName>
     <RootNamespace>Koan.AI.Connector.Onnx</RootNamespace>
-    <Description>In-process embedding generation for Koan via ONNX Runtime. Runs a local sentence-embedding model (e.g. all-MiniLM-L6-v2) with a WordPiece tokenizer entirely in-process — no model server, no network. The embeddings rung of the single-binary tier.</Description>
-    <PackageTags>$(CommonPackageTags);ai;embeddings;onnx;inproc;embedded;local</PackageTags>
+    <Description>In-process embedding, System-1 JEV evaluation, and reranking for Koan via ONNX Runtime. Runs a local sentence-embedding or cross-encoder model with a WordPiece tokenizer entirely in-process — no model server, no network.</Description>
+    <PackageTags>$(CommonPackageTags);ai;embeddings;evaluate;rerank;onnx;inproc;embedded;local</PackageTags>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Koan.Tests.AI.Unit" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\Koan.AI\Koan.AI.csproj" />
     <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />

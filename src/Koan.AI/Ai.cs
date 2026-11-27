@@ -1995,12 +1995,22 @@ public static class Ai
             }
 
             adapter = adapters.Get(definition.Provider) as TAdapter;
-            return adapter is not null;
+            if (adapter is not null &&
+                (string.IsNullOrWhiteSpace(capability) || adapter.Capabilities.Count == 0 || adapter.HasCapability(capability)))
+            {
+                return true;
+            }
+
+            adapter = null;
+            return false;
         }
 
         var allSources = sources.GetAllSources();
         var hasCandidate = adapters.All
             .OfType<TAdapter>()
+            .Where(candidate => string.IsNullOrWhiteSpace(capability)
+                || candidate.Capabilities.Count == 0
+                || candidate.HasCapability(capability))
             .Any(candidate =>
             {
                 var providerSources = allSources

@@ -24,7 +24,7 @@ finds the right chores without a keyword in common.
 | Piece | Package | Note |
 |---|---|---|
 | The `[Embedding]` attribute and save-time indexing | `Sylin.Koan.Data.AI` | nothing else brings it in |
-| One embedding AI connector | `Sylin.Koan.AI.Connector.Ollama` (local model server) or `Sylin.Koan.AI.Connector.Onnx` (portable in-process) | the source that produces embeddings; without it, first save throws "No source found with capability 'Embedding'" |
+| One embedding AI connector | `Sylin.Koan.AI.Connector.Ollama` (local model server), `Sylin.Koan.AI.Connector.Onnx` (portable in-process), `Sylin.Koan.AI.Connector.OpenAI`, or `Sylin.Koan.AI.Connector.Gemini` | the source that produces embeddings; without it, first save throws "No source found with capability 'Embedding'" |
 | One embedding-capable adapter | scale table below | in-process, no service |
 | One vector store | scale table below | pairs with your data store's engine where possible |
 | One vector store connector | e.g. `Sylin.Koan.Data.Vector.Connector.InMemory` (probe) or SqliteVec | without it, first save throws "No vector adapter is available" |
@@ -53,7 +53,7 @@ Verified against: `Sylin.Koan.Data.AI` 1.0.11 or newer, `Sylin.Koan.Data.Vector.
 |---|---|---|
 | Portable offline bundle | [embedding/portable](embedding/portable.md) | in-process ONNX; model and vocabulary sidecars ride with the app; air-gap friendly |
 | Local with a model server | Ollama connector | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Ollama/README.md) - Koan discovers a local Ollama automatically, but discovery has a short readiness timeout: if the service answers slowly, configure the endpoint explicitly (`Koan:Ai:Ollama:Endpoints`, per the README) and keep the served embedding model consistent |
-| Hosted / remote | **does not ship** | Koan AI is local-first; hosted frontier-model connectors are deliberately absent. An OpenAI-spec-compatible gateway is unassessed territory, not a supported path |
+| Hosted / remote | OpenAI or Gemini connector | [OpenAI](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/OpenAI/README.md) · [Gemini](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Gemini/README.md) — activates when `OPENAI_API_KEY` or `GEMINI_API_KEY` (or `Koan:Ai:{Provider}:ApiKey`) is configured; keep the embedding model (`Embed:Model`) consistent across indexing and queries |
 
 ## Do not, at this level
 
