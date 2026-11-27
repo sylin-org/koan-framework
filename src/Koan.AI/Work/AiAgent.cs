@@ -170,7 +170,9 @@ internal static class AiAgentRunner
 
     private static (string? SystemPrompt, string UserMessage) BuildPrompts(Type agentType, object promptOrInput)
     {
-        var template = agentType.GetCustomAttribute<PromptAttribute>(inherit: true)?.Template;
+        var template = AiWorkRegistry.TryGet(agentType, out var descriptor)
+            ? descriptor?.PromptTemplate
+            : agentType.GetCustomAttribute<PromptAttribute>(inherit: true)?.Template;
         if (string.IsNullOrWhiteSpace(template))
         {
             return (null, AiTemplateRenderer.FormatInput(promptOrInput));
@@ -189,10 +191,33 @@ internal static class AiAgentRunner
         ClaimsPrincipal? user,
         CancellationToken ct)
     {
-        var toolAttrs = agentType.GetCustomAttributes<ToolsAttribute>(inherit: true).ToArray();
-        if (toolAttrs.Length == 0)
+        bool hasTools;
+        bool hasUnfiltered;
+        IReadOnlyList<Type>? entityTypes;
+
+        if (AiWorkRegistry.TryGet(agentType, out var descriptor) && descriptor is not null)
         {
-            return (null, null);
+            hasUnfiltered = descriptor.HasUnfilteredTools;
+            hasTools = hasUnfiltered || (descriptor.ToolEntityTypes is { Length: > 0 });
+            if (!hasTools)
+            {
+                return (null, null);
+            }
+
+            entityTypes = hasUnfiltered ? null : descriptor.ToolEntityTypes;
+        }
+        else
+        {
+            var toolAttrs = agentType.GetCustomAttributes<ToolsAttribute>(inherit: true).ToArray();
+            if (toolAttrs.Length == 0)
+            {
+                return (null, null);
+            }
+
+            hasUnfiltered = toolAttrs.Any(static attr => attr.EntityTypes.Count == 0);
+            entityTypes = hasUnfiltered
+                ? null
+                : toolAttrs.SelectMany(static attr => attr.EntityTypes).Distinct().ToArray();
         }
 
         var provider = AppHost.Current?.GetService(typeof(IAiToolProvider)) as IAiToolProvider;
@@ -200,11 +225,6 @@ internal static class AiAgentRunner
         {
             return (null, null);
         }
-
-        var hasUnfiltered = toolAttrs.Any(static attr => attr.EntityTypes.Count == 0);
-        IReadOnlyList<Type>? entityTypes = hasUnfiltered
-            ? null
-            : toolAttrs.SelectMany(static attr => attr.EntityTypes).Distinct().ToArray();
 
         var tools = await provider.GetToolsAsync(entityTypes, user, ct).ConfigureAwait(false);
         return (provider, tools.Count > 0 ? tools : null);

@@ -11,8 +11,10 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Routing;
+using Koan.AI.Contracts.Sources;
 using Koan.AI.Web.Authorization;
 using Koan.AI.Web.Options;
+using Koan.Core.Hosting.App;
 using Koan.Web.Controllers;
 using Koan.Web.Sse;
 
@@ -28,19 +30,25 @@ public sealed class AiController : ControllerBase
     private readonly AiWebOptions _options;
     private readonly IHostEnvironment? _environment;
     private readonly ILogger<AiController>? _logger;
+    private readonly IAiEndpointCatalog? _endpointCatalog;
+    private readonly IAiSourceRegistry? _sourceRegistry;
 
     public AiController(
         IAiPipeline ai,
         IAiAdapterRegistry registry,
         IOptions<AiWebOptions>? options = null,
         IHostEnvironment? environment = null,
-        ILogger<AiController>? logger = null)
+        ILogger<AiController>? logger = null,
+        IAiEndpointCatalog? endpointCatalog = null,
+        IAiSourceRegistry? sourceRegistry = null)
     {
         _ai = ai;
         _registry = registry;
         _options = options?.Value ?? new AiWebOptions();
         _environment = environment;
         _logger = logger;
+        _endpointCatalog = endpointCatalog;
+        _sourceRegistry = sourceRegistry;
     }
 
     [AllowAnonymous]
@@ -105,6 +113,263 @@ public sealed class AiController : ControllerBase
         });
         return Ok(caps);
     }
+
+    [HttpGet(Constants.Routes.Sources)]
+    public IActionResult Sources()
+        => Ok(BuildSourcesSnapshot());
+
+    [HttpPost(Constants.Routes.SourcesSelect)]
+    public IActionResult SelectSource([FromBody] SelectAiSourceRequest? request)
+    {
+        if (request is null)
+        {
+            return new Problem(StatusCodes.Status400BadRequest, "Request body is required.").ToResult();
+        }
+
+        if (request.Reset)
+        {
+            using var resetScope = HttpContext?.RequestServices is { } resetServices
+                ? AppHost.PushScope(resetServices)
+                : null;
+            Ai.Sources.Reset();
+            return Ok(BuildSourcesSnapshot());
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Source))
+        {
+            return new Problem(StatusCodes.Status400BadRequest, "Source is required when Reset is false.").ToResult();
+        }
+
+        var endpoint = _endpointCatalog?.Get(request.Source);
+        if (endpoint is not null && endpoint.State != AiEndpointState.Functional)
+        {
+            var detail = string.IsNullOrWhiteSpace(endpoint.SetupHint)
+                ? $"AI source '{endpoint.Id}' is {endpoint.State} and cannot be selected."
+                : $"AI source '{endpoint.Id}' is {endpoint.State}. {endpoint.SetupHint}";
+            var errors = string.IsNullOrWhiteSpace(endpoint.SetupHint)
+                ? null
+                : new Dictionary<string, string[]> { ["setupHint"] = [endpoint.SetupHint] };
+            return new Problem(StatusCodes.Status409Conflict, detail, Word: "unready", Errors: errors).ToResult();
+        }
+
+        try
+        {
+            using var selectScope = HttpContext?.RequestServices is { } selectServices
+                ? AppHost.PushScope(selectServices)
+                : null;
+            Ai.Sources.Select(request.Source, request.Capability);
+            return Ok(BuildSourcesSnapshot());
+        }
+        catch (InvalidOperationException ex)
+        {
+            var errors = string.IsNullOrWhiteSpace(endpoint?.SetupHint)
+                ? null
+                : new Dictionary<string, string[]> { ["setupHint"] = [endpoint.SetupHint] };
+            return new Problem(StatusCodes.Status409Conflict, ex.Message, Word: "unready", Errors: errors).ToResult();
+        }
+    }
+
+    private object BuildSourcesSnapshot()
+    {
+        var endpoints = MergeEndpoints();
+        var activeChatSource = ResolveActiveSourceForCapability(AiCapability.Chat);
+        var activeEmbedSource = ResolveActiveSourceForCapability(AiCapability.Embed);
+        var activeImageSource = ResolveActiveSourceForCapability(AiCapability.Imagine);
+
+        var selectedGlobal = _endpointCatalog?.SelectedSourceId;
+        var selectedByCapability = _endpointCatalog?.SelectedSourcesByCapability;
+
+        var items = endpoints.Select(ep =>
+        {
+            var liveSource = _sourceRegistry?.GetSource(ep.Id);
+            var isSelected = (!string.IsNullOrWhiteSpace(selectedGlobal) &&
+                              string.Equals(selectedGlobal, ep.Id, StringComparison.OrdinalIgnoreCase)) ||
+                             (selectedByCapability is not null &&
+                              selectedByCapability.Values.Any(v => string.Equals(v, ep.Id, StringComparison.OrdinalIgnoreCase)));
+
+            var activeFor = ep.Capabilities
+                .Where(cap => string.Equals(ResolveActiveSourceForCapability(cap), ep.Id, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(static c => c, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            return new
+            {
+                id = ep.Id,
+                name = ep.Name,
+                providerFamily = ep.ProviderFamily,
+                transport = ep.Transport,
+                state = ep.State.ToString(),
+                version = ep.Version,
+                capabilities = ep.Capabilities,
+                baselinePriority = ep.BaselinePriority,
+                priority = liveSource?.Priority ?? ep.BaselinePriority,
+                isSelected,
+                activeFor,
+                setupHint = ep.SetupHint,
+                detail = ep.Detail
+            };
+        }).ToArray();
+
+        return new
+        {
+            activeChatSource,
+            activeEmbedSource,
+            activeImageSource,
+            endpoints = items
+        };
+    }
+
+    private IReadOnlyList<AiEndpointDescriptor> MergeEndpoints()
+    {
+        if (_endpointCatalog is null && _sourceRegistry is null)
+        {
+            return Ai.Sources.All();
+        }
+
+        var byId = new Dictionary<string, AiEndpointDescriptor>(StringComparer.OrdinalIgnoreCase);
+        if (_endpointCatalog is not null)
+        {
+            foreach (var endpoint in _endpointCatalog.GetAll())
+            {
+                byId[endpoint.Id] = endpoint;
+            }
+        }
+
+        if (_sourceRegistry is not null)
+        {
+            foreach (var source in _sourceRegistry.GetAllSources())
+            {
+                if (byId.ContainsKey(source.Name))
+                {
+                    continue;
+                }
+
+                var adapter = _registry.Get(source.Provider);
+                var caps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var cap in source.Capabilities.Keys)
+                {
+                    caps.Add(NormalizeCapability(cap));
+                }
+                foreach (var member in source.Members)
+                {
+                    if (member.Capabilities is null) continue;
+                    foreach (var cap in member.Capabilities.Keys)
+                    {
+                        caps.Add(NormalizeCapability(cap));
+                    }
+                }
+                if (adapter is not null)
+                {
+                    foreach (var cap in adapter.Capabilities)
+                    {
+                        caps.Add(NormalizeCapability(cap));
+                    }
+                }
+
+                byId[source.Name] = new AiEndpointDescriptor(
+                    Id: source.Name,
+                    Name: source.Name,
+                    ProviderFamily: source.Provider,
+                    Transport: source.Provider.EndsWith("-cli", StringComparison.OrdinalIgnoreCase)
+                        ? "cli"
+                        : source.Provider.Equals("inmemory-ai", StringComparison.OrdinalIgnoreCase)
+                            ? "inmemory"
+                            : source.Provider.Equals("onnx", StringComparison.OrdinalIgnoreCase)
+                                ? "local-onnx"
+                                : "http",
+                    State: source.IsEnabled ? AiEndpointState.Functional : AiEndpointState.Unavailable,
+                    Version: null,
+                    Capabilities: caps.OrderBy(static c => c, StringComparer.OrdinalIgnoreCase).ToArray(),
+                    BaselinePriority: source.Priority);
+            }
+        }
+
+        return byId.Values
+            .OrderByDescending(static e => e.BaselinePriority)
+            .ThenBy(static e => e.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private string? ResolveActiveSourceForCapability(string capability)
+    {
+        var explicitSelected = _endpointCatalog?.GetSelectedSource(capability);
+        if (!string.IsNullOrWhiteSpace(explicitSelected))
+        {
+            var selectedSource = _sourceRegistry?.GetSource(explicitSelected);
+            if (selectedSource is null || selectedSource.IsEnabled)
+            {
+                return explicitSelected;
+            }
+        }
+
+        if (_sourceRegistry is not null)
+        {
+            var elected = _sourceRegistry.GetAllSources()
+                .Where(s => s.IsEnabled && SourceSupportsCapability(s, capability))
+                .OrderByDescending(static s => s.Priority)
+                .ThenBy(static s => s.Name, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+
+            if (elected is not null)
+            {
+                return elected.Name;
+            }
+        }
+
+        var adapterFallback = _registry.All
+            .FirstOrDefault(a => a.Capabilities.Count == 0 ||
+                                 a.HasCapability(capability) ||
+                                 (capability.Equals(AiCapability.Embed, StringComparison.OrdinalIgnoreCase) && a.HasCapability("Embedding")));
+        return adapterFallback?.Id;
+    }
+
+    private bool SourceSupportsCapability(AiSourceDefinition source, string capability)
+    {
+        var aliases = capability.Equals(AiCapability.Embed, StringComparison.OrdinalIgnoreCase) ||
+                      capability.Equals("Embedding", StringComparison.OrdinalIgnoreCase)
+            ? new[] { AiCapability.Embed, "Embedding" }
+            : new[] { capability };
+
+        foreach (var alias in aliases)
+        {
+            if (source.Capabilities.ContainsKey(alias))
+            {
+                return true;
+            }
+
+            if (source.Members.Any(m => source.GetEffectiveCapabilities(m).ContainsKey(alias)))
+            {
+                return true;
+            }
+        }
+
+        var adapter = _registry.Get(source.Provider);
+        if (adapter is not null)
+        {
+            if (adapter.Capabilities.Count == 0)
+            {
+                return true;
+            }
+
+            foreach (var alias in aliases)
+            {
+                if (adapter.HasCapability(alias))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string NormalizeCapability(string capability)
+        => capability.Equals("Embedding", StringComparison.OrdinalIgnoreCase)
+            ? AiCapability.Embed
+            : capability;
+
+    public sealed record SelectAiSourceRequest(string? Source = null, string? Capability = null, bool Reset = false);
 
     [HttpPost(Constants.Routes.Ocr)]
     public async Task<IActionResult> Ocr(IFormFile file, CancellationToken ct)

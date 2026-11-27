@@ -8,6 +8,20 @@ internal static class Constants
     {
         public const string Type = "gemini";
         public const string Name = "Google Gemini AI Provider";
+        public const string DisplayName = "Google Gemini Cloud API";
+        public const string SetupHint = "Set GEMINI_API_KEY or GOOGLE_API_KEY to enable Gemini Cloud API";
+    }
+
+    public static class Cli
+    {
+        public const string Type = "gemini-cli";
+        public const string DisplayName = "Google Gemini CLI";
+        public const string Endpoint = "cli://gemini";
+        public const string Member = "gemini-cli::local";
+        public const string Origin = "cli";
+        public const string Policy = "Fallback";
+        public const string DefaultSentinelModel = "default";
+        public const string SetupHint = "Install @google/gemini-cli and run 'gemini'";
     }
 
     public static class EnvVars
@@ -28,11 +42,17 @@ internal static class Constants
         public const string EmbeddingModel = "gemini-embedding-001";
         public const string ImageModel = "gemini-2.5-flash-image";
         public const int Priority = 50;
+        public const int CliPriority = 30;
+        public const string Transport = "auto";
+        public const bool AllowCliInProduction = false;
+        public const string CliExecutable = "gemini";
         public const int RequestTimeoutSeconds = 120;
+        public const int CliTimeoutSeconds = 180;
     }
 
     public static class LogActions
     {
         public const string Activation = "gemini.activation";
+        public const string CliActivation = "gemini.cli.activation";
     }
 }

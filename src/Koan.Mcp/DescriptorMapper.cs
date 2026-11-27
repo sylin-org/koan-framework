@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using Koan.Data.Abstractions;
 using Koan.Mcp.Execution;
 using Koan.Mcp.Options;
 using Koan.Mcp.Schema;
+using Koan.Web.Authorization;
 using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
 using Microsoft.Extensions.Logging;
@@ -152,7 +154,72 @@ public sealed class DescriptorMapper
             }
         }
 
+        // Domain verbs: public, non-static, non-generic instance methods declared on the entity carrying [Mcp(...)].
+        foreach (var method in entityType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            if (method.IsSpecialName || method.IsGenericMethod || method.IsGenericMethodDefinition)
+            {
+                continue;
+            }
+
+            var verbAttr = method.GetCustomAttribute<McpAttribute>(inherit: true);
+            if (verbAttr is null)
+            {
+                continue;
+            }
+
+            var verbIsMutation = IsDomainVerbMutation(method);
+            if (verbIsMutation && !allowMutations)
+            {
+                _logger.LogDebug(
+                    "Skipping domain verb {Method} on entity {Entity} because mutations are disabled.",
+                    method.Name,
+                    entityType.FullName);
+                continue;
+            }
+
+            var verbPart = string.IsNullOrWhiteSpace(verbAttr.Name) ? method.Name : verbAttr.Name.Trim();
+            var verbToolName = CustomTools.ToolName.Of(attribute.ToolPrefix, displayName, verbPart);
+            var verbDescription = !string.IsNullOrWhiteSpace(verbAttr.Description)
+                ? verbAttr.Description.Trim()
+                : method.GetCustomAttribute<DescriptionAttribute>(inherit: true)?.Description
+                  ?? $"Execute {method.Name} on {displayName}.";
+            var verbSchema = _schemaBuilder.BuildDomainVerbSchema(entityType, keyType, method);
+
+            tools.Add(new McpToolDefinition(
+                verbToolName,
+                displayName,
+                EntityEndpointOperationKind.None,
+                verbSchema,
+                ReturnsCollection: false,
+                IsMutation: verbIsMutation,
+                Description: verbDescription,
+                IsSemanticSearch: false,
+                ControllerAction: null,
+                ControllerOperation: null,
+                DomainMethod: method));
+        }
+
         return tools;
+    }
+
+    private static bool IsDomainVerbMutation(MethodInfo method)
+    {
+        if (method.IsDefined(typeof(McpReadOnlyAttribute), inherit: true))
+        {
+            return false;
+        }
+
+        if (method.GetCustomAttribute<AccessAttribute>(inherit: true) is { } access
+            && access.Read is not null
+            && access.Write is null
+            && access.All is null
+            && access.Remove is null)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     private static HashSet<EntityEndpointOperationKind>? ReadHidden(Type? toolsetType)

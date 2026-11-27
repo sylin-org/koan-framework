@@ -9,6 +9,8 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Media;
+using Koan.Storage.Abstractions;
+using Koan.Storage.Extensions;
 
 namespace Koan.AI;
 
@@ -37,6 +39,37 @@ public static class EntityUnderstandingExtensions
         var bytes = await media.ReadAllBytes(ct).ConfigureAwait(false);
         var mimeType = string.IsNullOrWhiteSpace(media.ContentType) ? "image/jpeg" : media.ContentType;
         return await Ai.Understand<T>(bytes, mimeType, instruction, options, ct).ConfigureAwait(false);
+    }
+
+    public static async Task<AiAttachment> ToAttachment(
+        this MediaEntity media,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(media);
+        var bytes = await media.ReadAllBytes(ct).ConfigureAwait(false);
+        var mimeType = !string.IsNullOrWhiteSpace(media.ContentType)
+            ? media.ContentType!
+            : !string.IsNullOrWhiteSpace(media.Name)
+                ? AiAttachment.InferMimeType(media.Name)
+                : "application/octet-stream";
+        return AiAttachment.FromBytes(bytes, mimeType, media.Name);
+    }
+
+    public static async Task<AiAttachment> ToAttachment(
+        this IStorageObject storageObject,
+        string? mimeType = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(storageObject);
+        var bytes = await storageObject.ReadAllBytes(ct).ConfigureAwait(false);
+        var effectiveMime = !string.IsNullOrWhiteSpace(mimeType)
+            ? mimeType.Trim()
+            : !string.IsNullOrWhiteSpace(storageObject.ContentType)
+                ? storageObject.ContentType!
+                : !string.IsNullOrWhiteSpace(storageObject.Name)
+                    ? AiAttachment.InferMimeType(storageObject.Name)
+                    : "application/octet-stream";
+        return AiAttachment.FromBytes(bytes, effectiveMime, storageObject.Name);
     }
 
     public static Task<TMedia> SaveTo<TMedia>(

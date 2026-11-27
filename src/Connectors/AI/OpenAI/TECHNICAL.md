@@ -4,15 +4,17 @@
 
 This package owns OpenAI REST/SSE wire translation and zero-network credential activation. `Sylin.Koan.AI` owns provider-plan compilation, source election, capability routing, and health monitoring.
 
-Referencing the package contributes provider id `openai` (`[ProvidesCapability("koan.ai.provider.openai")]`) to the host's AI provider plan. The adapter is registered as a DI singleton and disposed with the host.
+Referencing the package contributes provider ids `openai` (Cloud HTTP) and `openai-cli` (Codex CLI) (`[ProvidesCapability("koan.ai.provider.openai")]`) to the host's AI provider plan. Both adapters are registered as DI singletons.
 
 ## Configuration and activation
 
 - Options bind from `Koan:Ai:OpenAI`.
 - `ApiKey` falls back to `OPENAI_API_KEY` when empty or whitespace.
 - Optional `Organization` and `Project` map to `OpenAI-Organization` and `OpenAI-Project` headers.
-- Activation requires `ApiKey`, `ConnectionStrings:OpenAI`, or a non-default `BaseUrl`; otherwise activation returns `null` without probing any network endpoint.
-- The published `openai` source advertises `Chat`, `Embedding`, `Vision`, `JsonSchema`, `Tools`, `Imagine`, `Edit`, `Transcribe`, and `Speak` with `Priority` (default `50`).
+- Cloud activation requires `ApiKey`, `ConnectionStrings:OpenAI`, or a non-default `BaseUrl` (and `Transport != "cli"`); otherwise activation returns `null` without probing any network endpoint.
+- The published `openai` source advertises `Chat`, `Embedding`, `Vision`, `PdfIn`, `Streaming`, `JsonSchema`, `Tools`, `Imagine`, `Edit`, `Transcribe`, and `Speak` with `Priority` (default `52`).
+- CLI activation (`openai-cli`, default `CliPriority = 31`) checks `KoanEnv.Gate.Announce` (`AllowCliInProduction || Transport == "cli"`) and probes `CliExecutable` (`"codex"`) via `CliReadinessProbe` (`~/.codex/auth.json` or `OPENAI_API_KEY`), publishing `Chat`, `Streaming`, `Vision`, `PdfIn`, `JsonSchema`, and `Tools`.
+- Both contributors publish `AiEndpointDescriptor` entries into `IAiEndpointCatalog`.
 
 ## Protocol mapping
 

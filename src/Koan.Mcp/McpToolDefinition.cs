@@ -15,5 +15,6 @@ public sealed record McpToolDefinition(
     string? Description,
     bool IsSemanticSearch = false,
     MethodInfo? ControllerAction = null,
-    EntityOperation? ControllerOperation = null
+    EntityOperation? ControllerOperation = null,
+    MethodInfo? DomainMethod = null
 );

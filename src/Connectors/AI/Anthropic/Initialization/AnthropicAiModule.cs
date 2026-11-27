@@ -1,3 +1,4 @@
+using Koan.AI.Cli;
 using Koan.AI.Connector.Anthropic.Infrastructure;
 using Koan.AI.Connector.Anthropic.Options;
 using Koan.AI.Providers;
@@ -32,10 +33,21 @@ public sealed class AnthropicAiModule : KoanModule, IContributeTo<AiProviderCont
                 sp.GetRequiredService<ILogger<AnthropicAdapter>>(),
                 options);
         });
+        services.TryAddSingleton(sp =>
+        {
+            var options = sp.GetRequiredService<IOptionsMonitor<AnthropicOptions>>().CurrentValue;
+            return new AnthropicCliAdapter(
+                sp.GetRequiredService<ILogger<AnthropicCliAdapter>>(),
+                options,
+                sp.GetService<ICliProcessRunner>());
+        });
     }
 
-    public void Contribute(AiProviderContributionTarget target) =>
+    public void Contribute(AiProviderContributionTarget target)
+    {
         target.Add<AnthropicAdapterContributor>(Constants.Adapter.Type);
+        target.Add<AnthropicCliAdapterContributor>(Constants.Cli.Type);
+    }
 
     public override void Report(
         ProvenanceModuleWriter module,

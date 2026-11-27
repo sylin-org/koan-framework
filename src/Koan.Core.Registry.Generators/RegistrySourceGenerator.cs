@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -48,7 +49,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             .Select(static (compilation, _) => new CompilationMetadata(
                 compilation.AssemblyName,
                 compilation.GetTypeByMetadataName("Koan.Core.Hosting.Registry.KoanRegistry") is not null,
-                compilation.GetTypeByMetadataName("Koan.Data.AI.EmbeddingRegistry") is not null));
+                compilation.GetTypeByMetadataName("Koan.Data.AI.EmbeddingRegistry") is not null,
+                ResolveAiWorkRegistryBinding(compilation)));
 
         var projectSettings = context.AnalyzerConfigOptionsProvider
             .Select(static (provider, _) => new ProjectSettings(
@@ -74,6 +76,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 identity,
                 emitSemanticModules: !settings.IsTestProject,
                 compilation.HasEmbeddingRegistry,
+                compilation.AiWorkRegistry,
                 rawCandidates);
 
             foreach (var invalidOwner in model.InvalidContributionOwners)
@@ -124,7 +127,12 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var configuredEntityInterface = compilation.GetTypeByMetadataName("Koan.Core.IConfiguredEntity");
         var configuredAiInterface = compilation.GetTypeByMetadataName("Koan.AI.IConfiguredAi");
         var aiPlaybookBase = compilation.GetTypeByMetadataName("Koan.AI.AiPlaybook`2");
+        var aiAgentBase = compilation.GetTypeByMetadataName("Koan.AI.AiAgent");
+        var aiJudgeBase = compilation.GetTypeByMetadataName("Koan.AI.AiJudge");
         var iAiWork = compilation.GetTypeByMetadataName("Koan.AI.IAiWork");
+        var promptAttribute = compilation.GetTypeByMetadataName("Koan.AI.PromptAttribute");
+        var toolsAttribute = compilation.GetTypeByMetadataName("Koan.AI.ToolsAttribute");
+        var aiEvaluatorAttribute = compilation.GetTypeByMetadataName("Koan.AI.AiEvaluatorAttribute");
         var discoverableAttribute = compilation.GetTypeByMetadataName("Koan.Core.KoanDiscoverableAttribute");
         var embeddingAttribute = compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingAttribute");
         var providesAttribute = compilation.GetTypeByMetadataName("Koan.Core.ProvidesCapabilityAttribute");
@@ -166,6 +174,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     IsConfiguredEntity: false,
                     IsConfiguredAi: false,
                     Playbook: null,
+                    AiWork: null,
                     EquatableArray<string>.Empty,
                     location)
                 : null;
@@ -190,6 +199,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var isConfiguredAi = configuredAiInterface is not null
             && Implements(symbol, configuredAiInterface);
         var playbookInfo = ResolvePlaybookInfo(context, symbol, displayName, aiPlaybookBase, iAiWork, cancellationToken);
+        var aiWorkInfo = ResolveAiWorkInfo(symbol, displayName, aiAgentBase, aiJudgeBase, promptAttribute, toolsAttribute, aiEvaluatorAttribute);
 
         EquatableArray<string> discoveredContracts;
         if (discoverableAttribute is not null)
@@ -219,6 +229,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             && !isConfiguredEntity
             && !isConfiguredAi
             && !playbookInfo.HasValue
+            && !aiWorkInfo.HasValue
             && discoveredContracts.IsEmpty)
         {
             return null;
@@ -237,8 +248,382 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             isConfiguredEntity,
             isConfiguredAi,
             playbookInfo,
+            aiWorkInfo,
             discoveredContracts,
             location);
+    }
+
+    private static AiWorkInfo? ResolveAiWorkInfo(
+        INamedTypeSymbol symbol,
+        string displayName,
+        INamedTypeSymbol? aiAgentBase,
+        INamedTypeSymbol? aiJudgeBase,
+        INamedTypeSymbol? promptAttribute,
+        INamedTypeSymbol? toolsAttribute,
+        INamedTypeSymbol? aiEvaluatorAttribute)
+    {
+        var isAgent = aiAgentBase is not null && InheritsFrom(symbol, aiAgentBase);
+        var isJudge = aiJudgeBase is not null && InheritsFrom(symbol, aiJudgeBase);
+        if (!isAgent && !isJudge)
+        {
+            return null;
+        }
+
+        string? prompt = null;
+        if (promptAttribute is not null)
+        {
+            for (var current = symbol; current is not null; current = current.BaseType)
+            {
+                var attr = FindAttribute(current, promptAttribute);
+                if (attr is not null)
+                {
+                    foreach (var arg in attr.ConstructorArguments)
+                    {
+                        if (arg.Value is string text && !string.IsNullOrWhiteSpace(text))
+                        {
+                            prompt = text;
+                            break;
+                        }
+                    }
+
+                    if (prompt is not null)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        var toolTypesBuilder = ImmutableArray.CreateBuilder<string>();
+        if (toolsAttribute is not null)
+        {
+            var seenToolTypes = new HashSet<string>(StringComparer.Ordinal);
+            for (var current = symbol; current is not null; current = current.BaseType)
+            {
+                foreach (var attr in current.GetAttributes())
+                {
+                    if (attr.AttributeClass is null || !InheritsFrom(attr.AttributeClass, toolsAttribute))
+                    {
+                        continue;
+                    }
+
+                    if (attr.AttributeClass.IsGenericType)
+                    {
+                        foreach (var targ in attr.AttributeClass.TypeArguments)
+                        {
+                            AddToolTargetType(targ, toolTypesBuilder, seenToolTypes);
+                        }
+                    }
+                    else if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Kind == TypedConstantKind.Array)
+                    {
+                        foreach (var item in attr.ConstructorArguments[0].Values)
+                        {
+                            if (item.Value is ITypeSymbol targ)
+                            {
+                                AddToolTargetType(targ, toolTypesBuilder, seenToolTypes);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        var hasEvaluator = false;
+        var passAbove = 0.80;
+        var rejectBelow = 0.35;
+        string? evaluatorSource = null;
+        string? evaluatorModel = null;
+
+        if (aiEvaluatorAttribute is not null)
+        {
+            for (var current = symbol; current is not null; current = current.BaseType)
+            {
+                var evalAttr = FindAttribute(current, aiEvaluatorAttribute);
+                if (evalAttr is null)
+                {
+                    continue;
+                }
+
+                hasEvaluator = true;
+                if (evalAttr.ConstructorArguments.Length >= 1 && TryGetDouble(evalAttr.ConstructorArguments[0], out var pa))
+                {
+                    passAbove = pa;
+                }
+                if (evalAttr.ConstructorArguments.Length >= 2 && TryGetDouble(evalAttr.ConstructorArguments[1], out var rb))
+                {
+                    rejectBelow = rb;
+                }
+
+                foreach (var named in evalAttr.NamedArguments)
+                {
+                    if (string.Equals(named.Key, "PassAbove", StringComparison.Ordinal) && TryGetDouble(named.Value, out var npa))
+                    {
+                        passAbove = npa;
+                    }
+                    else if (string.Equals(named.Key, "RejectBelow", StringComparison.Ordinal) && TryGetDouble(named.Value, out var nrb))
+                    {
+                        rejectBelow = nrb;
+                    }
+                    else if (string.Equals(named.Key, "Source", StringComparison.Ordinal) && named.Value.Value is string src)
+                    {
+                        evaluatorSource = src;
+                    }
+                    else if (string.Equals(named.Key, "Model", StringComparison.Ordinal) && named.Value.Value is string mdl)
+                    {
+                        evaluatorModel = mdl;
+                    }
+                }
+
+                break;
+            }
+        }
+
+        var toolEntityTypes = toolTypesBuilder.Count == 0
+            ? EquatableArray<string>.Empty
+            : new EquatableArray<string>(toolTypesBuilder.ToImmutable());
+
+        return new AiWorkInfo(
+            displayName,
+            isAgent,
+            prompt,
+            toolEntityTypes,
+            hasEvaluator,
+            passAbove,
+            rejectBelow,
+            evaluatorSource,
+            evaluatorModel);
+    }
+
+    private static void AddToolTargetType(ITypeSymbol targ, ImmutableArray<string>.Builder builder, HashSet<string> seen)
+    {
+        if (ContainsErrorType(targ) || ContainsTypeParameter(targ) || !IsTypeAccessibleFromGeneratedCode(targ))
+        {
+            return;
+        }
+
+        var name = ToTypeOfName(targ);
+        if (seen.Add(name))
+        {
+            builder.Add(name);
+        }
+    }
+
+    private static bool TryGetDouble(TypedConstant constant, out double value)
+    {
+        switch (constant.Value)
+        {
+            case double d:
+                value = d;
+                return true;
+            case float f:
+                value = f;
+                return true;
+            case int i:
+                value = i;
+                return true;
+            case long l:
+                value = l;
+                return true;
+            default:
+                value = 0;
+                return false;
+        }
+    }
+
+    private static AiWorkRegistryBinding? ResolveAiWorkRegistryBinding(Compilation compilation)
+    {
+        var registryType = compilation.GetTypeByMetadataName("Koan.AI.AiWorkRegistry");
+        if (registryType is null)
+        {
+            return null;
+        }
+
+        var typeSymbol = compilation.GetTypeByMetadataName("System.Type");
+        AiWorkRegistryBinding? best = null;
+        var bestScore = -1;
+
+        foreach (var member in registryType.GetMembers("Register"))
+        {
+            if (member is not IMethodSymbol method
+                || !method.IsStatic
+                || method.DeclaredAccessibility != Accessibility.Public
+                || method.IsGenericMethod)
+            {
+                continue;
+            }
+
+            if (method.Parameters.Length == 1
+                && method.Parameters[0].Type is INamedTypeSymbol descriptorType
+                && descriptorType.TypeKind is TypeKind.Class or TypeKind.Struct
+                && typeSymbol is not null
+                && !SymbolEqualityComparer.Default.Equals(descriptorType, typeSymbol))
+            {
+                foreach (var ctor in descriptorType.InstanceConstructors)
+                {
+                    if (ctor.DeclaredAccessibility != Accessibility.Public) continue;
+                    if (TryMapParameters(ctor.Parameters, out var ctorKinds, out var ctorScore) && ctorScore > bestScore)
+                    {
+                        bestScore = ctorScore;
+                        best = new AiWorkRegistryBinding(
+                            descriptorType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                            ctorKinds);
+                    }
+                }
+
+                continue;
+            }
+
+            if (TryMapParameters(method.Parameters, out var paramKinds, out var score) && score > bestScore)
+            {
+                bestScore = score;
+                best = new AiWorkRegistryBinding(null, paramKinds);
+            }
+        }
+
+        return best;
+    }
+
+    private static bool TryMapParameters(
+        ImmutableArray<IParameterSymbol> parameters,
+        out EquatableArray<AiWorkParamMapping> mappings,
+        out int score)
+    {
+        score = 0;
+        if (parameters.IsDefaultOrEmpty)
+        {
+            mappings = EquatableArray<AiWorkParamMapping>.Empty;
+            return false;
+        }
+
+        var builder = ImmutableArray.CreateBuilder<AiWorkParamMapping>(parameters.Length);
+        var hasWorkType = false;
+
+        foreach (var param in parameters)
+        {
+            var paramType = param.Type;
+            var isNullableValue = paramType is INamedTypeSymbol { IsGenericType: true } n
+                && n.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+            var underlying = isNullableValue && paramType is INamedTypeSymbol nullableNamed
+                ? nullableNamed.TypeArguments[0]
+                : paramType;
+            var name = param.Name ?? string.Empty;
+
+            if (string.Equals(underlying.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), "global::System.Type", StringComparison.Ordinal))
+            {
+                builder.Add(new AiWorkParamMapping(AiWorkParamKind.WorkType, isNullableValue));
+                hasWorkType = true;
+                score += 10;
+            }
+            else if (underlying.SpecialType == SpecialType.System_String)
+            {
+                if (name.IndexOf("prompt", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    builder.Add(new AiWorkParamMapping(AiWorkParamKind.Prompt, false));
+                    score += 5;
+                }
+                else if (name.IndexOf("source", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    builder.Add(new AiWorkParamMapping(AiWorkParamKind.EvaluatorSource, false));
+                    score += 3;
+                }
+                else if (name.IndexOf("model", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    builder.Add(new AiWorkParamMapping(AiWorkParamKind.EvaluatorModel, false));
+                    score += 3;
+                }
+                else if (name.IndexOf("kind", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    builder.Add(new AiWorkParamMapping(AiWorkParamKind.KindString, false));
+                    score += 3;
+                }
+                else if (param.HasExplicitDefaultValue)
+                {
+                    builder.Add(new AiWorkParamMapping(AiWorkParamKind.NullLiteral, false));
+                }
+                else
+                {
+                    mappings = EquatableArray<AiWorkParamMapping>.Empty;
+                    return false;
+                }
+            }
+            else if (underlying is IArrayTypeSymbol arr
+                && string.Equals(arr.ElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), "global::System.Type", StringComparison.Ordinal))
+            {
+                builder.Add(new AiWorkParamMapping(AiWorkParamKind.ToolEntityTypes, false));
+                score += 5;
+            }
+            else if (underlying is INamedTypeSymbol namedCollection
+                && namedCollection.IsGenericType
+                && namedCollection.TypeArguments.Length == 1
+                && string.Equals(namedCollection.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), "global::System.Type", StringComparison.Ordinal)
+                && (namedCollection.Name is "IReadOnlyList" or "IReadOnlyCollection" or "IEnumerable"))
+            {
+                builder.Add(new AiWorkParamMapping(AiWorkParamKind.ToolEntityTypes, false));
+                score += 5;
+            }
+            else if (underlying.SpecialType == SpecialType.System_Double)
+            {
+                if (name.IndexOf("pass", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    builder.Add(new AiWorkParamMapping(AiWorkParamKind.PassAbove, isNullableValue));
+                    score += 4;
+                }
+                else if (name.IndexOf("reject", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    builder.Add(new AiWorkParamMapping(AiWorkParamKind.RejectBelow, isNullableValue));
+                    score += 4;
+                }
+                else if (param.HasExplicitDefaultValue)
+                {
+                    builder.Add(new AiWorkParamMapping(isNullableValue ? AiWorkParamKind.NullLiteral : AiWorkParamKind.ZeroDouble, isNullableValue));
+                }
+                else
+                {
+                    mappings = EquatableArray<AiWorkParamMapping>.Empty;
+                    return false;
+                }
+            }
+            else if (underlying.SpecialType == SpecialType.System_Boolean)
+            {
+                if (name.IndexOf("agent", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    builder.Add(new AiWorkParamMapping(AiWorkParamKind.IsAgent, isNullableValue));
+                    score += 2;
+                }
+                else if (name.IndexOf("eval", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    builder.Add(new AiWorkParamMapping(AiWorkParamKind.HasEvaluator, isNullableValue));
+                    score += 2;
+                }
+                else if (param.HasExplicitDefaultValue)
+                {
+                    builder.Add(new AiWorkParamMapping(AiWorkParamKind.FalseLiteral, isNullableValue));
+                }
+                else
+                {
+                    mappings = EquatableArray<AiWorkParamMapping>.Empty;
+                    return false;
+                }
+            }
+            else if (param.HasExplicitDefaultValue)
+            {
+                builder.Add(new AiWorkParamMapping(AiWorkParamKind.NullLiteral, isNullableValue));
+            }
+            else
+            {
+                mappings = EquatableArray<AiWorkParamMapping>.Empty;
+                return false;
+            }
+        }
+
+        if (!hasWorkType)
+        {
+            mappings = EquatableArray<AiWorkParamMapping>.Empty;
+            return false;
+        }
+
+        mappings = new EquatableArray<AiWorkParamMapping>(builder.ToImmutable());
+        return true;
     }
 
     private static PlaybookInfo? ResolvePlaybookInfo(
@@ -644,10 +1029,34 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         return false;
     }
 
+    private enum AiWorkParamKind
+    {
+        WorkType,
+        Prompt,
+        ToolEntityTypes,
+        PassAbove,
+        RejectBelow,
+        EvaluatorSource,
+        EvaluatorModel,
+        IsAgent,
+        HasEvaluator,
+        KindString,
+        NullLiteral,
+        ZeroDouble,
+        FalseLiteral
+    }
+
+    private readonly record struct AiWorkParamMapping(AiWorkParamKind Kind, bool IsNullable);
+
+    private readonly record struct AiWorkRegistryBinding(
+        string? DescriptorTypeName,
+        EquatableArray<AiWorkParamMapping> Parameters);
+
     private readonly record struct CompilationMetadata(
         string? AssemblyName,
         bool HasRegistryInfrastructure,
-        bool HasEmbeddingRegistry);
+        bool HasEmbeddingRegistry,
+        AiWorkRegistryBinding? AiWorkRegistry);
 
     private readonly record struct ProjectSettings(string? Identity, bool IsTestProject);
 
@@ -669,6 +1078,17 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         EquatableArray<string> WorkTypes,
         EquatableArray<string> UnderstandTypes);
 
+    private readonly record struct AiWorkInfo(
+        string WorkType,
+        bool IsAgent,
+        string? Prompt,
+        EquatableArray<string> ToolEntityTypes,
+        bool HasEvaluator,
+        double PassAbove,
+        double RejectBelow,
+        string? EvaluatorSource,
+        string? EvaluatorModel);
+
     private readonly record struct CandidateInfo(
         string DisplayName,
         bool IsConcreteModule,
@@ -682,6 +1102,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         bool IsConfiguredEntity,
         bool IsConfiguredAi,
         PlaybookInfo? Playbook,
+        AiWorkInfo? AiWork,
         EquatableArray<string> DiscoveredContracts,
         DiagnosticLocationInfo Location);
 
@@ -749,9 +1170,11 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         ImmutableArray<string> ConfiguredEntities,
         ImmutableArray<string> ConfiguredAiTypes,
         ImmutableArray<PlaybookInfo> AiPlaybooks,
+        ImmutableArray<AiWorkInfo> AiWorks,
         ImmutableArray<DiscoverableInfo> DiscoveredImplementors,
         ImmutableArray<InvalidContributionOwnerInfo> InvalidContributionOwners,
-        bool HasEmbeddingRegistry)
+        bool HasEmbeddingRegistry,
+        AiWorkRegistryBinding? AiWorkRegistryBinding)
     {
         public bool HasEntries =>
             SemanticModules.Length > 0 ||
@@ -760,12 +1183,14 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             ConfiguredEntities.Length > 0 ||
             ConfiguredAiTypes.Length > 0 ||
             AiPlaybooks.Length > 0 ||
+            (AiWorks.Length > 0 && AiWorkRegistryBinding.HasValue) ||
             DiscoveredImplementors.Length > 0;
 
         internal static RegistryModel Create(
             string moduleIdentity,
             bool emitSemanticModules,
             bool hasEmbeddingRegistry,
+            AiWorkRegistryBinding? aiWorkRegistryBinding,
             ImmutableArray<CandidateInfo> candidates)
         {
             var semanticModules = ImmutableArray.CreateBuilder<SemanticModuleInfo>();
@@ -774,6 +1199,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             var configuredEntities = ImmutableArray.CreateBuilder<string>();
             var configuredAiTypes = ImmutableArray.CreateBuilder<string>();
             var playbooksByType = new Dictionary<string, (PlaybookInfo Base, ImmutableArray<string>.Builder Works, ImmutableArray<string>.Builder Understands)>(StringComparer.Ordinal);
+            var aiWorks = ImmutableArray.CreateBuilder<AiWorkInfo>();
             var discoveredImplementors = ImmutableArray.CreateBuilder<DiscoverableInfo>();
             var invalidContributionOwners = ImmutableArray.CreateBuilder<InvalidContributionOwnerInfo>();
 
@@ -837,6 +1263,11 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     configuredAiTypes.Add(candidate.DisplayName);
                 }
 
+                if (candidate.AiWork is { } aiWork)
+                {
+                    aiWorks.Add(aiWork);
+                }
+
                 foreach (var contract in candidate.DiscoveredContracts)
                 {
                     discoveredImplementors.Add(new DiscoverableInfo(contract, candidate.DisplayName));
@@ -868,12 +1299,16 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     .OrderBy(static s => s, StringComparer.Ordinal)
                     .ToImmutableArray(),
                 aiPlaybooks,
+                aiWorks
+                    .OrderBy(static w => w.WorkType, StringComparer.Ordinal)
+                    .ToImmutableArray(),
                 discoveredImplementors
                     .OrderBy(static d => d.Contract, StringComparer.Ordinal)
                     .ThenBy(static d => d.Implementer, StringComparer.Ordinal)
                     .ToImmutableArray(),
                 invalidContributionOwners.ToImmutable(),
-                hasEmbeddingRegistry);
+                hasEmbeddingRegistry,
+                aiWorkRegistryBinding);
         }
     }
 
@@ -1009,6 +1444,24 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 }
             }
 
+            if (model.AiWorks.Length > 0 && model.AiWorkRegistryBinding is { } aiWorkBinding)
+            {
+                foreach (var work in model.AiWorks)
+                {
+                    var args = string.Join(", ", aiWorkBinding.Parameters.Select(p => FormatAiWorkArgument(p, work)));
+                    sb.Append("        global::Koan.AI.AiWorkRegistry.Register(");
+                    if (!string.IsNullOrEmpty(aiWorkBinding.DescriptorTypeName))
+                    {
+                        sb.Append("new ").Append(aiWorkBinding.DescriptorTypeName).Append('(').Append(args).Append(')');
+                    }
+                    else
+                    {
+                        sb.Append(args);
+                    }
+                    sb.AppendLine(");");
+                }
+            }
+
             sb.AppendLine("    }");
 
             if (model.ConfiguredEntities.Length > 0)
@@ -1056,6 +1509,23 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         }
 
         private static string ToLiteral(string? value) => value is null ? "null" : SymbolDisplay.FormatLiteral(value, true);
+
+        private static string FormatAiWorkArgument(AiWorkParamMapping mapping, AiWorkInfo work) => mapping.Kind switch
+        {
+            AiWorkParamKind.WorkType => "typeof(" + work.WorkType + ")",
+            AiWorkParamKind.Prompt => ToLiteral(work.Prompt),
+            AiWorkParamKind.ToolEntityTypes => ToTypeArray(work.ToolEntityTypes),
+            AiWorkParamKind.PassAbove => mapping.IsNullable && !work.HasEvaluator ? "null" : work.PassAbove.ToString("R", CultureInfo.InvariantCulture),
+            AiWorkParamKind.RejectBelow => mapping.IsNullable && !work.HasEvaluator ? "null" : work.RejectBelow.ToString("R", CultureInfo.InvariantCulture),
+            AiWorkParamKind.EvaluatorSource => ToLiteral(work.EvaluatorSource),
+            AiWorkParamKind.EvaluatorModel => ToLiteral(work.EvaluatorModel),
+            AiWorkParamKind.IsAgent => work.IsAgent ? "true" : "false",
+            AiWorkParamKind.HasEvaluator => work.HasEvaluator ? "true" : "false",
+            AiWorkParamKind.KindString => work.IsAgent ? "\"Agent\"" : "\"Judge\"",
+            AiWorkParamKind.ZeroDouble => "0d",
+            AiWorkParamKind.FalseLiteral => "false",
+            _ => "null"
+        };
 
         private static string ToStringArray(EquatableArray<string> values)
         {

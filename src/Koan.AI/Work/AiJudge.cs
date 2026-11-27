@@ -33,17 +33,47 @@ public abstract class AiJudge : IAiWork<(string Candidate, string? Reference), J
         }
 
         var type = GetType();
-        var prompt = type.GetCustomAttribute<PromptAttribute>(inherit: true)?.Template;
-        var attr = type.GetCustomAttribute<AiEvaluatorAttribute>(inherit: true);
+        var (prompt, passAbove, rejectBelow, escalateUncertain, source, model) = ResolveWorkMetadata(type);
         return Ai.Judge(
             candidate,
             reference,
             instruction: prompt,
-            passAbove: attr?.PassAbove ?? 0.80,
-            rejectBelow: attr?.RejectBelow ?? 0.35,
-            source: attr?.Source,
-            model: attr?.Model,
+            passAbove: passAbove,
+            rejectBelow: rejectBelow,
+            source: source,
+            model: model,
+            escalateUncertain: escalateUncertain,
             ct: ct);
+    }
+
+    internal static (
+        string? Prompt,
+        double PassAbove,
+        double RejectBelow,
+        bool EscalateUncertain,
+        string? Source,
+        string? Model) ResolveWorkMetadata(Type workType)
+    {
+        if (AiWorkRegistry.TryGet(workType, out var descriptor) && descriptor is not null)
+        {
+            return (
+                descriptor.PromptTemplate,
+                descriptor.PassAbove ?? 0.80,
+                descriptor.RejectBelow ?? 0.35,
+                descriptor.EscalateUncertain ?? true,
+                descriptor.Source,
+                descriptor.Model);
+        }
+
+        var prompt = workType.GetCustomAttribute<PromptAttribute>(inherit: true)?.Template;
+        var attr = workType.GetCustomAttribute<AiEvaluatorAttribute>(inherit: true);
+        return (
+            prompt,
+            attr?.PassAbove ?? 0.80,
+            attr?.RejectBelow ?? 0.35,
+            attr?.EscalateUncertain ?? true,
+            attr?.Source,
+            attr?.Model);
     }
 }
 
@@ -52,18 +82,18 @@ public abstract class AiJudge<TIn> : AiJudge, IAiWork<TIn, JudgeVerdict>
     public virtual Task<JudgeVerdict> EvaluateAsync(TIn input, CancellationToken ct = default)
     {
         var type = GetType();
-        var promptTemplate = type.GetCustomAttribute<PromptAttribute>(inherit: true)?.Template;
-        var attr = type.GetCustomAttribute<AiEvaluatorAttribute>(inherit: true);
+        var (promptTemplate, passAbove, rejectBelow, escalateUncertain, source, model) = ResolveWorkMetadata(type);
         var rendered = AiTemplateRenderer.Render(promptTemplate, input);
         var candidateText = AiTemplateRenderer.FormatInput(input);
         return Ai.Judge(
             candidateText,
             reference: null,
             instruction: rendered ?? promptTemplate,
-            passAbove: attr?.PassAbove ?? 0.80,
-            rejectBelow: attr?.RejectBelow ?? 0.35,
-            source: attr?.Source,
-            model: attr?.Model,
+            passAbove: passAbove,
+            rejectBelow: rejectBelow,
+            source: source,
+            model: model,
+            escalateUncertain: escalateUncertain,
             ct: ct);
     }
 }

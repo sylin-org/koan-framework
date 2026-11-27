@@ -4,14 +4,15 @@
 
 This package owns Google Gemini REST protocol translation and its zero-network activation descriptor. `Sylin.Koan.AI` owns provider-plan compilation, category/protocol routing, and source election.
 
-Referencing the package contributes one provider id, `gemini`, to the host's immutable AI provider plan. `GeminiAdapter` is a DI-owned singleton disposed with the host.
+Referencing the package contributes two provider ids, `gemini` (Cloud HTTP) and `gemini-cli` (Gemini CLI), to the host's immutable AI provider plan. Both adapters are DI-owned singletons.
 
 ## Configuration and activation
 
 - Options bind at `Koan:Ai:Gemini`.
 - API key resolution order: `Koan:Ai:Gemini:ApiKey`, then `GEMINI_API_KEY`, then `GOOGLE_API_KEY`.
-- Activation performs zero network requests. When an API key is present, it publishes one `gemini` source (`Priority = options.Priority`, default `50`) advertising `Chat`, `Embedding`, `Vision`, `AudioIn`, `PdfIn`, `JsonSchema`, `Tools`, `Streaming`, `Imagine`, and `Edit`.
-- When no API key is configured, activation returns `null` (`inactive`) so `gemini` is not registered for routing.
+- Cloud activation performs zero network requests. When an API key is present and `Transport != "cli"`, it publishes one `gemini` source (`Priority = options.Priority`, default `50`) advertising `Chat`, `Embedding`, `Vision`, `AudioIn`, `PdfIn`, `JsonSchema`, `Tools`, `Streaming`, `Imagine`, and `Edit`.
+- CLI activation (`gemini-cli`, default `CliPriority = 30`) checks `KoanEnv.Gate.Announce` (`AllowCliInProduction || Transport == "cli"`) and probes `CliExecutable` (`"gemini"`) via `CliReadinessProbe` (`~/.gemini/oauth_creds.json`, `~/.gemini/google_accounts.json`, `GEMINI_API_KEY`, or `GOOGLE_API_KEY`), advertising `Chat`, `Streaming`, `Vision`, `PdfIn`, `JsonSchema`, and `Tools`.
+- Both contributors publish `AiEndpointDescriptor` entries into `IAiEndpointCatalog`.
 
 ## Wire protocol behavior
 

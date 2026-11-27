@@ -43,9 +43,27 @@ public sealed class OpenAiOptions
     /// <summary>Default voice used for text-to-speech synthesis.</summary>
     public string DefaultVoice { get; set; } = Constants.Defaults.DefaultVoice;
 
-    /// <summary>Source election priority (higher wins). Default is 50.</summary>
+    /// <summary>Source election priority for Cloud HTTP (higher wins). Default is 52.</summary>
     public int Priority { get; set; } = Constants.Defaults.Priority;
+
+    /// <summary>Source election priority for Codex CLI transport (higher wins). Default is 31.</summary>
+    public int CliPriority { get; set; } = Constants.Defaults.CliPriority;
+
+    /// <summary>Transport selection: <c>"auto"</c>, <c>"cloud"</c>, or <c>"cli"</c>. Default is <c>"auto"</c>.</summary>
+    public string Transport { get; set; } = Constants.Defaults.Transport;
+
+    /// <summary>Whether to allow the local Codex CLI transport in Production environments. Default is false.</summary>
+    public bool AllowCliInProduction { get; set; } = Constants.Defaults.AllowCliInProduction;
+
+    /// <summary>Executable name or path for the Codex CLI. Default is <c>"codex"</c>.</summary>
+    public string CliExecutable { get; set; } = Constants.Defaults.CliExecutable;
+
+    /// <summary>Optional model override for the Codex CLI. When null, Codex uses its configured default model.</summary>
+    public string? CliModel { get; set; }
 
     /// <summary>HTTP request timeout in seconds. Default is 120.</summary>
     public int RequestTimeoutSeconds { get; set; } = Constants.Defaults.RequestTimeoutSeconds;
+
+    /// <summary>Codex CLI subprocess timeout in seconds. Default is 180.</summary>
+    public int CliTimeoutSeconds { get; set; } = Constants.Defaults.CliTimeoutSeconds;
 }

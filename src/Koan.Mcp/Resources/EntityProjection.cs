@@ -34,7 +34,7 @@ internal static class EntityProjection
                 {
                     verbs.Add(tool);
                 }
-                else if (McpEntityGate.DoorNeeds(gateCache, registration.EntityType, tool.Operation, user) is { } needs)
+                else if (McpEntityGate.DoorNeeds(gateCache, registration.EntityType, tool, user) is { } needs)
                 {
                     doors.Add(new Door(tool, needs));
                 }

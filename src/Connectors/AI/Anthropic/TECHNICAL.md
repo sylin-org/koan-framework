@@ -4,15 +4,17 @@
 
 This package owns Anthropic Messages API REST/SSE translation and zero-network credential activation. `Sylin.Koan.AI` owns provider-plan compilation, source election, capability routing, and health monitoring.
 
-Referencing the package contributes provider id `anthropic` (`[ProvidesCapability("koan.ai.provider.anthropic")]`) to the host's AI provider plan. The adapter is registered as a DI singleton and disposed with the host.
+Referencing the package contributes provider ids `anthropic` (Cloud HTTP) and `anthropic-cli` (Claude CLI) (`[ProvidesCapability("koan.ai.provider.anthropic")]`) to the host's AI provider plan. Both adapters are registered as DI singletons.
 
 ## Configuration and activation
 
 - Options bind from `Koan:Ai:Anthropic`.
 - `ApiKey` falls back to `ANTHROPIC_API_KEY` when empty or whitespace.
 - Requests send `x-api-key` and `anthropic-version` (default `2023-06-01`) headers.
-- Activation requires `ApiKey` (config or environment variable); otherwise activation returns `null` without probing any network endpoint.
-- The published `anthropic` source advertises `Chat`, `Vision`, `PdfIn`, `JsonSchema`, `Tools`, and `Streaming` with `Priority` (default `50`).
+- Cloud activation requires `ApiKey` (config or environment variable) and `Transport != "cli"`; otherwise activation returns `null` without probing any network endpoint.
+- The published `anthropic` source advertises `Chat`, `Vision`, `PdfIn`, `JsonSchema`, `Tools`, and `Streaming` with `Priority` (default `51`).
+- CLI activation (`anthropic-cli`, default `CliPriority = 32`) checks `KoanEnv.Gate.Announce` (`AllowCliInProduction || Transport == "cli"`) and probes `CliExecutable` (`"claude"`) via `CliReadinessProbe` (`~/.claude/.credentials.json`, `~/.claude.json`, or `ANTHROPIC_API_KEY`).
+- Both contributors publish `AiEndpointDescriptor` entries into `IAiEndpointCatalog`.
 
 ## Protocol mapping
 

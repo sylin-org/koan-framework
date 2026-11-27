@@ -1,18 +1,29 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Koan.Core.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Core;
+using Koan.Data.Core.Commands;
+using Koan.Data.Core.Lifecycle;
+using Koan.Data.Core.Model;
+using Koan.Mcp.CustomTools;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -22,6 +33,9 @@ public sealed class EndpointToolExecutor
 {
     private static readonly MethodInfo FilterSemanticHitsMethod = typeof(EndpointToolExecutor)
         .GetMethod(nameof(FilterSemanticHits), BindingFlags.Static | BindingFlags.NonPublic)!;
+
+    private static readonly MethodInfo ExecuteDomainVerbTypedMethod = typeof(EndpointToolExecutor)
+        .GetMethod(nameof(ExecuteDomainVerbTyped), BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly McpEntityRegistry _registry;
@@ -77,6 +91,11 @@ public sealed class EndpointToolExecutor
                     .Build(new QueryOptions(), cancellationToken, httpContext: null, user: user);
                 return await _responseTranslator.Translate(registration, tool, new EntityEndpointResult(context, null, decision)).ConfigureAwait(false);
             }
+        }
+
+        if (tool.DomainMethod is { } domainMethod)
+        {
+            return await ExecuteDomainVerb(provider, registration, tool, domainMethod, arguments, cancellationToken, user).ConfigureAwait(false);
         }
 
         if (tool.IsSemanticSearch)
@@ -317,5 +336,495 @@ public sealed class EndpointToolExecutor
         }
 
         return result;
+    }
+
+    private async Task<McpToolExecutionResult> ExecuteDomainVerb(
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        MethodInfo domainMethod,
+        JsonObject? arguments,
+        CancellationToken cancellationToken,
+        ClaimsPrincipal? user)
+    {
+        var caller = EntityRequestContextBuilder.NonHttpPrincipal(user);
+        var action = McpEntityGate.ActionFor(tool);
+
+        if (domainMethod.GetCustomAttribute<AccessAttribute>(inherit: true) is { } methodAccess)
+        {
+            var actionGate = AccessGateParser.Parse(
+                domainMethod.Name,
+                methodAccess.Read,
+                methodAccess.Write,
+                methodAccess.Remove,
+                methodAccess.All).For(action);
+            var decision = AccessGateEvaluator.Evaluate(actionGate, caller, ownerSatisfied: caller.Identity?.IsAuthenticated == true);
+            if (decision is not AuthorizeDecision.Allow)
+            {
+                return DomainVerbAccessDenied(registration, tool, domainMethod, decision, caller);
+            }
+        }
+        else
+        {
+            var authorize = provider.GetService<IAuthorize>();
+            AuthorizeDecision? denied;
+            if (authorize is not null)
+            {
+                denied = await EntityAuthorization.Decide(authorize, caller, action, registration.EntityType, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var gateCache = provider.GetService<IAccessGateCache>();
+                var gate = gateCache?.GetOrCompile(registration.EntityType) ?? AccessGateCache.Compile(registration.EntityType);
+                var decision = AccessGateEvaluator.Evaluate(gate.For(action), caller, ownerSatisfied: caller.Identity?.IsAuthenticated == true);
+                denied = decision is AuthorizeDecision.Allow ? null : decision;
+            }
+
+            if (denied is not null)
+            {
+                return DomainVerbAccessDenied(registration, tool, domainMethod, denied, caller);
+            }
+        }
+
+        var args = arguments ?? new JsonObject();
+        var idNode = McpJson.TryGet(args, "id");
+        if (idNode is null || idNode.GetValueKind() == JsonValueKind.Null)
+        {
+            return DomainVerbProblem(
+                registration,
+                domainMethod,
+                tool,
+                McpErrorCodes.InvalidPayload,
+                new Problem(
+                    StatusCodes.Status400BadRequest,
+                    "Missing required 'id' parameter.",
+                    Errors: new Dictionary<string, string[]> { ["id"] = ["'id' is required."] }));
+        }
+
+        object typedKey;
+        try
+        {
+            var rawKey = ConvertDomainVerbKey(idNode, registration.KeyType);
+            typedKey = EntityShape.For(registration.EntityType).CoerceKeyObject(rawKey);
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException or InvalidCastException or ArgumentException)
+        {
+            return DomainVerbProblem(
+                registration,
+                domainMethod,
+                tool,
+                McpErrorCodes.InvalidPayload,
+                new Problem(
+                    StatusCodes.Status400BadRequest,
+                    ex.Message,
+                    Errors: new Dictionary<string, string[]> { ["id"] = [ex.Message] }));
+        }
+
+        var task = (Task<McpToolExecutionResult>)ExecuteDomainVerbTypedMethod
+            .MakeGenericMethod(registration.EntityType, registration.KeyType)
+            .Invoke(this, [provider, registration, tool, domainMethod, typedKey, args, caller, cancellationToken])!;
+        return await task.ConfigureAwait(false);
+    }
+
+    private async Task<McpToolExecutionResult> ExecuteDomainVerbTyped<TEntity, TKey>(
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        MethodInfo domainMethod,
+        TKey key,
+        JsonObject args,
+        ClaimsPrincipal caller,
+        CancellationToken cancellationToken)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+    {
+        var partition = RequestTranslator.Partition(args);
+        using var partitionScope = string.IsNullOrWhiteSpace(partition) ? null : EntityContext.With(partition: partition);
+
+        var entity = await Data<TEntity, TKey>.Get(key, cancellationToken).ConfigureAwait(false);
+        if (entity is null)
+        {
+            return DomainVerbProblem(
+                registration,
+                domainMethod,
+                tool,
+                McpErrorCodes.NotFound,
+                new Problem(StatusCodes.Status404NotFound, Answers.Nothing));
+        }
+
+        if (McpJson.TryGet(args, "expectedVersion") is { } versionNode
+            && versionNode.GetValueKind() != JsonValueKind.Null
+            && EntityShape<TEntity>.Current.VersionToken is { } versionToken)
+        {
+            if (!TryParseVersionValue(versionNode, versionToken.PropertyType, out var expectedVersion))
+            {
+                return DomainVerbProblem(
+                    registration,
+                    domainMethod,
+                    tool,
+                    McpErrorCodes.InvalidPayload,
+                    new Problem(
+                        StatusCodes.Status400BadRequest,
+                        $"Invalid 'expectedVersion' value for {versionToken.PropertyType.Name}.",
+                        Errors: new Dictionary<string, string[]>
+                        {
+                            ["expectedVersion"] = [$"'{McpJson.ToCompactJson(versionNode)}' cannot be read as {versionToken.PropertyType.Name}."]
+                        }));
+            }
+
+            var currentVersion = versionToken.GetBoxed(entity);
+            if (!Equals(currentVersion, expectedVersion))
+            {
+                return DomainVerbProblem(
+                    registration,
+                    domainMethod,
+                    tool,
+                    McpErrorCodes.Rejected,
+                    new Problem(
+                        StatusCodes.Status412PreconditionFailed,
+                        $"Version mismatch: expected '{expectedVersion}', actual '{currentVersion}'.",
+                        "concurrency"));
+            }
+        }
+
+        var parameters = domainMethod.GetParameters();
+        var boundArgs = new object?[parameters.Length];
+        var nullabilityContext = new NullabilityInfoContext();
+
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            var param = parameters[i];
+            if (param.ParameterType == typeof(CancellationToken))
+            {
+                boundArgs[i] = cancellationToken;
+                continue;
+            }
+
+            if (param.IsDefined(typeof(FromServicesAttribute), inherit: true))
+            {
+                var isOptionalService = param.HasDefaultValue
+                    || Nullable.GetUnderlyingType(param.ParameterType) is not null
+                    || nullabilityContext.Create(param).ReadState == NullabilityState.Nullable;
+                boundArgs[i] = isOptionalService
+                    ? provider.GetService(param.ParameterType) ?? (param.HasDefaultValue ? ResolveDefaultValue(param) : null)
+                    : provider.GetRequiredService(param.ParameterType);
+                continue;
+            }
+
+            if (param.ParameterType == typeof(IServiceProvider))
+            {
+                boundArgs[i] = provider;
+                continue;
+            }
+
+            if (param.ParameterType == typeof(ClaimsPrincipal))
+            {
+                boundArgs[i] = caller;
+                continue;
+            }
+
+            var paramName = param.Name ?? $"arg{i}";
+            if (McpJson.TryGetProperty(args, paramName, out _, out var argNode)
+                && argNode is not null
+                && argNode.GetValueKind() != JsonValueKind.Null)
+            {
+                try
+                {
+                    boundArgs[i] = argNode.Deserialize(param.ParameterType, KoanJson.WireOptions);
+                }
+                catch (Exception ex) when (ex is JsonException or FormatException or InvalidCastException or ArgumentException or NotSupportedException or OverflowException)
+                {
+                    return DomainVerbProblem(
+                        registration,
+                        domainMethod,
+                        tool,
+                        McpErrorCodes.InvalidPayload,
+                        new Problem(
+                            StatusCodes.Status400BadRequest,
+                            $"Invalid value for '{paramName}': {ex.Message}",
+                            Errors: new Dictionary<string, string[]>
+                            {
+                                [paramName] = [$"'{McpJson.ToCompactJson(argNode)}' cannot be read as {param.ParameterType.Name}."]
+                            }));
+                }
+            }
+            else if (param.HasDefaultValue)
+            {
+                boundArgs[i] = ResolveDefaultValue(param);
+            }
+            else if (Nullable.GetUnderlyingType(param.ParameterType) is not null
+                     || nullabilityContext.Create(param).ReadState == NullabilityState.Nullable)
+            {
+                boundArgs[i] = null;
+            }
+            else
+            {
+                return DomainVerbProblem(
+                    registration,
+                    domainMethod,
+                    tool,
+                    McpErrorCodes.InvalidPayload,
+                    new Problem(
+                        StatusCodes.Status400BadRequest,
+                        $"Missing required parameter '{paramName}'.",
+                        Errors: new Dictionary<string, string[]> { [paramName] = [$"'{paramName}' is required."] }));
+            }
+        }
+
+        object? invokedResult;
+        try
+        {
+            try
+            {
+                invokedResult = domainMethod.Invoke(entity, boundArgs);
+            }
+            catch (TargetInvocationException tie) when (tie.InnerException is not null)
+            {
+                ExceptionDispatchInfo.Throw(tie.InnerException);
+                throw; // unreachable
+            }
+
+            switch (invokedResult)
+            {
+                case Task task:
+                    await task.ConfigureAwait(false);
+                    invokedResult = GetTaskResult(task);
+                    break;
+                case ValueTask valueTask:
+                    await valueTask.ConfigureAwait(false);
+                    invokedResult = null;
+                    break;
+                case { } genericValueTask when genericValueTask.GetType().IsGenericType
+                    && genericValueTask.GetType().GetGenericTypeDefinition() == typeof(ValueTask<>):
+                    var asTask = (Task)genericValueTask.GetType().GetMethod(nameof(ValueTask<int>.AsTask))!.Invoke(genericValueTask, null)!;
+                    await asTask.ConfigureAwait(false);
+                    invokedResult = GetTaskResult(asTask);
+                    break;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Refusal refusal)
+        {
+            var problem = Answers.Refused(caller, refusal.Reason) is ObjectResult { Value: Problem p }
+                ? p
+                : new Problem(StatusCodes.Status400BadRequest, refusal.Reason.Text, refusal.Reason.Word);
+            var code = problem.Status switch
+            {
+                StatusCodes.Status401Unauthorized => McpErrorCodes.Unauthenticated,
+                StatusCodes.Status403Forbidden => McpErrorCodes.Forbidden,
+                StatusCodes.Status404NotFound => McpErrorCodes.NotFound,
+                _ => McpErrorCodes.Rejected,
+            };
+            return DomainVerbProblem(registration, domainMethod, tool, code, problem);
+        }
+        catch (EntityLifecycleCancelledException cancelled)
+        {
+            var reason = string.IsNullOrWhiteSpace(cancelled.ReasonCode)
+                ? Reason.Conflict(cancelled.Message)
+                : Reason.Conflict(cancelled.ReasonCode, cancelled.Message);
+            var problem = Answers.Refused(caller, reason) is ObjectResult { Value: Problem p }
+                ? p
+                : new Problem(StatusCodes.Status409Conflict, cancelled.Message, "conflict");
+            return DomainVerbProblem(registration, domainMethod, tool, McpErrorCodes.Rejected, problem);
+        }
+        catch (ValidationException validation)
+        {
+            return DomainVerbProblem(
+                registration,
+                domainMethod,
+                tool,
+                McpErrorCodes.Rejected,
+                new Problem(StatusCodes.Status422UnprocessableEntity, validation.Message, "invalid"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Domain verb '{Tool}' on {Entity} failed.", tool.Name, registration.DisplayName);
+            return McpToolExecutionResult.Failure(
+                McpErrorCodes.ExecutionError,
+                ex.Message,
+                new JsonObject
+                {
+                    ["entity"] = registration.DisplayName,
+                    ["operation"] = domainMethod.Name,
+                    ["tool"] = tool.Name,
+                    ["reason"] = "execution_error"
+                });
+        }
+
+        var returnsVoid = domainMethod.ReturnType == typeof(void)
+            || domainMethod.ReturnType == typeof(Task)
+            || domainMethod.ReturnType == typeof(ValueTask);
+        var valueToSerialize = returnsVoid ? entity : invokedResult;
+        var payload = await McpJson.FromApplicationObject(valueToSerialize, provider, caller, cancellationToken).ConfigureAwait(false);
+        var diagnostics = new JsonObject
+        {
+            ["entity"] = registration.DisplayName,
+            ["operation"] = domainMethod.Name,
+            ["shortCircuited"] = false
+        };
+
+        return McpToolExecutionResult.SuccessResult(
+            payload,
+            shortCircuit: null,
+            new Dictionary<string, string>(),
+            [],
+            diagnostics);
+    }
+
+    private McpToolExecutionResult DomainVerbAccessDenied(
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        MethodInfo domainMethod,
+        AuthorizeDecision decision,
+        ClaimsPrincipal caller)
+    {
+        if (decision is AuthorizeDecision.Refuse refuse)
+        {
+            var refusedProblem = Answers.Refused(caller, refuse.Reason) is ObjectResult { Value: Problem p }
+                ? p
+                : new Problem(StatusCodes.Status403Forbidden, refuse.Reason.Text, refuse.Reason.Word);
+            return DomainVerbProblem(registration, domainMethod, tool, ErrorCodeForStatus(refusedProblem.Status), refusedProblem);
+        }
+
+        if (decision is AuthorizeDecision.Absent)
+        {
+            return DomainVerbProblem(
+                registration,
+                domainMethod,
+                tool,
+                McpErrorCodes.NotFound,
+                new Problem(StatusCodes.Status404NotFound, Answers.Nothing));
+        }
+
+        var challenged = decision is AuthorizeDecision.Challenge;
+        var status = challenged ? StatusCodes.Status401Unauthorized : StatusCodes.Status403Forbidden;
+        var message = challenged
+            ? $"Authentication is required to call '{tool.Name}'."
+            : $"The caller may not call '{tool.Name}'.";
+        return DomainVerbProblem(
+            registration,
+            domainMethod,
+            tool,
+            challenged ? McpErrorCodes.Unauthenticated : McpErrorCodes.Forbidden,
+            new Problem(status, message));
+    }
+
+    private static McpToolExecutionResult DomainVerbProblem(
+        McpEntityRegistration registration,
+        MethodInfo domainMethod,
+        McpToolDefinition tool,
+        string errorCode,
+        Problem problem)
+    {
+        var problemJson = ToolAnswers.Json(problem);
+        var message = $"'{tool.Name}' was refused ({problem.Status}): {ToolAnswers.Say(problem.Status, problemJson) ?? problem.Detail ?? problem.Title}";
+        var diagnostics = new JsonObject
+        {
+            ["entity"] = registration.DisplayName,
+            ["operation"] = domainMethod.Name,
+            ["shortCircuited"] = true,
+            ["shortCircuitStatusCode"] = problem.Status
+        };
+        return McpToolExecutionResult.Refused(
+            errorCode,
+            message,
+            problemJson.DeepClone(),
+            new Dictionary<string, string>(),
+            [],
+            diagnostics,
+            problemJson);
+    }
+
+    private static string ErrorCodeForStatus(int status) => status switch
+    {
+        StatusCodes.Status401Unauthorized => McpErrorCodes.Unauthenticated,
+        StatusCodes.Status403Forbidden => McpErrorCodes.Forbidden,
+        StatusCodes.Status404NotFound => McpErrorCodes.NotFound,
+        _ => McpErrorCodes.Rejected,
+    };
+
+    private static object ConvertDomainVerbKey(JsonNode node, Type keyType)
+    {
+        if (keyType == typeof(string))
+        {
+            return McpJson.TryGetStrictString(node, out var str) ? (str ?? "") : McpJson.ToCompactJson(node);
+        }
+
+        if (keyType == typeof(Guid))
+        {
+            var text = McpJson.AsString(node);
+            if (string.IsNullOrWhiteSpace(text) || !Guid.TryParse(text, out var guid))
+            {
+                throw new JsonException($"Invalid Guid value '{text}'.");
+            }
+            return guid;
+        }
+
+        return node.Deserialize(keyType, KoanJson.WireOptions)
+            ?? throw new JsonException($"Unable to convert key value to {keyType.Name}.");
+    }
+
+    private static bool TryParseVersionValue(JsonNode node, Type versionType, out object? value)
+    {
+        if (versionType == typeof(long))
+        {
+            if (node is JsonValue jv)
+            {
+                if (jv.GetValueKind() == JsonValueKind.Number && jv.TryGetValue<long>(out var l))
+                {
+                    value = l;
+                    return true;
+                }
+                if (jv.GetValueKind() == JsonValueKind.String
+                    && long.TryParse(jv.GetValue<string>(), NumberStyles.Integer, CultureInfo.InvariantCulture, out l))
+                {
+                    value = l;
+                    return true;
+                }
+            }
+            value = null;
+            return false;
+        }
+
+        if (versionType == typeof(int))
+        {
+            if (McpJson.TryGetInt32(node, out var i))
+            {
+                value = i;
+                return true;
+            }
+            value = null;
+            return false;
+        }
+
+        if (versionType == typeof(string))
+        {
+            value = McpJson.AsString(node);
+            return value is not null;
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static object? ResolveDefaultValue(ParameterInfo param)
+    {
+        var value = param.DefaultValue;
+        if (value is null && param.ParameterType.IsValueType && Nullable.GetUnderlyingType(param.ParameterType) is null)
+        {
+            return Activator.CreateInstance(param.ParameterType);
+        }
+        return value;
+    }
+
+    private static object? GetTaskResult(Task task)
+    {
+        var type = task.GetType();
+        if (!type.IsGenericType) return null;
+        var value = type.GetProperty("Result")?.GetValue(task);
+        return value is not null && value.GetType().Name == "VoidTaskResult" ? null : value;
     }
 }

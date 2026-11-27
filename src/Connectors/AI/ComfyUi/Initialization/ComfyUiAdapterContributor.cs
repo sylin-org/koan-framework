@@ -29,10 +29,18 @@ internal sealed class ComfyUiAdapterContributor : IAiProviderActivator
         var aiOptions = services.GetRequiredService<IOptions<AiOptions>>().Value;
         var logger = services.GetService<ILogger<ComfyUiAdapterContributor>>()
                      ?? NullLogger<ComfyUiAdapterContributor>.Instance;
+        var catalog = services.GetService<IAiEndpointCatalog>();
 
         if (sourceRegistry.TryGetSource(Constants.Adapter.Type, out var existing))
         {
-            adapter.SetDefaultEndpoint(FirstEndpoint(existing));
+            var existingEndpoint = FirstEndpoint(existing);
+            adapter.SetDefaultEndpoint(existingEndpoint);
+            RegisterDescriptor(
+                catalog,
+                adapter,
+                options,
+                AiEndpointState.Functional,
+                existingEndpoint is not null ? $"Endpoint: {existingEndpoint}" : "Configured via existing AI source.");
             return new AiProviderActivation { Adapter = adapter };
         }
 
@@ -68,6 +76,12 @@ internal sealed class ComfyUiAdapterContributor : IAiProviderActivator
             var discovered = await Discover(services, cancellationToken).ConfigureAwait(false);
             if (discovered is null)
             {
+                RegisterDescriptor(
+                    catalog,
+                    adapter,
+                    options,
+                    AiEndpointState.Unavailable,
+                    "No reachable local or container ComfyUI endpoint discovered.");
                 KoanLog.BootInfo(logger, Constants.LogActions.Discovery, "inactive",
                     ("reason", "no-ready-endpoint"));
                 return null;
@@ -79,6 +93,12 @@ internal sealed class ComfyUiAdapterContributor : IAiProviderActivator
         }
         else
         {
+            RegisterDescriptor(
+                catalog,
+                adapter,
+                options,
+                AiEndpointState.Unavailable,
+                "Auto-discovery is disabled and no ComfyUI endpoint is configured.");
             KoanLog.BootInfo(logger, Constants.LogActions.Discovery, "inactive",
                 ("reason", "auto-discovery-disabled"));
             return null;
@@ -94,6 +114,13 @@ internal sealed class ComfyUiAdapterContributor : IAiProviderActivator
             priority: options.Priority);
         adapter.SetDefaultEndpoint(FirstEndpoint(source));
 
+        RegisterDescriptor(
+            catalog,
+            adapter,
+            options,
+            AiEndpointState.Functional,
+            $"Endpoint: {endpoint}");
+
         KoanLog.BootInfo(logger, Constants.LogActions.Discovery, "ready",
             ("origin", source.Origin),
             ("checkpoint", options.DefaultCheckpoint),
@@ -104,6 +131,26 @@ internal sealed class ComfyUiAdapterContributor : IAiProviderActivator
             Adapter = adapter,
             Sources = [source]
         };
+    }
+
+    private static void RegisterDescriptor(
+        IAiEndpointCatalog? catalog,
+        ComfyUiAdapter adapter,
+        ComfyUiOptions options,
+        AiEndpointState state,
+        string? detail)
+    {
+        catalog?.Register(new AiEndpointDescriptor(
+            Id: Constants.Adapter.Type,
+            Name: adapter.Name,
+            ProviderFamily: Constants.Adapter.Type,
+            Transport: "local",
+            State: state,
+            Version: null,
+            Capabilities: adapter.Capabilities,
+            BaselinePriority: options.Priority,
+            SetupHint: "Start ComfyUI on localhost:8188 or configure ConnectionStrings:ComfyUi",
+            Detail: detail));
     }
 
     private static async Task<string> ResolveRequiredConnection(

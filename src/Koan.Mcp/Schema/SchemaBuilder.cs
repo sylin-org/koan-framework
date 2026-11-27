@@ -5,13 +5,17 @@ using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Reflection;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Koan.AI;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Mcp.Options;
 using Koan.Mcp;
 using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using static Koan.Mcp.Schema.SchemaExtensions;
 
@@ -104,6 +108,101 @@ public sealed class SchemaBuilder
         };
         schema["required"] = new JsonArray { "query" };
         return schema;
+    }
+
+    public JsonObject BuildDomainVerbSchema(Type entityType, Type keyType, MethodInfo method)
+    {
+        if (entityType is null) throw new ArgumentNullException(nameof(entityType));
+        if (keyType is null) throw new ArgumentNullException(nameof(keyType));
+        if (method is null) throw new ArgumentNullException(nameof(method));
+
+        var bagKey = $"mcp:schema:verb:{method.MetadataToken}:{method}";
+        return GetOrBuild(entityType, keyType, bagKey, () => BuildDomainVerbSchemaInternal(entityType, keyType, method));
+    }
+
+    private JsonObject BuildDomainVerbSchemaInternal(Type entityType, Type keyType, MethodInfo method)
+    {
+        var schema = CreateObjectSchema();
+        var props = (JsonObject)schema["properties"]!;
+        var required = new JsonArray();
+
+        props["id"] = keyType == typeof(string)
+            ? CreateStringProperty("Identifier of the target entity.")
+            : CreateSimpleTypeSchema(keyType, "Identifier of the target entity.")
+              ?? CreateStringProperty("Identifier of the target entity.");
+        required.Add("id");
+
+        if (EntityShape.TryFor(entityType, out var shape) && shape.VersionToken is { } versionToken)
+        {
+            props["expectedVersion"] = new JsonObject
+            {
+                ["type"] = versionToken.PropertyType == typeof(string) ? "string" : "integer",
+                ["description"] = "Optional expected version for optimistic concurrency."
+            };
+        }
+
+        var nullabilityContext = new NullabilityInfoContext();
+        foreach (var parameter in method.GetParameters())
+        {
+            if (parameter.ParameterType == typeof(CancellationToken)) continue;
+            if (parameter.IsDefined(typeof(FromServicesAttribute), inherit: true)) continue;
+            if (parameter.ParameterType == typeof(IServiceProvider) || parameter.ParameterType == typeof(ClaimsPrincipal)) continue;
+            if (string.IsNullOrWhiteSpace(parameter.Name)) continue;
+
+            var paramName = parameter.Name!;
+            var paramSchema = BuildDomainVerbParameterSchema(parameter);
+            props[paramName] = paramSchema;
+
+            var isNullable = Nullable.GetUnderlyingType(parameter.ParameterType) is not null
+                || nullabilityContext.Create(parameter).ReadState == NullabilityState.Nullable;
+            if (!parameter.HasDefaultValue && !isNullable)
+            {
+                required.Add(paramName);
+            }
+        }
+
+        schema["required"] = required;
+        return schema;
+    }
+
+    private JsonObject BuildDomainVerbParameterSchema(ParameterInfo parameter)
+    {
+        var targetType = Nullable.GetUnderlyingType(parameter.ParameterType) ?? parameter.ParameterType;
+
+        JsonObject? paramSchema = null;
+        if (targetType.IsEnum)
+        {
+            paramSchema = new JsonObject
+            {
+                ["type"] = "string",
+                ["enum"] = new JsonArray(targetType.GetEnumNames()
+                    .Select(n => (JsonNode)Koan.Mcp.CustomTools.McpCustomToolRegistry.WireName(targetType, n))
+                    .ToArray())
+            };
+        }
+        else if (targetType != typeof(object))
+        {
+            try
+            {
+                var aiSchema = AiShape.For(targetType).Schema;
+                paramSchema = JsonNode.Parse(aiSchema.GetRawText()) as JsonObject;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "AiShape schema export failed for parameter {Parameter} ({Type}); falling back.", parameter.Name, targetType.Name);
+            }
+        }
+
+        paramSchema ??= CreateSimpleTypeSchema(targetType, null) ?? new JsonObject { ["type"] = "object" };
+
+        var description = parameter.GetCustomAttribute<McpDescriptionAttribute>()?.Description
+            ?? parameter.GetCustomAttribute<DescriptionAttribute>()?.Description;
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            paramSchema["description"] = description.Trim();
+        }
+
+        return paramSchema;
     }
 
     private JsonObject GetOrBuild(Type entityType, Type keyType, string bagKey, Func<JsonObject> factory)

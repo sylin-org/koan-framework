@@ -23,16 +23,41 @@ internal sealed class AnthropicAdapterContributor : IAiProviderActivator
         var options = services.GetRequiredService<IOptionsMonitor<AnthropicOptions>>().CurrentValue;
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger<AnthropicAdapterContributor>()
             ?? NullLogger<AnthropicAdapterContributor>.Instance;
+        var catalog = services.GetService<IAiEndpointCatalog>();
+
+        if (string.Equals(options.Transport, "cli", StringComparison.OrdinalIgnoreCase))
+        {
+            RegisterDescriptor(
+                catalog,
+                adapter,
+                options,
+                AiEndpointState.Unavailable,
+                detail: "Disabled because Koan:Ai:Anthropic:Transport is set to 'cli'.");
+            return ValueTask.FromResult<AiProviderActivation?>(null);
+        }
 
         if (sourceRegistry.TryGetSource(Constants.Adapter.Type, out var existing))
         {
-            adapter.SetDefaultEndpoint(FirstEndpoint(existing));
+            var existingEndpoint = FirstEndpoint(existing);
+            adapter.SetDefaultEndpoint(existingEndpoint);
+            RegisterDescriptor(
+                catalog,
+                adapter,
+                options,
+                AiEndpointState.Functional,
+                detail: existingEndpoint is not null ? $"Endpoint: {existingEndpoint}" : "Configured via existing AI source.");
             return ValueTask.FromResult<AiProviderActivation?>(new AiProviderActivation { Adapter = adapter });
         }
 
         var apiKey = ResolveApiKey(options);
         if (string.IsNullOrWhiteSpace(apiKey))
         {
+            RegisterDescriptor(
+                catalog,
+                adapter,
+                options,
+                AiEndpointState.Unavailable,
+                detail: "No API key configured.");
             KoanLog.BootInfo(logger, Constants.LogActions.Activation, "inactive",
                 ("reason", "api-key-not-configured"));
             return ValueTask.FromResult<AiProviderActivation?>(null);
@@ -53,6 +78,12 @@ internal sealed class AnthropicAdapterContributor : IAiProviderActivator
             priority: options.Priority);
 
         adapter.SetDefaultEndpoint(FirstEndpoint(source));
+        RegisterDescriptor(
+            catalog,
+            adapter,
+            options,
+            AiEndpointState.Functional,
+            detail: $"Endpoint: {endpoint}");
 
         KoanLog.BootInfo(logger, Constants.LogActions.Activation, "ready",
             ("endpoint", endpoint),
@@ -63,6 +94,26 @@ internal sealed class AnthropicAdapterContributor : IAiProviderActivator
             Adapter = adapter,
             Sources = [source]
         });
+    }
+
+    private static void RegisterDescriptor(
+        IAiEndpointCatalog? catalog,
+        AnthropicAdapter adapter,
+        AnthropicOptions options,
+        AiEndpointState state,
+        string? detail)
+    {
+        catalog?.Register(new AiEndpointDescriptor(
+            Id: Constants.Adapter.Type,
+            Name: Constants.Adapter.DisplayName,
+            ProviderFamily: Constants.Adapter.Type,
+            Transport: "cloud",
+            State: state,
+            Version: null,
+            Capabilities: adapter.Capabilities,
+            BaselinePriority: options.Priority,
+            SetupHint: Constants.Adapter.SetupHint,
+            Detail: detail));
     }
 
     private static string? ResolveApiKey(AnthropicOptions options) =>

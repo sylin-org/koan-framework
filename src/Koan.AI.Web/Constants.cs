@@ -21,5 +21,7 @@ internal static class Constants
         public const string AdapterModelRefresh = "adapters/{adapterId}/models/refresh";
         public const string AdapterModelFlush = "adapters/{adapterId}/models/flush";
         public const string Ocr = "ocr";
+        public const string Sources = "sources";
+        public const string SourcesSelect = "sources/select";
     }
 }

@@ -32,9 +32,27 @@ public sealed class AnthropicOptions
     /// </summary>
     public bool EnablePromptCaching { get; set; } = Constants.Defaults.EnablePromptCaching;
 
-    /// <summary>Source election priority (higher wins). Default is 50.</summary>
+    /// <summary>Source election priority for Cloud HTTP (higher wins). Default is 51.</summary>
     public int Priority { get; set; } = Constants.Defaults.Priority;
+
+    /// <summary>Source election priority for Claude CLI transport (higher wins). Default is 32.</summary>
+    public int CliPriority { get; set; } = Constants.Defaults.CliPriority;
+
+    /// <summary>Transport selection: <c>"auto"</c>, <c>"cloud"</c>, or <c>"cli"</c>. Default is <c>"auto"</c>.</summary>
+    public string Transport { get; set; } = Constants.Defaults.Transport;
+
+    /// <summary>Whether to allow the local Claude CLI transport in Production environments. Default is false.</summary>
+    public bool AllowCliInProduction { get; set; } = Constants.Defaults.AllowCliInProduction;
+
+    /// <summary>Executable name or path for the Claude CLI. Default is <c>"claude"</c>.</summary>
+    public string CliExecutable { get; set; } = Constants.Defaults.CliExecutable;
+
+    /// <summary>Optional model override for the Claude CLI. When null, Claude uses its configured default model.</summary>
+    public string? CliModel { get; set; }
 
     /// <summary>HTTP request timeout in seconds. Default is 120.</summary>
     public int RequestTimeoutSeconds { get; set; } = Constants.Defaults.RequestTimeoutSeconds;
+
+    /// <summary>Claude CLI subprocess timeout in seconds. Default is 180.</summary>
+    public int CliTimeoutSeconds { get; set; } = Constants.Defaults.CliTimeoutSeconds;
 }

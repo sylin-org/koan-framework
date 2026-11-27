@@ -26,10 +26,18 @@ internal sealed class OllamaAdapterContributor : IAiProviderActivator
         var options = services.GetRequiredService<IOptionsMonitor<OllamaOptions>>().CurrentValue;
         var aiOptions = services.GetRequiredService<IOptions<AiOptions>>().Value;
         var logger = services.GetRequiredService<ILogger<OllamaAdapterContributor>>();
+        var catalog = services.GetService<IAiEndpointCatalog>();
 
         if (sourceRegistry.TryGetSource(Constants.Adapter.Type, out var existing))
         {
-            adapter.SetDefaultEndpoint(FirstEndpoint(existing));
+            var existingEndpoint = FirstEndpoint(existing);
+            adapter.SetDefaultEndpoint(existingEndpoint);
+            RegisterDescriptor(
+                catalog,
+                adapter,
+                existing?.Priority ?? 50,
+                AiEndpointState.Functional,
+                existingEndpoint is not null ? $"Endpoint: {existingEndpoint}" : "Configured via existing AI source.");
             return new AiProviderActivation { Adapter = adapter };
         }
 
@@ -67,6 +75,12 @@ internal sealed class OllamaAdapterContributor : IAiProviderActivator
             var discovered = await Discover(services, options, cancellationToken).ConfigureAwait(false);
             if (discovered is null)
             {
+                RegisterDescriptor(
+                    catalog,
+                    adapter,
+                    50,
+                    AiEndpointState.Unavailable,
+                    "No reachable local or container Ollama endpoint discovered.");
                 KoanLog.BootInfo(logger, LogActions.Discovery, "inactive", ("reason", "no-ready-endpoint"));
                 return new AiProviderActivation { Adapter = adapter };
             }
@@ -77,6 +91,12 @@ internal sealed class OllamaAdapterContributor : IAiProviderActivator
         }
         else
         {
+            RegisterDescriptor(
+                catalog,
+                adapter,
+                50,
+                AiEndpointState.Unavailable,
+                "Auto-discovery is disabled and no Ollama endpoint is configured.");
             KoanLog.BootInfo(logger, LogActions.Discovery, "inactive", ("reason", "auto-discovery-disabled"));
             return new AiProviderActivation { Adapter = adapter };
         }
@@ -90,12 +110,39 @@ internal sealed class OllamaAdapterContributor : IAiProviderActivator
             autoDiscovered);
         adapter.SetDefaultEndpoint(FirstEndpoint(source));
 
+        RegisterDescriptor(
+            catalog,
+            adapter,
+            source.Priority,
+            AiEndpointState.Functional,
+            $"Endpoints: {string.Join(", ", endpoints)}");
+
         KoanLog.BootInfo(logger, LogActions.Discovery, "ready",
             ("members", source.Members.Count),
             ("origin", source.Origin),
             ("model", options.DefaultModel));
 
         return new AiProviderActivation { Adapter = adapter, Sources = [source] };
+    }
+
+    private static void RegisterDescriptor(
+        IAiEndpointCatalog? catalog,
+        OllamaAdapter adapter,
+        int priority,
+        AiEndpointState state,
+        string? detail)
+    {
+        catalog?.Register(new AiEndpointDescriptor(
+            Id: Constants.Adapter.Type,
+            Name: adapter.Name,
+            ProviderFamily: Constants.Adapter.Type,
+            Transport: "local",
+            State: state,
+            Version: null,
+            Capabilities: adapter.Capabilities,
+            BaselinePriority: priority,
+            SetupHint: "Start Ollama on localhost:11434 or configure ConnectionStrings:Ollama",
+            Detail: detail));
     }
 
     private static async Task<string> ResolveRequiredConnection(

@@ -26,4 +26,9 @@ public sealed record AiMessagePart
     /// Optional MIME type that clarifies how <see cref="Data"/> should be interpreted.
     /// </summary>
     public string? MimeType { get; init; }
+
+    /// <summary>
+    /// Optional filename associated with binary or attachment payloads.
+    /// </summary>
+    public string? FileName { get; init; }
 }

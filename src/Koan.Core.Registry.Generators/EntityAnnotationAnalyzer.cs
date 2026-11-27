@@ -77,6 +77,24 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         description: "Structured understanding targets in [Understand<T>] cannot be object or dynamic, nor declare public readable properties of type object or dynamic.");
 
+    private static readonly DiagnosticDescriptor ToolsTargetMissingMcp = new(
+        id: "KOAN008",
+        title: "Tools target entity requires [Mcp] or [McpEntity]",
+        messageFormat: "Agent '{0}' declares [Tools<{1}>], but entity '{1}' is not decorated with [Mcp] or [McpEntity]",
+        category: "Koan.AI",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Entities referenced in [Tools<...>] must carry [Mcp] or [McpEntity] so governed MCP tools are projected.");
+
+    private static readonly DiagnosticDescriptor InvalidAiTemplatePlaceholder = new(
+        id: "KOAN009",
+        title: "AI template references unknown property",
+        messageFormat: "Template on '{0}' references unknown property '{1}' on type '{2}'",
+        category: "Koan.AI",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Placeholders in [Prompt] and [Embed]/[Embedding] templates must match public readable instance properties on the bound input type.");
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(
         IndexOrLexicalOnExcludedProperty,
         InvalidClassifiedProperty,
@@ -84,7 +102,9 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         TimestampOrParentOnExcludedProperty,
         UnderstandTargetMissingProperty,
         ClassifiedPropertyInPrompt,
-        UnderstandTargetUsesObjectOrDynamic);
+        UnderstandTargetUsesObjectOrDynamic,
+        ToolsTargetMissingMcp,
+        InvalidAiTemplatePlaceholder);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -105,9 +125,19 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
             var understandAttribute = compilation.GetTypeByMetadataName("Koan.AI.UnderstandAttribute`1");
             var promptAttribute = compilation.GetTypeByMetadataName("Koan.AI.PromptAttribute");
             var allowClassifiedAiAttribute = compilation.GetTypeByMetadataName("Koan.AI.AllowClassifiedAiAttribute");
+            var toolsAttribute = compilation.GetTypeByMetadataName("Koan.AI.ToolsAttribute");
+            var mcpEntityAttribute = compilation.GetTypeByMetadataName("Koan.Mcp.McpEntityAttribute");
+            var mcpAttribute = compilation.GetTypeByMetadataName("Koan.Mcp.McpAttribute");
+            var embeddingAttribute = compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingAttribute");
             var aiImageBase = compilation.GetTypeByMetadataName("Koan.AI.AiImage`1");
+            var aiSpeechBase = compilation.GetTypeByMetadataName("Koan.AI.AiSpeech`1");
             var aiJudgeBase = compilation.GetTypeByMetadataName("Koan.AI.AiJudge`1");
             var aiPlaybookBase = compilation.GetTypeByMetadataName("Koan.AI.AiPlaybook`2");
+            var jsonElementType = compilation.GetTypeByMetadataName("System.Text.Json.JsonElement");
+            var jsonNodeType = compilation.GetTypeByMetadataName("System.Text.Json.Nodes.JsonNode");
+            var iDictionaryType = compilation.GetTypeByMetadataName("System.Collections.IDictionary");
+            var genericIDictionaryType = compilation.GetTypeByMetadataName("System.Collections.Generic.IDictionary`2");
+            var genericIReadOnlyDictionaryType = compilation.GetTypeByMetadataName("System.Collections.Generic.IReadOnlyDictionary`2");
 
             var hasAnyAttributeSymbol =
                 indexAttribute is not null ||
@@ -116,7 +146,9 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 parentAttribute is not null ||
                 timestampAttribute is not null ||
                 understandAttribute is not null ||
-                promptAttribute is not null;
+                promptAttribute is not null ||
+                toolsAttribute is not null ||
+                embeddingAttribute is not null;
 
             if (!hasAnyAttributeSymbol)
             {
@@ -137,9 +169,19 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                     understandAttribute,
                     promptAttribute,
                     allowClassifiedAiAttribute,
+                    toolsAttribute,
+                    mcpEntityAttribute,
+                    mcpAttribute,
+                    embeddingAttribute,
                     aiImageBase,
+                    aiSpeechBase,
                     aiJudgeBase,
-                    aiPlaybookBase),
+                    aiPlaybookBase,
+                    jsonElementType,
+                    jsonNodeType,
+                    iDictionaryType,
+                    genericIDictionaryType,
+                    genericIReadOnlyDictionaryType),
                 SymbolKind.NamedType);
 
             if (classifiedAttribute is not null && (promptAttribute is not null || aiPlaybookBase is not null))
@@ -169,9 +211,19 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? understandAttribute,
         INamedTypeSymbol? promptAttribute,
         INamedTypeSymbol? allowClassifiedAiAttribute,
+        INamedTypeSymbol? toolsAttribute,
+        INamedTypeSymbol? mcpEntityAttribute,
+        INamedTypeSymbol? mcpAttribute,
+        INamedTypeSymbol? embeddingAttribute,
         INamedTypeSymbol? aiImageBase,
+        INamedTypeSymbol? aiSpeechBase,
         INamedTypeSymbol? aiJudgeBase,
-        INamedTypeSymbol? aiPlaybookBase)
+        INamedTypeSymbol? aiPlaybookBase,
+        INamedTypeSymbol? jsonElementType,
+        INamedTypeSymbol? jsonNodeType,
+        INamedTypeSymbol? iDictionaryType,
+        INamedTypeSymbol? genericIDictionaryType,
+        INamedTypeSymbol? genericIReadOnlyDictionaryType)
     {
         if (context.Symbol is not INamedTypeSymbol type
             || type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
@@ -211,6 +263,40 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 aiImageBase,
                 aiJudgeBase,
                 aiPlaybookBase,
+                cancellationToken);
+        }
+
+        if (toolsAttribute is not null && entityInterface is not null)
+        {
+            AnalyzeToolsAttributes(
+                context,
+                type,
+                typeName,
+                toolsAttribute,
+                entityInterface,
+                mcpEntityAttribute,
+                mcpAttribute,
+                cancellationToken);
+        }
+
+        if (promptAttribute is not null || embeddingAttribute is not null)
+        {
+            AnalyzeTemplatePlaceholders(
+                context,
+                type,
+                typeName,
+                promptAttribute,
+                embeddingAttribute,
+                entityInterface,
+                aiImageBase,
+                aiSpeechBase,
+                aiJudgeBase,
+                aiPlaybookBase,
+                jsonElementType,
+                jsonNodeType,
+                iDictionaryType,
+                genericIDictionaryType,
+                genericIReadOnlyDictionaryType,
                 cancellationToken);
         }
     }
@@ -751,6 +837,422 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 stack.Push(child);
             }
         }
+    }
+
+    private static void AnalyzeToolsAttributes(
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        string typeName,
+        INamedTypeSymbol toolsAttribute,
+        INamedTypeSymbol entityInterface,
+        INamedTypeSymbol? mcpEntityAttribute,
+        INamedTypeSymbol? mcpAttribute,
+        CancellationToken cancellationToken)
+    {
+        CheckSymbolToolsAttributes(context, type, typeName, toolsAttribute, entityInterface, mcpEntityAttribute, mcpAttribute, cancellationToken);
+
+        foreach (var member in type.GetMembers())
+        {
+            if (member is IMethodSymbol method)
+            {
+                CheckSymbolToolsAttributes(context, method, typeName, toolsAttribute, entityInterface, mcpEntityAttribute, mcpAttribute, cancellationToken);
+            }
+        }
+    }
+
+    private static void CheckSymbolToolsAttributes(
+        SymbolAnalysisContext context,
+        ISymbol symbol,
+        string agentName,
+        INamedTypeSymbol toolsAttribute,
+        INamedTypeSymbol entityInterface,
+        INamedTypeSymbol? mcpEntityAttribute,
+        INamedTypeSymbol? mcpAttribute,
+        CancellationToken cancellationToken)
+    {
+        foreach (var attr in symbol.GetAttributes())
+        {
+            if (attr.AttributeClass is null || !InheritsFrom(attr.AttributeClass, toolsAttribute))
+            {
+                continue;
+            }
+
+            var location = GetAttributeLocation(attr, symbol, cancellationToken);
+            if (attr.AttributeClass.IsGenericType)
+            {
+                foreach (var targetType in attr.AttributeClass.TypeArguments)
+                {
+                    ValidateToolsTarget(context, agentName, targetType, location, entityInterface, mcpEntityAttribute, mcpAttribute);
+                }
+            }
+            else if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Kind == TypedConstantKind.Array)
+            {
+                foreach (var item in attr.ConstructorArguments[0].Values)
+                {
+                    if (item.Value is ITypeSymbol targetType)
+                    {
+                        ValidateToolsTarget(context, agentName, targetType, location, entityInterface, mcpEntityAttribute, mcpAttribute);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void ValidateToolsTarget(
+        SymbolAnalysisContext context,
+        string agentName,
+        ITypeSymbol targetType,
+        Location location,
+        INamedTypeSymbol entityInterface,
+        INamedTypeSymbol? mcpEntityAttribute,
+        INamedTypeSymbol? mcpAttribute)
+    {
+        if (targetType.TypeKind == TypeKind.TypeParameter || ContainsErrorType(targetType))
+        {
+            return;
+        }
+
+        if (!ImplementsOrEquals(targetType, entityInterface))
+        {
+            return;
+        }
+
+        if (HasMcpEntityExposure(targetType, mcpEntityAttribute, mcpAttribute))
+        {
+            return;
+        }
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            ToolsTargetMissingMcp,
+            location,
+            agentName,
+            targetType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+    }
+
+    private static bool HasMcpEntityExposure(
+        ITypeSymbol targetType,
+        INamedTypeSymbol? mcpEntityAttribute,
+        INamedTypeSymbol? mcpAttribute)
+    {
+        if (FindAttribute(targetType, mcpEntityAttribute) is not null || FindAttribute(targetType, mcpAttribute) is not null)
+        {
+            return true;
+        }
+
+        // McpAttribute has Inherited = true, so check base classes as well.
+        if (mcpAttribute is not null && targetType is INamedTypeSymbol named)
+        {
+            for (var current = named.BaseType; current is not null; current = current.BaseType)
+            {
+                if (FindAttribute(current, mcpAttribute) is not null)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static void AnalyzeTemplatePlaceholders(
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        string typeName,
+        INamedTypeSymbol? promptAttribute,
+        INamedTypeSymbol? embeddingAttribute,
+        INamedTypeSymbol? entityInterface,
+        INamedTypeSymbol? aiImageBase,
+        INamedTypeSymbol? aiSpeechBase,
+        INamedTypeSymbol? aiJudgeBase,
+        INamedTypeSymbol? aiPlaybookBase,
+        INamedTypeSymbol? jsonElementType,
+        INamedTypeSymbol? jsonNodeType,
+        INamedTypeSymbol? iDictionaryType,
+        INamedTypeSymbol? genericIDictionaryType,
+        INamedTypeSymbol? genericIReadOnlyDictionaryType,
+        CancellationToken cancellationToken)
+    {
+        var boundInputType = ResolveTemplateBoundInputType(
+            type,
+            entityInterface,
+            aiImageBase,
+            aiSpeechBase,
+            aiJudgeBase,
+            aiPlaybookBase,
+            jsonElementType,
+            jsonNodeType,
+            iDictionaryType,
+            genericIDictionaryType,
+            genericIReadOnlyDictionaryType);
+
+        if (boundInputType is null)
+        {
+            return;
+        }
+
+        foreach (var attr in type.GetAttributes())
+        {
+            if (attr.AttributeClass is null)
+            {
+                continue;
+            }
+
+            var isPrompt = promptAttribute is not null && InheritsFrom(attr.AttributeClass, promptAttribute);
+            var isEmbedding = embeddingAttribute is not null && InheritsFrom(attr.AttributeClass, embeddingAttribute);
+            if (!isPrompt && !isEmbedding)
+            {
+                continue;
+            }
+
+            var template = ExtractPromptTemplate(attr);
+            if (string.IsNullOrWhiteSpace(template))
+            {
+                continue;
+            }
+
+            var placeholders = ExtractPromptPlaceholders(template!);
+            if (placeholders.Count == 0)
+            {
+                continue;
+            }
+
+            var location = GetAttributeLocation(attr, type, cancellationToken);
+            foreach (var segments in placeholders)
+            {
+                ValidatePlaceholderSegments(
+                    context,
+                    typeName,
+                    boundInputType,
+                    segments,
+                    location,
+                    jsonElementType,
+                    jsonNodeType,
+                    iDictionaryType,
+                    genericIDictionaryType,
+                    genericIReadOnlyDictionaryType);
+            }
+        }
+    }
+
+    private static INamedTypeSymbol? ResolveTemplateBoundInputType(
+        INamedTypeSymbol type,
+        INamedTypeSymbol? entityInterface,
+        INamedTypeSymbol? aiImageBase,
+        INamedTypeSymbol? aiSpeechBase,
+        INamedTypeSymbol? aiJudgeBase,
+        INamedTypeSymbol? aiPlaybookBase,
+        INamedTypeSymbol? jsonElementType,
+        INamedTypeSymbol? jsonNodeType,
+        INamedTypeSymbol? iDictionaryType,
+        INamedTypeSymbol? genericIDictionaryType,
+        INamedTypeSymbol? genericIReadOnlyDictionaryType)
+    {
+        var constructed =
+            FindConstructedTypeInHierarchy(type, aiJudgeBase)
+            ?? FindConstructedTypeInHierarchy(type, aiImageBase)
+            ?? FindConstructedTypeInHierarchy(type, aiSpeechBase)
+            ?? FindConstructedTypeInHierarchy(type, aiPlaybookBase);
+
+        if (constructed is not null && constructed.TypeArguments.Length > 0)
+        {
+            var rawInput = UnwrapNullable(constructed.TypeArguments[0]);
+            if (rawInput is not INamedTypeSymbol namedInput
+                || namedInput.TypeKind is not (TypeKind.Class or TypeKind.Struct)
+                || namedInput.SpecialType == SpecialType.System_String
+                || ContainsErrorType(namedInput)
+                || IsOpaqueTemplateTarget(
+                    namedInput,
+                    jsonElementType,
+                    jsonNodeType,
+                    iDictionaryType,
+                    genericIDictionaryType,
+                    genericIReadOnlyDictionaryType))
+            {
+                return null;
+            }
+
+            return namedInput;
+        }
+
+        if (entityInterface is not null && type.TypeKind == TypeKind.Class && ImplementsOrEquals(type, entityInterface))
+        {
+            return type;
+        }
+
+        return null;
+    }
+
+    private static void ValidatePlaceholderSegments(
+        SymbolAnalysisContext context,
+        string declaringTypeName,
+        INamedTypeSymbol rootType,
+        string[] segments,
+        Location location,
+        INamedTypeSymbol? jsonElementType,
+        INamedTypeSymbol? jsonNodeType,
+        INamedTypeSymbol? iDictionaryType,
+        INamedTypeSymbol? genericIDictionaryType,
+        INamedTypeSymbol? genericIReadOnlyDictionaryType)
+    {
+        var current = rootType;
+        for (var i = 0; i < segments.Length; i++)
+        {
+            if (IsOpaqueTemplateTarget(
+                current,
+                jsonElementType,
+                jsonNodeType,
+                iDictionaryType,
+                genericIDictionaryType,
+                genericIReadOnlyDictionaryType))
+            {
+                return;
+            }
+
+            var segment = segments[i];
+            var prop = FindPublicReadablePropertyCaseInsensitive(current, segment);
+            if (prop is null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    InvalidAiTemplatePlaceholder,
+                    location,
+                    declaringTypeName,
+                    segment,
+                    current.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+                return;
+            }
+
+            if (i + 1 < segments.Length)
+            {
+                var nextType = UnwrapNullable(prop.Type);
+                if (IsOpaqueTemplateTarget(
+                    nextType,
+                    jsonElementType,
+                    jsonNodeType,
+                    iDictionaryType,
+                    genericIDictionaryType,
+                    genericIReadOnlyDictionaryType))
+                {
+                    return;
+                }
+
+                if (nextType is INamedTypeSymbol nextNamed)
+                {
+                    current = nextNamed;
+                    continue;
+                }
+
+                context.ReportDiagnostic(Diagnostic.Create(
+                    InvalidAiTemplatePlaceholder,
+                    location,
+                    declaringTypeName,
+                    segments[i + 1],
+                    nextType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+                return;
+            }
+        }
+    }
+
+    private static IPropertySymbol? FindPublicReadablePropertyCaseInsensitive(INamedTypeSymbol type, string name)
+    {
+        for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is IPropertySymbol property
+                    && !property.IsStatic
+                    && !property.IsIndexer
+                    && property.DeclaredAccessibility == Accessibility.Public
+                    && property.GetMethod is { DeclaredAccessibility: Accessibility.Public }
+                    && string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return property;
+                }
+            }
+        }
+
+        if (type.TypeKind == TypeKind.Interface)
+        {
+            foreach (var iface in type.AllInterfaces)
+            {
+                foreach (var member in iface.GetMembers())
+                {
+                    if (member is IPropertySymbol property
+                        && !property.IsStatic
+                        && !property.IsIndexer
+                        && property.DeclaredAccessibility == Accessibility.Public
+                        && property.GetMethod is { DeclaredAccessibility: Accessibility.Public }
+                        && string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return property;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsOpaqueTemplateTarget(
+        ITypeSymbol type,
+        INamedTypeSymbol? jsonElementType,
+        INamedTypeSymbol? jsonNodeType,
+        INamedTypeSymbol? iDictionaryType,
+        INamedTypeSymbol? genericIDictionaryType,
+        INamedTypeSymbol? genericIReadOnlyDictionaryType)
+    {
+        if (IsObjectOrDynamic(type))
+        {
+            return true;
+        }
+
+        if (jsonElementType is not null && SymbolEqualityComparer.Default.Equals(type, jsonElementType))
+        {
+            return true;
+        }
+
+        if (jsonNodeType is not null && type is INamedTypeSymbol namedNode && InheritsFrom(namedNode, jsonNodeType))
+        {
+            return true;
+        }
+
+        if (iDictionaryType is not null && ImplementsOrEquals(type, iDictionaryType))
+        {
+            return true;
+        }
+
+        if (type is INamedTypeSymbol named)
+        {
+            if (IsConstructedDefinitionOrImplements(named, genericIDictionaryType)
+                || IsConstructedDefinitionOrImplements(named, genericIReadOnlyDictionaryType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsConstructedDefinitionOrImplements(INamedTypeSymbol type, INamedTypeSymbol? openInterface)
+    {
+        if (openInterface is null)
+        {
+            return false;
+        }
+
+        if (type.IsGenericType && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, openInterface))
+        {
+            return true;
+        }
+
+        foreach (var iface in type.AllInterfaces)
+        {
+            if (iface.IsGenericType && SymbolEqualityComparer.Default.Equals(iface.OriginalDefinition, openInterface))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static INamedTypeSymbol? ResolvePromptInputType(

@@ -27,6 +27,7 @@ internal sealed class AiCategoryRouter
     private readonly IAiRecipeProvider? _recipe;
     private readonly IAiModelAdvisor? _advisor;
     private readonly ILogger<AiCategoryRouter>? _logger;
+    private readonly IAiEndpointCatalog? _endpointCatalog;
 
     private static readonly IReadOnlyDictionary<string, AiCategoryDefinition> Categories =
         new Dictionary<string, AiCategoryDefinition>(StringComparer.OrdinalIgnoreCase)
@@ -56,7 +57,8 @@ internal sealed class AiCategoryRouter
         IOptions<AiOptions> options,
         IAiRecipeProvider? recipe = null,
         IAiModelAdvisor? advisor = null,
-        ILogger<AiCategoryRouter>? logger = null)
+        ILogger<AiCategoryRouter>? logger = null,
+        IAiEndpointCatalog? endpointCatalog = null)
     {
         _adapterRegistry = adapterRegistry;
         _sourceRegistry = sourceRegistry;
@@ -64,6 +66,7 @@ internal sealed class AiCategoryRouter
         _recipe = recipe;
         _advisor = advisor;
         _logger = logger;
+        _endpointCatalog = endpointCatalog;
     }
 
     /// <summary>
@@ -77,9 +80,15 @@ internal sealed class AiCategoryRouter
         // Merge scope context
         var (scopeSource, scopeModel) = AiCategoryScope.ResolveMerged(category, sourceHint, modelHint);
 
+        // Live per-capability runtime selection (sits below explicit/scoped overrides and above config defaults)
+        var selectedSource = scopeSource is null
+            ? _endpointCatalog?.GetSelectedSource(category)
+                ?? _endpointCatalog?.GetSelectedSource(MapCategoryToCapability(category))
+            : null;
+
         // Category config defaults
         var categoryOptions = GetCategoryOptions(category);
-        var effectiveSource = scopeSource ?? categoryOptions?.Source;
+        var effectiveSource = scopeSource ?? selectedSource ?? categoryOptions?.Source;
 
         // Recipe layer: human-curated bindings sit between scope and advisor (AI-0032)
         var recipeModel = scopeModel is null ? _recipe?.GetModel(category) : null;

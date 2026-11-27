@@ -39,14 +39,19 @@ Console.WriteLine(await Ai.Chat("Summarize what changed in one sentence."));
         "DefaultModel": "gemini-2.5-flash",
         "EmbeddingModel": "gemini-embedding-001",
         "ImageModel": "gemini-2.5-flash-image",
-        "Priority": 50
+        "Priority": 50,
+        "CliPriority": 30,
+        "Transport": "auto",
+        "AllowCliInProduction": false,
+        "CliExecutable": "gemini",
+        "CliModel": null
       }
     }
   }
 }
 ```
 
-When `Koan:Ai:Gemini:ApiKey` is not set, the connector reads `GEMINI_API_KEY` or `GOOGLE_API_KEY` from the environment. When no API key is present, the `gemini` provider stays cleanly `inactive` at startup so other configured providers can serve requests.
+When `Koan:Ai:Gemini:ApiKey` is not set, the connector reads `GEMINI_API_KEY` or `GOOGLE_API_KEY` from the environment. When `Transport` is `"auto"` or `"cli"` (and allowed outside Production or via `AllowCliInProduction`), Koan also probes the local Gemini CLI (`gemini`) and registers `gemini-cli` (`Priority = 30`) for `Chat`, `Streaming`, `Vision`, `PdfIn`, `JsonSchema`, and `Tools` when authenticated (`~/.gemini/oauth_creds.json`, `~/.gemini/google_accounts.json`, `GEMINI_API_KEY`, or `GOOGLE_API_KEY`). Endpoint states are published to `IAiEndpointCatalog`.
 
 ## What it provides
 

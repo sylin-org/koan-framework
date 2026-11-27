@@ -1,3 +1,4 @@
+using Koan.AI.Cli;
 using Koan.AI.Connector.OpenAI.Infrastructure;
 using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Providers;
@@ -32,10 +33,21 @@ public sealed class OpenAiModule : KoanModule, IContributeTo<AiProviderContribut
                 sp.GetRequiredService<ILogger<OpenAiAdapter>>(),
                 options);
         });
+        services.TryAddSingleton(sp =>
+        {
+            var options = sp.GetRequiredService<IOptionsMonitor<OpenAiOptions>>().CurrentValue;
+            return new OpenAiCliAdapter(
+                sp.GetRequiredService<ILogger<OpenAiCliAdapter>>(),
+                options,
+                sp.GetService<ICliProcessRunner>());
+        });
     }
 
-    public void Contribute(AiProviderContributionTarget target) =>
+    public void Contribute(AiProviderContributionTarget target)
+    {
         target.Add<OpenAiAdapterContributor>(Constants.Adapter.Type);
+        target.Add<OpenAiCliAdapterContributor>(Constants.Cli.Type);
+    }
 
     public override void Report(
         ProvenanceModuleWriter module,

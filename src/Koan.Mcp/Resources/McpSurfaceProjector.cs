@@ -87,7 +87,7 @@ public sealed class McpSurfaceProjector
                 entity["doors"] = new JsonArray(doors.Select(door => (JsonNode?)new JsonObject
                 {
                     ["name"] = door.Tool.Name,
-                    ["operation"] = door.Tool.Operation.ToString(),
+                    ["operation"] = door.Tool.DomainMethod?.Name ?? door.Tool.Operation.ToString(),
                     ["needs"] = door.Needs,
                 }).ToArray());
             }
