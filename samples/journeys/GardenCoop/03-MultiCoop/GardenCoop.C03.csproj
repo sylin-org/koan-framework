@@ -28,15 +28,13 @@
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\Onnx\Koan.AI.Connector.Onnx.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Mcp\Koan.Mcp.csproj" />
 
-    <!-- Chapter 3: multi-co-op tenancy, identity, dev auth, and [Pii] field classification. -->
+    <!-- Chapter 3: multi-co-op tenancy, identity, dev auth, and [Access] role gates. -->
     <ProjectReference Include="..\..\..\..\src\Koan.Tenancy\Koan.Tenancy.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Tenancy.Web\Koan.Tenancy.Web.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Identity\Koan.Identity.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Identity.Tenancy\Koan.Identity.Tenancy.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Identity.Web\Koan.Identity.Web.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Web.Auth\Koan.Web.Auth.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Koan.Classification\Koan.Classification.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Koan.Classification.Contracts\Koan.Classification.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

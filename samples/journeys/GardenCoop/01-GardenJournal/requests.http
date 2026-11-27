@@ -1,0 +1,29 @@
+@host = http://localhost:5091
+
+### List garden beds (with steward expansion)
+GET {{host}}/api/garden/plots?with=member&sort=name
+
+### List active/acknowledged watering reminders
+GET {{host}}/api/garden/reminders?with=plot,member
+
+### Recent moisture readings for Bed 3 (change plotId if re-seeded)
+GET {{host}}/api/garden/readings?with=plot,sensor&sort=-SampledAt
+
+### Post a dry soil reading for sensor-bed-1
+POST {{host}}/api/garden/readings
+Content-Type: application/json
+
+{
+  "sensorSerial": "sensor-bed-1",
+  "soilHumidity": 16.4,
+  "temperatureC": 25.1
+}
+
+### Live Server-Sent Events reminder stream
+GET {{host}}/api/garden/reminders/stream
+
+### Operator-visible composition and provider decisions
+GET {{host}}/.well-known/Koan/facts
+
+### Canonical readiness
+GET {{host}}/health/ready

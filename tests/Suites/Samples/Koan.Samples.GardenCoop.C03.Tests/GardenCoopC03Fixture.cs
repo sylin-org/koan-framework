@@ -2,8 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using GardenCoop.Controllers;
 using GardenCoop.Initialization;
-using Koan.Classification;
-using Koan.Classification.Crypto;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Web.Extensions;
@@ -56,8 +54,6 @@ public sealed class GardenCoopC03Fixture : IAsyncLifetime
         Directory.CreateDirectory(_dataDirectory);
         AppHost.Current = null;
 
-        var keyringPath = Path.Combine(_dataDirectory, "classification.json");
-
         _host = Host.CreateDefaultBuilder()
             .ConfigureWebHost(web => web
                 .UseTestServer()
@@ -76,7 +72,6 @@ public sealed class GardenCoopC03Fixture : IAsyncLifetime
                 }))
                 .ConfigureServices(services =>
                 {
-                    services.AddSingleton<IClassificationKeyProvider>(new LocalFileClassificationKeyProvider(keyringPath));
                     services.AddKoan();
                     services.AddKoanControllersFrom<ProduceController>();
                 })

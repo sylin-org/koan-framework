@@ -5,8 +5,6 @@ using GardenCoop.Initialization;
 using GardenCoop.Models;
 using Koan.AI;
 using Koan.AI.Contracts.Models;
-using Koan.Classification;
-using Koan.Classification.Crypto;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Web.Extensions;
@@ -62,7 +60,6 @@ public sealed class GardenCoopC04Fixture : IAsyncLifetime
         AppHost.Current = null;
 
         var database = Path.Combine(_dataDirectory, "gardencoop-c04.db");
-        var keyringPath = Path.Combine(_dataDirectory, "classification.json");
         var storageRoot = Path.Combine(_dataDirectory, "storage");
         var analyticsDb = Path.Combine(_dataDirectory, "analytics.duckdb");
 
@@ -89,7 +86,6 @@ public sealed class GardenCoopC04Fixture : IAsyncLifetime
                 }))
                 .ConfigureServices(services =>
                 {
-                    services.AddSingleton<IClassificationKeyProvider>(new LocalFileClassificationKeyProvider(keyringPath));
                     services.AddInMemoryAi(ai => ai
                         .Stub(new MarketListing(
                             Headline: "Sun-Warmed Heirloom Tomatoes",

@@ -4,8 +4,8 @@ using Microsoft.AspNetCore.Builder;
 
 [assembly: KoanApp(
     Name = "Garden Cooperative · Multi-Co-op",
-    Description = "Multi-tenant neighborhood co-ops with dev personas, access gates, and [Pii] field protection.",
-    Tags = new[] { "sample", "gardening", "tenancy", "classification", "local-ai" }
+    Description = "Multi-tenant neighborhood co-ops with dev personas, role-based [Access] gates, and MCP isolation.",
+    Tags = new[] { "sample", "gardening", "tenancy", "identity", "local-ai" }
 )]
 
 var builder = WebApplication.CreateBuilder(args);

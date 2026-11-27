@@ -1,0 +1,53 @@
+@host = http://localhost:5093
+
+### Inspect development personas
+GET {{host}}/auth/dev
+
+### Sign in as Riley (Riverside Steward)
+POST {{host}}/auth/dev/login
+Content-Type: application/json
+
+{
+  "subject": "riley",
+  "name": "Riley",
+  "tenantId": "riverside",
+  "roles": ["steward", "member"]
+}
+
+### Tenant-scoped plots in Riverside Co-op
+GET {{host}}/api/garden/plots?with=member&sort=name
+X-Koan-Tenant: riverside
+
+### Tenant-scoped members in Riverside Co-op
+GET {{host}}/api/garden/members
+X-Koan-Tenant: riverside
+
+### Tenant-scoped semantic produce search
+GET {{host}}/api/garden/produce/search?q=pasta%20sauce&topK=3
+X-Koan-Tenant: riverside
+
+### Tenant-scoped lexical produce search
+GET {{host}}/api/garden/produce/lexical?q=beefsteak%20tomatoes&topK=3
+X-Koan-Tenant: riverside
+
+### Governed MCP tools/call on member_collection scoped to active tenant
+POST {{host}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+X-Koan-Tenant: riverside
+
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "member_collection",
+    "arguments": {}
+  }
+}
+
+### Operator-visible composition and provider decisions
+GET {{host}}/.well-known/Koan/facts
+
+### Canonical readiness
+GET {{host}}/health/ready

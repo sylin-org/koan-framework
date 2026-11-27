@@ -1,5 +1,7 @@
 using GardenCoop.Models;
 using Koan.Data.Analytics.Web.Controllers;
+using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -30,7 +32,33 @@ public class ReadingsController : EntityWriteController<Reading>
 }
 
 [Route("api/garden/produce")]
-public class ProduceController : EntityReadController<Produce>;
+public class ProduceController : EntityReadController<Produce>
+{
+    public record LexicalSearchHit(Produce Item, double Score, string? Snippet);
+
+    [Authorize, HttpGet("lexical")]
+    public async Task<ActionResult<IReadOnlyList<LexicalSearchHit>>> LexicalSearch(
+        [FromQuery] string? q,
+        [FromQuery] int topK = 10,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(q))
+            return BadRequest("Search query 'q' is required.");
+
+        var matches = await Produce.Lexical.Search<string>(q, s => s.Top(Math.Clamp(topK, 1, 100)).Snippet(), ct);
+        if (matches.Count == 0)
+            return Ok(Array.Empty<LexicalSearchHit>());
+
+        var items = (await Produce.Get(matches.Select(static m => m.Id), ct))
+            .Where(static p => p is not null)
+            .ToDictionary(static p => p!.Id, static p => p!);
+
+        return Ok(matches
+            .Where(m => items.ContainsKey(m.Id))
+            .Select(m => new LexicalSearchHit(items[m.Id], m.Score, m.Snippet))
+            .ToArray());
+    }
+}
 
 [Authorize, Route("api/garden/market/posters")]
 public class PostersController : EntityReadController<PosterAsset>;

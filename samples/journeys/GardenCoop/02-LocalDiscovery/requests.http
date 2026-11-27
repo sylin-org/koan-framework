@@ -1,10 +1,19 @@
 @host = http://localhost:5092
 
+### Garden Journal preserved: plots and reminders
+GET {{host}}/api/garden/plots?with=member&sort=name
+
 ### The five locally stored produce listings
 GET {{host}}/api/garden/produce
 
-### The meaningful result: tomatoes rank first via built-in EntityReadController<Produce>.Search
-GET {{host}}/api/garden/produce/search?q=ripe%20red%20tomato&topK=3
+### Semantic vector search ([Embed]): "pasta sauce" ranks Heirloom Tomatoes first
+GET {{host}}/api/garden/produce/search?q=pasta%20sauce&topK=3
+
+### Exact-word FTS5 lexical search ([Lexical]): "beefsteak tomatoes" finds Heirloom Tomatoes
+GET {{host}}/api/garden/produce/lexical?q=beefsteak%20tomatoes&topK=3
+
+### Exact-word lexical miss ("pasta sauce" does not appear literally, proving vector vs keyword)
+GET {{host}}/api/garden/produce/lexical?q=pasta%20sauce&topK=3
 
 ### Governed MCP tools (includes produce_semantic_search)
 POST {{host}}/mcp
@@ -15,6 +24,24 @@ Accept: application/json, text/event-stream
   "jsonrpc": "2.0",
   "id": 1,
   "method": "tools/list"
+}
+
+### Call produce_semantic_search via MCP
+POST {{host}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "produce_semantic_search",
+    "arguments": {
+      "query": "pasta sauce",
+      "topK": 3
+    }
+  }
 }
 
 ### Operator-visible composition and provider decisions

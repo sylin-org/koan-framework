@@ -68,6 +68,24 @@ public sealed class GardenCoopC02GoldenPathSpec(GardenCoopC02Fixture fixture)
         hits[0].Item.Name.Should().Be("Heirloom Tomatoes");
         hits[0].Score.Should().BeGreaterThan(0.7);
 
+        // Side-by-side [Lexical] FTS5 vs [Embed] semantic proof:
+        // Exact words "beefsteak tomatoes" match lexically; indirect concept "pasta sauce" matches semantically only.
+        var lexicalDirect = await client.GetFromJsonAsync<LexicalSearchHit[]>(
+            "/api/garden/produce/lexical?q=beefsteak%20tomatoes&topK=3",
+            Json);
+        lexicalDirect.Should().ContainSingle(h => h.Item.Id == "heirloom-tomatoes");
+
+        var lexicalMiss = await client.GetFromJsonAsync<LexicalSearchHit[]>(
+            "/api/garden/produce/lexical?q=pasta%20sauce&topK=3",
+            Json);
+        lexicalMiss.Should().BeEmpty();
+
+        var semanticConcept = await client.GetFromJsonAsync<SemanticSearchHit[]>(
+            "/api/garden/produce/search?q=pasta%20sauce&topK=3",
+            Json);
+        semanticConcept.Should().NotBeNullOrEmpty();
+        semanticConcept![0].Item.Id.Should().Be("heirloom-tomatoes");
+
         using var mcpRequest = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
             Content = new StringContent(
@@ -144,4 +162,5 @@ public sealed class GardenCoopC02GoldenPathSpec(GardenCoopC02Fixture fixture)
     }
 
     public sealed record SemanticSearchHit(Produce Item, double Score);
+    public sealed record LexicalSearchHit(Produce Item, double Score, string? Snippet);
 }

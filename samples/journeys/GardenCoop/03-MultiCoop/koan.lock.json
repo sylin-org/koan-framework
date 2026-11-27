@@ -19,14 +19,6 @@
       "version": "1.0"
     },
     {
-      "id": "Koan.Classification",
-      "version": "1.0"
-    },
-    {
-      "id": "Koan.Classification.Contracts",
-      "version": "1.0"
-    },
-    {
       "id": "Koan.Communication",
       "version": "1.0"
     },
@@ -143,14 +135,6 @@
     {
       "kind": "project",
       "id": "Koan.AI.Connector.Onnx"
-    },
-    {
-      "kind": "project",
-      "id": "Koan.Classification"
-    },
-    {
-      "kind": "project",
-      "id": "Koan.Classification.Contracts"
     },
     {
       "kind": "project",

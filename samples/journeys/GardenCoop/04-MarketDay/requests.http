@@ -1,0 +1,43 @@
+@host = http://localhost:5094
+
+### Sign in as Riley (Riverside Steward)
+POST {{host}}/auth/dev/login
+Content-Type: application/json
+
+{
+  "subject": "riley",
+  "name": "Riley",
+  "tenantId": "riverside",
+  "roles": ["steward", "member"]
+}
+
+### Inspect discovered AI providers (Cloud, CLI, Ollama, ComfyUI, ONNX)
+GET {{host}}/ai/sources
+
+### Prepare Market Day stand card, grounding check, and poster
+POST {{host}}/api/garden/market/prepare/heirloom-tomatoes
+X-Koan-Tenant: riverside
+
+### Ask Garden Steward (multi-turn AiSession + governed MCP tools)
+POST {{host}}/api/garden/market/steward
+Content-Type: application/json
+X-Koan-Tenant: riverside
+
+{
+  "prompt": "Which harvest items and beds are ready for Market Day?",
+  "sessionId": "steward-riverside"
+}
+
+### List tenant-scoped posters
+GET {{host}}/api/garden/market/posters?sort=-CreatedAt
+X-Koan-Tenant: riverside
+
+### Query DuckDB-backed soil moisture analytics question
+GET {{host}}/api/garden/analytics/readings/garden.reading.moisture-by-plot
+X-Koan-Tenant: riverside
+
+### Operator-visible composition and provider decisions
+GET {{host}}/.well-known/Koan/facts
+
+### Canonical readiness
+GET {{host}}/health/ready

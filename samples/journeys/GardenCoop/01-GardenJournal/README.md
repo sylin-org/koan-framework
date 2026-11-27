@@ -18,28 +18,28 @@ The first chapter receives sensor readings, binds them to garden beds, keeps one
 From the repository root:
 
 ```pwsh
-dotnet run --project samples/journeys/GardenCoop/01-GardenJournal -- --urls http://localhost:5000
+dotnet run --project samples/journeys/GardenCoop/01-GardenJournal -- --urls http://localhost:5091
 ```
 
 Or on Windows, double-click or run `start.bat` inside `samples/journeys/GardenCoop/01-GardenJournal`.
 
-Open <http://localhost:5000>. A fresh database starts with three plots and three readings. Bed 3 is dry, so `Reading`'s `IConfiguredEntity` lifecycle policy creates one active reminder. Post a recovery reading and that reminder becomes acknowledged, pushing an update to `/api/garden/reminders/stream`. No external service or configuration is required.
+Open <http://localhost:5091>. A fresh database (`Data Source=.koan/gardencoop-c01.db`) starts with three plots and three readings. Bed 3 is dry, so `Reading`'s `IConfiguredEntity` lifecycle policy creates one active reminder. Post a recovery reading and that reminder becomes acknowledged, pushing an update to `/api/garden/reminders/stream`. No external service or configuration is required.
 
-The same story is inspectable through HTTP:
+The same story is inspectable through HTTP (or via [requests.http](requests.http)):
 
 ```pwsh
-Invoke-RestMethod http://localhost:5000/api/garden/plots
-Invoke-RestMethod http://localhost:5000/api/garden/reminders
-Invoke-RestMethod http://localhost:5000/.well-known/Koan/facts
+Invoke-RestMethod http://localhost:5091/api/garden/plots
+Invoke-RestMethod http://localhost:5091/api/garden/reminders
+Invoke-RestMethod http://localhost:5091/.well-known/Koan/facts
 ```
 
 ## Read the application
 
-`Program.cs` is the complete four-line host ending with `await app.RunAsync();`. Entities name members, plots, sensors, readings, and reminders (`[StreamChanges]`). `Reading`, `Sensor`, and `Reminder` implement `IConfiguredEntity` (`Configure()`) directly on the domain entities for sensor binding, server-side `QueryDefinition` sorting (`WithSort<Reading>("-SampledAt")`), and watering reminder lifecycle rules. `Controllers/GardenControllers.cs` declares the 4-tier controllers (`EntityReadController<Member>`, `EntityWriteController<Plot|Sensor|Reminder|Reading>`). `GardenCoopModule` seeds the starter data and reports startup facts.
+`Program.cs` is the complete four-line host ending with `await app.RunAsync();`. Entities name members, plots, sensors, readings, and reminders (`[StreamChanges]`). `Reading` and `Sensor` implement `IConfiguredEntity` (`Configure()`) directly on the domain entities for sensor binding, orphan reading backfill, server-side `QueryDefinition` sorting (`WithSort<Reading>("-SampledAt")`), and watering reminder lifecycle rules. `Controllers/GardenControllers.cs` declares the 4-tier controllers (`EntityReadController<Member>`, `EntityWriteController<Plot|Sensor|Reminder|Reading>`). `GardenCoopModule` seeds the starter data and reports startup facts.
 
 This chapter also carries Koan's win-x64 NativeAOT configuration. On the pinned .NET 10.0.302 SDK with 10.0.10 runtime packs it publishes to a native executable and serves its reminders endpoint with `/health/ready` green. NativeAOT sits outside the 1.x guarantee; the [NativeAOT guide](../../../../docs/guides/nativeaot-howto.md) carries the recipe and its limits.
 
-Continue to [Chapter 2 — Local Discovery](../02-LocalDiscovery/README.md) to add local semantic search and MCP tool projection without losing any of this application.
+[GardenCoop Journey](../README.md) | [Next: Chapter 2 — Local Discovery →](../02-LocalDiscovery/README.md)
 
 ---
 

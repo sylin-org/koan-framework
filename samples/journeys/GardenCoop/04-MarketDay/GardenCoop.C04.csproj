@@ -15,7 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Chapters 1–3: garden journal, SSE, semantic discovery, MCP, tenancy, identity, classification. -->
+    <!-- Chapters 1–3: garden journal, SSE, semantic + lexical discovery, MCP, tenancy, and identity. -->
     <ProjectReference Include="..\..\..\..\src\Connectors\Web\Auth\Test\Koan.Web.Auth.Connector.Test.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Web.Admin\Koan.Web.Admin.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Web\Koan.Web.csproj" />
@@ -33,8 +33,6 @@
     <ProjectReference Include="..\..\..\..\src\Koan.Identity.Tenancy\Koan.Identity.Tenancy.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Identity.Web\Koan.Identity.Web.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Web.Auth\Koan.Web.Auth.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Koan.Classification\Koan.Classification.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Koan.Classification.Contracts\Koan.Classification.Contracts.csproj" />
 
     <!-- Chapter 4: agentic Market Day (AI Playbook, AiImage, AiAgent, Media, Storage, Analytics + DuckDB, AI Connectors). -->
     <ProjectReference Include="..\..\..\..\src\Koan.AI\Koan.AI.csproj" />
