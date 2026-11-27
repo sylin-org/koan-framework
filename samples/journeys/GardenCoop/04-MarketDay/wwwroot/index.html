@@ -287,16 +287,89 @@
     <section>
       <h2>Sensor roster</h2>
       <div class="table-wrapper">
-        <table>
-          <thead><tr><th>Serial</th><th>Display name</th><th>Paired bed</th><th>Capabilities</th><th>Actions</th></tr></thead>
+        <table aria-label="Sensor roster">
+          <thead><tr><th>Serial</th><th>Display name</th><th>Paired bed</th><th>Capabilities</th><th>Last seen</th><th style="width:160px">Actions</th></tr></thead>
           <tbody>
             <tr ng-repeat="sensor in vm.sensors track by sensor.id">
               <td><code>{{sensor.serial}}</code></td>
               <td><input type="text" ng-model="sensor._editDisplayName" class="inline-input"></td>
               <td><select ng-model="sensor._editPlotId" ng-options="p.id as p.name for p in vm.plots"><option value="">Unassigned</option></select></td>
               <td><span class="badge capability" ng-repeat="label in vm.capabilityBadges(sensor) track by $index">{{label}}</span></td>
+              <td>
+                <span ng-if="sensor.lastSeenAt">{{sensor.lastSeenAt | date:'MMM d, HH:mm:ss'}}</span>
+                <span class="muted" ng-if="!sensor.lastSeenAt">Never</span>
+              </td>
               <td class="actions">
-                <button type="button" class="primary" ng-click="vm.saveSensor(sensor)" ng-disabled="!vm.isSensorDirty(sensor)">Save</button>
+                <button type="button" class="secondary" ng-click="vm.unassignSensor(sensor)" ng-disabled="!sensor._editPlotId">Unassign</button>
+                <button type="button" class="primary" ng-click="vm.saveSensor(sensor)" ng-disabled="!vm.isSensorDirty(sensor) || vm.savingSensor === sensor.id">Save</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Bed management</h2>
+      <p class="muted">Stewards and admins create or update beds in {{vm.coopDisplayName()}}; admins may delete unassigned beds.</p>
+      <div class="card bed-form">
+        <div class="form-grid">
+          <label for="newBedName">Name</label>
+          <input id="newBedName" type="text" ng-model="vm.newBed.name" placeholder="Bed name" required>
+
+          <label for="newBedSteward">Steward</label>
+          <select id="newBedSteward" ng-model="vm.newBed.memberId" ng-options="member.id as member.displayName for member in vm.members">
+            <option value="">Unassigned</option>
+          </select>
+
+          <label for="newBedNotes">Notes</label>
+          <textarea id="newBedNotes" ng-model="vm.newBed.notes" rows="2" placeholder="Context for the next steward"></textarea>
+
+          <div class="actions span-2">
+            <button type="button" class="primary" ng-click="vm.createBed()" ng-disabled="!vm.canCreateBed()">
+              <span ng-if="!vm.newBedSaving">Add bed</span>
+              <span ng-if="vm.newBedSaving">Saving…</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrapper" style="margin-top:1rem">
+        <table aria-label="Beds roster">
+          <thead>
+            <tr>
+              <th scope="col">Bed</th>
+              <th scope="col">Steward</th>
+              <th scope="col">Notes</th>
+              <th scope="col" style="width:180px">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr ng-repeat="plot in vm.plots track by plot.id">
+              <td>
+                <div ng-if="!plot._editing">{{plot.name}}</div>
+                <div ng-if="plot._editing"><input type="text" ng-model="plot._editName" required></div>
+              </td>
+              <td>
+                <div ng-if="!plot._editing">{{vm.memberName(plot.memberId)}}</div>
+                <div ng-if="plot._editing">
+                  <select ng-model="plot._editMemberId" ng-options="member.id as member.displayName for member in vm.members">
+                    <option value="">Unassigned</option>
+                  </select>
+                </div>
+              </td>
+              <td>
+                <div ng-if="!plot._editing">{{plot.notes || '\u00A0'}}</div>
+                <div ng-if="plot._editing"><textarea ng-model="plot._editNotes" rows="2"></textarea></div>
+              </td>
+              <td class="actions">
+                <div ng-if="!plot._editing">
+                  <button type="button" class="secondary" ng-click="vm.startPlotEdit(plot)">Edit</button>
+                  <button type="button" class="danger" ng-click="vm.deletePlot(plot)" ng-disabled="vm.deletingPlotId === plot.id">Delete</button>
+                </div>
+                <div ng-if="plot._editing">
+                  <button type="button" class="secondary" ng-click="vm.cancelPlotEdit(plot)" ng-disabled="vm.savingPlotId === plot.id">Cancel</button>
+                  <button type="button" class="primary" ng-click="vm.savePlot(plot)" ng-disabled="!vm.isPlotDirty(plot) || vm.savingPlotId === plot.id">Save</button>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -308,16 +381,27 @@
   <div ng-if="vm.view === 'discovery'" class="view-panel discovery-view">
     <section>
       <h2>Find the harvest by meaning</h2>
-      <p class="muted">Describe flavors, pairings, or textures—like 'crisp greens for wraps' or 'sweet glaze for tea'.</p>
+      <p class="muted">Compare meaning-based search against exact-word matching inside {{vm.coopDisplayName()}}.</p>
+      <div class="mode-pills" role="group" aria-label="Search mode">
+        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'semantic' }" ng-click="vm.setSearchMode('semantic')">By meaning</button>
+        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'lexical' }" ng-click="vm.setSearchMode('lexical')">Exact words</button>
+      </div>
+      <div class="preset-chips">
+        <span class="muted">Try:</span>
+        <button type="button" class="chip-btn" ng-click="vm.useProducePreset('pasta sauce')">pasta sauce</button>
+        <button type="button" class="chip-btn" ng-click="vm.useProducePreset('beefsteak tomatoes')">beefsteak tomatoes</button>
+        <button type="button" class="chip-btn" ng-click="vm.useProducePreset('sweet golden corn')">sweet golden corn</button>
+      </div>
       <search>
         <form class="discovery-form" ng-submit="vm.searchProduce()">
           <label for="produceQuery">What are you looking for?</label>
           <div class="search-row">
-            <input id="produceQuery" type="search" ng-model="vm.produceQuery" placeholder="e.g. ripe red tomato or crisp greens" required>
+            <input id="produceQuery" type="search" ng-model="vm.produceQuery" placeholder="e.g. pasta sauce or crisp greens" required>
             <button type="submit" class="primary" ng-disabled="vm.searchingProduce || !vm.produceQuery.trim()">Find produce</button>
           </div>
         </form>
       </search>
+      <p class="muted" ng-if="vm.produceSearchError">{{vm.produceSearchError}}</p>
       <div class="produce-grid" ng-if="vm.produceHits.length">
         <article class="produce-card" ng-repeat="hit in vm.produceHits track by hit.item.id">
           <span class="badge capability">{{hit.item.category}}</span>
@@ -325,6 +409,7 @@
           <p>{{hit.item.description}}</p>
         </article>
       </div>
+      <p class="muted" ng-if="vm.produceSearched && !vm.produceHits.length && !vm.produceSearchError">No match in {{vm.produceSearchMode === 'lexical' ? 'exact-word' : 'meaning'}} search for {{vm.coopDisplayName()}}.</p>
     </section>
   </div>
 </main>
@@ -433,12 +518,45 @@
         </div>
       </details>
     </div>
+
+    <div class="rail-section">
+      <h3 class="rail-kicker">Active Pillar Providers</h3>
+      <div class="pillar-row">
+        <span class="pillar-pill">Data: {{vm.pillarProvider('data', 'sqlite')}}</span>
+        <span class="pillar-pill">Vector: {{vm.pillarProvider('vector', 'sqlite-vec')}}</span>
+        <span class="pillar-pill">Storage: {{vm.pillarProvider('storage', 'local')}}</span>
+        <span class="pillar-pill">Analytics: {{vm.pillarProvider('analytics', 'duckdb')}}</span>
+      </div>
+      <p class="muted" style="margin:6px 0 0;"><code>Koan:Providers:Data</code>, <code>:Vector</code>, and <code>:Storage</code> follow the same switchboard pattern as <code>Koan:Providers:Ai</code>.</p>
+    </div>
   </div>
 
   <div class="rail-backend-pane">
     <div class="rail-pane-header">
       <h2>Backend Activity</h2>
       <span class="rail-chapter-tag">Ch. 04</span>
+    </div>
+
+    <div class="rail-section">
+      <div class="journey-strip" aria-label="GardenCoop chapters">
+        <span class="journey-step">01 Journal</span>
+        <span class="journey-step">02 Discovery</span>
+        <span class="journey-step">03 Multi-Co-op</span>
+        <span class="journey-step is-active">04 Market Day</span>
+      </div>
+      <p style="margin:0;"><strong>Added in Ch. 04:</strong> <code>AiPlaybook</code>, <code>AiImage</code>, <code>AiAgent</code>, <code>Koan.Media</code>, DuckDB <code>Analytics</code>, and live <code>Ai</code> switchboard.</p>
+    </div>
+
+    <div class="rail-section">
+      <h3 class="rail-kicker">Tenant &amp; MCP Boundary Proof</h3>
+      <div class="actions" style="gap:6px;">
+        <button type="button" class="rail-btn-dark" ng-click="vm.probeMcpBoundary()" ng-disabled="vm.probingMcp">Verify Tenant &amp; MCP Boundary</button>
+        <button type="button" class="rail-btn-dark" ng-click="vm.probeMcpSearch()" ng-disabled="vm.probingMcp">Test Search via MCP</button>
+      </div>
+      <details open ng-if="vm.mcpProbeOutput">
+        <summary>MCP <code>POST /mcp</code> response (tenant: <code>{{vm.activeTenant}}</code>)</summary>
+        <pre class="log-panel" role="region" aria-label="MCP probe output" tabindex="0"><code>{{vm.mcpProbeOutput}}</code></pre>
+      </details>
     </div>
 
     <div class="rail-section" ng-if="vm.preparingMarket || vm.prepareSteps.length || vm.marketPackage || (vm.communePosterResult && vm.communePosterResult.receipt) || vm.stewardHistory.length || vm.produceHits.length">
@@ -500,13 +618,32 @@
 
     <div class="rail-section">
       <details>
+        <summary>Runtime Facts &amp; Readiness (/.well-known/Koan/facts)</summary>
+        <div class="health-row">
+          <span class="health-pill" ng-class="vm.healthReady.status || 'healthy'">/health/ready: {{vm.healthReady.status || 'checking…'}}</span>
+          <span class="health-pill">Facts: {{vm.koanFacts.facts.length}}</span>
+          <button type="button" class="rail-btn-dark" ng-click="vm.loadKoanFacts()">Refresh</button>
+        </div>
+        <div class="health-row" ng-if="vm.healthReady.components && vm.healthReady.components.length">
+          <span class="health-pill" ng-repeat="comp in vm.healthReady.components track by $index" ng-class="comp.state">{{comp.name}}: {{comp.state}}</span>
+        </div>
+        <ul class="facts-list" ng-if="vm.koanFacts.facts.length">
+          <li ng-repeat="fact in vm.koanFacts.facts | limitTo:10 track by fact.id">
+            <code>{{fact.code}}</code> · {{fact.summary}}
+          </li>
+        </ul>
+      </details>
+    </div>
+
+    <div class="rail-section">
+      <details>
         <summary>Under the Hood · Koan Mechanics</summary>
         <ul>
           <li><code>HarvestListingStudio : AiPlaybook&lt;Produce, HarvestPackage&gt;</code></li>
           <li><code>ProducePoster : AiImage&lt;Produce&gt;</code> &amp; <code>CommunePoster : AiImage&lt;CommunePosterIdea&gt;</code></li>
           <li><code>GardenSteward : AiAgent</code> with <code>[Tools&lt;Plot, Reading, Reminder, Produce&gt;]</code>, <code>[Mcp]</code>, &amp; <code>InSession</code></li>
-          <li><code>Analytics.Question&lt;Reading&gt;</code> backed by DuckDB</li>
-          <li><code>[CurrentTenant]</code> = <code>{{vm.activeTenant}}</code> · <code>[Pii]</code> on <code>Member.Phone</code></li>
+          <li><code>Analytics.Question&lt;Reading&gt;</code> backed by DuckDB · <code>PostersController : EntityReadController&lt;PosterAsset&gt;</code></li>
+          <li><code>[CurrentTenant]</code> = <code>{{vm.activeTenant}}</code> · <code>[Access]</code> gates on REST &amp; MCP</li>
         </ul>
       </details>
     </div>
@@ -607,9 +744,21 @@ angular.module('gardenApp', [])
   vm.consoleLog = [];
   vm.form = { sensorSerial: null, soilHumidity: 18.0, temperatureC: 26.0 };
   vm.auto = { enabled: false };
-  vm.produceQuery = 'ripe red produce from the vine';
+  vm.produceQuery = 'pasta sauce';
+  vm.produceSearchMode = 'semantic';
   vm.produceHits = [];
+  vm.produceSearched = false;
+  vm.produceSearchError = '';
   vm.searchingProduce = false;
+  vm.savingSensor = null;
+  vm.savingPlotId = null;
+  vm.deletingPlotId = null;
+  vm.newBed = { name: '', memberId: null, notes: '' };
+  vm.newBedSaving = false;
+  vm.koanFacts = { complete: false, facts: [] };
+  vm.healthReady = { status: '', components: [] };
+  vm.mcpProbeOutput = '';
+  vm.probingMcp = false;
 
   vm.endpointLabel = function(ep) {
     if (!ep) return '';
@@ -873,6 +1022,9 @@ angular.module('gardenApp', [])
       vm.stewardSessionId = 'steward-' + persona.tenantId;
       vm.stewardHistory = [];
       vm.produceHits = [];
+      vm.produceSearched = false;
+      vm.produceSearchError = '';
+      vm.mcpProbeOutput = '';
       vm.log('Signed in as ' + persona.label + ' [' + persona.tenantId + '].');
       return vm.refreshAll();
     });
@@ -1104,16 +1256,70 @@ angular.module('gardenApp', [])
       .catch(function() { vm.analyticsRows = []; });
   };
 
+  vm.setSearchMode = function(mode) {
+    vm.produceSearchMode = mode;
+    if ((vm.produceQuery || '').trim()) vm.searchProduce();
+  };
+
+  vm.useProducePreset = function(query) {
+    vm.produceQuery = query;
+    vm.searchProduce();
+  };
+
   vm.searchProduce = function() {
     const query = (vm.produceQuery || '').trim();
     if (!query || vm.searchingProduce) return;
     vm.searchingProduce = true;
-    $http.get(apiRoot + '/produce/search', { params: { q: query, topK: 3 } })
+    vm.produceSearched = true;
+    vm.produceSearchError = '';
+    const route = vm.produceSearchMode === 'lexical' ? '/produce/lexical' : '/produce/search';
+    $http.get(apiRoot + route, { params: { q: query, topK: 3 } })
       .then(function(res) {
         vm.produceHits = res.data || [];
-        vm.log('[' + vm.activeTenant + '] Harvest search found ' + vm.produceHits.length + ' match(es).');
+        vm.log('[' + vm.activeTenant + '] ' + (vm.produceSearchMode === 'lexical' ? 'Lexical' : 'Semantic') + ' harvest search found ' + vm.produceHits.length + ' match(es).');
+      })
+      .catch(function(err) {
+        vm.produceHits = [];
+        vm.produceSearchError = 'Search failed (' + (err && err.status) + ').';
       })
       .finally(function() { vm.searchingProduce = false; });
+  };
+
+  vm.probeMcpSearch = function() {
+    if (vm.probingMcp) return;
+    vm.probingMcp = true;
+    const query = (vm.produceQuery || '').trim() || 'pasta sauce';
+    $http.post('/mcp', {
+      jsonrpc: '2.0',
+      id: Date.now(),
+      method: 'tools/call',
+      params: { name: 'produce_semantic_search', arguments: { query: query, topK: 3 } }
+    }, { headers: { 'Accept': 'application/json, text/event-stream' } })
+      .then(function(res) {
+        const payload = typeof res.data === 'string' ? res.data : JSON.stringify(res.data, null, 2);
+        vm.mcpProbeOutput = 'POST /mcp [' + vm.activeTenant + '] -> produce_semantic_search("' + query + '")\n' + payload;
+        vm.log('[' + vm.activeTenant + '] MCP probe called produce_semantic_search.');
+      })
+      .catch(function(err) { vm.mcpProbeOutput = 'MCP probe failed (' + (err && err.status) + ')'; })
+      .finally(function() { vm.probingMcp = false; });
+  };
+
+  vm.probeMcpBoundary = function() {
+    if (vm.probingMcp) return;
+    vm.probingMcp = true;
+    $http.post('/mcp', {
+      jsonrpc: '2.0',
+      id: Date.now(),
+      method: 'tools/call',
+      params: { name: 'member_collection', arguments: {} }
+    }, { headers: { 'Accept': 'application/json, text/event-stream' } })
+      .then(function(res) {
+        const payload = typeof res.data === 'string' ? res.data : JSON.stringify(res.data, null, 2);
+        vm.mcpProbeOutput = 'POST /mcp [' + vm.activeTenant + ' / ' + (vm.activePersona && vm.activePersona.subject) + '] -> member_collection\n' + payload;
+        vm.log('[' + vm.activeTenant + '] Verified MCP tenant boundary via member_collection.');
+      })
+      .catch(function(err) { vm.mcpProbeOutput = 'MCP boundary probe failed (' + (err && err.status) + ')'; })
+      .finally(function() { vm.probingMcp = false; });
   };
 
   vm.statusClass = function(status) {
@@ -1170,6 +1376,20 @@ angular.module('gardenApp', [])
     return vm.form.sensorSerial ? (vm.sensors.find(function(s) { return s.serial === vm.form.sensorSerial; }) || null) : null;
   };
 
+  vm.memberName = function(memberId) {
+    if (!memberId) return 'Unassigned';
+    const match = (vm.members || []).find(function(m) { return m.id === memberId; });
+    return match ? match.displayName : memberId;
+  };
+
+  vm.canCreateBed = function() {
+    return !vm.newBedSaving && vm.newBed && vm.newBed.name && vm.newBed.name.trim().length > 0;
+  };
+
+  vm.unassignSensor = function(sensor) {
+    if (sensor) sensor._editPlotId = null;
+  };
+
   vm.isSensorDirty = function(sensor) {
     if (!sensor) return false;
     return ((sensor._editDisplayName || '').trim() !== ((sensor.displayName || '').trim() || sensor.serial))
@@ -1178,12 +1398,83 @@ angular.module('gardenApp', [])
 
   vm.saveSensor = function(sensor) {
     if (!sensor || !vm.isSensorDirty(sensor)) return;
+    vm.savingSensor = sensor.id;
     $http.post(apiRoot + '/sensors', {
       id: sensor.id, serial: sensor.serial,
       displayName: (sensor._editDisplayName || '').trim() || sensor.serial,
       plotId: sensor._editPlotId || null,
       capabilities: sensor.capabilities, lastSeenAt: sensor.lastSeenAt
-    }).then(function() { return vm.loadSensors(); }).then(function() { vm.loadReminders(); });
+    }).then(function() { return vm.loadSensors(); })
+      .then(function() { return vm.loadReminders(); })
+      .catch(function(err) { vm.log('Sensor save failed (' + (err && err.status) + ' — requires steward or admin role).'); })
+      .finally(function() { vm.savingSensor = null; });
+  };
+
+  vm.resetPlotDraft = function(plot) {
+    if (!plot) return;
+    plot._editing = false;
+    plot._editName = plot.name || '';
+    plot._editMemberId = plot.memberId || null;
+    plot._editNotes = plot.notes || '';
+  };
+
+  vm.startPlotEdit = function(plot) {
+    if (!plot) return;
+    vm.resetPlotDraft(plot);
+    plot._editing = true;
+  };
+
+  vm.cancelPlotEdit = function(plot) { vm.resetPlotDraft(plot); };
+
+  vm.isPlotDirty = function(plot) {
+    if (!plot) return false;
+    return (plot._editName || '').trim() !== (plot.name || '')
+      || (plot._editMemberId || null) !== (plot.memberId || null)
+      || (plot._editNotes || '').trim() !== (plot.notes || '');
+  };
+
+  vm.createBed = function() {
+    if (!vm.canCreateBed()) return;
+    vm.newBedSaving = true;
+    $http.post(apiRoot + '/plots', {
+      name: vm.newBed.name.trim(),
+      memberId: vm.newBed.memberId || null,
+      notes: (vm.newBed.notes || '').trim()
+    }).then(function() {
+      vm.log('[' + vm.activeTenant + '] Created bed ' + vm.newBed.name.trim() + '.');
+      vm.newBed = { name: '', memberId: null, notes: '' };
+      return vm.loadPlots();
+    }).then(function() { return vm.loadAnalytics(); })
+      .catch(function(err) { vm.log('Bed create failed (' + (err && err.status) + ' — requires steward or admin role).'); })
+      .finally(function() { vm.newBedSaving = false; });
+  };
+
+  vm.savePlot = function(plot) {
+    if (!plot || !vm.isPlotDirty(plot)) { vm.resetPlotDraft(plot); return; }
+    const name = (plot._editName || '').trim();
+    if (!name) return;
+    vm.savingPlotId = plot.id;
+    $http.post(apiRoot + '/plots', {
+      id: plot.id, name: name, memberId: plot._editMemberId || null, notes: (plot._editNotes || '').trim()
+    }).then(function() {
+      vm.log('[' + vm.activeTenant + '] Updated bed ' + name + '.');
+      return vm.loadPlots();
+    }).then(function() { return vm.loadReminders(); })
+      .catch(function(err) { vm.log('Bed update failed (' + (err && err.status) + ' — requires steward or admin role).'); })
+      .finally(function() { vm.savingPlotId = null; });
+  };
+
+  vm.deletePlot = function(plot) {
+    if (!plot) return;
+    vm.deletingPlotId = plot.id;
+    $http.delete(apiRoot + '/plots/' + encodeURIComponent(plot.id))
+      .then(function() {
+        vm.log('[' + vm.activeTenant + '] Deleted bed ' + (plot.name || plot.id) + '.');
+        return vm.loadPlots();
+      })
+      .then(function() { return vm.loadAnalytics(); })
+      .catch(function(err) { vm.log('Bed delete failed (' + (err && err.status) + ' — requires admin role).'); })
+      .finally(function() { vm.deletingPlotId = null; });
   };
 
   vm.onSensorChange = function() {
@@ -1192,7 +1483,11 @@ angular.module('gardenApp', [])
   };
 
   vm.loadMembers = function() { return $http.get(apiRoot + '/members?sort=displayName').then(function(r) { vm.members = r.data || []; }); };
-  vm.loadPlots = function() { return $http.get(apiRoot + '/plots?with=member&sort=name').then(function(r) { vm.plots = r.data || []; }); };
+  vm.loadPlots = function() {
+    return $http.get(apiRoot + '/plots?with=member&sort=name').then(function(r) {
+      vm.plots = (r.data || []).map(function(plot) { vm.resetPlotDraft(plot); return plot; });
+    });
+  };
   vm.loadSensors = function() {
     return $http.get(apiRoot + '/sensors?with=plot&sort=serial').then(function(r) {
       vm.sensors = (r.data || []).map(function(s) { s._editDisplayName = s.displayName || s.serial; s._editPlotId = s.plotId || null; return s; });
@@ -1257,7 +1552,33 @@ angular.module('gardenApp', [])
     reminderStream.addEventListener('change', function() { vm.loadReminders(); });
   };
 
+  vm.loadKoanFacts = function() {
+    $http.get('/.well-known/Koan/facts').then(function(res) {
+      vm.koanFacts = res.data || { complete: false, facts: [] };
+    });
+    $http.get('/health/ready').then(function(res) {
+      vm.healthReady = res.data || { status: 'healthy', components: [] };
+    }, function(err) {
+      vm.healthReady = (err && err.data) || { status: 'degraded', components: [] };
+    });
+  };
+
+  vm.pillarProvider = function(pillar, fallback) {
+    const facts = (vm.koanFacts && vm.koanFacts.facts) || [];
+    const targetSubject = pillar + ':default';
+    const match = facts.find(function(f) {
+      return (f.code === 'koan.data.adapter.selected' && f.subject === targetSubject) ||
+             (f.subject && f.subject.toLowerCase() === targetSubject);
+    });
+    if (match && match.summary) {
+      const m = match.summary.match(/\b(sqlite-vec|sqlitevec|sqlite|duckdb|postgres|postgresql|mongo|redis|local|inmemory)\b/i);
+      if (m) return m[1].toLowerCase() === 'sqlitevec' ? 'sqlite-vec' : m[1].toLowerCase();
+    }
+    return fallback;
+  };
+
   vm.init = function() {
+    vm.loadKoanFacts();
     vm.switchPersona(vm.personas[0]).then(function() { vm.connectReminderStream(); });
   };
 

@@ -244,12 +244,22 @@
   <div ng-if="vm.view === 'discovery'" class="view-panel discovery-view">
     <section>
       <h2>Find the harvest by meaning</h2>
-      <p class="muted">Describe flavors, pairings, or textures—like 'crisp greens for wraps' or 'sweet glaze for tea'.</p>
+      <p class="muted">Compare meaning-based search against exact-word matching—try <strong>"pasta sauce"</strong> to see how each behaves.</p>
+      <div class="mode-pills" role="group" aria-label="Search mode">
+        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'semantic' }" ng-click="vm.setSearchMode('semantic')">By meaning</button>
+        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'lexical' }" ng-click="vm.setSearchMode('lexical')">Exact words</button>
+      </div>
+      <div class="preset-chips">
+        <span class="muted">Try:</span>
+        <button type="button" class="chip-btn" ng-click="vm.useProducePreset('pasta sauce')">pasta sauce</button>
+        <button type="button" class="chip-btn" ng-click="vm.useProducePreset('beefsteak tomatoes')">beefsteak tomatoes</button>
+        <button type="button" class="chip-btn" ng-click="vm.useProducePreset('crisp greens for wraps')">crisp greens for wraps</button>
+      </div>
       <search>
         <form class="discovery-form" ng-submit="vm.searchProduce()">
           <label for="produceQuery">What are you looking for?</label>
           <div class="search-row">
-            <input id="produceQuery" type="search" ng-model="vm.produceQuery" placeholder="e.g. crisp greens for wraps or ripe red tomatoes" required>
+            <input id="produceQuery" type="search" ng-model="vm.produceQuery" placeholder="e.g. pasta sauce or crisp greens for wraps" required>
             <button type="submit" class="primary" ng-disabled="vm.searchingProduce || !vm.produceQuery.trim()">
               <span ng-if="!vm.searchingProduce">Find produce</span>
               <span ng-if="vm.searchingProduce">Searching…</span>
@@ -265,7 +275,7 @@
           <p>{{hit.item.description}}</p>
         </article>
       </div>
-      <p class="muted" ng-if="vm.produceSearched && !vm.produceHits.length && !vm.produceSearchError">No nearby match yet. Try describing the produce differently.</p>
+      <p class="muted" ng-if="vm.produceSearched && !vm.produceHits.length && !vm.produceSearchError">No match in {{vm.produceSearchMode === 'lexical' ? 'exact-word' : 'meaning'}} search. Try switching search mode or phrasing differently.</p>
     </section>
   </div>
 </main>
@@ -275,6 +285,15 @@
     <div class="rail-pane-header">
       <h2>Configuration · Sensor &amp; Stream Controls</h2>
       <span class="rail-chapter-tag">Ch. 02</span>
+    </div>
+
+    <div class="rail-section">
+      <h3 class="rail-kicker">Active Pillar Providers</h3>
+      <div class="pillar-row">
+        <span class="pillar-pill">Data: {{vm.pillarProvider('data', 'sqlite')}}</span>
+        <span class="pillar-pill">Vector: {{vm.pillarProvider('vector', 'sqlite-vec')}}</span>
+      </div>
+      <p class="muted" style="margin:6px 0 0;">Swap stores via <code>Koan:Providers:Data</code> or <code>:Vector</code> with zero entity changes.</p>
     </div>
 
     <div class="rail-section">
@@ -303,8 +322,30 @@
       <span class="rail-chapter-tag">Ch. 02</span>
     </div>
 
+    <div class="rail-section">
+      <div class="journey-strip" aria-label="GardenCoop chapters">
+        <span class="journey-step">01 Journal</span>
+        <span class="journey-step is-active">02 Discovery</span>
+        <span class="journey-step">03 Multi-Co-op</span>
+        <span class="journey-step">04 Market Day</span>
+      </div>
+      <p style="margin:0;"><strong>Added in Ch. 02:</strong> <code>[Embed]</code> + <code>[Lexical]</code> indexing, built-in <code>Search</code>, and governed <code>[Mcp]</code> tools.</p>
+    </div>
+
+    <div class="rail-section">
+      <h3 class="rail-kicker">MCP Tool Probe (POST /mcp)</h3>
+      <button type="button" class="rail-btn-dark" ng-click="vm.probeMcpSearch()" ng-disabled="vm.probingMcp">
+        <span ng-if="!vm.probingMcp">Test via MCP (POST /mcp)</span>
+        <span ng-if="vm.probingMcp">Calling /mcp…</span>
+      </button>
+      <details open ng-if="vm.mcpProbeOutput">
+        <summary>MCP <code>produce_semantic_search</code> response</summary>
+        <pre class="log-panel" role="region" aria-label="MCP probe output" tabindex="0"><code>{{vm.mcpProbeOutput}}</code></pre>
+      </details>
+    </div>
+
     <div class="rail-section" ng-if="vm.produceHits.length">
-      <h3 class="rail-kicker">Produce.Search Vector Scores</h3>
+      <h3 class="rail-kicker">{{vm.produceSearchMode === 'lexical' ? 'Produce.Lexical BM25 Scores' : 'Produce.Search Vector Scores'}}</h3>
       <ul class="score-list">
         <li class="score-item" ng-repeat="hit in vm.produceHits track by hit.item.id">
           <span>{{hit.item.name}}</span>
@@ -314,12 +355,31 @@
     </div>
 
     <div class="rail-section">
+      <details>
+        <summary>Runtime Facts &amp; Readiness (/.well-known/Koan/facts)</summary>
+        <div class="health-row">
+          <span class="health-pill" ng-class="vm.healthReady.status || 'healthy'">/health/ready: {{vm.healthReady.status || 'checking…'}}</span>
+          <span class="health-pill">Facts: {{vm.koanFacts.facts.length}}</span>
+          <button type="button" class="rail-btn-dark" ng-click="vm.loadKoanFacts()">Refresh</button>
+        </div>
+        <div class="health-row" ng-if="vm.healthReady.components && vm.healthReady.components.length">
+          <span class="health-pill" ng-repeat="comp in vm.healthReady.components track by $index" ng-class="comp.state">{{comp.name}}: {{comp.state}}</span>
+        </div>
+        <ul class="facts-list" ng-if="vm.koanFacts.facts.length">
+          <li ng-repeat="fact in vm.koanFacts.facts | limitTo:10 track by fact.id">
+            <code>{{fact.code}}</code> · {{fact.summary}}
+          </li>
+        </ul>
+      </details>
+    </div>
+
+    <div class="rail-section">
       <details open>
         <summary>Under the Hood · Koan Mechanics</summary>
         <ul>
-          <li><code>[Embed]</code> on <code>Produce</code> automatically indexes descriptions on save.</li>
-          <li><code>Produce.Search(query)</code> embeds the query locally via <code>Koan.AI.Connector.Onnx</code> (<code>all-MiniLM-L6-v2</code>).</li>
-          <li>Vectors are queried in-process through <code>Koan.Data.Vector.Sqlite</code> (<code>sqlite-vec</code>) with zero cloud account.</li>
+          <li><code>[Embed]</code> indexes descriptions locally via ONNX (<code>all-MiniLM-L6-v2</code>) + <code>sqlite-vec</code>.</li>
+          <li><code>[Lexical]</code> maintains an FTS5 keyword index (<code>Produce.Lexical.Search</code>).</li>
+          <li><code>[Mcp]</code> projects governed <code>produce_semantic_search</code> tools over <code>POST /mcp</code>.</li>
         </ul>
       </details>
     </div>
@@ -361,11 +421,16 @@ angular.module('gardenApp', [])
   vm.deletingPlotId = null;
   vm.newBed = { name: '', memberId: null, notes: '' };
   vm.newBedSaving = false;
-  vm.produceQuery = 'ripe red produce from the vine';
+  vm.produceQuery = 'pasta sauce';
+  vm.produceSearchMode = 'semantic';
   vm.produceHits = [];
   vm.produceSearched = false;
   vm.produceSearchError = '';
   vm.searchingProduce = false;
+  vm.koanFacts = { complete: false, facts: [] };
+  vm.healthReady = { status: '', components: [] };
+  vm.mcpProbeOutput = '';
+  vm.probingMcp = false;
 
   vm.activeReminderCount = function() {
     return (vm.reminders || []).filter(function(r) { return r.status === 'Active'; }).length;
@@ -384,6 +449,18 @@ angular.module('gardenApp', [])
       .then(function() { return vm.loadSensors(); });
   };
 
+  vm.setSearchMode = function(mode) {
+    vm.produceSearchMode = mode;
+    if ((vm.produceQuery || '').trim()) {
+      vm.searchProduce();
+    }
+  };
+
+  vm.useProducePreset = function(query) {
+    vm.produceQuery = query;
+    vm.searchProduce();
+  };
+
   vm.searchProduce = function() {
     const query = (vm.produceQuery || '').trim();
     if (!query || vm.searchingProduce) return;
@@ -391,10 +468,11 @@ angular.module('gardenApp', [])
     vm.searchingProduce = true;
     vm.produceSearched = true;
     vm.produceSearchError = '';
-    $http.get(apiRoot + '/produce/search', { params: { q: query, topK: 3 } })
+    const route = vm.produceSearchMode === 'lexical' ? '/produce/lexical' : '/produce/search';
+    $http.get(apiRoot + route, { params: { q: query, topK: 3 } })
       .then(function(res) {
         vm.produceHits = res.data || [];
-        vm.log('Local discovery found ' + vm.produceHits.length + ' produce match(es).');
+        vm.log((vm.produceSearchMode === 'lexical' ? 'Lexical' : 'Semantic') + ' discovery found ' + vm.produceHits.length + ' match(es).');
       })
       .catch(function(err) {
         vm.produceHits = [];
@@ -403,6 +481,28 @@ angular.module('gardenApp', [])
       .finally(function() {
         vm.searchingProduce = false;
       });
+  };
+
+  vm.probeMcpSearch = function() {
+    if (vm.probingMcp) return;
+    vm.probingMcp = true;
+    const query = (vm.produceQuery || '').trim() || 'pasta sauce';
+    $http.post('/mcp', {
+      jsonrpc: '2.0',
+      id: Date.now(),
+      method: 'tools/call',
+      params: { name: 'produce_semantic_search', arguments: { query: query, topK: 3 } }
+    }, {
+      headers: { 'Accept': 'application/json, text/event-stream' }
+    }).then(function(res) {
+      const payload = typeof res.data === 'string' ? res.data : JSON.stringify(res.data, null, 2);
+      vm.mcpProbeOutput = 'POST /mcp -> produce_semantic_search("' + query + '")\n' + payload;
+      vm.log('MCP probe called produce_semantic_search("' + query + '").');
+    }).catch(function(err) {
+      vm.mcpProbeOutput = 'MCP probe failed (' + (err && err.status) + ')';
+    }).finally(function() {
+      vm.probingMcp = false;
+    });
   };
 
   vm.statusClass = function(status) {
@@ -855,7 +955,33 @@ angular.module('gardenApp', [])
     vm.log('Reconnected live reminder SSE stream.');
   };
 
+  vm.loadKoanFacts = function() {
+    $http.get('/.well-known/Koan/facts').then(function(res) {
+      vm.koanFacts = res.data || { complete: false, facts: [] };
+    });
+    $http.get('/health/ready').then(function(res) {
+      vm.healthReady = res.data || { status: 'healthy', components: [] };
+    }, function(err) {
+      vm.healthReady = (err && err.data) || { status: 'degraded', components: [] };
+    });
+  };
+
+  vm.pillarProvider = function(pillar, fallback) {
+    const facts = (vm.koanFacts && vm.koanFacts.facts) || [];
+    const targetSubject = pillar + ':default';
+    const match = facts.find(function(f) {
+      return (f.code === 'koan.data.adapter.selected' && f.subject === targetSubject) ||
+             (f.subject && f.subject.toLowerCase() === targetSubject);
+    });
+    if (match && match.summary) {
+      const m = match.summary.match(/\b(sqlite-vec|sqlitevec|sqlite|duckdb|postgres|postgresql|mongo|redis|local|inmemory)\b/i);
+      if (m) return m[1].toLowerCase() === 'sqlitevec' ? 'sqlite-vec' : m[1].toLowerCase();
+    }
+    return fallback;
+  };
+
   vm.init = function() {
+    vm.loadKoanFacts();
     vm.refreshAdmin()
       .then(function() { return vm.loadReminders(); })
       .then(function() { vm.connectReminderStream(); });

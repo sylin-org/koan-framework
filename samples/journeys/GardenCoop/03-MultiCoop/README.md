@@ -1,14 +1,14 @@
 # GardenCoop 03 — Multi-Co-op
 
-Chapter 3 turns GardenCoop into a multi-tenant cooperative platform. Two distinct neighborhoods—**Riverside Co-op** (`riverside`) and **Hilltop Co-op** (`hilltop`)—share one process and one SQLite file while staying strictly isolated across plots, sensors, readings, reminders, members, and semantic produce vectors. `Member.Phone` marked `[Pii]` is encrypted at rest with tenant-scoped AES-256-GCM keys and decrypted automatically for authenticated members.
+Chapter 3 turns GardenCoop into a multi-tenant cooperative platform. Two distinct neighborhoods—**Riverside Co-op** (`riverside`) and **Hilltop Co-op** (`hilltop`)—share one process and one SQLite file while staying strictly isolated across plots, sensors, readings, reminders, members, produce vectors, FTS5 lexical indexes, and governed MCP tools. `[Access]` enforces authenticated co-op membership and role-based write/delete gates (`member`, `steward`, `admin`).
 
 ## Diff Receipt vs Chapter 02
 
 | Change | Added / Updated | Outcome |
 |---|---|---|
-| Packages Added | `Koan.Tenancy`, `Koan.Tenancy.Web`, `Koan.Identity`, `Koan.Identity.Tenancy`, `Koan.Identity.Web`, `Koan.Web.Auth`, `Koan.Classification`, `Koan.Classification.Contracts` | Tenant isolation, durable memberships, `/auth/dev` persona floor, `[Access]` gates, and AES-GCM `[Pii]` encryption |
-| Domain Model | `[Pii]` on `Member.Phone`; `[Access(...)]` gates on entities | `Member.Phone` encrypts at rest with tenant-scoped AES-256-GCM keys; endpoints require authenticated co-op membership |
-| Multi-Co-op Seeding & UI | `Tenant.Use("riverside")` / `Tenant.Use("hilltop")` + browser Persona & Co-op switcher | Live toggling between Riverside Co-op and Hilltop Co-op via `/auth/dev/login` and `X-Koan-Tenant` |
+| Packages Added | `Koan.Tenancy`, `Koan.Tenancy.Web`, `Koan.Identity`, `Koan.Identity.Tenancy`, `Koan.Identity.Web`, `Koan.Web.Auth` | `[CurrentTenant]` data & vector isolation, durable memberships, `/auth/dev` persona floor, and `[Access]` gates |
+| Domain Model | `[Access(...)]` gates across entities; `[Mcp("Co-op member directory", Name = "member")]` on `Member` | Endpoints and MCP tools enforce authenticated co-op membership, steward writes, and admin-only deletes |
+| Multi-Co-op Seeding & UI | `Tenant.Use("riverside")` / `Tenant.Use("hilltop")`, Persona Switcher, and Co-op Roster | Live toggling between Riverside (`riley`, `mara`, `admin`) and Hilltop (`devon`, `admin`) via `/auth/dev/login` and `X-Koan-Tenant` |
 
 ## Run the cumulative result
 
@@ -20,15 +20,19 @@ dotnet run --project samples/journeys/GardenCoop/03-MultiCoop -- --urls http://l
 
 Or on Windows, run `start.bat` inside `samples/journeys/GardenCoop/03-MultiCoop`.
 
-Open <http://localhost:5093>. Use the **Persona & Co-op Switcher** bar at the top to toggle live between **Riverside Co-op** (`riley`, `mara`, or `admin`) and **Hilltop Co-op** (`devon` or `admin`). Notice how plots, watering reminders, member phone numbers, and semantic produce search immediately scope to the active co-op.
+Open <http://localhost:5093>. Use the **Demo Member Switcher** bar at the top to toggle live between **Riverside Co-op** (`riley`, `mara`, or `admin`) and **Hilltop Co-op** (`devon` or `admin`). Notice how plots, members, watering reminders, semantic + lexical produce search, and MCP agent tool calls immediately scope to the active co-op and role.
 
-Useful inspection points:
+Useful inspection points (see [requests.http](requests.http)):
 
 - `GET /auth/dev` & `POST /auth/dev/login` — zero-config development persona sign-in;
-- `GET /api/garden/plots` (authenticated + tenant-scoped) — returns only the active co-op's beds;
-- `GET /api/garden/members` — returns decrypted `Phone` for authenticated members while SQLite stores a `kfe1:` ciphertext envelope;
-- `GET /api/garden/produce/search?q=ripe%20red%20tomato&topK=3` — tenant-isolated semantic search;
-- `GET /.well-known/Koan/facts` — reports `Koan.Tenancy` and `Koan.Classification` composition decisions.
+- `GET /api/garden/plots` & `GET /api/garden/members` — tenant-scoped records for the active co-op;
+- `DELETE /api/garden/plots/{id}` — gated by `[Access(..., remove: "is:admin")]` (`403` for stewards/members, `200`/`204` for admins);
+- `GET /api/garden/produce/search?q=pasta%20sauce&topK=3` — tenant-isolated semantic search;
+- `GET /api/garden/produce/lexical?q=beefsteak%20tomatoes&topK=3` — tenant-isolated FTS5 keyword search;
+- `POST /mcp` (`tools/call` on `member_collection` / `produce_semantic_search`) — tenant isolation across MCP;
+- `GET /.well-known/Koan/facts` & `GET /health/ready` — `Koan.Tenancy` and identity composition decisions.
+
+[← Previous: Chapter 2 — Local Discovery](../02-LocalDiscovery/README.md) | [GardenCoop Journey](../README.md) | [Next: Chapter 4 — Market Day →](../04-MarketDay/README.md)
 
 ---
 

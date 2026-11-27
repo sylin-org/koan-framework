@@ -25,7 +25,7 @@ public class GardenCoopModule : KoanModule
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)
     {
-        module.Describe(Version, "Multi-co-op tenant isolation, development personas, access gates, and [Pii] field encryption.");
+        module.Describe(Version, "Multi-co-op tenant isolation, development personas, and role-based [Access] gates across REST & MCP.");
         module.SetSetting("automation", setting => setting
             .Label("Garden automation")
             .Description("Recent soil readings create or acknowledge one watering reminder per plot.")
@@ -33,6 +33,6 @@ public class GardenCoopModule : KoanModule
             .Source(ProvenanceSettingSource.Custom)
             .State(ProvenanceSettingState.Configured));
         module.AddSetting("tenants", $"{GardenSeeder.RiversideTenantId}, {GardenSeeder.HilltopTenantId}");
-        module.AddNote("Member.Phone is [Pii]-encrypted with tenant-scoped keys via Koan.Classification.");
+        module.AddNote("Members, plots, sensors, reminders, produce, and MCP tools scope automatically to [CurrentTenant].");
     }
 }

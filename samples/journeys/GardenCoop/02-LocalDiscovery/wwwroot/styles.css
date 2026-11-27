@@ -638,6 +638,139 @@ tbody td {
   font-size: 12.5px;
 }
 
+.journey-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.journey-step {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #1a2820;
+  color: var(--rail-muted);
+  border: 1px solid var(--rail-border);
+}
+
+.journey-step.is-active {
+  background: #2d6a36;
+  color: #ffffff;
+  border-color: #4b9456;
+}
+
+.pillar-row,
+.health-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.pillar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #eef5ef;
+  color: #24572c;
+  border: 1px solid #cfe0d1;
+}
+
+.health-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: #1e2d25;
+  color: var(--rail-text);
+  border: 1px solid var(--rail-border);
+}
+
+.health-pill.healthy {
+  color: #9be7b0;
+  border-color: #356844;
+}
+
+.health-pill.degraded {
+  color: #fcd34d;
+  border-color: #785a19;
+}
+
+.rail-btn-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #355442;
+  background: #1a2a21;
+  color: var(--rail-text);
+  cursor: pointer;
+}
+
+.rail-btn-dark:hover:not(:disabled) {
+  border-color: #5ca868;
+  background: #22382c;
+}
+
+.facts-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.facts-list li {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--rail-muted);
+}
+
+.mode-pills,
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+
+.mode-pill,
+.chip-btn {
+  border: 1px solid rgba(58, 125, 68, 0.35);
+  background: #f6faf6;
+  color: var(--text);
+  border-radius: 999px;
+  padding: 0.4rem 1rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mode-pill.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.chip-btn:hover {
+  background: var(--accent-soft);
+}
+
 @container workspace (inline-size < 640px) {
   .form-grid {
     grid-template-columns: minmax(0, 1fr);

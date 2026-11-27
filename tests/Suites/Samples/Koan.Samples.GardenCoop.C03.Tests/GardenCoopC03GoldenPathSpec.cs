@@ -11,7 +11,6 @@ using Koan.Core.Diagnostics;
 using Koan.Data.Core;
 using Koan.Data.Core.Axes;
 using Koan.Tenancy;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Samples.GardenCoop.C03.Tests;
@@ -77,20 +76,31 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         hilltopMcpSearch.Should().Contain("Hilltop Sweet Corn");
         hilltopMcpSearch.Should().NotContain("Heirloom Tomatoes");
 
-        // 4. Member.Phone ([Pii]) round-trips decrypted via Entity and HTTP while stored encrypted in raw SQLite bytes.
+        // 4. Member directory + [Lexical] index + governed MCP tools are strictly tenant-isolated across REST and MCP.
         var riversideMembers = await riversideClient.GetFromJsonAsync<Member[]>("/api/garden/members", Json);
-        riversideMembers!.Single(m => m.DisplayName == "Riley").Phone.Should().Be("+1-555-0101");
+        riversideMembers!.Select(m => m.DisplayName).Should().BeEquivalentTo(["Riley", "Mara", "Sage"]);
 
-        using (Tenant.Use(GardenSeeder.HilltopTenantId))
-        {
-            var hilltopMembers = await Member.All();
-            hilltopMembers.Single(m => m.DisplayName == "Devon").Phone.Should().Be("+1-555-0201");
-        }
+        var hilltopMembers = await hilltopClient.GetFromJsonAsync<Member[]>("/api/garden/members", Json);
+        hilltopMembers!.Select(m => m.DisplayName).Should().BeEquivalentTo(["Devon", "Nora"]);
 
-        var rawMemberPayload = ReadRawSqliteTablePayload(fixture.DatabasePath, "Member");
-        rawMemberPayload.Should().Contain("kfe1:");
-        rawMemberPayload.Should().NotContain("+1-555-0101");
-        rawMemberPayload.Should().NotContain("+1-555-0201");
+        await DataAxis.AssertNoLeak<Member, string>(
+            Tenant.Use,
+            static () => new Member { DisplayName = "Probe" },
+            GardenSeeder.RiversideTenantId,
+            GardenSeeder.HilltopTenantId);
+
+        var riversideMcpMembers = await CallMcpToolAsync(riversideClient, "member_collection", new { });
+        riversideMcpMembers.Should().Contain("Riley");
+        riversideMcpMembers.Should().NotContain("Devon");
+
+        var hilltopMcpMembers = await CallMcpToolAsync(hilltopClient, "member_collection", new { });
+        hilltopMcpMembers.Should().Contain("Devon");
+        hilltopMcpMembers.Should().NotContain("Riley");
+
+        var riversideLexical = await riversideClient.GetFromJsonAsync<SemanticSearchHit[]>(
+            "/api/garden/produce/lexical?q=beefsteak%20tomatoes&topK=3",
+            Json);
+        riversideLexical.Should().ContainSingle(h => h.Item.Id == "heirloom-tomatoes");
 
         // 5. Role-based [Access] checks: Mara (member) cannot create plots; Riley (steward) can create but cannot delete (is:admin); admin can delete.
         using var maraClient = await fixture.CreateAuthenticatedClientAsync("mara", GardenSeeder.RiversideTenantId);
@@ -108,12 +118,12 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         var adminDelete = await adminClient.DeleteAsync($"/api/garden/plots/{tempPlot.Id}");
         adminDelete.IsSuccessStatusCode.Should().BeTrue();
 
-        // 6. /.well-known/Koan/facts reports Koan.Tenancy + Koan.Classification with zero CollectionFailed.
+        // 6. /.well-known/Koan/facts reports Koan.Tenancy + Koan.Mcp with zero CollectionFailed.
         var factsResponse = await anonClient.GetAsync("/.well-known/Koan/facts");
         factsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var factsJson = await factsResponse.Content.ReadAsStringAsync();
         factsJson.Should().Contain("Koan.Tenancy");
-        factsJson.Should().Contain("Koan.Classification");
+        factsJson.Should().Contain("Koan.Mcp");
         factsJson.Should().NotContain("CollectionFailed");
 
         var facts = fixture.Services.GetRequiredService<IKoanRuntimeFacts>().Current;
@@ -136,42 +146,6 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         var response = await client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         return await response.Content.ReadAsStringAsync();
-    }
-
-    private static string ReadRawSqliteTablePayload(string dbPath, string tableHint)
-    {
-        using var conn = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly");
-        conn.Open();
-
-        using var findTable = conn.CreateCommand();
-        findTable.CommandText = """
-            SELECT name FROM sqlite_master
-            WHERE type='table' AND (name = $exact OR name LIKE $suffixUnderscore OR name LIKE $suffixDot)
-            ORDER BY length(name) ASC
-            LIMIT 1;
-            """;
-        findTable.Parameters.AddWithValue("$exact", tableHint);
-        findTable.Parameters.AddWithValue("$suffixUnderscore", $"%_{tableHint}");
-        findTable.Parameters.AddWithValue("$suffixDot", $"%.{tableHint}");
-        var tableName = findTable.ExecuteScalar() as string
-            ?? throw new InvalidOperationException($"Table matching '{tableHint}' not found in SQLite database.");
-
-        using var readRows = conn.CreateCommand();
-        readRows.CommandText = $"SELECT * FROM \"{tableName}\";";
-        using var reader = readRows.ExecuteReader();
-        var sb = new StringBuilder();
-        while (reader.Read())
-        {
-            for (var i = 0; i < reader.FieldCount; i++)
-            {
-                if (!reader.IsDBNull(i))
-                {
-                    sb.Append(reader.GetValue(i)).Append('|');
-                }
-            }
-        }
-
-        return sb.ToString();
     }
 
     public sealed record SemanticSearchHit(Produce Item, double Score);

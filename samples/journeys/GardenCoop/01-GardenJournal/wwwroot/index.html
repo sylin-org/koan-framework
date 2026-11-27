@@ -247,6 +247,14 @@
     </div>
 
     <div class="rail-section">
+      <h3 class="rail-kicker">Active Pillar Providers</h3>
+      <div class="pillar-row">
+        <span class="pillar-pill">Data: {{vm.pillarProvider('data', 'sqlite')}}</span>
+      </div>
+      <p class="muted" style="margin:6px 0 0;">Swap stores via <code>Koan:Providers:Data</code> with zero entity changes.</p>
+    </div>
+
+    <div class="rail-section">
       <div class="toggle">
         <input id="rail-auto" type="checkbox" ng-model="vm.auto.enabled" ng-change="vm.toggleAuto()" aria-label="Toggle sensor simulation from rail">
         <label for="rail-auto">Simulate sensor loop</label>
@@ -272,10 +280,39 @@
     </div>
 
     <div class="rail-section">
+      <div class="journey-strip" aria-label="GardenCoop chapters">
+        <span class="journey-step is-active">01 Journal</span>
+        <span class="journey-step">02 Discovery</span>
+        <span class="journey-step">03 Multi-Co-op</span>
+        <span class="journey-step">04 Market Day</span>
+      </div>
+      <p style="margin:0;"><strong>Added in Ch. 01:</strong> <code>Entity</code> lifecycle hooks, <code>QueryDefinition</code>, 4-tier controllers, and <code>[StreamChanges]</code> SSE.</p>
+    </div>
+
+    <div class="rail-section">
+      <details>
+        <summary>Runtime Facts &amp; Readiness (/.well-known/Koan/facts)</summary>
+        <div class="health-row">
+          <span class="health-pill" ng-class="vm.healthReady.status || 'healthy'">/health/ready: {{vm.healthReady.status || 'checking…'}}</span>
+          <span class="health-pill">Facts: {{vm.koanFacts.facts.length}}</span>
+          <button type="button" class="rail-btn-dark" ng-click="vm.loadKoanFacts()">Refresh</button>
+        </div>
+        <div class="health-row" ng-if="vm.healthReady.components && vm.healthReady.components.length">
+          <span class="health-pill" ng-repeat="comp in vm.healthReady.components track by $index" ng-class="comp.state">{{comp.name}}: {{comp.state}}</span>
+        </div>
+        <ul class="facts-list" ng-if="vm.koanFacts.facts.length">
+          <li ng-repeat="fact in vm.koanFacts.facts | limitTo:10 track by fact.id">
+            <code>{{fact.code}}</code> · {{fact.summary}}
+          </li>
+        </ul>
+      </details>
+    </div>
+
+    <div class="rail-section">
       <details open>
         <summary>Under the Hood · Koan Mechanics</summary>
         <ul>
-          <li><code>Plot : Entity&lt;Plot&gt;</code>, <code>Sensor : Entity&lt;Sensor&gt;</code>, <code>Reading : Entity&lt;Reading&gt;</code>, and <code>Reminder : Entity&lt;Reminder&gt;</code>.</li>
+          <li><code>Plot : Entity</code>, <code>Sensor : Entity&lt;string&gt;</code>, <code>Reading : Entity</code>, and <code>Reminder : Entity</code>.</li>
           <li><code>EntityController&lt;T&gt;</code> exposes REST + relationship expansion (<code>?with=plot,member</code>).</li>
           <li>Write-path automation evaluates dryness as readings land and pushes SSE updates over <code>/api/garden/reminders/stream</code>.</li>
         </ul>
@@ -310,6 +347,8 @@ angular.module('gardenApp', [])
   vm.reminders = [];
   vm.currentReadings = [];
   vm.consoleLog = [];
+  vm.koanFacts = { complete: false, facts: [] };
+  vm.healthReady = { status: '', components: [] };
   vm.form = { sensorSerial: null, soilHumidity: 18.0, temperatureC: 26.0 };
   vm.auto = { enabled: false };
   vm.view = 'dashboard';
@@ -787,7 +826,33 @@ angular.module('gardenApp', [])
     vm.log('Reconnected live reminder SSE stream.');
   };
 
+  vm.loadKoanFacts = function() {
+    $http.get('/.well-known/Koan/facts').then(function(res) {
+      vm.koanFacts = res.data || { complete: false, facts: [] };
+    });
+    $http.get('/health/ready').then(function(res) {
+      vm.healthReady = res.data || { status: 'healthy', components: [] };
+    }, function(err) {
+      vm.healthReady = (err && err.data) || { status: 'degraded', components: [] };
+    });
+  };
+
+  vm.pillarProvider = function(pillar, fallback) {
+    const facts = (vm.koanFacts && vm.koanFacts.facts) || [];
+    const targetSubject = pillar === 'data' ? 'data:default' : (pillar + ':default');
+    const match = facts.find(function(f) {
+      return (f.code === 'koan.data.adapter.selected' && f.subject === targetSubject) ||
+             (f.subject && f.subject.toLowerCase() === targetSubject);
+    });
+    if (match && match.summary) {
+      const m = match.summary.match(/\b(sqlite-vec|sqlitevec|sqlite|duckdb|postgres|postgresql|mongo|redis|local|inmemory)\b/i);
+      if (m) return m[1].toLowerCase() === 'sqlitevec' ? 'sqlite-vec' : m[1].toLowerCase();
+    }
+    return fallback;
+  };
+
   vm.init = function() {
+    vm.loadKoanFacts();
     vm.refreshAdmin()
       .then(function() { return vm.loadReminders(); })
       .then(function() { vm.connectReminderStream(); });
