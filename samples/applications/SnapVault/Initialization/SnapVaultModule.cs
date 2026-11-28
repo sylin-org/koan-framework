@@ -64,8 +64,13 @@ internal class SnapVaultContextContributor : IWebContextContributor
             return;
         }
 
-        var grant = (await GalleryGrant.Query(g => g.IdentityId == subjectId && g.EventId == eventId && g.IsActive, http.RequestAborted).ConfigureAwait(false))
-            .FirstOrDefault(static c => c.Allows(GalleryGrant.Permission.View));
+        var grant = await GalleryGrant.Where(g => g.IdentityId == subjectId && g.EventId == eventId && g.IsActive)
+            .First(http.RequestAborted)
+            .ConfigureAwait(false);
+        if (grant is not null && !grant.Allows(GalleryGrant.Permission.View))
+        {
+            grant = null;
+        }
 
         if (grant is null || (!string.IsNullOrEmpty(currentTenant) && !string.Equals(currentTenant, grant.StudioTenantId, StringComparison.Ordinal)))
         {

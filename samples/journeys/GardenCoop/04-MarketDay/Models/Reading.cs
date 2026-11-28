@@ -1,12 +1,10 @@
 using System.ComponentModel.DataAnnotations;
 using Koan.Core;
-using Koan.Data.Abstractions;
 using Koan.Data.Analytics;
 using Koan.Data.Core;
 using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
-using Koan.Data.Core.Sorting;
 using Koan.Mcp;
 using Koan.Web.Authorization;
 
@@ -22,10 +20,10 @@ public class Reading : Entity, IConfiguredEntity
 
     public string? SensorSerial { get; set; }
 
-    [Parent(typeof(Sensor))]
+    [Parent<Sensor>]
     public string SensorId { get; set; } = "";
 
-    [Parent(typeof(Plot))]
+    [Parent<Plot>]
     public string? PlotId { get; set; }
 
     [Range(0, 100)]
@@ -36,12 +34,7 @@ public class Reading : Entity, IConfiguredEntity
     public DateTimeOffset SampledAt { get; set; } = DateTimeOffset.UtcNow;
 
     public static async Task<Reading[]> Recent(string plotId, int take = WindowSize, CancellationToken ct = default)
-    {
-        var query = QueryDefinition.All
-            .WithSort<Reading>("-SampledAt")
-            .WithPagination(1, Math.Clamp(take, 1, 100));
-        return (await Reading.Query(r => r.PlotId == plotId, query, ct)).ToArray();
-    }
+        => (await Reading.Where(r => r.PlotId == plotId).Sort("-SampledAt").Page(1, Math.Clamp(take, 1, 100), ct)).ToArray();
 
     public static void Configure()
     {

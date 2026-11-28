@@ -1,6 +1,6 @@
 #:sdk Microsoft.NET.Sdk.Web
-#:package Sylin.Koan.App@1.*
-#:package Sylin.Koan.Data.Connector.Sqlite@1.*
+#:package Sylin.Koan.App@2.*
+#:package Sylin.Koan.Data.Connector.Sqlite@2.*
 
 using System.ComponentModel.DataAnnotations;
 using Koan.Core;
@@ -16,7 +16,7 @@ await app.RunAsync();
 
 public class Todo : Entity
 {
-    [Required, MaxLength(140)]
+    [Required, MaxLength(140), Trim]
     public string Title { get; set; } = "";
     public bool Done { get; set; }
     [Version]

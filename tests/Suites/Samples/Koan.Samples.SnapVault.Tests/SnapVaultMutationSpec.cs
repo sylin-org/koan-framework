@@ -61,7 +61,7 @@ public sealed class SnapVaultMutationSpec
 
             await p0.Remove();
 
-            (await MediaDerivation.Query(d => d.SourceMediaId == p0.Id)).Should().BeEmpty();
+            (await MediaDerivation.Where(d => d.SourceMediaId == p0.Id).ToList()).Should().BeEmpty();
 
             var reloaded = await Collection.Get(col.Id, CancellationToken.None);
             reloaded!.PhotoIds.Should().Equal(p2.Id, p1.Id);

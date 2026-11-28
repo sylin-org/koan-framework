@@ -1,5 +1,7 @@
+using Koan.Core;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
+using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
 using Koan.Web.Authorization;
@@ -15,32 +17,38 @@ public enum ReminderStatus
 
 [Access(read: Access.Authenticated, write: Access.Authenticated)]
 [StreamChanges(Route = "api/garden/reminders/stream")]
-public class Reminder : Entity
+public class Reminder : Entity, IConfiguredEntity
 {
-    [Parent(typeof(Plot))]
+    [Parent<Plot>]
     public string PlotId { get; set; } = "";
 
-    [Parent(typeof(Member))]
+    [Parent<Member>]
     public string? MemberId { get; set; }
 
     public ReminderStatus Status { get; set; } = ReminderStatus.Idle;
 
     public string Notes { get; set; } = "";
 
-    public static async Task<Reminder?> ActiveForPlot(string plotId, CancellationToken ct = default)
-        => (await Reminder.Query(r => r.PlotId == plotId && r.Status == ReminderStatus.Active, ct)).FirstOrDefault();
+    public static void Configure() =>
+        Reminder.Lifecycle.States(r => r.Status, s => s
+            .On("activate", [ReminderStatus.Idle, ReminderStatus.Active, ReminderStatus.Acknowledged], ReminderStatus.Active)
+            .On("acknowledge", [ReminderStatus.Active, ReminderStatus.Acknowledged], ReminderStatus.Acknowledged));
+
+    public static Task<Reminder?> ActiveForPlot(string plotId, CancellationToken ct = default)
+        => Reminder.Where(r => r.PlotId == plotId && r.Status == ReminderStatus.Active).First(ct);
 
     public Task<Reminder> Activate(string notes, CancellationToken ct = default)
     {
-        Status = ReminderStatus.Active;
-        Notes = notes;
-        return this.Save(ct);
+        if (Status == ReminderStatus.Idle)
+        {
+            Status = ReminderStatus.Active;
+            Notes = notes;
+            return this.Save(ct);
+        }
+
+        return this.Transition("activate", r => r.Notes = notes, ct);
     }
 
     public Task<Reminder> Acknowledge(string notes, CancellationToken ct = default)
-    {
-        Status = ReminderStatus.Acknowledged;
-        Notes = notes;
-        return this.Save(ct);
-    }
+        => this.Transition("acknowledge", r => r.Notes = notes, ct);
 }

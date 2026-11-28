@@ -24,10 +24,12 @@ or endpoint-mapping step. The application must provide a standard ASP.NET Core a
 Development, the default `KoanAdmin` policy accepts any authenticated user unless the application registers a policy
 with that name.
 
-Open `/.koan/admin/`. The package also exposes:
+Open `/.koan/admin/` for the provenance and health dashboard, or open `GET /_koan` for the Unified Development
+Studio (facts, entities, client module preview, and surfaces). The package also exposes:
 
 - `/.koan/admin/status` for the complete read-only dashboard payload;
-- `/.koan/admin/health` for the current Koan health snapshot.
+- `/.koan/admin/health` for the current Koan health snapshot;
+- `/_koan/studio/context` for the Development Studio context payload.
 
 ## Use the application's authorization policy
 
@@ -57,12 +59,14 @@ Or select another policy in configuration:
 | Key | Default | Meaning |
 |---|---|---|
 | `Koan:Admin:Enabled` | `true` | Enables routes when the host is also in Development |
-| `Koan:Admin:PathPrefix` | `.koan` | Moves the UI and both APIs together |
+| `Koan:Admin:PathPrefix` | `.koan` | Moves the Admin UI and both APIs together |
+| `Koan:Admin:StudioEnabled` | `true` | Enables the `GET /_koan` Unified Development Studio when the host is in Development |
+| `Koan:Admin:StudioRoute` | `_koan` | Root route segment for the Development Studio |
 | `Koan:Admin:Authorization:Policy` | `KoanAdmin` | Standard ASP.NET Core policy required by every request |
 | `Koan:Admin:Authorization:AutoCreateDevelopmentPolicy` | `true` | Creates the authenticated-user default when the named policy is absent |
 
-For example, `PathPrefix=ops` moves the root to `/ops/admin/`. Route configuration is read during startup; restart
-the host after changing it. An invalid prefix or blank policy rejects startup with the configuration correction.
+For example, `PathPrefix=ops` moves the Admin root to `/ops/admin/`, and `StudioRoute=studio` moves the Development Studio to `/studio`. Route configuration is read during startup; restart
+the host after changing it. An invalid prefix, studio route, or blank policy rejects startup with the configuration correction.
 
 ## Safety boundary
 

@@ -13,7 +13,7 @@ validation: 2026-07-19
 > **What this is.** A real, replayable transcript (P5.2) of building `Recs` — an anime catalog that grows
 > from a single entity into a cached, job-backed, semantically-searchable, **agent-operable** app — in one
 > session on Koan. Every command and every captured output below was run live against the framework source
-> on 2026-06-20 (.NET 10, Docker, Ollama). The final app is six files: [`app/`](../../../case-studies/agent-wedge-demo/app). Nothing is
+> on 2026-06-20 (.NET 10, Docker, Ollama). The final app is six files: [`app/`](./app). Nothing is
 > fabricated; where a step needed a fix, the fix is shown.
 >
 > **The headline:** the same `Entity<T>` is, in turn, a table row, a REST resource, a cache entry, a
@@ -58,7 +58,7 @@ $ curl :5080/api/anime
 ```
 
 The id is a server-assigned **GUID v7**. And the app already explains itself — the boot report (and the
-checked-in [`koan.lock.json`](../../../case-studies/agent-wedge-demo/app) emitted at build, P1.1) name every module it's composed of:
+checked-in [`koan.lock.json`](./app/koan.lock.json) emitted at build, P1.1) name every module it's composed of:
 
 ```text
 │ Name          : Recs
@@ -248,4 +248,4 @@ entity, two faces, one `[Access]` gate enforced identically on both.
 Six files, ~80 lines of app code, zero `services.AddX()` plumbing beyond `AddKoan()` — and the boot report
 + `koan.lock.json` told the truth about the composition at every step.
 
-The final source: [`app/`](../../../case-studies/agent-wedge-demo/app).
+The final source: [`app/`](./app).

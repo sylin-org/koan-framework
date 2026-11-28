@@ -6,11 +6,11 @@ The first chapter receives sensor readings, binds them to garden beds, keeps one
 
 | Capability | Package Reference | What It Lights Up |
 |---|---|---|
-| Core & Entity Lifecycle | `Koan.Data.Core` | `Entity`, `IConfiguredEntity`, `QueryDefinition` server-side sorting |
+| Core & Entity Lifecycle | `Koan.Data.Core` | `Entity`, `IConfiguredEntity`, `[Parent<T>]`, `EntityScope` (`Where`/`Sort`/`Page`), and `Lifecycle.States` |
 | Local Relational Store | `Koan.Data.Connector.Sqlite` | Zero-config SQLite persistence |
-| HTTP Surface | `Koan.Web` | 4-tier controllers (`EntityReadController<T>`, `EntityWriteController<T>`) |
+| HTTP Surface | `Koan.Web` | 4-tier controllers (`EntityReadController<T>`, `EntityWriteController<T>`) and `/_koan/client.mjs` |
 | Live Streaming | `Koan.Web.Sse` | `[StreamChanges]` SSE endpoint at `/api/garden/reminders/stream` |
-| OpenAPI & Admin | `Koan.Web.OpenApi`, `Koan.Web.Admin` | OpenAPI docs, `/.well-known/Koan/facts`, `/health/ready` |
+| OpenAPI & Admin | `Koan.Web.OpenApi`, `Koan.Web.Admin` | `/_koan` Studio, `/openapi/v1.json`, `/.well-known/Koan/facts`, `/health/ready` |
 | Dev Auth Floor | `Koan.Web.Auth.Connector.Test` | Local test authentication floor |
 
 ## Run the meaningful result
@@ -35,7 +35,7 @@ Invoke-RestMethod http://localhost:5091/.well-known/Koan/facts
 
 ## Read the application
 
-`Program.cs` is the complete four-line host ending with `await app.RunAsync();`. Entities name members, plots, sensors, readings, and reminders (`[StreamChanges]`). `Reading` and `Sensor` implement `IConfiguredEntity` (`Configure()`) directly on the domain entities for sensor binding, orphan reading backfill, server-side `QueryDefinition` sorting (`WithSort<Reading>("-SampledAt")`), and watering reminder lifecycle rules. `Controllers/GardenControllers.cs` declares the 4-tier controllers (`EntityReadController<Member>`, `EntityWriteController<Plot|Sensor|Reminder|Reading>`). `GardenCoopModule` seeds the starter data and reports startup facts.
+`Program.cs` is the complete four-line host ending with `await app.RunAsync();`. Entities name members, plots, sensors, readings, and reminders (`[StreamChanges]`, `[Parent<T>]`). `Reading`, `Sensor`, and `Reminder` implement `IConfiguredEntity` (`Configure()`) directly on the domain entities for sensor binding, orphan reading backfill, `EntityScope` queries (`Reading.Where(...).Sort("-SampledAt").Page(...)`), and `Reminder.Lifecycle.States(...)` watering transitions. `Controllers/GardenControllers.cs` declares the 4-tier controllers (`EntityReadController<Member>`, `EntityWriteController<Plot|Sensor|Reminder|Reading>`). `GardenCoopModule` seeds the starter data and reports startup facts. Visit `/_koan` for the Development Studio, `/_koan/client.mjs` for the typed JS client, or `/openapi/v1.json` for the OpenAPI spec.
 
 This chapter also carries Koan's win-x64 NativeAOT configuration. On the pinned .NET 10.0.302 SDK with 10.0.10 runtime packs it publishes to a native executable and serves its reminders endpoint with `/health/ready` green. NativeAOT sits outside the 1.x guarantee; the [NativeAOT guide](../../../../docs/guides/nativeaot-howto.md) carries the recipe and its limits.
 

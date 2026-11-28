@@ -4,6 +4,7 @@ using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.AI.Attributes;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -163,6 +164,7 @@ public class PhotoAsset : MediaEntity, IConfiguredEntity
 
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
     public DateTime? CapturedAt { get; set; }
+    [Searchable(Weight = 2.0)]
     public string OriginalFileName { get; set; } = "";
     public int Width { get; set; }
     public int Height { get; set; }
@@ -174,8 +176,10 @@ public class PhotoAsset : MediaEntity, IConfiguredEntity
     public int? ISO { get; set; }
     public GpsCoordinates? Location { get; set; }
     public List<string> DetectedObjects { get; set; } = new();
+    [Searchable(Weight = 1.5)]
     public string MoodDescription { get; set; } = "";
     public List<string> AutoTags { get; set; } = new();
+    [Searchable]
     public string SearchKeywords { get; set; } = "";
     public AiAnalysis? AiAnalysis { get; set; }
 
@@ -314,6 +318,9 @@ public class PhotoSetSession : Entity
     public int TotalCount { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
+    [Ttl, ExpiresAfter("24h")]
+    public DateTimeOffset? ExpiresAt { get; set; }
+
     public static async Task<PhotoSetSession> Create(PhotoSetDefinition def, CancellationToken ct = default)
     {
         var count = def.Context switch
@@ -377,23 +384,39 @@ public class PhotoSetSession : Entity
                 .ToList();
         }
 
-        IReadOnlyList<PhotoAsset> rows = context switch
+        var scope = context switch
         {
-            "all-photos" => await PhotoAsset.All(ct),
-            "favorites" => await PhotoAsset.Query(p => p.IsFavorite, ct),
-            "event" when !string.IsNullOrEmpty(eventId) => await PhotoAsset.Query(p => p.EventId == eventId, ct),
+            "all-photos" => PhotoAsset.Where((Filter?)null),
+            "favorites" => PhotoAsset.Where(p => p.IsFavorite),
+            "event" when !string.IsNullOrEmpty(eventId) => PhotoAsset.Where(p => p.EventId == eventId),
             "event" => throw new ArgumentException("EventId required"),
             _ => throw new ArgumentException($"Unknown context: {context}")
         };
 
         var asc = sortOrder == "asc";
-        return (sortBy switch
+        if (sortBy is "createdAt" or "rating" or "fileName")
         {
-            "createdAt" => asc ? rows.OrderBy(p => p.CreatedAt) : rows.OrderByDescending(p => p.CreatedAt),
-            "rating" => asc ? rows.OrderBy(p => p.Rating) : rows.OrderByDescending(p => p.Rating),
-            "fileName" => asc ? rows.OrderBy(p => p.OriginalFileName) : rows.OrderByDescending(p => p.OriginalFileName),
-            _ => asc ? rows.OrderBy(p => p.CapturedAt ?? p.CreatedAt) : rows.OrderByDescending(p => p.CapturedAt ?? p.CreatedAt),
-        }).Skip(skip).Take(take).ToList();
+            scope = sortBy switch
+            {
+                "createdAt" => asc ? scope.Sort(static b => b.OrderBy(p => p.CreatedAt)) : scope.Sort(static b => b.OrderByDescending(p => p.CreatedAt)),
+                "rating" => asc ? scope.Sort(static b => b.OrderBy(p => p.Rating)) : scope.Sort(static b => b.OrderByDescending(p => p.Rating)),
+                _ => asc ? scope.Sort(static b => b.OrderBy(p => p.OriginalFileName)) : scope.Sort(static b => b.OrderByDescending(p => p.OriginalFileName)),
+            };
+
+            if (take <= 0) return [];
+            if (take < int.MaxValue && skip >= 0 && skip % take == 0)
+            {
+                return (await scope.Page((skip / take) + 1, take, ct)).ToList();
+            }
+
+            return (await scope.ToList(ct)).Skip(skip).Take(take).ToList();
+        }
+
+        var rows = await scope.ToList(ct);
+        return (asc ? rows.OrderBy(p => p.CapturedAt ?? p.CreatedAt) : rows.OrderByDescending(p => p.CapturedAt ?? p.CreatedAt))
+            .Skip(skip)
+            .Take(take)
+            .ToList();
     }
 }
 
@@ -525,7 +548,7 @@ public class ProofSelection : Entity
     }
 
     public static async Task<IReadOnlyList<ProofSelection>> SelectionsForEvent(string eventId, string studioTenantId, CancellationToken ct = default)
-        => await ProofSelection.Query(p => p.EventId == eventId && p.StudioTenantId == studioTenantId && p.IsSelected, ct);
+        => await ProofSelection.Where(p => p.EventId == eventId && p.StudioTenantId == studioTenantId && p.IsSelected).ToList(ct);
 }
 
 public class ClientAccessClosureReceipt : Entity, IAmbientExempt
@@ -561,17 +584,8 @@ public class ClientAccessClosureReceipt : Entity, IAmbientExempt
         DeprovisioningService platform,
         CancellationToken ct = default)
     {
-        var (grantsRemoved, selectionsRemoved) = (0, 0);
-
-        foreach (var g in await GalleryGrant.Query(g => g.IdentityId == guestId && g.StudioTenantId == studioTenantId, ct))
-        {
-            if (await g.Remove(ct)) grantsRemoved++;
-        }
-
-        foreach (var s in await ProofSelection.Query(p => p.GuestIdentityId == guestId && p.StudioTenantId == studioTenantId, ct))
-        {
-            if (await s.Remove(ct)) selectionsRemoved++;
-        }
+        var grantsRemoved = (int)await GalleryGrant.Where(g => g.IdentityId == guestId && g.StudioTenantId == studioTenantId).Remove(ct);
+        var selectionsRemoved = (int)await ProofSelection.Where(p => p.GuestIdentityId == guestId && p.StudioTenantId == studioTenantId).Remove(ct);
 
         var seat = await platform.RemoveFromTenantAsync(guestId, studioTenantId, ct);
         var receipt = new ClientAccessClosureReceipt

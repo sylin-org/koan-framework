@@ -42,10 +42,9 @@ await Article.Copy(article => article.Status == ArticleStatus.Approved)
     .Run(ct);
 ```
 
-`ArticlesController : EntityReadController<Article>` exposes the read-only editorial API. The custom
-`PublicationController` owns only the reset, publish, and channel-read workflow.
+`ArticlesController : EntityReadController<Article>` exposes the read-only editorial API, including full-text search over `[Searchable]` properties (`Title` and `Summary`) at `GET /api/articles/search?q=...`. The custom `PublicationController` owns only the reset, publish, and channel-read workflow.
 
-`Article` implements `IConfiguredEntity` to declare its lifecycle transitions and how an article appears when shared:
+`Article` implements `IConfiguredEntity` to declare its lifecycle transitions and how an article appears when shared, and exposes its approval transition as the MCP tool `article_approve`:
 
 ```csharp
 public static void Configure()
@@ -56,12 +55,16 @@ public static void Configure()
         .Url(article => $"/articles/{article.Id}")
         .Type("article");
 
-    Article.Lifecycle.Transitions(a => a.Status, (ArticleStatus.Draft, ArticleStatus.Approved));
+    Article.Lifecycle.States(a => a.Status, s =>
+        s.On("approve", ArticleStatus.Draft, ArticleStatus.Approved));
 }
+
+[Mcp("Approve a draft article for publication")]
+public Task Approve(CancellationToken ct = default)
+    => this.Transition("approve", ct: ct);
 ```
 
-Referencing `Koan.Web.OpenGraph` contributes the request-pipeline behavior automatically. The application
-declares only its entity-to-card meaning; without a configured shell or matching card the capability is inert.
+Referencing `Koan.Web.OpenGraph` contributes the request-pipeline behavior automatically. The application declares only its entity-to-card meaning; without a configured shell or matching card the capability is inert. The `[Searchable]` properties and `[Mcp]` annotations likewise activate `GET /api/articles/search?q=...` and the `article_approve` MCP tool from the same entity model.
 
 ## Optional external channels
 

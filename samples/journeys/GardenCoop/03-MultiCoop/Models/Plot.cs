@@ -11,7 +11,7 @@ public class Plot : Entity
     [Required]
     public string Name { get; set; } = "";
 
-    [Parent(typeof(Member))]
+    [Parent<Member>]
     public string? MemberId { get; set; }
 
     public string Notes { get; set; } = "";

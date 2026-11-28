@@ -112,9 +112,9 @@ public sealed class SnapVaultMaintenanceSpec
             (await PhotoProcessingJob.All()).Should().BeEmpty();
             (await PhotoSetSession.All()).Should().BeEmpty();
             (await MediaDerivation.All()).Should().BeEmpty();
-            // …including the studio's guest-lifecycle rows (5e).
-            (await GalleryGrant.Query(g => g.StudioTenantId == studio)).Should().BeEmpty();
-            (await ProofSelection.Query(p => p.StudioTenantId == studio)).Should().BeEmpty();
+            // …including the studio's guest-lifecycle rows.
+            (await GalleryGrant.Where(g => g.StudioTenantId == studio).ToList()).Should().BeEmpty();
+            (await ProofSelection.Where(p => p.StudioTenantId == studio).ToList()).Should().BeEmpty();
 
             // …and the original BLOB is gone too — proves the AfterRemove hook reclaims the blob on Remove (the wipe
             // no longer calls photo.Delete directly; blob reclamation is one structural home).

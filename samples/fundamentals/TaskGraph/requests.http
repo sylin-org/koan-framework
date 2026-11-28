@@ -1,7 +1,10 @@
 @baseUrl = http://localhost:5000
 
-### Health
-GET {{baseUrl}}/api/health
+### Health (liveness and readiness)
+GET {{baseUrl}}/health/live
+
+### Readiness
+GET {{baseUrl}}/health/ready
 
 ### Replace the demo data with one deterministic business story
 POST {{baseUrl}}/api/todos/reset-demo

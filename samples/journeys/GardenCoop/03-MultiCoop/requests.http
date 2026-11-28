@@ -51,3 +51,12 @@ GET {{host}}/.well-known/Koan/facts
 
 ### Canonical readiness
 GET {{host}}/health/ready
+
+### Unified Development Studio (Development only)
+GET {{host}}/_koan
+
+### Zero-build typed ES module client
+GET {{host}}/_koan/client.mjs
+
+### OpenAPI 3 specification
+GET {{host}}/openapi/v1.json

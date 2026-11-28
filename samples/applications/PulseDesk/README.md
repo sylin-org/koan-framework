@@ -50,6 +50,7 @@ dotnet run --project samples/applications/PulseDesk
 5. **Traced & streamed AI triage**: `POST /api/ops/tickets/{id}/triage` or `GET /api/ops/tickets/{id}/triage/stream` (`Ai.StreamTrace` SSE).
 6. **Live AI runtime selector**: `GET /ai/sources` and `POST /ai/sources/select`.
 7. **Composition facts & MCP**: `GET /.well-known/Koan/facts`, `/mcp/explorer`, and `POST /mcp` (`support_triage` playbook tool + `ticket_*` / `customer_*` entity tools).
+8. **Development Studio, client SDK & OpenAPI**: `GET /_koan` Development Studio, `/_koan/client.mjs` (`/client.d.ts`), and `/openapi/v1.json` (`/swagger`).
 
 ---
 

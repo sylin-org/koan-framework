@@ -246,8 +246,8 @@
       <h2>Find the harvest by meaning</h2>
       <p class="muted">Compare meaning-based search against exact-word matching—try <strong>"pasta sauce"</strong> to see how each behaves.</p>
       <div class="mode-pills" role="group" aria-label="Search mode">
-        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'semantic' }" ng-click="vm.setSearchMode('semantic')">By meaning</button>
-        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'lexical' }" ng-click="vm.setSearchMode('lexical')">Exact words</button>
+        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'semantic' }" ng-click="vm.setSearchMode('semantic')" aria-pressed="{{vm.produceSearchMode === 'semantic'}}">By meaning</button>
+        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'lexical' }" ng-click="vm.setSearchMode('lexical')" aria-pressed="{{vm.produceSearchMode === 'lexical'}}">Exact words</button>
       </div>
       <div class="preset-chips">
         <span class="muted">Try:</span>
@@ -329,7 +329,7 @@
         <span class="journey-step">03 Multi-Co-op</span>
         <span class="journey-step">04 Market Day</span>
       </div>
-      <p style="margin:0;"><strong>Added in Ch. 02:</strong> <code>[Embed]</code> + <code>[Lexical]</code> indexing, built-in <code>Search</code>, and governed <code>[Mcp]</code> tools.</p>
+      <p style="margin:0;"><strong>Added in Ch. 02:</strong> <code>[Embed]</code> + <code>[Searchable]</code> indexing, built-in <code>Search</code>, and governed <code>[Mcp]</code> tools.</p>
     </div>
 
     <div class="rail-section">
@@ -345,7 +345,7 @@
     </div>
 
     <div class="rail-section" ng-if="vm.produceHits.length">
-      <h3 class="rail-kicker">{{vm.produceSearchMode === 'lexical' ? 'Produce.Lexical BM25 Scores' : 'Produce.Search Vector Scores'}}</h3>
+      <h3 class="rail-kicker">{{vm.produceSearchMode === 'lexical' ? 'Produce.Search FTS5 Scores' : 'Produce.Search Vector Scores'}}</h3>
       <ul class="score-list">
         <li class="score-item" ng-repeat="hit in vm.produceHits track by hit.item.id">
           <span>{{hit.item.name}}</span>
@@ -378,7 +378,7 @@
         <summary>Under the Hood · Koan Mechanics</summary>
         <ul>
           <li><code>[Embed]</code> indexes descriptions locally via ONNX (<code>all-MiniLM-L6-v2</code>) + <code>sqlite-vec</code>.</li>
-          <li><code>[Lexical]</code> maintains an FTS5 keyword index (<code>Produce.Lexical.Search</code>).</li>
+          <li><code>[Searchable]</code> maintains an FTS5 keyword index (<code>Produce.Search</code>).</li>
           <li><code>[Mcp]</code> projects governed <code>produce_semantic_search</code> tools over <code>POST /mcp</code>.</li>
         </ul>
       </details>

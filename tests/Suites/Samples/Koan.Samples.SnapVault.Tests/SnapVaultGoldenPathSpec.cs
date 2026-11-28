@@ -48,7 +48,7 @@ public sealed class SnapVaultGoldenPathSpec(SnapVaultHostFixture fixture)
             await orchestrator.DrainAsync(ct);
             using (Tenant.Use(LocalDevelopmentTenant))
             {
-                var work = await PhotoProcessingJob.Query(job => job.BatchJobId == batchId, ct);
+                var work = await PhotoProcessingJob.Where(job => job.BatchJobId == batchId).ToList(ct);
                 if (work.Count == 1 && await PhotoProcessingJob.Jobs.Status(work[0].Id, ct) == JobStatus.Completed)
                     break;
             }
@@ -57,7 +57,7 @@ public sealed class SnapVaultGoldenPathSpec(SnapVaultHostFixture fixture)
         PhotoAsset photo;
         using (Tenant.Use(LocalDevelopmentTenant))
         {
-            var matches = await PhotoAsset.Query(candidate => candidate.OriginalFileName == fileName, ct);
+            var matches = await PhotoAsset.Where(candidate => candidate.OriginalFileName == fileName).ToList(ct);
             photo = matches.Should().ContainSingle().Subject;
             photo.Width.Should().Be(8);
             photo.Height.Should().Be(6);

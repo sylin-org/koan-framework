@@ -60,11 +60,11 @@ public class CollectionsController(IConfiguration? configuration = null) : Entit
     public async Task<IActionResult> Rename(string id, [FromBody] RenameCollectionRequest request, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(request?.Name)) return BadRequest(new { error = "Collection name is required." });
-        if (await Collection.Get(id, ct) is not { } col) return NotFound(new { error = $"Collection '{id}' not found" });
-
-        col.Name = request.Name.Trim();
-        col.UpdatedAt = DateTime.UtcNow;
-        await col.Save(ct);
+        var col = await Collection.Mutate(
+            id,
+            m => m.Set(c => c.Name, request.Name.Trim()).Set(c => c.UpdatedAt, DateTime.UtcNow),
+            ct);
+        if (col is null) return NotFound(new { error = $"Collection '{id}' not found" });
 
         return Ok(new { col.Id, col.Name, photoCount = col.PhotoCount });
     }
@@ -87,9 +87,18 @@ public class CollectionsController(IConfiguration? configuration = null) : Entit
 
         if (toAdd.Count > 0)
         {
-            col.PhotoIds.AddRange(toAdd);
-            col.UpdatedAt = DateTime.UtcNow;
-            await col.Save(ct);
+            col = await Collection.Mutate(
+                id,
+                m =>
+                {
+                    foreach (var pid in toAdd)
+                    {
+                        m.Append(c => c.PhotoIds, pid);
+                    }
+
+                    m.Set(c => c.UpdatedAt, DateTime.UtcNow);
+                },
+                ct) ?? col;
         }
 
         return Ok(new { collectionId = col.Id, added = toAdd.Count, totalPhotos = col.PhotoCount, limit = _maxPhotos });
@@ -130,7 +139,7 @@ public class PhotosController : EntityReadController<PhotoAsset>
         => Ok(new
         {
             totalPhotos = (int)await PhotoAsset.Count.Exact(ct),
-            favorites = (int)await PhotoAsset.Count.Where(p => p.IsFavorite, ct: ct)
+            favorites = (int)await PhotoAsset.Where(p => p.IsFavorite).Count.Optimized(ct)
         });
 
     [HttpGet("ai-activity")]
@@ -167,7 +176,7 @@ public class PhotosController : EntityReadController<PhotoAsset>
     [HttpGet("filter-metadata")]
     public async Task<IActionResult> GetFilterMetadata(CancellationToken ct = default)
     {
-        var all = await PhotoAsset.All(ct);
+        var all = await PhotoAsset.Select(static p => new { p.CameraModel, p.CapturedAt, p.AutoTags }).ToList(ct);
         return Ok(new
         {
             cameraModels = all.Where(p => !string.IsNullOrEmpty(p.CameraModel)).Select(p => p.CameraModel!).Distinct().OrderBy(c => c).ToList(),
@@ -235,17 +244,15 @@ public class PhotosController : EntityReadController<PhotoAsset>
     public async Task<IActionResult> Rate(string id, [FromBody] RateRequest request, CancellationToken ct = default)
     {
         if (request is null || request.Rating is < 0 or > 5) return BadRequest(new { error = "Rating must be between 0 and 5." });
-        if (await PhotoAsset.Get(id, ct) is not { } p) return NotFound();
-        p.Rating = request.Rating;
-        await p.Save(ct);
-        return Ok(new { p.Rating });
+        var updated = await PhotoAsset.Mutate(id, m => m.Set(p => p.Rating, request.Rating), ct);
+        return updated is null ? NotFound() : Ok(new { updated.Rating });
     }
 
     [HttpPost("bulk/favorite")]
     public Task<IActionResult> BulkFavorite([FromBody] BulkPhotoRequest request, CancellationToken ct = default)
         => BulkOp(
             request,
-            (p, batch) =>
+            (p, batch, _) =>
             {
                 p.IsFavorite = request!.IsFavorite;
                 batch.Add(p);
@@ -253,49 +260,52 @@ public class PhotosController : EntityReadController<PhotoAsset>
             },
             ct,
             (done, errors) => Ok(new { updated = done, failed = errors.Count, errors, request!.IsFavorite }),
-            b => b.Count > 0 ? PhotoAsset.UpsertMany(b, ct) : Task.FromResult(0));
+            (b, token) => b.Count > 0 ? PhotoAsset.UpsertMany(b, token) : Task.FromResult(0));
 
     [HttpPost("bulk/delete")]
     public Task<IActionResult> BulkDelete([FromBody] BulkPhotoRequest request, CancellationToken ct = default)
         => BulkOp(
             request,
-            async (p, _) => await p.Remove(ct),
+            async (p, _, token) => await p.Remove(token),
             ct,
             (done, errors) => Ok(new { deleted = done, failed = errors.Count, errors }));
 
     private async Task<IActionResult> BulkOp(
         BulkPhotoRequest? request,
-        Func<PhotoAsset, List<PhotoAsset>, Task> act,
+        Func<PhotoAsset, List<PhotoAsset>, CancellationToken, Task> act,
         CancellationToken ct,
         Func<int, List<string>, IActionResult> respond,
-        Func<List<PhotoAsset>, Task<int>>? commit = null)
+        Func<List<PhotoAsset>, CancellationToken, Task<int>>? commit = null)
     {
         if (request?.PhotoIds is null || request.PhotoIds.Count == 0) return BadRequest(new { error = "photoIds is required." });
 
-        var ids = request.PhotoIds.Distinct(StringComparer.Ordinal).ToList();
-        var byId = (await PhotoAsset.Get(ids, ct)).OfType<PhotoAsset>().ToDictionary(static p => p.Id, StringComparer.Ordinal);
-        var (batch, errors, count) = (new List<PhotoAsset>(byId.Count), new List<string>(), 0);
-
-        foreach (var pid in ids)
+        return await EntityContext.Atomic(async token =>
         {
-            if (!byId.TryGetValue(pid, out var p))
+            var ids = request.PhotoIds.Distinct(StringComparer.Ordinal).ToList();
+            var byId = (await PhotoAsset.Get(ids, token)).OfType<PhotoAsset>().ToDictionary(static p => p.Id, StringComparer.Ordinal);
+            var (batch, errors, count) = (new List<PhotoAsset>(byId.Count), new List<string>(), 0);
+
+            foreach (var pid in ids)
             {
-                errors.Add($"Photo {pid} not found");
-                continue;
+                if (!byId.TryGetValue(pid, out var p))
+                {
+                    errors.Add($"Photo {pid} not found");
+                    continue;
+                }
+
+                try
+                {
+                    await act(p, batch, token);
+                    count++;
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"Photo {pid}: {ex.Message}");
+                }
             }
 
-            try
-            {
-                await act(p, batch);
-                count++;
-            }
-            catch (Exception ex)
-            {
-                errors.Add($"Photo {pid}: {ex.Message}");
-            }
-        }
-
-        return respond(commit is not null ? await commit(batch) : count, errors);
+            return respond(commit is not null ? await commit(batch, token) : count, errors);
+        }, ct);
     }
 
     [HttpGet("{id}/download")]
@@ -310,7 +320,7 @@ public class PhotosController : EntityReadController<PhotoAsset>
     [HttpPost("{id}/regenerate-ai")]
     public async Task<IActionResult> RegenerateAI(string id, CancellationToken ct = default)
     {
-        if (await PhotoAsset.Get(id, ct) is null) return NotFound();
+        if (!await PhotoAsset.Where(p => p.Id == id).Exists(ct)) return NotFound();
         await new PhotoProcessingJob { PhotoId = id }.Job.Submit(PhotoProcessingJob.Reanalyze);
         return Ok(new { message = "AI regeneration queued", photoId = id });
     }

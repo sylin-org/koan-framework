@@ -9,7 +9,7 @@ GET {{host}}/api/garden/produce
 ### Semantic vector search ([Embed]): "pasta sauce" ranks Heirloom Tomatoes first
 GET {{host}}/api/garden/produce/search?q=pasta%20sauce&topK=3
 
-### Exact-word FTS5 lexical search ([Lexical]): "beefsteak tomatoes" finds Heirloom Tomatoes
+### Exact-word FTS5 lexical search ([Searchable]): "beefsteak tomatoes" finds Heirloom Tomatoes
 GET {{host}}/api/garden/produce/lexical?q=beefsteak%20tomatoes&topK=3
 
 ### Exact-word lexical miss ("pasta sauce" does not appear literally, proving vector vs keyword)
@@ -49,3 +49,12 @@ GET {{host}}/.well-known/Koan/facts
 
 ### Canonical readiness
 GET {{host}}/health/ready
+
+### Unified Development Studio (Development only)
+GET {{host}}/_koan
+
+### Zero-build typed ES module client
+GET {{host}}/_koan/client.mjs
+
+### OpenAPI 3 specification
+GET {{host}}/openapi/v1.json
