@@ -17,6 +17,10 @@ ingredients:
   - "one | the web layer this UI talks to | Sylin.Koan.Web"
   - "one | durable rows behind the API - without it every Entity call fails with \"Koan Data has no provider candidates. Reference a Data connector and call AddKoan().\" | any Koan Data connector (e.g. Sylin.Koan.Data.Connector.Sqlite)"
   - "optional | entity-owned files behind upload UIs | Sylin.Koan.Storage, Sylin.Koan.Media.Web"
+  - "optional | OpenAPI 3.1 contract and Swagger UI | Sylin.Koan.Web.OpenApi"
+  - "optional | Development Studio at GET /_koan and admin status | Sylin.Koan.Web.Admin"
+  - "optional | HTML form posts with _method override and 303 Post/Redirect/Get | Sylin.Koan.Web.Forms"
+  - "optional | live SSE change streams powering live() sync | Sylin.Koan.Web.Sse"
 ---
 
 # Give the application a web frontend
@@ -58,15 +62,31 @@ by default) and a `wwwroot` folder exists, Koan Web applies default-files and st
 middleware during startup - see `KoanWebStartupFilter`. Same origin means cookies, Server-Sent
 Events, and `[Access]` authorization apply to UI calls with no CORS decision ever made.
 
-For zero-build JavaScript or TypeScript UIs, import `koan` or `createKoanClient` straight from
-`/_koan/client.mjs` (with matching TypeScript types at `/_koan/client.d.ts`, controlled by
-`Koan:Web:ExposeTypedClient`) — it handles `ETag`/`If-Match`, `Idempotency-Key`, `KoanApiError`
-`Problem` responses, and `live()` SSE sync automatically (`KoanEntityClient<TEntity>` provides the
-matching typed C# client via `AddKoanEntityClient<TEntity>()`). Reference `Sylin.Koan.Web.Admin` to
-browse live facts, entities, and the generated client at `GET /_koan` (`StudioEnabled`, `StudioRoute`).
-Add `Sylin.Koan.Web.Forms` when serving HTML `<form>` posts (`_method` override and `303`
-Post/Redirect/Get), `Sylin.Koan.Web.OpenApi` for OpenAPI 3.1 API documentation, and `MediaRef.Url(...)`
-for Entity-owned media URLs (`/media/ref/{key}` or presigned reads).
+For zero-build JavaScript or TypeScript UIs, `Sylin.Koan.Web` serves a live ES module at `/_koan/client.mjs` (with matching declarations at `/_koan/client.d.ts`, controlled via `Koan:Web:ExposeTypedClient`) that handles `$etag` / `If-Match`, `Idempotency-Key`, `KoanApiError` `Problem` responses, and `live()` SSE sync automatically:
+
+```js
+import { koan, createKoanClient, KoanApiError } from "/_koan/client.mjs";
+
+const sub = koan.todos.live((items) => render(items));
+
+try {
+  const saved = await koan.todos.save(todo); // reads todo.$etag -> sends If-Match on updates
+  await koan.commands.completeTodo({ id: saved.id }); // sends Idempotency-Key automatically
+} catch (err) {
+  if (err instanceof KoanApiError) showProblem(err.problem);
+}
+```
+
+For Blazor, worker, or integration callers in C#, register the matching typed client:
+
+```csharp
+builder.Services.AddKoanEntityClient<Todo>();
+
+// Inject KoanEntityClient<Todo> wherever HTTP calls run:
+var created = await todoClient.Save(new Todo { Title = "Ship UI" }, ct: ct);
+```
+
+Reference `Sylin.Koan.Web.Admin` to browse live facts, entities, state machines, OpenAPI, MCP tools, and the generated client in the Unified Development Studio at `GET /_koan` (`Koan:Admin:StudioEnabled`, `Koan:Admin:StudioRoute`). Add `Sylin.Koan.Web.Forms` when serving HTML `<form>` posts (`_method` override and `303` Post/Redirect/Get), `Sylin.Koan.Web.Sse` for `[StreamChanges]` live streams, `Sylin.Koan.Web.OpenApi` for OpenAPI 3.1 contracts (see [publish API contracts and clients](publish-api-contracts-and-clients.md)), and `MediaRef.Url(...)` for Entity-owned media URLs (`/media/ref/{key}` or presigned reads).
 
 SnapVault demonstrates the whole story with hand-authored multi-page HTML and design-token CSS -
 no package.json anywhere: [samples/applications/SnapVault](../../samples/applications/SnapVault/).

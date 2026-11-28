@@ -59,7 +59,48 @@ The scope is disposable and nestable, so the exceptional route is visible at the
 applies and restores itself afterwards. Ordinary reads and writes elsewhere in the application are
 untouched and still hit the default store. Pair with `Lifecycle.States(...)` + `.Emits(...)` when
 publishing is triggered by an explicit approval transition, and `EntityContext.Atomic(...)` when
-updates inside a single store must commit or roll back together.
+updates inside a single store must commit or roll back together — see
+[model workflows and states](model-workflows-and-states.md).
+
+### Exposing publication as an idempotent HTTP & MCP command
+
+Model the channel transfer as an `IPortableCommand<PublishResult>` decorated with `[Command]` so it
+runs portably across stores (`SendPortable(ct)`), honors `Idempotency-Key` replays over HTTP, and
+projects as an MCP tool when `Sylin.Koan.Mcp` is active:
+
+```csharp
+using Koan.Data.Core;
+using Koan.Data.Core.Commands;
+using Koan.Mcp;
+using Koan.Web.Attributes;
+
+public record PublishResult(string ArticleId, string Channel);
+
+[Command("POST /api/publication/publish")]
+[Mcp("Publish an approved article to a named channel")]
+public class PublishArticleCommand : IPortableCommand<PublishResult>
+{
+    public string ArticleId { get; set; } = "";
+    public string Channel { get; set; } = "Preview";
+
+    public async Task<Outcome<PublishResult>> Run(CancellationToken ct)
+    {
+        var article = await Article.Get(ArticleId, ct);
+        if (article is null) return new Outcome<PublishResult>.Refused(Reason.Absent("Article not found."));
+
+        using (EntityContext.Source(Channel))
+        {
+            await article.Save(ct);
+        }
+
+        return new Outcome<PublishResult>.Done(new PublishResult(article.Id, Channel));
+    }
+}
+
+// In-process invocation:
+var outcome = await new PublishArticleCommand { ArticleId = article.Id, Channel = "Preview" }
+    .SendPortable(ct);
+```
 
 DevPortal does this with two local SQLite files under `.koan/` — `Default` for editorial, `Preview` for
 the channel — so the whole pattern runs with no container and no external service.

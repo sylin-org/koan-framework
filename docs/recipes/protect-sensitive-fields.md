@@ -69,19 +69,28 @@ public class WebhookEndpoint : Entity
 
     [Privileged(Wire = WirePolicy.Redact)]
     public string? InternalAuditNote { get; set; }  // Accepted on write; redacted on REST output & filter/sort queries
+
+    [IgnoreStorage]
+    public string? EphemeralUiState { get; set; }   // Excluded from JSON/document persistence & OpenAPI without [JsonIgnore]
 }
 ```
 
-### How `WirePolicy` behaves
+### How `WirePolicy`, `EntityScope<T>.Select(...)`, and OpenAPI interact
 
 - **`WirePolicy.Authorized`** (default on `[Privileged]`, `[Pii]`, `[Phi]`, `[Pci]`): returned to REST
-  callers admitted by endpoint and property `[Access]` rules, while still stripped from MCP, SSE,
-  Vector metadata, Canon footprints, and AI prompts/embeddings.
+  callers admitted by endpoint and property `[Access]` rules (`FieldAccess`), while still stripped
+  from MCP, SSE, Vector metadata, Canon footprints, and AI prompts/embeddings.
 - **`WirePolicy.WriteOnly`** (default on `[Secret]`): accepted on `POST`/`PUT`/`PATCH` when the
   caller has write access and persisted encrypted, **never** serialized in REST responses, **never**
-  filterable/sortable or readable via REST query paths or JSON Patch `copy`/`move`/`test`, and
+  filterable/sortable or readable via REST query paths or JSON Patch `copy`/`move`/`test`, refused by
+  `EntityScope<T>.Select(...)` projections (`await WebhookEndpoint.Select(x => x.SigningSecret)`
+  throws rather than leaking; `EntityScope<T>.Select(...)` also enforces `FieldAccess` read rules),
+  marked `writeOnly: true` in `Sylin.Koan.Web.OpenApi` (`EntitySchemaTransformer`), and
   **unconditionally** blocked from AI even if `[AllowClassifiedAi]` is present.
-- **`WirePolicy.Redact`**: accepted on write, excluded from REST output and REST filter/sort queries.
+- **`WirePolicy.Redact`**: accepted on write, excluded from REST output, REST filter/sort queries,
+  and `EntitySchemaTransformer` OpenAPI schemas.
+- **`[IgnoreStorage]` / `[NotMapped]`**: excludes transient properties from JSON/document
+  persistence and OpenAPI schemas without `[JsonIgnore]` workarounds.
 
 ### Opting specific non-secret fields into AI (`[AllowClassifiedAi]`)
 

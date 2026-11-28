@@ -21,7 +21,7 @@ ingredients:
   - "one-or-more | model runtime, user's choice | Sylin.Koan.AI.Connector.Ollama, Sylin.Koan.AI.Connector.Onnx, Sylin.Koan.AI.Connector.LMStudio, Sylin.Koan.AI.Connector.LlamaCpp, Sylin.Koan.AI.Connector.OpenAI, Sylin.Koan.AI.Connector.Gemini"
   - "one | embedding ownership on the Entity | Sylin.Koan.Data.AI"
   - "one | vector runtime | Sylin.Koan.Data.Vector"
-  - "one | vector index, user's choice | Sylin.Koan.Data.Vector.Connector.SqliteVec, Sylin.Koan.Data.Vector.Connector.InMemory, Sylin.Koan.Data.Vector.Connector.PgVector, Sylin.Koan.Data.Vector.Connector.RedisVector, Sylin.Koan.Data.Vector.Connector.MongoAtlasVector, Sylin.Koan.Data.Vector.Connector.Qdrant, Sylin.Koan.Data.Vector.Connector.Weaviate, Sylin.Koan.Data.Vector.Connector.Milvus"
+  - "one | vector index, user's choice | Sylin.Koan.Data.Vector.Connector.SqliteVec, Sylin.Koan.Data.Vector.Connector.InMemory, Sylin.Koan.Data.Vector.Connector.PgVector, Sylin.Koan.Data.Vector.Connector.RedisVector, Sylin.Koan.Data.Vector.Connector.MongoAtlasVector, Sylin.Koan.Data.Vector.Connector.Qdrant, Sylin.Koan.Data.Vector.Connector.Weaviate, Sylin.Koan.Data.Vector.Connector.Milvus, Sylin.Koan.Data.Vector.Connector.Chroma"
 ---
 
 # Search by meaning
@@ -29,6 +29,11 @@ ingredients:
 A save produces a vector; a query compares vectors. The developer keeps writing `Article`.
 
 ## Choosing the pieces
+
+**Do you need semantic embeddings, or keyword search?** If the application only needs ranked
+keyword, phrase, or BM25 full-text search without AI models or vector infrastructure, use
+[search by keyword](search-by-keyword.md) instead. Pair `[Embed]` with `[Searchable]` here when you
+want hybrid lexical + vector search.
 
 **Where the model runs.** Ollama is the usual local answer — no key, nothing leaves the machine, costs RAM
 and disk, and someone has to pull the model. ONNX runs in-process, which is the right answer when
@@ -47,7 +52,7 @@ matrix:
 | PgVector | no new process | yes | they already operate Postgres with the `vector` extension |
 | RedisVector | no new process | yes | they already operate Redis with Search/vector support; plain Redis is insufficient |
 | MongoAtlasVector | no new process | yes | they already operate Atlas with Vector Search; ordinary MongoDB is insufficient |
-| Qdrant · Weaviate · Milvus | yes | yes | they already operate one; do not introduce a second |
+| Qdrant · Weaviate · Milvus · Chroma | yes | yes | they already operate one; do not introduce a second |
 | Elasticsearch · OpenSearch | yes | yes | they already run it; search-engine-backed, so do not promise dedicated-vector behavior |
 
 If they already run a vector service, use it. Adding a second store to an application that has one is
@@ -87,16 +92,26 @@ into `Vector<T>.Search` **prior to Top-K** (splitting pushable metadata predicat
 so authorized hits are never starved by another owner's matches, while `[Privileged]` and `[Secret]`
 fields are stripped from Vector metadata and `[Embed]` payloads (`[AllowClassifiedAi]` opts in
 non-`WriteOnly` fields at both compile time via `KOAN012` and runtime; `[Secret]` is never embedded).
-Adding `[Searchable]` on `Title` and `Body` enables `Article.Search(...)`, `Article.SearchScored(...)`,
-and `Article.Where(...).Search(...)` across progressive `hybrid`, `native-fts` (SQLite `FTS5`,
-PostgreSQL `tsvector`, MySQL/MariaDB `FULLTEXT`, and MongoDB `` `$text` ``), and `portable-filter`
-(`SearchQueryParser` phrase/prefix/exclusion syntax, weighted BM25, and 12-word `<mark>` snippets
-across all 14 adapters), recording the active tier in `koan.data.search.mode` and exposing
-`Article.SearchIndex.Status(ct)` / `Rebuild(ct)`:
-
 ```csharp
 [Route("api/articles")]
 public class ArticlesController : EntityController<Article>;
+```
+
+### Hybrid search (`[Embed]` + `[Searchable]`)
+
+Adding `[Searchable]` on `Title` and `Body` alongside `[Embed]` activates progressive full-text and
+hybrid ranking across `hybrid`, `native-fts` (SQLite `FTS5`, PostgreSQL `tsvector`, MySQL/MariaDB
+`FULLTEXT`, MongoDB `` `$text` ``), and `portable-filter` (all 14 stores), recording the active tier in
+`koan.data.search.mode`:
+
+```csharp
+var matches = await Article.Search("copper lantern", limit: 10, ct: ct);
+var scored = await Article.SearchScored("\"copper lantern\" -brass", limit: 10, ct: ct);
+var scoped = await Article.Where(a => a.Title != "").Search("lantern", limit: 10, ct: ct);
+
+var status = await Article.SearchIndex.Status(ct);
+if (!status.IsCurrent)
+    await Article.SearchIndex.Rebuild(ct);
 ```
 
 The template *is* the retrieval contract: it decides what "similar" means. Choose the fields a reader

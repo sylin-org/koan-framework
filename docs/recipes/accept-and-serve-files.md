@@ -107,19 +107,29 @@ public class Invoice : Entity
 {
     public BlobRef? ReceiptPdf { get; set; }
     public MediaRef? CoverPhoto { get; set; } // probes Width/Height and serves via /media/ref/{key}
+    public List<BlobRef> Attachments { get; set; } = [];
+    public List<MediaRef> Gallery { get; set; } = []; // removing/replacing items triggers post-commit blob & derivation GC
 }
 ```
 
 Use `BlobRef.Store<TOwner>(stream, fileName, contentType, ct: ct)` or
 `MediaRef.Upload<TOwner>(stream, fileName, contentType, ct: ct)` to attach owned files to any
-Entity. Call `await invoice.CoverPhoto.Url("masonry", TimeSpan.FromMinutes(15), ct)` to generate a
-presigned URL when the storage provider supports `TryPresignRead` (with no recipe), falling back
-automatically to `/media/ref/{key}` (or `/media/ref/{key}/{recipe}`).
+Entity (both single properties and `List<BlobRef>` / `List<MediaRef>` collections are tracked for
+automatic post-commit GC whenever items are removed or replaced). Call
+`await invoice.CoverPhoto.Url("masonry", TimeSpan.FromMinutes(15), ct)` to generate a presigned URL
+when the storage provider supports `TryPresignRead` (with no recipe), falling back automatically to
+`/media/ref/{key}` (or `/media/ref/{key}/{recipe}`).
 
 Named derivatives are declared once, discovered automatically, and served by `Koan.Media.Web` at
 `GET /media/{id}/{name}` (single `MediaEntity` source), `GET /media/source/{source}/{id}/{name}`
-(when multiple media sources exist), and `GET /media/ref/{key}/{name}` (for `MediaRef` properties)
-— the seedless route returns the original:
+(when multiple media sources are registered), and `GET /media/ref/{key}/{name}` (for `MediaRef`
+properties) — the seedless route returns the original:
+
+```csharp
+// Register multiple MediaEntity sources when one app serves more than one media type:
+builder.Services.AddMediaSource<Avatar>(); // -> GET /media/source/avatar/{id}/{name}
+builder.Services.AddMediaSource<Banner>(); // -> GET /media/source/banner/{id}/{name}
+```
 
 ```csharp
 [MediaRecipe("masonry", Description = "300px masonry grid tile, JPEG")]
@@ -167,3 +177,7 @@ cross-customer read waiting to happen.
 
 **AI.** Describing or reading uploaded images is [read an image](read-an-image.md); this recipe gives
 those files somewhere to live.
+
+**Security and sensitive metadata.** Protect confidential metadata fields alongside uploaded files
+with `[Secret]`, `[Pii]`, or `[Privileged]` — see
+[protect sensitive fields](protect-sensitive-fields.md).

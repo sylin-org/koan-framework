@@ -19,6 +19,7 @@ ingredients:
   - "one | authentication and authorization | Sylin.Koan.Web.Auth"
   - "one | durable rows the rules protect - without a store there is no Entity to govern | any Koan Data connector (e.g. Sylin.Koan.Data.Connector.Sqlite)"
   - "optional | shaping and projection add-ons | Sylin.Koan.Web.Extensions"
+  - "optional | live SSE change stream with delete access parity | Sylin.Koan.Web.Sse"
 ---
 
 # Control who can do what
@@ -67,6 +68,46 @@ at the operation boundary rather than inside business code, and let every projec
   echoed or queried on REST) — see [protect sensitive fields](protect-sensitive-fields.md).
 - **Test identities:** exercise anonymous, allowed, and forbidden callers across HTTP and MCP with
   `KoanWebTestHost.AsUser("alice", roles: ["steward"], tenantId: "acme")`.
+
+Declare row-level ownership and per-action predicates once with `EntityAccess<T>` — Koan discovers the
+class automatically and enforces the same constraint across REST, `[Mcp]` domain verbs, Analytics,
+pre-Top-K Vector/Search, and `[StreamChanges]` SSE streams (including deletes):
+
+```csharp
+using System.Linq.Expressions;
+using Koan.Web.Authorization;
+using Koan.Web.Endpoints;
+
+public class OrderAccess : EntityAccess<Order>
+{
+    protected override Expression<Func<Order, bool>>? Owner => o => o.CustomerId == CurrentUserId;
+
+    public override IAccessFilter<Order> Constrain(IAccessFilter<Order> q, AccessAction action) => action switch
+    {
+        AccessAction.Create => q.Stamp(o => o.CustomerId, CurrentUserId),
+        AccessAction.Update => q.Where(Owner).Stamp(o => o.CustomerId, CurrentUserId),
+        _ => q.Where(Owner),
+    };
+}
+```
+
+When an endpoint must expose only explicit actions and admit only specific writable properties, pair
+`[Declared]` with `[Writes(...)]` on the controller override:
+
+```csharp
+using Koan.Web.Attributes;
+using Koan.Web.Controllers;
+using Microsoft.AspNetCore.Mvc;
+
+[Route("api/orders")]
+[Declared]
+public class OrdersController : EntityController<Order>
+{
+    [HttpPost]
+    [Writes(nameof(Order.Title), nameof(Order.Notes))]
+    public override Task<IActionResult> Upsert(Order model, CancellationToken ct) => base.Upsert(model, ct);
+}
+```
 
 The Entity being protected needs durable rows — reference one Data connector and configure it:
 

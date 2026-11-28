@@ -76,7 +76,11 @@ var check = await summary.Merchant.Verify(receiptText, ct: ct);
 model should differ from the general chat model. Entity properties marked `[Privileged]` or
 `[Secret]` are automatically scrubbed from `Understand<T>` and prompt calls (`[AllowClassifiedAi]`
 opts in non-`WriteOnly` fields), and `InMemoryAiAdapter` + `AssertAi` (`Sylin.Koan.Testing`) let you
-test vision and groundedness checks offline without model keys.
+test vision and groundedness checks offline without model keys. For automatic upload-time vision
+description and OCR on a `MediaEntity`, decorate it with `[MediaAnalysis(Analysis = MediaAnalysis.Describe | MediaAnalysis.Ocr)]`
+from `Sylin.Koan.Data.AI`. For multi-step OCR + verification pipelines that survive process restarts,
+compose `AiPlaybook.Step(...)` inside `AiPlaybook.RunDurable` — see
+[build durable AI workflows](build-durable-ai-workflows.md).
 
 ## Prove it
 

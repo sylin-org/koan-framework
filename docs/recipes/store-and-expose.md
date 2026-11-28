@@ -17,7 +17,7 @@ works_if: "Always. This is where most applications start."
 costs: "Nothing to operate on the embedded path. A server-backed store adds a process to run."
 ingredients:
   - "one | web application bundle | Sylin.Koan.App"
-  - "one | entity store, user's choice | Sylin.Koan.Data.Connector.Sqlite, Sylin.Koan.Data.Connector.Json, Sylin.Koan.Data.Connector.InMemory, Sylin.Koan.Data.Connector.Mongo, Sylin.Koan.Data.Connector.Postgres, Sylin.Koan.Data.Connector.MySql, Sylin.Koan.Data.Connector.SqlServer, Sylin.Koan.Data.Connector.Couchbase, Sylin.Koan.Data.Connector.Cockroach, Sylin.Koan.Data.Connector.Redis"
+  - "one | entity store, user's choice | Sylin.Koan.Data.Connector.Sqlite, Sylin.Koan.Data.Connector.Json, Sylin.Koan.Data.Connector.InMemory, Sylin.Koan.Data.Connector.Mongo, Sylin.Koan.Data.Connector.Postgres, Sylin.Koan.Data.Connector.MySql, Sylin.Koan.Data.Connector.SqlServer, Sylin.Koan.Data.Connector.Firebird, Sylin.Koan.Data.Connector.Couchbase, Sylin.Koan.Data.Connector.CouchDb, Sylin.Koan.Data.Connector.Cockroach, Sylin.Koan.Data.Connector.Redis"
   - "optional | recoverable deletion | Sylin.Koan.Data.SoftDelete"
   - "optional | move the store later, verifiably | Sylin.Koan.Data.Cutover"
 ---
@@ -83,15 +83,103 @@ public class TodosController : EntityController<Todo>;
 Or run the [.NET 10 single-file quickstart](../../samples/quickstart/README.md) with `dotnet run samples/quickstart/app.cs` — no `.csproj` required.
 
 No `DbContext`, repository, schema script, or endpoint mapping. A server-backed store needs its
-endpoint and credentials configured under `Koan:Data:Sources` (and can be selected via `Koan:Providers:Data`); an embedded one needs nothing.
-Add `[Trim]`, `[Lowercase]`, or `[Unique]` directly on properties for built-in write hygiene and
-uniqueness, `[RenamedFrom("OldName")]` + `Todo.Schema.Backfill(batchSize, ct)` for zero-ceremony
-schema evolution (checked by `KOAN016`), chain fluent queries with `EntityScope<T>`
-(`Todo.Where(t => !t.Done).Select(t => new { t.Id, t.Title })`, `.Exists()`, `.Sum(...)`/`.Avg(...)`/`.Min(...)`/`.Max(...)`, `.Sort("-CreatedAt").FirstPage(20, ct)`),
-use `Todo.Mutate(id, m => m.Set(t => t.Done, true), ct)` for concurrency-safe partial updates,
-import the zero-build live typed client from `GET /_koan/client.mjs` (or inspect everything at
-`GET /_koan` with `Sylin.Koan.Web.Admin`), and add `Sylin.Koan.Web.OpenApi` whenever you want
-OpenAPI 3.1 schemas projected from the same model.
+endpoint and credentials configured under `Koan:Data:Sources` (and can be selected via
+`Koan:Providers:Data`); an embedded one needs nothing.
+
+### Write hygiene, uniqueness, validation & transient fields
+
+Declare normalization, uniqueness, transient fields, and cross-field rules directly on the `Entity`:
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Core.Model;
+
+public class Member : Entity, IConfiguredEntity, IValidatableObject
+{
+    [Trim, Lowercase, Unique, Required, EmailAddress]
+    public string Email { get; set; } = "";
+
+    [Trim, Uppercase]
+    public string Region { get; set; } = "";
+
+    [IgnoreStorage] // or [NotMapped]: omitted from JSON/SQL persistence, still returned over HTTP
+    public string DisplayLabel => $"{Email} ({Region})";
+
+    public static void Configure()
+    {
+        Member.Lifecycle.Rule(m => m.Region.Length == 2, "Region must be a 2-letter code.", nameof(Region));
+    }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext context)
+    {
+        if (Email.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase))
+            yield return new ValidationResult("Use a reachable domain.", [nameof(Email)]);
+    }
+}
+```
+
+- **`[Trim]`, `[Lowercase]`, `[Uppercase]`:** `HygieneWriteStamp` normalizes values **in place** on
+  the instance before validation and field encryption, keeping the entity L2-cache eligible.
+- **`[Unique]`:** enforces uniqueness at the store and translates violations into `409 Conflict`
+  (`unique-value` / `UniqueValueConflictException`).
+- **`[IgnoreStorage]` / `[NotMapped]`:** excludes computed or transient properties from relational
+  columns and JSON document stores without hiding them from HTTP serialization.
+- **Unified validation:** `ValidationAttribute`, `IValidatableObject`, and `Lifecycle.Rule(...)`
+  aggregate all field errors into one `400` `Problem.Errors` pass across `Save`, `Insert`,
+  `ReplaceIf`, `UpsertMany`, and `Batch`.
+
+### Composable `EntityScope<T>`, `.Select` projections & inline scalar aggregates
+
+Chain filters, partitions, sorts, selective edge expansion, paging, keyset cursors, projections, and
+scalar aggregates directly from the `Entity` without loading full entities when you only need a
+slice or number:
+
+```csharp
+using Koan.Data.Core.Querying; // Keyset<T>
+
+// Scoped reads, sorting, partitions, and edge expansion:
+var openTodos = await Todo.Where(t => !t.Done)
+    .InPartition("work")
+    .Sort("-CreatedAt")
+    .Include(t => t.CategoryId)
+    .FirstPage(20, ct);
+
+var nextTodo = await Todo.Where(t => !t.Done).Sort("CreatedAt").First(ct);
+var byOrder = Keyset<Todo>.By(s => s.OrderBy(t => t.CreatedAt));
+var keysetPage = await Todo.Where(t => !t.Done).Page(byOrder, after: (KeysetKey?)null, size: 20, ct);
+
+await foreach (var item in Todo.Where(t => !t.Done).Stream(batchSize: 100, ct))
+{
+    // bounded streaming without loading the whole table
+}
+
+// Counts (.Optimized(), .Exact(), .Fast()) and bounded scoped delete:
+long exactOpen = await Todo.Where(t => !t.Done).Count.Exact(ct);
+long fastTotal = await Todo.Where(t => !t.Done).Count.Fast(ct);
+long optimized = await Todo.Where(t => !t.Done).Count.Optimized(ct);
+await Todo.Remove(["id-1", "id-2"], ct); // or Todo.Where(t => t.Done).Remove(ct)
+
+// Typed EntityProjectionScope (.ToList, .First, .Page, .Stream) with SQL/Mongo pushdown and [Secret]/FieldAccess enforcement:
+var summaries = await Todo.Where(t => !t.Done)
+    .Select(t => new { t.Id, t.Title })
+    .ToList(ct);
+var firstSummary = await Todo.Where(t => !t.Done).Select(t => new { t.Id, t.Title }).First(ct);
+var pagedSummary = await Todo.Where(t => !t.Done).Select(t => t.Title).Page(1, 20, ct);
+
+// Inline scalar aggregates across all stores:
+bool anyOpen = await Todo.Where(t => !t.Done).Exists(ct);
+decimal totalAmount = await Invoice.Where(i => i.Paid).Sum(i => i.Amount, ct);
+double avgScore = await Invoice.Where(i => i.Paid).Avg(i => i.Score, ct);
+decimal minAmount = await Invoice.Min(i => i.Amount, ct);
+decimal maxAmount = await Invoice.Max(i => i.Amount, ct);
+```
+
+For concurrency-safe partial updates, use `Todo.Mutate(id, m => m.Set(t => t.Done, true), ct)`.
+For schema evolution and TTL expiry see [expire and evolve records](expire-and-evolve-records.md),
+for full-text keyword search see [search by keyword](search-by-keyword.md), and for OpenAPI 3.1,
+`GET /_koan/client.mjs`, and `Sylin.Koan.Web.Admin` (`GET /_koan`) see
+[publish API contracts and clients](publish-api-contracts-and-clients.md).
 
 ## Prove it
 

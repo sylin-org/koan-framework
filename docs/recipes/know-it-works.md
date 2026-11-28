@@ -17,6 +17,7 @@ ingredients:
   - "one | tests through a real host | Sylin.Koan.Testing, Sylin.Koan.Testing.Hosting"
   - "optional | real backing services in tests | Sylin.Koan.Testing.Containers"
   - "optional | OpenTelemetry export | Sylin.Koan.Observability"
+  - "optional | Development Studio at GET /_koan and admin status | Sylin.Koan.Web.Admin"
 ---
 
 # Know it works, and know why when it doesn't
@@ -33,6 +34,7 @@ Before adding anything, use what exists. An agent that reads these first stops g
 | Is the process alive? | `/health/live` |
 | Are its dependencies ready? | `/health/ready` |
 | What composed, and which provider won? | `/.well-known/Koan/facts` · `koan://facts` |
+| Interactive facts, health, entities, OpenAPI, and MCP console (`Sylin.Koan.Web.Admin`) | `GET /_koan` (`Koan:Admin:StudioEnabled`, `Koan:Admin:StudioRoute`) |
 | What did references compose, and has it drifted? | `koan.lock.json` |
 
 `koan.lock.json` is written at build time and checked in, so composition drift shows up in a diff
@@ -70,18 +72,34 @@ using `KoanWebTestHost`:
 ```csharp
 using Koan.Testing.Integration;
 
-await using var web = await KoanWebTestHost.Start();
-using var adminClient = web.AsUser("alice", roles: ["admin"], tenantId: "acme");
-web.AdvanceTime(TimeSpan.FromMinutes(30)); // drives web.Time (FakeTimeProvider)
+await using var host = await KoanWebTestHost.Start();
+using var adminClient = host.AsUser("alice", roles: ["admin"], tenantId: "acme");
+
+// Drive FakeTimeProvider across DI TimeProvider, [Ttl], KoanOutboxSweeper, and TEntity.Schedule.Every:
+host.AdvanceTime(TimeSpan.FromHours(25));
 ```
 
 `KoanWebTestHost.Start()` (or `KoanTestHost.StartAsync()` when HTTP is not needed) binds the
 ambient `AppHost.Current` scope for the async test flow, injects `X-Koan-Test-Principal` for
-`AsUser(...)`, exposes `web.Time` (`FakeTimeProvider`), and disposes cleanly when the test finishes.
+`AsUser(...)`, exposes `host.Time` (`FakeTimeProvider`) for testing `[Ttl]` expiration,
+`KoanOutboxSweeper` retry/lease cadence, and `TEntity.Schedule.Every(...)` intervals deterministically,
+and disposes cleanly when the test finishes.
 
 For Entity-level data conformance (round-trip, paging, filter pushdown vs. reference oracle,
 partition isolation, cache invalidation, and embedding), subclass `EntityConformanceSpecs<TEntity, TKey>`
-(or `EntityConformanceSpecs<TEntity>` for default string keys) and implement `NewValid()`.
+(or `EntityConformanceSpecs<TEntity>` for default string keys) and implement `NewValid()`:
+
+```csharp
+using Koan.Testing;
+
+public class OrderPostgresConformanceSpecs : EntityConformanceSpecs<Order, Guid>
+{
+    protected override Order NewValid() => new() { Id = Guid.CreateVersion7(), Number = "ORD-1001" };
+
+    protected override void Configure(IDictionary<string, string?> settings)
+        => settings["Koan:Data:Sources:Default:Adapter"] = "postgres";
+}
+```
 
 For AI-powered flows, add `InMemoryAiAdapter` (from `Sylin.Koan.AI`) and `AssertAi` (from `Sylin.Koan.Testing`) to stub `Understand<T>`, `Verify`/`Judge`, `Embed`, and image/speech calls without network keys, and assert groundedness or token/step budgets (`AssertAi.Passed`, `AssertAi.GroundedAsync`, `AssertAi.WithinBudget`).
 
@@ -95,7 +113,9 @@ Depth: [testing your app](../guides/testing-your-app.md) ·
 
 Assert on the evidence, not on log text: that the elected provider is the intended one, that readiness
 goes red when a dependency is genuinely unavailable, and that secrets are redacted wherever
-composition is projected.
+composition is projected. Inspect `/.well-known/Koan/facts` (or `GET /_koan` when
+`Sylin.Koan.Web.Admin` is referenced) to verify runtime decisions such as `koan.data.search.mode`
+(`hybrid` / `native-fts` / `portable-filter`) and `koan.data.schema.{aliases,drift,backfill}`.
 
 Also assert that no development identity, disposable store, or hidden fallback can present itself as
 the production path. That substitution is what makes a suite pass while production fails.
