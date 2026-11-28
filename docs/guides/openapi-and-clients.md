@@ -72,7 +72,15 @@ Because `EntityReadController<T>`, `EntityWriteController<T>`, and `EntityBulkCo
 - **Read-only server metadata:** `[Timestamp]` properties and server-computed `BlobRef` / `MediaRef` fields (`size`, `contentHash`, `provider`, `width`, `height`) are marked `readOnly: true`.
 - **Polymorphic discriminators:** Inherited `Entity` families (`class Anime : Media`, `class Manga : Media`) populate `OpenApiDiscriminator` (`__koan_type`) and derived schemas automatically.
 
-## 4. Generating typed clients
+## 4. Zero-build live typed clients (`/_koan/client.mjs`, `KoanEntityClient<TEntity>`) & Studio
+
+Even before generating an OpenAPI SDK, `Sylin.Koan.Web` serves a zero-build live typed ES module and matching TypeScript declarations straight from the compiled MVC surface (`KoanClientController`):
+
+- **`GET /_koan/client.mjs` & `GET /_koan/client.d.ts`:** Exports `createKoanClient` and the ready-to-use `koan` client with automatic `ETag`/`If-Match` concurrency handling, `Idempotency-Key` support on `[Command]` calls, typed `KoanApiError` (`Problem` details), and `live()` SSE collection/entity synchronization. Enabled automatically in `Development`; controlled explicitly via `Koan:Web:ExposeTypedClient` (`true` / `false`).
+- **Typed C# client (`KoanEntityClient<TEntity>`):** Register `services.AddKoanEntityClient<Todo>()` to inject a typed `HttpClient`-backed client supporting CRUD, `ETag`/`If-Match`, `Where`, `Search`, `Lifecycle.States` transitions, and `[Command]` dispatch.
+- **Unified Development Studio (`GET /_koan`):** Reference `Sylin.Koan.Web.Admin` to browse runtime facts, entities, endpoints, and a live preview of `/_koan/client.mjs` (configured via `Koan:Admin:StudioEnabled` and `Koan:Admin:StudioRoute`).
+
+## 5. Generating external OpenAPI clients
 
 Because `/openapi/v1.json` is standard OpenAPI 3.1 with truthful request, response, keyset, `Problem`, `writeOnly`/`readOnly`, and discriminator schemas, standard OpenAPI client generators produce typed TypeScript, C#, or Go SDKs directly without hand-editing the spec:
 

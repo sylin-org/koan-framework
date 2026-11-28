@@ -62,8 +62,7 @@ dotnet add package Sylin.Koan.Data.AI
 dotnet add package Sylin.Koan.Data.Vector.Connector.SqliteVec
 ```
 
-`Sylin.Koan.Data.AI` is what makes a save produce a vector — nothing else brings it in, and it is
-**not assessed**.
+`Sylin.Koan.Data.AI` is what makes a save produce a vector — nothing else brings it in.
 
 ```csharp
 using Koan.Data.Abstractions.Annotations; // [Searchable] lives here
@@ -89,8 +88,11 @@ so authorized hits are never starved by another owner's matches, while `[Privile
 fields are stripped from Vector metadata and `[Embed]` payloads (`[AllowClassifiedAi]` opts in
 non-`WriteOnly` fields at both compile time via `KOAN012` and runtime; `[Secret]` is never embedded).
 Adding `[Searchable]` on `Title` and `Body` enables `Article.Search(...)`, `Article.SearchScored(...)`,
-and `Article.Where(...).Search(...)` across progressive `hybrid`, `native-fts`, and `portable-filter`
-tiers, recording the active tier in `koan.data.search.mode`:
+and `Article.Where(...).Search(...)` across progressive `hybrid`, `native-fts` (SQLite `FTS5`,
+PostgreSQL `tsvector`, MySQL/MariaDB `FULLTEXT`, and MongoDB `` `$text` ``), and `portable-filter`
+(`SearchQueryParser` phrase/prefix/exclusion syntax, weighted BM25, and 12-word `<mark>` snippets
+across all 14 adapters), recording the active tier in `koan.data.search.mode` and exposing
+`Article.SearchIndex.Status(ct)` / `Rebuild(ct)`:
 
 ```csharp
 [Route("api/articles")]

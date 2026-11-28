@@ -10,11 +10,11 @@ using var app = new ServiceCollection().StartKoan();
 
 var todo = await new Todo { Title = "buy milk" }.Save();
 var loaded = await Todo.Get(todo.Id);
-var open = await Todo.Query(t => !t.Done);
+var open = await Todo.Where(t => !t.Done);
 ```
 
 ```csharp
-public sealed class Todo : Entity;
+public class Todo : Entity;
 ```
 
 ## Two rules that shorten most tasks

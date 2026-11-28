@@ -18,12 +18,12 @@ namespace Koan.Data.Core.Lexical;
 /// <para>A probe never runs an unbounded read. Currency is measured by <c>Status</c>, which counts the container, so
 /// the contributor measures each entity at most once per <see cref="DataRuntimeOptions.LexicalReadinessInterval"/>
 /// and answers the last measurement in between; the interval and the time of the measurement are in the report.
-/// <c>Entity.Lexical.Status()</c> called by an application is always exact.</para>
+/// <c>Entity.SearchIndex.Status()</c> called by an application is always exact.</para>
 ///
 /// <para>An entity whose reads require a segment (a tenant-scoped entity) has no index a host-wide probe may read: the
 /// probe holds no tenant, and each tenant's rows are that tenant's to count. Its currency is reported as unmeasured, and
 /// the report is Unknown rather than Degraded while every index the probe can read is current; the application measures
-/// it on demand with <c>Entity.Lexical.Status()</c> inside the segment (DATA-0162).</para>
+/// it on demand with <c>Entity.SearchIndex.Status()</c> inside the segment (DATA-0162).</para>
 /// </summary>
 internal sealed class LexicalIndexHealthContributor(
     IServiceProvider services,

@@ -38,8 +38,8 @@ Verified against: `Sylin.Koan.App` 1.0.8, `Sylin.Koan.Jobs` 1.0.9 or newer, dura
 | Need | Entity expression |
 |---|---|
 | One retryable action | one `Entity, IKoanJob<T>` with static `Execute` |
-| Structured durable progress steps | `await ctx.Step("step-name", async token => ...)` inside `Execute` (forwards asymptotic progress and `step.started`/`step.completed` to enclosing AI traces) |
-| Trigger a job safely on Entity save or state transition | `Lifecycle.Enqueue<TJob>(ctx => ...)` or `.On(...).Enqueue<TJob>(...)` (defers via `AfterCommitWithContext` until transaction commit) |
+| Structured crash-resumable progress steps | `await ctx.Step("step-name", async token => ..., durable: true)` inside `Execute` (persists checkpoints onto `JobRecord.StepCheckpoints`, updates asymptotic progress, and bridges `AiPlaybook.Step` + live AI traces) |
+| Trigger a job safely on Entity save or state transition | `Lifecycle.Enqueue<TJob>(ctx => ...)` or `.On(...).Enqueue<TJob>(...)` (enlists `KoanOutboxEntry` in the active DB transaction via `Koan:Data:Outbox`, or defers via `AfterCommitWithContext` on non-durable stores) |
 | Sweep matching entities on a cron or interval | `TEntity.Schedule.Every("00:15:00", where: e => ..., action: ...)` inside `IConfiguredEntity.Configure()` |
 | Several named actions on one receipt | `[JobAction]` declarations and `ctx.Action` |
 | A scheduled singleton | type-level `.Jobs.Trigger(...)` and schedule policy |

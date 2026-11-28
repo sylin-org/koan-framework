@@ -12,6 +12,14 @@ public sealed class KoanAdminOptions
     [StringLength(64, MinimumLength = 1)]
     public string PathPrefix { get; set; } = KoanAdminDefaults.Prefix;
 
+    /// <summary>Enables the Development-only unified /_koan Development Studio. Non-Development hosts remain inactive.</summary>
+    public bool StudioEnabled { get; set; } = true;
+
+    /// <summary>Root route segment for the unified Development Studio (default: "_koan").</summary>
+    [Required]
+    [StringLength(64, MinimumLength = 1)]
+    public string StudioRoute { get; set; } = KoanAdminDefaults.StudioRoute;
+
     [Required]
     public KoanAdminAuthorizationOptions Authorization { get; set; } = new();
 }

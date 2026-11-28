@@ -149,6 +149,15 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         description: "DeleteBehavior.SetNull assigns null to the foreign key property when the parent is deleted and cannot be used on a non-nullable value type.");
 
+    private static readonly DiagnosticDescriptor InvalidRenamedFromAttribute = new(
+        id: "KOAN016",
+        title: "Invalid or conflicting [RenamedFrom] alias",
+        messageFormat: "Property '{0}.{1}' declares invalid [RenamedFrom]: {2}",
+        category: "Koan.Data",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "[RenamedFrom(prior)] must specify a non-empty prior name that does not match an existing property on the entity or duplicate a prior name claimed by another property.");
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(
         IndexOrSearchableOnExcludedProperty,
         InvalidClassifiedProperty,
@@ -164,7 +173,8 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         SensitivePropertyInEmbedding,
         ConflictingSensitivityAttributes,
         InvalidTtlProperty,
-        InvalidSetNullParentProperty);
+        InvalidSetNullParentProperty,
+        InvalidRenamedFromAttribute);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -187,6 +197,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
             var genericParentAttribute = compilation.GetTypeByMetadataName("Koan.Data.Core.Relationships.ParentAttribute`1");
             var dateTimeOffsetType = compilation.GetTypeByMetadataName("System.DateTimeOffset");
             var timestampAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.TimestampAttribute");
+            var renamedFromAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.RenamedFromAttribute");
             var versionAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.VersionAttribute");
             var concurrencyTokenAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ConcurrencyTokenAttribute");
             var concurrencyCheckAttribute = compilation.GetTypeByMetadataName("System.ComponentModel.DataAnnotations.ConcurrencyCheckAttribute");
@@ -218,6 +229,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 parentAttribute is not null ||
                 genericParentAttribute is not null ||
                 timestampAttribute is not null ||
+                renamedFromAttribute is not null ||
                 versionAttribute is not null ||
                 concurrencyTokenAttribute is not null ||
                 concurrencyCheckAttribute is not null ||
@@ -248,6 +260,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                     parentAttribute,
                     genericParentAttribute,
                     timestampAttribute,
+                    renamedFromAttribute,
                     versionAttribute,
                     concurrencyTokenAttribute,
                     concurrencyCheckAttribute,
@@ -300,6 +313,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? parentAttribute,
         INamedTypeSymbol? genericParentAttribute,
         INamedTypeSymbol? timestampAttribute,
+        INamedTypeSymbol? renamedFromAttribute,
         INamedTypeSymbol? versionAttribute,
         INamedTypeSymbol? concurrencyTokenAttribute,
         INamedTypeSymbol? concurrencyCheckAttribute,
@@ -348,6 +362,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 parentAttribute,
                 genericParentAttribute,
                 timestampAttribute,
+                renamedFromAttribute,
                 versionAttribute,
                 concurrencyTokenAttribute,
                 concurrencyCheckAttribute,
@@ -436,6 +451,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? parentAttribute,
         INamedTypeSymbol? genericParentAttribute,
         INamedTypeSymbol? timestampAttribute,
+        INamedTypeSymbol? renamedFromAttribute,
         INamedTypeSymbol? versionAttribute,
         INamedTypeSymbol? concurrencyTokenAttribute,
         INamedTypeSymbol? concurrencyCheckAttribute,
@@ -718,6 +734,11 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         if (entityInterface is not null && ImplementsOrEquals(type, entityInterface))
         {
             AnalyzeEntityPropertyNames(context, type, typeName, cancellationToken);
+        }
+
+        if (renamedFromAttribute is not null)
+        {
+            AnalyzeRenamedFromAttributes(context, type, typeName, renamedFromAttribute, cancellationToken);
         }
     }
 
@@ -1794,6 +1815,108 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 loc,
                 typeName,
                 $"public properties differ only by case ({names}). Rename one property so every persisted property has a unique case-insensitive name."));
+        }
+    }
+
+    private static void AnalyzeRenamedFromAttributes(
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        string typeName,
+        INamedTypeSymbol renamedFromAttribute,
+        CancellationToken cancellationToken)
+    {
+        var existingProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var properties = new List<IPropertySymbol>();
+        var overridden = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+
+        for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is not IPropertySymbol prop || prop.IsStatic || prop.IsIndexer)
+                {
+                    continue;
+                }
+
+                if (prop.OverriddenProperty is { } baseProp)
+                {
+                    overridden.Add(baseProp);
+                }
+
+                if (overridden.Contains(prop))
+                {
+                    continue;
+                }
+
+                existingProperties.Add(prop.Name);
+                properties.Add(prop);
+            }
+        }
+
+        var claimedAliases = new Dictionary<string, IPropertySymbol>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var prop in properties)
+        {
+            var isDeclaredHere = SymbolEqualityComparer.Default.Equals(prop.ContainingType, type);
+            foreach (var attr in prop.GetAttributes())
+            {
+                if (attr.AttributeClass is null || !InheritsFrom(attr.AttributeClass, renamedFromAttribute))
+                {
+                    continue;
+                }
+
+                var prior = attr.ConstructorArguments.Length >= 1
+                    ? attr.ConstructorArguments[0].Value as string
+                    : null;
+
+                if (string.IsNullOrWhiteSpace(prior))
+                {
+                    if (isDeclaredHere)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            InvalidRenamedFromAttribute,
+                            GetAttributeLocation(attr, prop, cancellationToken),
+                            typeName,
+                            prop.Name,
+                            "prior name cannot be empty or whitespace."));
+                    }
+                    continue;
+                }
+
+                var trimmed = prior!.Trim();
+                if (existingProperties.Contains(trimmed))
+                {
+                    var conflictingProp = properties.FirstOrDefault(p => string.Equals(p.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+                    if (isDeclaredHere || (conflictingProp is not null && SymbolEqualityComparer.Default.Equals(conflictingProp.ContainingType, type)))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            InvalidRenamedFromAttribute,
+                            GetAttributeLocation(attr, prop, cancellationToken),
+                            typeName,
+                            prop.Name,
+                            $"prior name '{prior}' matches an existing property on '{typeName}'."));
+                    }
+                    continue;
+                }
+
+                if (claimedAliases.TryGetValue(trimmed, out var otherProp))
+                {
+                    if (!SymbolEqualityComparer.Default.Equals(otherProp, prop)
+                        && (isDeclaredHere || SymbolEqualityComparer.Default.Equals(otherProp.ContainingType, type)))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            InvalidRenamedFromAttribute,
+                            GetAttributeLocation(attr, prop, cancellationToken),
+                            typeName,
+                            prop.Name,
+                            $"prior name '{prior}' is already claimed by property '{otherProp.Name}'."));
+                    }
+                }
+                else
+                {
+                    claimedAliases[trimmed] = prop;
+                }
+            }
         }
     }
 

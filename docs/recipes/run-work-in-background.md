@@ -58,9 +58,11 @@ The Entity is the receipt: its fields carry status and result, and the same reco
 returns and what the handler updates. No parallel job table.
 
 One Entity can own several named actions, each with its own timeout and retry budget, dispatched on
-`ctx.Action`. Wrap multi-stage handlers in `ctx.Step(...)` so durable asymptotic progress and AI
-trace spans stay aligned, or declare recurring Entity sweeps with `TEntity.Schedule.Every(...)`
-and commit-safe triggers with `Lifecycle...Enqueue<TJob>(...)`:
+`ctx.Action`. Wrap multi-stage handlers in crash-resumable `ctx.Step(..., durable: true)` (persisting
+`JobRecord.StepCheckpoints` so restarted attempts skip completed steps and keep AI trace spans aligned
+across `AiPlaybook.RunDurable` / `PlaybookRunRecord`), or declare recurring Entity sweeps with
+`TEntity.Schedule.Every(...)` and transactional-outbox triggers with `Lifecycle...Enqueue<TJob>(...)`
+(`KoanOutboxEntry`, `Koan:Data:Outbox`):
 
 ```csharp
 [JobAction(Ingest, Timeout = "00:15:00", MaxAttempts = 3)]

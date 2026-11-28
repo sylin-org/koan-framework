@@ -45,7 +45,7 @@ Or scaffold a full project from the template package:
 
 ```powershell
 dotnet new install Sylin.Koan.Templates
-dotnet new koan-web -o TodoApi
+dotnet new koan-web -o TodoApi      # or koan-agent, koan-semsearch, koan-console
 cd TodoApi
 dotnet run -- --urls http://localhost:5000
 ```
@@ -86,7 +86,8 @@ Invoke-RestMethod http://localhost:5000/.well-known/Koan/facts
 ```
 
 The response shows what Koan found, what it selected, and why. For quick operational checks, use
-`/health/live` and `/health/ready`.
+`/health/live` and `/health/ready`, or open `/_koan` when `Sylin.Koan.Web.Admin` is referenced to
+inspect the Unified Development Studio (facts, entities, surfaces, and live `/_koan/client.mjs` client).
 
 ## Let the idea grow
 

@@ -4,4 +4,4 @@ using Microsoft.AspNetCore.Mvc;
 namespace KoanWebApp;
 
 [Route("api/todos")]
-public sealed class TodosController : EntityController<Todo>;
+public class TodosController : EntityController<Todo>;

@@ -174,9 +174,9 @@ public sealed class SqlFilterTranslator
             {
                 var use = _mapping.Use(resolved.CanonicalPath ?? f.Field, MappingConsumer.Filter);
                 mapped = use.Bindings.Single();
-                column = _mappingDialect!.Read(mapped.PhysicalPath, mapped.Shape, mapped.PhysicalType);
+                column = RelationalMappingReads.ReadWithAliases(_mappingDialect!, _entityType, mapped);
                 if (mapped is { PhysicalPath.IsNested: true, Shape: MappingValueShape.Scalar })
-                    column = _mappingDialect.DocumentOperand(column, mapped.PhysicalType);
+                    column = _mappingDialect!.DocumentOperand(column, mapped.PhysicalType);
             }
         }
         else column = _columnResolver(resolved.CanonicalPath ?? f.Field, resolved);

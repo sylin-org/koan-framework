@@ -3,7 +3,7 @@ namespace Koan.Packaging.Infrastructure;
 internal static class PackagingConstants
 {
     public const string PackagePrefix = "Sylin.Koan";
-    public const string PreviewFrameworkVersion = "v0.20.0";
+    public const string PreviewFrameworkVersion = "v2.0.0";
     public const string CorePackageId = "Sylin.Koan.Core";
     public const string MsBuildDisableNodeReuseEnvironmentVariable = "MSBUILDDISABLENODEREUSE";
     public const string MsBuildDisableNodeReuseEnvironmentValue = "1";
@@ -61,7 +61,7 @@ internal static class PackagingConstants
     {
         public const int Schema = 1;
         public const string Source = "evaluated-msbuild-package-graph";
-        public const string AssessmentDate = "2026-07-17";
+        public const string AssessmentDate = "2026-11-28";
         public const string RepairRequiredStatus = "repair-required";
         public const string ReviewRequiredStatus = "review-required";
         public const string StructurallyReadyStatus = "structurally-ready";

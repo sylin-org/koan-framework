@@ -19,7 +19,7 @@ validation:
 Persist business state as an `Entity` and keep using the same Entity verbs as the application
 moves from a local file to a service-backed store.
 
-Verified against the Koan 2.0 release line (`Sylin.Koan.App`, `Sylin.Koan.Data.Connector.Sqlite`, `Sylin.Koan.Templates`). Across every connector below, `[Unique]` compiles to a unique index (`409` on conflict), `[Ttl]`/`[ExpiresAfter]` enforces portable row expiration (native TTL on MongoDB/Redis; read-filter + background purge elsewhere), and `[Searchable]` degrades gracefully from native FTS5/`tsvector` to portable filter search without blocking writes.
+Verified against the Koan 2.0 release line (`Sylin.Koan.App`, `Sylin.Koan.Data.Connector.Sqlite`, `Sylin.Koan.Templates`). Across every connector below, `[Unique]` compiles to a unique index (`409` on conflict), `[Ttl]`/`[ExpiresAfter]` enforces portable row expiration (native TTL on MongoDB/Redis; read-filter + background purge elsewhere), `[RenamedFrom("OldName")]` + `TEntity.Schema.Backfill(...)` handle zero-ceremony schema evolution, `EntityScope<T>.Select(...)` and scalar aggregates (`Exists`, `Sum`, `Avg`, `Min`, `Max`) push down on SQL/Mongo (`IAggregateRepository`), and `[Searchable]` degrades gracefully from native `FTS5`/`tsvector`/`FULLTEXT`/`` `$text` `` to weighted BM25 portable filter search without blocking writes.
 
 Persistence is only the floor. For relationships, lifecycle, contexts, HTTP, Jobs, Events, AI,
 storage, and agent projections that attach to the same type, start at
@@ -54,7 +54,7 @@ storage, and agent projections that attach to the same type, start at
 | Durable local or single-node state | `Sylin.Koan.Data.Connector.Sqlite` | the usual zero-service default |
 | Networked documents | `Sylin.Koan.Data.Connector.Mongo` | operate MongoDB and settle query/consistency semantics |
 | Networked relational state | `Sylin.Koan.Data.Connector.Postgres` | operate PostgreSQL and own schema/connection policy |
-| Existing MySQL estate | `Sylin.Koan.Data.Connector.MySql` (not assessed) | a reachable MySQL server is required |
+| Existing MySQL estate | `Sylin.Koan.Data.Connector.MySql` | a reachable MySQL 8.4 or MariaDB 11.8 LTS server is required |
 | Microsoft relational estate | `Sylin.Koan.Data.Connector.SqlServer` | operate SQL Server and own schema/connection policy |
 | Keyed state near Redis | `Sylin.Koan.Data.Connector.Redis` | query, stream, durability, and memory limits differ |
 | Distributed documents and key/value state | `Sylin.Koan.Data.Connector.Couchbase` | bucket, query, consistency, and topology matter |

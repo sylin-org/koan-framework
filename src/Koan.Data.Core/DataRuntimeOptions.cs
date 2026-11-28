@@ -29,7 +29,7 @@ public sealed class DataRuntimeOptions
     /// <summary>
     /// How often the <c>data:lexical</c> readiness contributor measures whether each declared lexical index is current.
     /// A measurement counts the entity's container, so a probe runs it at most once per interval per entity and
-    /// answers the last measurement in between; <c>Entity.Lexical.Status()</c> is always exact.
+    /// answers the last measurement in between; <c>Entity.SearchIndex.Status()</c> is always exact.
     /// </summary>
     public TimeSpan LexicalReadinessInterval { get; set; } = TimeSpan.FromMinutes(5);
 }

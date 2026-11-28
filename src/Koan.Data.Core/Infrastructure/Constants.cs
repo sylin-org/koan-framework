@@ -18,6 +18,9 @@ public static class Constants
             public const string SourceClaimsSelected = "koan.data.source.claims.selected";
             public const string DefaultRouteSelected = "koan.data.route.default.selected";
             public const string TransferRouteCrossed = "koan.data.transfer.route.crossed";
+            public const string SchemaAliases = "koan.data.schema.aliases";
+            public const string SchemaDrift = "koan.data.schema.drift";
+            public const string SchemaBackfill = "koan.data.schema.backfill";
         }
 
         public static class Reasons
@@ -51,6 +54,9 @@ public static class Constants
             public const string InvalidStreamReceipt = "provider-stream-receipt-invalid";
             public const string UnsupportedRegisteredOperation = "registered-operation-unsupported";
             public const string AcrossDatabaseRoutes = "across-database-routes";
+            public const string RenamedFromAliases = "renamed-from-aliases";
+            public const string LegacyAliasRead = "legacy-alias-read";
+            public const string SchemaBackfillCompleted = "schema-backfill-completed";
         }
     }
 

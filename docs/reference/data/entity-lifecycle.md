@@ -127,13 +127,14 @@ builder.Services.AddKoan(() =>
 - Invoke transitions directly in code with `await ticket.Transition("resolve", t => t.Resolution = "Fixed", ct)`
   or `await CaseTicket.Transition(id, "resolve", ct)`, plus overloads accepting `ClaimsPrincipal user` and/or
   `string partition` (for example `CaseTicket.Transition(id, "resolve", partition, user, ct: ct)`).
-- Commit-safe side-effect bridges:
+- Commit-safe side-effect bridges (transactional Outbox):
   - `.AfterTransition(...)`, `.Emits(ctx => ...)` (exposing `ctx.Prior` and `ctx.Current`), and
-    `Lifecycle.EmitsOnRemove<TEvent>(...)` (when `Sylin.Koan.Communication` is referenced) defer event
-    emission through `EntityContext.UncommittedScope` until the enclosing hold or transaction commits.
-  - `.Enqueue<TJob>(ctx => ...)` on both `EntityLifecycleBuilder<T>` and transition rules (when
-    `Sylin.Koan.Jobs` is referenced) likewise defers job submission until commit, rolling back cleanly if
-    an enclosing hold or transaction aborts.
+    `Lifecycle.EmitsOnRemove<TEvent>(...)` (when `Sylin.Koan.Communication` is referenced) plus
+    `.Enqueue<TJob>(ctx => ...)` (when `Sylin.Koan.Jobs` is referenced) enlist `KoanOutboxEntry` rows
+    inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`, configured via
+    `OutboxOptions` at `Koan:Data:Outbox`) for crash-recoverable post-commit dispatch and retry via
+    `IKoanOutboxProcessor.FlushPendingAsync` (falling back to `AfterCommitWithContext` on non-durable
+    stores) — rolling back cleanly if the enclosing transaction aborts.
 - When `Sylin.Koan.Web` is referenced, non-`[Declared]` / non-`[ExplicitEndpoints]` write controllers (`EntityController<T>` / `EntityWriteController<T>`) automatically project `POST {id}/{verb}` endpoints (honoring `access` and `If-Match`), and `Sylin.Koan.Mcp` projects governed `{entity}_{verb}` tools with the same gate.
 
 ## Bulk and transaction semantics

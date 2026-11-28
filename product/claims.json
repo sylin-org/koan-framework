@@ -961,6 +961,232 @@
         "tests/Suites/Data/Connector.CouchDb",
         "docs/initiatives/koan-v1/work-items/r13/R13-19-connector-forge-adoption.md"
       ]
+    },
+    {
+      "id": "entity-ai-embeddings-and-search",
+      "title": "Entity AI embeddings, semantic search, and hybrid retrieval",
+      "summary": "Referencing Sylin.Koan.Data.AI projects the Entity.Ai gateway, Similar verb, [Embed]/[Embedding] save-time and deferred job indexing, [MediaAnalysis] pipelines, and hybrid semantic+lexical Entity.Search(...) over active AI and Vector providers.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Data.AI"
+      ],
+      "documentation": [
+        "docs/reference/ai/index.md",
+        "src/Koan.Data.AI/README.md"
+      ],
+      "evidence": [
+        "tests/Suites/Data/AI/Koan.Data.AI.Tests",
+        "docs/decisions/DATA-0175-searchable-attribute-and-progressive-composable-entity-search.md"
+      ]
+    },
+    {
+      "id": "redis-distributed-cache",
+      "title": "Redis distributed Remote Cache and peer invalidation",
+      "summary": "Referencing Sylin.Koan.Cache.Adapter.Redis elects Redis as the shared Remote Cache tier with tag indexing, sliding expiration, binary payloads, and best-effort every-node L1 invalidation over Koan's shared Redis backend.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Cache.Adapter.Redis"
+      ],
+      "documentation": [
+        "docs/reference/data/cache.md",
+        "src/Koan.Cache.Adapter.Redis/README.md",
+        "src/Koan.Cache.Adapter.Redis/TECHNICAL.md"
+      ],
+      "evidence": [
+        "tests/Suites/Cache/Adapter.Redis/Koan.Cache.Adapter.Redis.Tests",
+        "tests/Suites/Cache/CrossEngine/Koan.Tests.Cache.CrossEngine"
+      ]
+    },
+    {
+      "id": "pgvector-vector-provider",
+      "title": "PostgreSQL pgvector Entity vector provider",
+      "summary": "PgVector realizes Vector<TEntity> with plan-bound exact distance queries, native JSONB metadata prefilters, deterministic _vector co-location on PostgreSQL, and participation-owned readiness within declared option limits.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Data.Vector.Connector.PgVector"
+      ],
+      "documentation": [
+        "docs/reference/ai/vector.md",
+        "src/Connectors/Data/Vector/PgVector/README.md",
+        "src/Connectors/Data/Vector/PgVector/TECHNICAL.md"
+      ],
+      "evidence": [
+        "tests/Suites/Data/VectorAdapterSurface/Koan.Data.VectorAdapterSurface.PgVector.Tests"
+      ]
+    },
+    {
+      "id": "mongoatlas-vector-provider",
+      "title": "MongoDB Atlas Vector Search Entity provider",
+      "summary": "MongoAtlasVector realizes Vector<TEntity> against MongoDB Atlas Vector Search with exact execution, native metadata prefilters, Session-visibility polling, and participation-owned readiness without silent in-memory fallback.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Data.Vector.Connector.MongoAtlasVector"
+      ],
+      "documentation": [
+        "docs/reference/ai/vector.md",
+        "src/Connectors/Data/Vector/MongoAtlasVector/README.md",
+        "src/Connectors/Data/Vector/MongoAtlasVector/TECHNICAL.md"
+      ],
+      "evidence": [
+        "tests/Suites/Data/VectorAdapterSurface/Koan.Data.VectorAdapterSurface.MongoAtlasVector.Tests"
+      ]
+    },
+    {
+      "id": "redis-vector-provider",
+      "title": "Redis Search FLAT Entity vector provider",
+      "summary": "RedisVector realizes Vector<TEntity> over Redis Search with FLAT/FLOAT32 indexing, native TAG/NUMERIC metadata prefilters, Session visibility, and shared Redis connection lifecycle within stated logical-database limits.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Data.Vector.Connector.RedisVector"
+      ],
+      "documentation": [
+        "docs/reference/ai/vector.md",
+        "src/Connectors/Data/Vector/RedisVector/README.md",
+        "src/Connectors/Data/Vector/RedisVector/TECHNICAL.md"
+      ],
+      "evidence": [
+        "tests/Suites/Data/VectorAdapterSurface/Koan.Data.VectorAdapterSurface.RedisVector.Tests"
+      ]
+    },
+    {
+      "id": "atproto-authentication",
+      "title": "AT Protocol sign-in, repository writes, and service auth",
+      "summary": "Atproto supplies native AT Protocol OAuth public-client sign-in, durable Data-Protection-encrypted session rows across stores supporting conditional replace, PDS repository writes, and inbound service-auth token verification.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Web.Auth.Connector.Atproto"
+      ],
+      "documentation": [
+        "docs/reference/identity/index.md",
+        "src/Connectors/Web/Auth/Atproto/README.md",
+        "src/Connectors/Web/Auth/Atproto/TECHNICAL.md"
+      ],
+      "evidence": [
+        "tests/Koan.Web.Auth.Atproto.Tests"
+      ]
+    },
+    {
+      "id": "progressive-entity-search",
+      "title": "Progressive composable Entity search",
+      "summary": "[Searchable] and Entity.Where(...).Search(...) elect the strongest search execution available (hybrid vector+keyword, native SQLite FTS5 or PostgreSQL tsvector BM25, or portable tokenized filter pushdown) without blocking writes on any provider.",
+      "maturity": "supported-foundation",
+      "packages": [
+        "Sylin.Koan.Data.Abstractions",
+        "Sylin.Koan.Data.Core"
+      ],
+      "documentation": [
+        "docs/reference/data/index.md",
+        "src/Koan.Data.Core/README.md"
+      ],
+      "evidence": [
+        "docs/decisions/DATA-0175-searchable-attribute-and-progressive-composable-entity-search.md",
+        "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Querying/Bm25AndSearchGrammarSpec.cs",
+        "tests/Suites/Web/Koan.Web.WellKnown.Tests/SearchableAndSelectiveWithSpec.cs"
+      ]
+    },
+    {
+      "id": "declarative-entity-state-machines",
+      "title": "Declarative Entity state machines and projected transition verbs",
+      "summary": "Lifecycle.States(...) enforces initial states, transition rules, guards, and stamps across writes while automatically projecting governed POST /{id}/{verb} REST endpoints and transition MCP tools.",
+      "maturity": "supported-foundation",
+      "packages": [
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Web"
+      ],
+      "documentation": [
+        "docs/reference/data/index.md",
+        "docs/reference/data/entity-lifecycle.md"
+      ],
+      "evidence": [
+        "docs/decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md",
+        "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Lifecycle/EntityStateMachineSpec.cs",
+        "tests/Suites/Web/Koan.Web.WellKnown.Tests/EntityStateTransitionWebSpec.cs",
+        "tests/Suites/Mcp/Koan.Mcp.Verbs.Tests/StateTransitionMcpToolsSpec.cs"
+      ]
+    },
+    {
+      "id": "transactional-outbox-and-durable-steps",
+      "title": "Transactional Entity outbox and crash-resumable playbook steps",
+      "summary": "KoanOutboxEntry and KoanOutboxSweeper enlist .Emits, .EmitsOnRemove, and .Enqueue<TJob> inside held database transactions with lease-CAS recovery, while AiPlaybook.RunDurable checkpoints completed Step results for crash-resumable execution.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Communication",
+        "Sylin.Koan.Jobs",
+        "Sylin.Koan.AI"
+      ],
+      "documentation": [
+        "docs/reference/data/index.md",
+        "docs/guides/jobs-howto.md"
+      ],
+      "evidence": [
+        "docs/decisions/DATA-0182-entity-backed-transactional-outbox-for-events-and-jobs.md",
+        "docs/decisions/AI-0046-crash-resumable-durable-step-checkpointing-and-run-durable.md",
+        "tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Transactions/TransactionalOutboxSpec.cs",
+        "tests/Suites/Jobs/Koan.Jobs.Tests/TransactionalOutboxJobsSpec.cs",
+        "tests/Suites/Data/AI/Koan.Data.AI.Tests/Specs/RunDurablePlaybookSpec.cs"
+      ]
+    },
+    {
+      "id": "owned-blob-and-media-refs",
+      "title": "Owned BlobRef and MediaRef value objects with post-commit GC",
+      "summary": "Entities own typed BlobRef and MediaRef properties with post-commit orphan blob and derivation garbage collection, presign-or-route .Url() fallback across local and S3 providers, and multi-source /media routing.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Storage",
+        "Sylin.Koan.Media.Core",
+        "Sylin.Koan.Media.Web"
+      ],
+      "documentation": [
+        "docs/reference/storage/index.md",
+        "src/Koan.Storage/README.md",
+        "src/Koan.Media.Core/README.md",
+        "src/Koan.Media.Web/README.md"
+      ],
+      "evidence": [
+        "docs/decisions/STOR-0012-owned-blobref-mediaref-auto-gc-and-multisource-media-routing.md",
+        "tests/Suites/Storage/Koan.Storage.Core.Tests/Specs/BlobRefAndTryPresignSpec.cs",
+        "tests/Suites/Media/Koan.Media.Web.Tests/BlobRefMediaRefAndGcSpec.cs"
+      ]
+    },
+    {
+      "id": "truthful-openapi-contracts",
+      "title": "Truthful OpenAPI 3.1 Entity, field-policy, and command contracts",
+      "summary": "EntityOperationOpenApiTransformer and EntitySchemaTransformer project exact admitted query parameters, narrowed [Declared] [Writes(...)] bodies, merge/JSON patch payloads, state-transition routes, keyset envelopes, and Problem schemas into OpenAPI 3.1.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Web.OpenApi"
+      ],
+      "documentation": [
+        "docs/reference/web/index.md",
+        "docs/capabilities/web/openapi.md",
+        "src/Koan.Web.OpenApi/README.md"
+      ],
+      "evidence": [
+        "docs/decisions/WEB-0093-truthful-openapi-3-1-entity-and-command-schemas.md",
+        "tests/Suites/Web/Koan.Web.OpenApi.Tests"
+      ]
+    },
+    {
+      "id": "koan-web-test-host",
+      "title": "In-memory KoanWebTestHost, controllable clock, and multi-key conformance",
+      "summary": "KoanWebTestHost boots TestServer with authenticated principal/role/tenant helpers and FakeTimeProvider clock control, while EntityConformanceSpecs<TEntity, TKey> extends inherited conformance batteries to string, Guid, int, and long keys.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Testing.Hosting",
+        "Sylin.Koan.Testing"
+      ],
+      "documentation": [
+        "docs/reference/operations/index.md",
+        "docs/guides/testing-your-app.md",
+        "src/Koan.Testing.Hosting/README.md",
+        "src/Koan.Testing/README.md"
+      ],
+      "evidence": [
+        "docs/decisions/TEST-0003-koan-web-test-host-controllable-clock-and-multikey-conformance.md",
+        "tests/Suites/Web/Koan.Web.OpenApi.Tests/Specs/TruthfulOpenApiAndWebTestHostSpec.cs",
+        "tests/Suites/Testing/Koan.Testing.Tests"
+      ]
     }
   ]
 }

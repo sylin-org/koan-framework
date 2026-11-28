@@ -252,6 +252,24 @@ public sealed class SqliteLexicalSearchSpec(SqliteFixture fixture, ITestOutputHe
     }
 
     [Fact]
+    public async Task Entity_SearchIndex_facade_reports_status_and_rebuilds()
+    {
+        RequireBackingStore();
+        await using var host = await BootAsync();
+        using var _ = Lease(NewPartition("lexical-search-index-facade"));
+        await new Post { Title = "Copper lantern", Body = "Harbor watch" }.Save();
+
+        var status = await Post.SearchIndex.Status();
+        status.Exists.Should().BeTrue();
+        status.Rows.Should().Be(1);
+        status.Indexed.Should().Be(1);
+        status.Current.Should().BeTrue();
+
+        var rebuilt = await Post.SearchIndex.Rebuild();
+        rebuilt.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Readiness_reports_the_indexed_entity_its_provider_and_whether_the_index_is_current()
     {
         RequireBackingStore();

@@ -150,8 +150,11 @@ process-local runtime does not retry it.
 
 When `Sylin.Koan.Communication` is referenced, `EntityLifecycleBuilder<T>` and `Lifecycle.States(...)`
 transitions gain commit-safe event helpers that accept `EntityLifecycleContext<T>` (with `Prior` and
-`Current`) and defer emission through `EntityContext.UncommittedScope` until an enclosing hold or
-transaction commits ([DATA-0178](../../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
+`Current`). Inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`), Koan enlists
+`KoanOutboxEntry` rows in the same transaction (`OutboxOptions` at `Koan:Data:Outbox`) and dispatches
+them post-commit via `IKoanOutboxProcessor.FlushPendingAsync` (falling back to
+`EntityContext.UncommittedScope.AfterCommitWithContext` on non-durable stores)
+([DATA-0178](../../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
 
 ```csharp
 builder.Services.AddKoan(() =>

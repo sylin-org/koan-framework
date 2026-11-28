@@ -1,7 +1,10 @@
+using System.Reflection;
 using Koan.Core;
+using Koan.Web.Admin.Controllers;
 using Koan.Web.Admin.Options;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -13,10 +16,17 @@ internal sealed class KoanAdminAuthorizationFilter(
     IOptions<KoanAdminOptions> options,
     IHostEnvironment environment) : IAsyncAuthorizationFilter
 {
+    private static readonly TypeInfo StudioControllerType = typeof(KoanStudioController).GetTypeInfo();
+
     public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
         var snapshot = options.Value;
-        if (!KoanEnv.Gate.DevelopmentOnly(environment) || !snapshot.Enabled)
+        var isStudio = context.ActionDescriptor is ControllerActionDescriptor cad
+            && cad.ControllerTypeInfo == StudioControllerType;
+
+        if (!KoanEnv.Gate.DevelopmentOnly(environment)
+            || !snapshot.Enabled
+            || (isStudio && !snapshot.StudioEnabled))
         {
             context.Result = new NotFoundResult();
             return;

@@ -2,8 +2,10 @@ using System.Collections;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Core.Model;
 using Koan.Core.Reflection;
 
 namespace Koan.Data.Core.Mapping.Runtime;
@@ -98,13 +100,46 @@ internal sealed class StructuredValuePlan
         var instance = _factory();
         foreach (var property in _properties)
         {
-            if (!byName.TryGetValue(property.Name, out var raw)) continue;
+            var hasCanonical = byName.TryGetValue(property.Name, out var raw) && raw is not null;
+            if (!hasCanonical && property.PriorNames.Length > 0)
+            {
+                foreach (var prior in property.PriorNames)
+                {
+                    if (!TryGetLegacyValue(byName, prior, out var legacyRaw))
+                        continue;
+
+                    raw = legacyRaw;
+                    hasCanonical = true;
+                    EntityShape.NotifyLegacyAliasRead(_type, property.Name, prior, instance);
+                    break;
+                }
+            }
+            if (!hasCanonical && !byName.TryGetValue(property.Name, out raw)) continue;
             if (property.Setter is null)
                 throw new InvalidOperationException(
                     $"Structured property '{_type.FullName}.{property.Name}' is present but is not writable.");
             property.Setter(instance, MaterializeValue(raw, property.Type, property.Structured));
         }
         return instance;
+    }
+
+    private static bool TryGetLegacyValue(Dictionary<string, object?> byName, string priorName, out object? value)
+    {
+        if (byName.TryGetValue(priorName, out value))
+            return true;
+
+        var camel = JsonNamingPolicy.CamelCase.ConvertName(priorName);
+        if (!string.Equals(camel, priorName, StringComparison.Ordinal) && byName.TryGetValue(camel, out value))
+            return true;
+
+        var pascal = priorName.Length > 0 && char.IsLower(priorName[0])
+            ? string.Concat(char.ToUpperInvariant(priorName[0]).ToString(), priorName.AsSpan(1))
+            : priorName;
+        if (!string.Equals(pascal, priorName, StringComparison.Ordinal) && byName.TryGetValue(pascal, out value))
+            return true;
+
+        value = null;
+        return false;
     }
 
     private static object? ProjectValue(object? value, Type declaredType, StructuredValuePlan? plan)
@@ -168,7 +203,12 @@ internal sealed class StructuredValuePlan
         }
         var effective = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
         var structured = IsScalar(effective) ? null : CompileCore(effective, null, active, depth);
-        return new PropertyPlan(property.Name, property.PropertyType, getter, setter, structured);
+        var priorNames = property.GetCustomAttributes<RenamedFromAttribute>(inherit: true)
+            .Select(static a => a.PriorName)
+            .Where(static n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return new PropertyPlan(property.Name, property.PropertyType, getter, setter, structured, priorNames);
     }
 
     private static bool IsScalar(Type type) =>
@@ -192,5 +232,6 @@ internal sealed class StructuredValuePlan
         Type Type,
         Func<object, object?> Getter,
         Action<object, object?>? Setter,
-        StructuredValuePlan? Structured);
+        StructuredValuePlan? Structured,
+        string[] PriorNames);
 }

@@ -1,15 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Content-only `dotnet new` template pack: ships the koan-web and koan-console templates.
-       It compiles nothing — the project files under koan-web/ and koan-console/ are template
-       SOURCES, copied verbatim by the templating engine. Isolated from the repo-root build
-       props (see Directory.Build.props in this folder); release versions flow via KoanReleaseVersionsProps. -->
+  <!-- Content-only `dotnet new` template pack: ships koan-web, koan-semsearch, koan-agent, and koan-console.
+       It compiles nothing — the project files under those folders are template SOURCES, copied
+       verbatim by the templating engine. Isolated from the repo-root build props (see
+       Directory.Build.props in this folder); release versions flow via KoanReleaseVersionsProps. -->
   <PropertyGroup>
     <PackageType>Template</PackageType>
     <PackageId>Sylin.Koan.Templates</PackageId>
     <Title>Koan project templates</Title>
     <Authors>Sylin Labs</Authors>
-    <Description>`dotnet new` templates for the Koan Framework: koan-web (minimal Entity + EntityController web API), koan-semsearch (semantic search over your Entities via [Embedding] + SqliteVec + Ollama), and koan-console (Entity CRUD console app), all ready to run.</Description>
+    <Description>`dotnet new` templates for the Koan Framework: koan-web (minimal Entity + EntityController web API), koan-semsearch (semantic + keyword search via [Embed] + [Searchable] + SqliteVec + Ollama), koan-agent (agentic Ticket Entity with [Mcp], Lifecycle.States, and AiPlaybook), and koan-console (Entity CRUD console app), all ready to run.</Description>
     <PackageTags>koan;dotnet;framework;dotnet-new;templates;project-template</PackageTags>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/sylin-org/Koan-framework</PackageProjectUrl>
@@ -31,7 +31,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="koan-web\**\*;koan-console\**\*;koan-semsearch\**\*"
+    <Content Include="koan-web\**\*;koan-console\**\*;koan-semsearch\**\*;koan-agent\**\*"
              Exclude="**\bin\**;**\obj\**" />
     <Compile Remove="**\*" />
     <None Include="README.md" Pack="true" PackagePath="\" />

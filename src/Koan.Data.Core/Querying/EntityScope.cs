@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using Koan.Data.Abstractions;
@@ -123,6 +124,210 @@ public readonly struct EntityScope<TEntity>
 
     public IAsyncEnumerable<TEntity> Stream(int? batchSize = null, CancellationToken ct = default)
         => EntityShape<TEntity>.Current.Ops.QueryStream(BuildQuery(), batchSize, ct);
+
+    public EntityProjectionScope<TEntity, TResult> Select<TResult>(Expression<Func<TEntity, TResult>> selector)
+    {
+        var analysis = ProjectionExpressionAnalyzer.Analyze(selector);
+        var query = BuildQuery();
+        if (!analysis.FullEntityRequired)
+        {
+            var idPropName = EntityShape<TEntity>.Current.IdPropertyName;
+            var fields = new List<FieldPath>(analysis.Paths.Count + 1);
+            var hasId = false;
+            foreach (var p in analysis.Paths)
+            {
+                fields.Add(p);
+                if (p.Segments.Count == 1 && string.Equals(p.Segments[0], idPropName, StringComparison.Ordinal))
+                    hasId = true;
+            }
+            if (!hasId)
+                fields.Add(FieldPath.Of(idPropName));
+            query = query.WithSelect(fields);
+        }
+        return new EntityProjectionScope<TEntity, TResult>(query, selector.Compile());
+    }
+
+    public async Task<bool> Exists(CancellationToken ct = default)
+    {
+        var query = BuildQuery()
+            .WithPagination(1, 1)
+            .WithCountStrategy(null)
+            .WithSelect([FieldPath.Of(EntityShape<TEntity>.Current.IdPropertyName)]);
+        var items = await EntityShape<TEntity>.Current.Ops.All(query, ct).ConfigureAwait(false);
+        return items.Count > 0;
+    }
+
+    public Task<int> Sum(Expression<Func<TEntity, int>> selector, CancellationToken ct = default)
+        => AggregateScalar<int, int>(selector, ScalarAggregateKind.Sum, ct);
+
+    public Task<int?> Sum(Expression<Func<TEntity, int?>> selector, CancellationToken ct = default)
+        => AggregateScalar<int?, int?>(selector, ScalarAggregateKind.Sum, ct);
+
+    public Task<long> Sum(Expression<Func<TEntity, long>> selector, CancellationToken ct = default)
+        => AggregateScalar<long, long>(selector, ScalarAggregateKind.Sum, ct);
+
+    public Task<long?> Sum(Expression<Func<TEntity, long?>> selector, CancellationToken ct = default)
+        => AggregateScalar<long?, long?>(selector, ScalarAggregateKind.Sum, ct);
+
+    public Task<float> Sum(Expression<Func<TEntity, float>> selector, CancellationToken ct = default)
+        => AggregateScalar<float, float>(selector, ScalarAggregateKind.Sum, ct);
+
+    public Task<float?> Sum(Expression<Func<TEntity, float?>> selector, CancellationToken ct = default)
+        => AggregateScalar<float?, float?>(selector, ScalarAggregateKind.Sum, ct);
+
+    public Task<double> Sum(Expression<Func<TEntity, double>> selector, CancellationToken ct = default)
+        => AggregateScalar<double, double>(selector, ScalarAggregateKind.Sum, ct);
+
+    public Task<double?> Sum(Expression<Func<TEntity, double?>> selector, CancellationToken ct = default)
+        => AggregateScalar<double?, double?>(selector, ScalarAggregateKind.Sum, ct);
+
+    public Task<decimal> Sum(Expression<Func<TEntity, decimal>> selector, CancellationToken ct = default)
+        => AggregateScalar<decimal, decimal>(selector, ScalarAggregateKind.Sum, ct);
+
+    public Task<decimal?> Sum(Expression<Func<TEntity, decimal?>> selector, CancellationToken ct = default)
+        => AggregateScalar<decimal?, decimal?>(selector, ScalarAggregateKind.Sum, ct);
+
+    public Task<double> Avg(Expression<Func<TEntity, int>> selector, CancellationToken ct = default)
+        => AggregateScalar<int, double>(selector, ScalarAggregateKind.Average, ct);
+
+    public Task<double?> Avg(Expression<Func<TEntity, int?>> selector, CancellationToken ct = default)
+        => AggregateScalar<int?, double?>(selector, ScalarAggregateKind.Average, ct);
+
+    public Task<double> Avg(Expression<Func<TEntity, long>> selector, CancellationToken ct = default)
+        => AggregateScalar<long, double>(selector, ScalarAggregateKind.Average, ct);
+
+    public Task<double?> Avg(Expression<Func<TEntity, long?>> selector, CancellationToken ct = default)
+        => AggregateScalar<long?, double?>(selector, ScalarAggregateKind.Average, ct);
+
+    public Task<float> Avg(Expression<Func<TEntity, float>> selector, CancellationToken ct = default)
+        => AggregateScalar<float, float>(selector, ScalarAggregateKind.Average, ct);
+
+    public Task<float?> Avg(Expression<Func<TEntity, float?>> selector, CancellationToken ct = default)
+        => AggregateScalar<float?, float?>(selector, ScalarAggregateKind.Average, ct);
+
+    public Task<double> Avg(Expression<Func<TEntity, double>> selector, CancellationToken ct = default)
+        => AggregateScalar<double, double>(selector, ScalarAggregateKind.Average, ct);
+
+    public Task<double?> Avg(Expression<Func<TEntity, double?>> selector, CancellationToken ct = default)
+        => AggregateScalar<double?, double?>(selector, ScalarAggregateKind.Average, ct);
+
+    public Task<decimal> Avg(Expression<Func<TEntity, decimal>> selector, CancellationToken ct = default)
+        => AggregateScalar<decimal, decimal>(selector, ScalarAggregateKind.Average, ct);
+
+    public Task<decimal?> Avg(Expression<Func<TEntity, decimal?>> selector, CancellationToken ct = default)
+        => AggregateScalar<decimal?, decimal?>(selector, ScalarAggregateKind.Average, ct);
+
+    public Task<TValue?> Min<TValue>(Expression<Func<TEntity, TValue>> selector, CancellationToken ct = default)
+        => AggregateScalar<TValue, TValue?>(selector, ScalarAggregateKind.Min, ct);
+
+    public Task<TValue?> Max<TValue>(Expression<Func<TEntity, TValue>> selector, CancellationToken ct = default)
+        => AggregateScalar<TValue, TValue?>(selector, ScalarAggregateKind.Max, ct);
+
+    private Task<TResult> AggregateScalar<TValue, TResult>(
+        Expression<Func<TEntity, TValue>> selector,
+        ScalarAggregateKind kind,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(selector);
+
+        if (ProjectionExpressionAnalyzer.TryExtractSingleFieldPath(selector, out var fieldPath))
+        {
+            ProjectionExpressionAnalyzer.ValidateFieldPolicy(typeof(TEntity), fieldPath);
+            EntityMetadataProvider.FieldAccessEvaluator?.DemandReadPaths(typeof(TEntity), [fieldPath]);
+            return EntityShape<TEntity>.Current.Ops.Aggregate<TResult>(BuildQuery(), kind, fieldPath, ct);
+        }
+
+        return EvaluateComputedAggregate<TValue, TResult>(selector, kind, ct);
+    }
+
+    private async Task<TResult> EvaluateComputedAggregate<TValue, TResult>(
+        Expression<Func<TEntity, TValue>> selector,
+        ScalarAggregateKind kind,
+        CancellationToken ct)
+    {
+        var values = await Select(selector).ToList(ct).ConfigureAwait(false);
+        QueryFallbackFacts.Record<TEntity>(filter: false, sort: false, pagination: false, materialized: true, aggregate: true);
+
+        var resultType = typeof(TResult);
+        var underlying = Nullable.GetUnderlyingType(resultType);
+        var baseType = underlying ?? resultType;
+
+        long count = 0;
+        long intSum = 0;
+        double doubleSum = 0;
+        decimal decimalSum = 0;
+        object? best = null;
+        var hasValue = false;
+
+        foreach (var value in values)
+        {
+            if (value is null) continue;
+            hasValue = true;
+            count++;
+
+            switch (kind)
+            {
+                case ScalarAggregateKind.Sum:
+                case ScalarAggregateKind.Average:
+                    if (baseType == typeof(decimal))
+                        decimalSum += Convert.ToDecimal(value, System.Globalization.CultureInfo.InvariantCulture);
+                    else if (kind == ScalarAggregateKind.Sum && (baseType == typeof(int) || baseType == typeof(long)))
+                        intSum = checked(intSum + Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture));
+                    else
+                        doubleSum += Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+                    break;
+                case ScalarAggregateKind.Min:
+                    if (best is null || Comparer.Default.Compare(value, best) < 0)
+                        best = value;
+                    break;
+                case ScalarAggregateKind.Max:
+                    if (best is null || Comparer.Default.Compare(value, best) > 0)
+                        best = value;
+                    break;
+            }
+        }
+
+        if (!hasValue)
+        {
+            if (kind == ScalarAggregateKind.Sum)
+            {
+                object zero = baseType == typeof(int) ? 0
+                    : baseType == typeof(long) ? 0L
+                    : baseType == typeof(float) ? 0f
+                    : baseType == typeof(double) ? 0d
+                    : baseType == typeof(decimal) ? 0m
+                    : Activator.CreateInstance(baseType)!;
+                return (TResult)zero;
+            }
+
+            if (resultType.IsValueType && underlying is null)
+                throw new InvalidOperationException("Sequence contains no elements.");
+
+            return default!;
+        }
+
+        object? raw = kind switch
+        {
+            ScalarAggregateKind.Sum => baseType == typeof(decimal)
+                ? decimalSum
+                : baseType == typeof(int)
+                    ? checked((int)intSum)
+                    : baseType == typeof(long)
+                        ? intSum
+                        : baseType == typeof(float)
+                            ? (float)doubleSum
+                            : doubleSum,
+            ScalarAggregateKind.Average => baseType == typeof(decimal)
+                ? decimalSum / count
+                : baseType == typeof(float)
+                    ? (float)(doubleSum / count)
+                    : doubleSum / count,
+            ScalarAggregateKind.Min or ScalarAggregateKind.Max => best,
+            _ => null
+        };
+
+        return (TResult)raw!;
+    }
 
     public Task<long> Remove(CancellationToken ct = default)
         => EntityShape<TEntity>.Current.Ops.RemoveWhere(_filter, _partition, ct);

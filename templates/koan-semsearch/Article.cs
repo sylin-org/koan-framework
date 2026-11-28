@@ -1,15 +1,16 @@
 using System.ComponentModel.DataAnnotations;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.AI.Attributes;
 using Koan.Data.Core.Model;
 
 namespace KoanSemSearchApp;
 
-[Embedding(Template = "{Title}. {Body}")]
-public sealed class Article : Entity
+[Embed("{Title}. {Body}")]
+public class Article : Entity
 {
-    [Required, MaxLength(200)]
+    [Required, MaxLength(200), Searchable]
     public string Title { get; set; } = "";
 
-    [Required]
+    [Required, Searchable]
     public string Body { get; set; } = "";
 }

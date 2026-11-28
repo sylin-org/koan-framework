@@ -360,7 +360,7 @@ Same packages as before. For best performance, use adapters with `IQueryReposito
 
 **Basic LINQ and composable `EntityScope<T>` queries:**
 
-Use `Todo.Where(...)` (or `Todo.InPartition(...)`) to build a zero-allocation `EntityScope<T>`. Either `await` the scope directly for a list, or chain `.Sort(...)`, `.Include(...)`, `.Page(...)`, `.FirstPage(...)`, `.Stream(...)`, `.First()`, `.Count`, `.Search(...)`, or multi-key bounded `.Remove()` off the same scope ([DATA-0174](../decisions/DATA-0174-composable-entity-scope-where-and-multi-key-bounded-remove.md)):
+Use `Todo.Where(...)` (or `Todo.InPartition(...)`) to build a zero-allocation `EntityScope<T>`. Either `await` the scope directly for a list, or chain `.Select(...)` (`EntityProjectionScope<T, TResult>`), inline scalar aggregates (`.Exists()`, `.Sum(...)`, `.Avg(...)`, `.Min(...)`, `.Max(...)`), `.Sort(...)`, `.Include(...)`, `.Page(...)`, `.FirstPage(...)`, `.Stream(...)`, `.First()`, `.Count`, `.Search(...)`, or multi-key bounded `.Remove()` off the same scope ([DATA-0174](../decisions/DATA-0174-composable-entity-scope-where-and-multi-key-bounded-remove.md)):
 
 ```csharp
 // Composable scope: await directly or chain terminal verbs
@@ -368,6 +368,12 @@ var overdue = await Todo.Where(t =>
     !t.Completed &&
     t.DueDate.HasValue &&
     t.DueDate.Value < DateTimeOffset.UtcNow);
+
+// Field projection (pushes selected columns to SQL/Mongo; refuses [Secret] and enforces FieldAccess)
+var titles  = await Todo.Where(t => !t.Completed).Select(t => new { t.Id, t.Title }).ToList(ct);
+
+// Inline scalar aggregates (SQL/Mongo IAggregateRepository pushdown + O(1) streaming fallback)
+var anyDue  = await Todo.Where(t => !t.Completed).Exists(ct);
 
 var urgent  = await Todo.Where(t => !t.Completed).Sort("-DueDate").First(ct);
 var total   = await Todo.Where(t => !t.Completed).Count.Exact(ct);
@@ -403,15 +409,17 @@ public class Article : Entity
     public string Code { get; set; } = "";
 }
 
-var matches = await Article.Where(a => a.Published).Search("distributed lock", limit: 20, ct);
+var matches = await Article.Where(a => a.Published).Search("\"distributed lock\" lease* -deprecated", limit: 20, ct);
 var scored  = await Article.Where(a => a.Published).SearchScored("distributed lock", limit: 20, ct);
+var status  = await Article.SearchIndex.Status(ct);
+// await Article.SearchIndex.Rebuild(ct);
 ```
 
 Search elects the strongest engine the active topology supports and records `koan.data.search.mode` in runtime facts — **and never blocks writes** on any provider:
 
 1. **`hybrid`** — when `[Embed]` and `Vector<T>.IsAvailable` are active (`Sylin.Koan.Data.AI`), fuses semantic vector similarity (with `Where` filters pushed down before Top-K) and weighted keyword scoring.
-2. **`native-fts`** — when the store advertises `DataCaps.Query.FullText` (SQLite FTS5 or PostgreSQL `tsvector` + GIN), executes ranked BM25 / `ts_rank_cd` full-text search with snippet extraction.
-3. **`portable-filter`** — on all other queryable stores (`Mongo`, `InMemory`, `SqlServer`, `Json`, `Redis`, `Couchbase`), tokenizes the query and executes a scoped filter ranked by weighted term matches.
+2. **`native-fts`** — when the store advertises `DataCaps.Query.Lexical` (`DataCaps.Query.FullText`: SQLite `FTS5`, PostgreSQL `tsvector` + GIN, MySQL/MariaDB `FULLTEXT`, or MongoDB `` `$text` ``), executes ranked full-text search with 12-word `<mark>...</mark>` snippet extraction (`SearchSnippetBuilder`).
+3. **`portable-filter`** — on all 14 adapters (`SqlServer`, `InMemory`, `Json`, `Redis`, `Couchbase`, `CouchDb`, `Cockroach`, `Firebird`, `DuckDb`, or entities without native FTS), evaluates `SearchQueryParser` (`"exact phrase"`, `prefix*`, `-excluded`, diacritic folding, plural/prefix stem matching) and ranks via multi-field weighted BM25 (`k1=1.2, b=0.75`) with 12-word `<mark>` highlights.
 
 Any `[Searchable]` or `[Embed]` entity also projects `GET /api/{entities}/search?q=...` on `EntityController<T>` and `{entity}_search` on `[Mcp]`.
 
@@ -650,9 +658,13 @@ public class Session : Entity
 
 Root internal-only fields with `[Privileged]` (plaintext and SQL-indexable, stripped from MCP, SSE, AI, Vector, and Canon), encrypted personal/regulated fields with `[Pii]`/`[Phi]`/`[Pci]` (authorized REST callers only), or encrypted write-only credentials with `[Secret]` (`WirePolicy.WriteOnly`: accepted on write, never echoed on any wire — [SEC-0041](../decisions/SEC-0041-privileged-field-policy-hierarchy-and-wire-redaction.md)).
 
-**Declarative state machines (`Lifecycle.States`) and commit-safe bridges:**
+**Zero-ceremony schema evolution (`[RenamedFrom]` and `TEntity.Schema.Backfill`):**
 
-Declare an entity's state transitions, guards, per-verb `access:` gates, state-entry `stamp` actions, and commit-safe `.Emits(...)` / `.EmitsOnRemove(...)` / `.Enqueue<TJob>(...)` bridges inside `Configure()` ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
+When renaming a property without breaking reads on existing rows, decorate the property with `[RenamedFrom("OldName")]` (checked at compile time by `KOAN016` for empty or conflicting aliases). Reads automatically fall back to legacy names, `await Todo.Schema.Backfill(batchSize: 500, ct)` migrates stored rows in batches, and `koan.data.schema.aliases`, `koan.data.schema.drift`, and `koan.data.schema.backfill` publish schema state in runtime facts.
+
+**Declarative state machines (`Lifecycle.States`) and transactional-outbox bridges:**
+
+Declare an entity's state transitions, guards, per-verb `access:` gates, state-entry `stamp` actions, and commit-safe `.Emits(...)` / `.EmitsOnRemove(...)` / `.Enqueue<TJob>(...)` bridges inside `Configure()` ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)). Inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`), `.Emits`, `.EmitsOnRemove`, and `.Enqueue<TJob>` enlist `KoanOutboxEntry` rows in the same transaction (`OutboxOptions` `Koan:Data:Outbox`, flushed via `IKoanOutboxProcessor.FlushPendingAsync`) instead of relying only on in-memory callbacks:
 
 ```csharp
 public class Ticket : Entity, IConfiguredEntity

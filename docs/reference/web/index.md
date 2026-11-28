@@ -72,6 +72,13 @@ application only owns explicit pipeline mapping when it disables that default.
 - `Sylin.Koan.Web.Sse` lets a controller return `Sse.Stream(asyncValues)`. One `SseResult` handles typed JSON, raw text,
   and explicit envelopes for both MVC and framework transports. A stream writes a heartbeat while its source is quiet, and
   `SseHub<T>` fans values out to bounded per-stream queues within one process; replay stays the application's.
+- **Zero-build live typed browser client & C# client (`Sylin.Koan.Web`):** `KoanClientController` serves
+  `GET /_koan/client.mjs` and `GET /_koan/client.d.ts` (auto-enabled in Development and configurable via
+  `Koan:Web:ExposeTypedClient`, exposing `createKoanClient`, default `koan`, automatic `ETag`/`If-Match`,
+  `Idempotency-Key`, `KoanApiError` `Problem` errors, and `live()` SSE synchronization). For .NET callers,
+  register `KoanEntityClient<TEntity>` via `services.AddKoanEntityClient<TEntity>()`.
+- **Unified Development Studio (`Sylin.Koan.Web.Admin`):** serves `GET /_koan` (`StudioEnabled`, `StudioRoute`)
+  for inspecting live facts, entities, surfaces, and the generated `/_koan/client.mjs` module.
 
 See the package-owned contracts for [Web Extensions](../../../src/Koan.Web.Extensions/README.md),
 [OpenAPI](../../../src/Koan.Web.OpenApi/README.md), and [SSE](../../../src/Koan.Web.Sse/README.md). Each composes

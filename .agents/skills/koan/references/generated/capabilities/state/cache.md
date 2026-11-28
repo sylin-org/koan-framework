@@ -23,7 +23,7 @@ application vocabulary and the Data store remains true.
 |---|---|---|
 | Cache policy and process-memory floor | `Sylin.Koan.Cache` | annotate the Entity with `[Cacheable(...)]` |
 | Durable local tier (optional) | `Sylin.Koan.Cache.Adapter.Sqlite` | replaces the memory Local election and survives restart |
-| Shared Redis tier (optional) | `Sylin.Koan.Cache.Adapter.Redis` (**not assessed**) | adds a remote tier and peer invalidation |
+| Shared Redis tier (optional) | `Sylin.Koan.Cache.Adapter.Redis` | adds a remote tier and peer invalidation |
 
 ## The constraint box
 
@@ -37,7 +37,7 @@ application vocabulary and the Data store remains true.
 |---|---|---|
 | Cheapest repeated reads in one process | built-in memory floor | nothing else to operate; restart clears it |
 | Local cache that survives restart | SQLite adapter | one durable local tier, still single-node |
-| Coherence across several application nodes | Redis adapter (**not assessed**) | another service plus bounded best-effort peer invalidation |
+| Coherence across several application nodes | Redis adapter | another service plus bounded best-effort peer invalidation |
 
 ## Leaves
 

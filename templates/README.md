@@ -2,7 +2,7 @@
 
 > Koan 2.0 is the stable .NET 10 release train.
 
-Two `dotnet new` paths to a persisted Koan Entity application. The templates choose a proved package family; the
+Four `dotnet new` paths to a persisted Koan Entity application. The templates choose a proved package family; the
 generated application contains business code and ordinary .NET structure, not framework scaffolding.
 
 ## Install from NuGet
@@ -29,6 +29,22 @@ Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/todos -ContentType
 Invoke-RestMethod http://localhost:5000/api/todos
 ```
 
+For an agentic web API with MCP tools, declarative state transitions, and an `AiPlaybook`:
+
+```powershell
+dotnet new koan-agent -o AgentDesk
+cd AgentDesk
+dotnet run
+```
+
+For semantic + keyword search over Entities:
+
+```powershell
+dotnet new koan-semsearch -o SearchApi
+cd SearchApi
+dotnet run
+```
+
 For a console application:
 
 ```powershell
@@ -41,13 +57,15 @@ dotnet run
 
 | Short name | Explicit application intent |
 |---|---|
-| `koan-web` | `AddKoan()` + `Todo : Entity` + `EntityController<Todo>` over SQLite |
-| `koan-console` | `StartKoan()` + `Todo : Entity` save/get/query over SQLite |
+| `koan-web` | `AddKoan()` + `[Searchable]` `Todo : Entity` + `EntityController<Todo>` over SQLite |
+| `koan-semsearch` | `AddKoan()` + `[Embed]` / `[Searchable]` `Article : Entity` + `EntityController<Article>` over SQLite, SqliteVec, and Ollama |
+| `koan-agent` | `AddKoan()` + `[Mcp]` `[Searchable]` `Ticket : Entity` (`Lifecycle.States`) + `TriagePlaybook` (`AiPlaybook<Ticket, string>`) over SQLite |
+| `koan-console` | `StartKoan()` + `Todo : Entity` save/get/`Where(...)` query over SQLite |
 
-Both generated projects reference the appropriate Koan entry bundle and the SQLite provider. SQLite is elected by
-reference priority and uses `.koan/data/Koan.sqlite`; there is no generated `appsettings.json`, provider registration,
-schema script, repository, or version prompt. Add configuration only when the application intends to override a
-derived default.
+Each generated project references the appropriate Koan entry bundle and the SQLite provider. SQLite is elected by
+reference priority and uses `.koan/data/Koan.sqlite`; there is no generated provider registration, schema script,
+repository, or version prompt. `koan-semsearch` includes `appsettings.json` only for its local Ollama endpoint and
+embedding model. Add configuration only when the application intends to override a derived default.
 
 Each generated project uses the ordinary NuGet major float `2.*`. NuGet selects the latest compatible
 2.x train and cannot cross into a future breaking 3.0 package. The application does not align Koan

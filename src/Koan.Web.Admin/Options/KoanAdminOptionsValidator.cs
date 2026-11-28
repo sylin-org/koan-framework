@@ -15,6 +15,15 @@ internal sealed class KoanAdminOptionsValidator : IValidateOptions<KoanAdminOpti
             errors.Add("Koan:Admin:PathPrefix may only contain letters, digits, '.', '-', or '_' characters.");
         }
 
+        if (string.IsNullOrWhiteSpace(options.StudioRoute) || string.IsNullOrWhiteSpace(options.StudioRoute.Trim().Trim('/')))
+        {
+            errors.Add("Koan:Admin:StudioRoute cannot be blank.");
+        }
+        else if (!KoanAdminPathUtility.IsValidStudioRoute(options.StudioRoute))
+        {
+            errors.Add("Koan:Admin:StudioRoute may only contain letters, digits, '.', '-', or '_' characters.");
+        }
+
         if (options.Authorization is null)
         {
             errors.Add("Koan:Admin:Authorization configuration is required.");

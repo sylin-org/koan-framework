@@ -74,7 +74,7 @@ Build path: [store and expose](../recipes/store-and-expose.md) +
 
 | Receipt field | Composition |
 |---|---|
-| Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.AI` · `Sylin.Koan.AI.Connector.Onnx` · `Sylin.Koan.Data.AI` (**not assessed**) · `Sylin.Koan.Data.Vector` · `Sylin.Koan.Data.Vector.Connector.SqliteVec` |
+| Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.AI` · `Sylin.Koan.AI.Connector.Onnx` · `Sylin.Koan.Data.AI` · `Sylin.Koan.Data.Vector` · `Sylin.Koan.Data.Vector.Connector.SqliteVec` |
 | Entity vocabulary | `[Embed]` and/or `[Searchable]` on `KnowledgeItem : Entity`; ordinary saves index; `EntityController<KnowledgeItem>` automatically projects `GET /api/.../search?q=`, or code can use `KnowledgeItem.Ai.Search` / `KnowledgeItem.Search` / `Ai.Embed` + `Vector<KnowledgeItem>.Search` |
 | Runtime dependencies | ONNX model and vocabulary files beside the executable; local SQLite data and vector files; no model or vector service |
 | Inherited constraints | indexing and querying use the same model and dimensions; model/version change requires re-indexing; old rows are not indexed retroactively |

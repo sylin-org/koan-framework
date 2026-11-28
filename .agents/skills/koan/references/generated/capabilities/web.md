@@ -25,6 +25,8 @@ pipeline, so the API never becomes a second authority.
 | "expose this Entity over HTTP" (including search & `Lifecycle.States` transitions) | [Entity HTTP API](web/entity-api.md) |
 | "project an `ICommand<T>` directly over HTTP with `Idempotency-Key`" | [Commands and atomicity](data/commands-and-atomicity.md) |
 | "we need a wire-faithful OpenAPI 3.1 contract / Swagger UI" | [OpenAPI 3.1 contracts](web/openapi.md) |
+| "import a zero-build typed browser client or C# client" | `GET /_koan/client.mjs` · `GET /_koan/client.d.ts` (`createKoanClient`, `koan`) & `KoanEntityClient<TEntity>` (`Sylin.Koan.Web`) |
+| "inspect entities, facts, and surfaces in one local studio" | Unified Development Studio at `GET /_koan` (`Sylin.Koan.Web.Admin`) |
 | "push live updates to the browser" | [SSE README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.Sse/README.md) |
 | "give it a frontend / let people click it" | [frontend topology](web/frontend-topology.md) |
 

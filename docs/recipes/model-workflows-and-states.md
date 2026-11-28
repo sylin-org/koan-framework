@@ -36,9 +36,12 @@ Two boundaries separate a clean workflow from ad-hoc `if` statements scattered a
 
 - **State transitions belong to the Entity (`Lifecycle.States`).** Putting status checks only in a
   controller lets background jobs, commands, or MCP tools bypass them.
-- **Side effects wait for commit.** Raising an event or enqueueing a job before a held or deferred
-  transaction commits emits work for state that later rolls back. `.Emits(...)` and `.Enqueue<TJob>(...)`
-  on a transition rule wait for the commit automatically.
+- **Side effects wait for commit via the transactional Outbox.** Raising an event or enqueueing a
+  job before a held or deferred transaction commits emits work for state that later rolls back.
+  `.Emits(...)`, `.EmitsOnRemove(...)`, and `.Enqueue<TJob>(...)` enlist `KoanOutboxEntry` rows inside
+  an active durable DB transaction (`EntityContext.Atomic` / `Hold`, configured via `OutboxOptions`
+  `Koan:Data:Outbox`, dispatched post-commit and recoverable via `IKoanOutboxProcessor.FlushPendingAsync`),
+  falling back to `AfterCommitWithContext` on non-durable stores.
 
 ## Assembly
 
@@ -134,14 +137,14 @@ using Koan.Web.Attributes;
 public sealed class EscalateTicket : IPortableCommand<string>
 {
     public string TicketId { get; set; } = "";
-    public string Reason { get; set; } = "";
+    public string Note { get; set; } = "";
 
     public async Task<Outcome<string>> Run(CancellationToken ct)
     {
         var ticket = await CaseTicket.Get(TicketId, ct);
-        if (ticket is null) return Outcome<string>.Refused(Reason.NotFound("Ticket not found."));
-        await ticket.Transition("escalate", t => t.Resolution = Reason, ct);
-        return Outcome<string>.Done(ticket.Id);
+        if (ticket is null) return new Outcome<string>.Refused(Reason.Absent("Ticket not found."));
+        await ticket.Transition("escalate", t => t.Resolution = Note, ct);
+        return new Outcome<string>.Done(ticket.Id);
     }
 }
 ```

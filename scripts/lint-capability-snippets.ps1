@@ -48,6 +48,14 @@ $packages = @(
     'Sylin.Koan.Canon',
     'Sylin.Koan.Canon.Web',
     'Sylin.Koan.Web',
+    'Sylin.Koan.Web.OpenApi',
+    'Sylin.Koan.Web.Extensions',
+    'Sylin.Koan.Mcp',
+    'Sylin.Koan.Communication',
+    'Sylin.Koan.Storage',
+    'Sylin.Koan.Media.Core',
+    'Sylin.Koan.Classification',
+    'Sylin.Koan.Testing.Hosting',
     'Sylin.Koan.Data.Connector.Sqlite',
     'Sylin.Koan.Data.Vector.Connector.InMemory',
     'Sylin.Koan.Data.Connector.InMemory',
@@ -55,21 +63,29 @@ $packages = @(
 )
 
 $treeProjects = @{
-    'Sylin.Koan.App'                               = 'src/Koan.App/Koan.App.csproj'
-    'Sylin.Koan.Data.AI'                           = 'src/Koan.Data.AI/Koan.Data.AI.csproj'
-    'Sylin.Koan.Jobs'                              = 'src/Koan.Jobs/Koan.Jobs.csproj'
-    'Sylin.Koan.Canon'                             = 'src/Koan.Canon/Koan.Canon.csproj'
-    'Sylin.Koan.Canon.Web'                         = 'src/Koan.Canon.Web/Koan.Canon.Web.csproj'
-    'Sylin.Koan.Web'                               = 'src/Koan.Web/Koan.Web.csproj'
-    'Sylin.Koan.Data.Connector.Sqlite'             = 'src/Connectors/Data/Sqlite/Koan.Data.Connector.Sqlite.csproj'
-    'Sylin.Koan.Data.Vector.Connector.InMemory'    = 'src/Connectors/Data/Vector/InMemory/Koan.Data.Vector.Connector.InMemory.csproj'
-    'Sylin.Koan.Data.Connector.InMemory'           = 'src/Connectors/Data/InMemory/Koan.Data.Connector.InMemory.csproj'
-    'Sylin.Koan.AI.Connector.Ollama'               = 'src/Connectors/AI/Ollama/Koan.AI.Connector.Ollama.csproj'
+    'Sylin.Koan.Data.AI'                           = @('src/Koan.Data.AI/Koan.Data.AI.csproj')
+    'Sylin.Koan.Jobs'                              = @('src/Koan.Jobs/Koan.Jobs.csproj')
+    'Sylin.Koan.Canon'                             = @('src/Koan.Canon/Koan.Canon.csproj')
+    'Sylin.Koan.Canon.Web'                         = @('src/Koan.Canon.Web/Koan.Canon.Web.csproj')
+    'Sylin.Koan.Web'                               = @('src/Koan.Web/Koan.Web.csproj')
+    'Sylin.Koan.Web.OpenApi'                       = @('src/Koan.Web.OpenApi/Koan.Web.OpenApi.csproj')
+    'Sylin.Koan.Web.Extensions'                    = @('src/Koan.Web.Extensions/Koan.Web.Extensions.csproj')
+    'Sylin.Koan.Mcp'                               = @('src/Koan.Mcp/Koan.Mcp.csproj')
+    'Sylin.Koan.Communication'                     = @('src/Koan.Communication/Koan.Communication.csproj')
+    'Sylin.Koan.Storage'                           = @('src/Koan.Storage/Koan.Storage.csproj')
+    'Sylin.Koan.Media.Core'                        = @('src/Koan.Media.Core/Koan.Media.Core.csproj')
+    'Sylin.Koan.Classification'                    = @('src/Koan.Classification/Koan.Classification.csproj')
+    'Sylin.Koan.Testing.Hosting'                   = @('src/Koan.Testing.Hosting/Koan.Testing.Hosting.csproj')
+    'Sylin.Koan.Data.Connector.Sqlite'             = @('src/Connectors/Data/Sqlite/Koan.Data.Connector.Sqlite.csproj')
+    'Sylin.Koan.Data.Vector.Connector.InMemory'    = @('src/Connectors/Data/Vector/InMemory/Koan.Data.Vector.Connector.InMemory.csproj')
+    'Sylin.Koan.Data.Connector.InMemory'           = @('src/Connectors/Data/InMemory/Koan.Data.Connector.InMemory.csproj')
+    'Sylin.Koan.AI.Connector.Ollama'               = @('src/Connectors/AI/Ollama/Koan.AI.Connector.Ollama.csproj')
 }
 
 $preamble = @'
 using Koan.Core;
 using Koan.Data.Core;
+using Koan.Data.Core.Commands;
 using Koan.Data.Core.Model;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
@@ -77,7 +93,18 @@ using Koan.Data.AI;
 using Koan.Data.AI.Attributes;
 using Koan.Jobs;
 using Koan.Canon;
+using Koan.Communication;
 using Koan.Data.Vector;
+using Koan.Mcp;
+using Koan.Media.Core;
+using Koan.Storage;
+using Koan.Testing.Integration;
+using Koan.Web.Attributes;
+using Koan.Web.Authorization;
+using Koan.Web.Controllers;
+using Koan.Web.Extensions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 '@
@@ -101,7 +128,17 @@ function New-ScratchProject([string] $directory, [string] $block, [string] $slug
     New-Item -ItemType Directory -Force $directory | Out-Null
 
     if ($Mode -eq 'tree') {
-        $projectBody = ($packages | ForEach-Object { "    <ProjectReference Include=`"$(Join-Path $RepoRoot $treeProjects[$_])`" />" }) -join "`n"
+        $treeRefs = @(
+            'src/Koan.Core/Koan.Core.csproj',
+            'src/Koan.Data.Core/Koan.Data.Core.csproj',
+            'src/Koan.Data.Abstractions/Koan.Data.Abstractions.csproj'
+        )
+        foreach ($pkg in $packages) {
+            if ($treeProjects.ContainsKey($pkg)) {
+                $treeRefs += $treeProjects[$pkg]
+            }
+        }
+        $projectBody = ($treeRefs | Select-Object -Unique | ForEach-Object { "    <ProjectReference Include=`"$(Join-Path $RepoRoot $_)`" />" }) -join "`n"
     } else {
         $projectBody = ($packages | ForEach-Object { "    <PackageReference Include=`"$_`" Version=`"2.*`" />" }) -join "`n"
     }
@@ -207,6 +244,9 @@ $block
   </PropertyGroup>
   <ItemGroup>
 $projectBody
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 </Project>
 "@

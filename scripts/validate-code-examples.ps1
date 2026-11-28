@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$DocsPath = "docs",
     [string]$WebsitePath = "other/website",
     [string]$ReadmePath = "README.md",
@@ -22,12 +22,13 @@ param(
 $script:InstructionalRoots = @(
     'docs/guides', 'docs/how-to', 'docs/reference', 'docs/getting-started',
     'docs/examples', 'docs/workbooks', 'docs/patterns', 'docs/api',
-    '.claude/skills'   # DX-0048: each skill's canonical pattern is a `<!-- validate -->` block.
+    '.agents/skills'   # DX-0048: each skill's canonical pattern is a `<!-- validate -->` block.
 )
 function Test-Instructional {
     param([string]$RelativePath)
     $rp = ($RelativePath -replace '\\', '/')
     if ($rp -ieq 'README.md') { return $true }
+    if ($rp -like '.agents/skills/koan/references/generated/*') { return $false }
     foreach ($r in $script:InstructionalRoots) { if ($rp -like "$r/*") { return $true } }
     return $false
 }
@@ -109,11 +110,30 @@ $script:RichUsings = @(
     'using Koan.Core.Capabilities;'
     'using Koan.Data;'
     'using Koan.Data.Abstractions;'
+    'using Koan.Data.Abstractions.Annotations;'
     'using Koan.Data.Abstractions.Capabilities;'
     'using Koan.Data.Core;'
+    'using Koan.Data.Core.Commands;'
     'using Koan.Data.Core.Model;'   # Entity<T>/Entity<T,TKey> — the base class nearly every entity example uses
+    'using Koan.Data.AI;'
+    'using Koan.Data.AI.Attributes;'
+    'using Koan.Data.Analytics;'
+    'using Koan.Data.Vector;'
+    'using Koan.AI;'
+    'using Koan.Canon;'
+    'using Koan.Communication;'
+    'using Koan.Jobs;'
+    'using Koan.Mcp;'
+    'using Koan.Media.Core;'
+    'using Koan.Storage;'
+    'using Koan.Testing;'
+    'using Koan.Testing.Integration;'
     'using Koan.Web;'
+    'using Koan.Web.Attributes;'
+    'using Koan.Web.Authorization;'
     'using Koan.Web.Controllers;'   # EntityController<T> — the documented REST base controller
+    'using Koan.Web.Extensions;'
+    'using Koan.Web.Sse;'
 )
 
 # Pull the snippet's own leading using-directives out of the body so they can sit at file scope
@@ -266,6 +286,16 @@ function Create-TestProject {
     <ProjectReference Include="..\..\src\Koan.Media.Core\Koan.Media.Core.csproj" />
     <ProjectReference Include="..\..\src\Koan.Mcp\Koan.Mcp.csproj" />
     <ProjectReference Include="..\..\src\Koan.Tenancy\Koan.Tenancy.csproj" />
+    <ProjectReference Include="..\..\src\Koan.Web.OpenApi\Koan.Web.OpenApi.csproj" />
+    <ProjectReference Include="..\..\src\Koan.Web.Extensions\Koan.Web.Extensions.csproj" />
+    <ProjectReference Include="..\..\src\Koan.Web.Sse\Koan.Web.Sse.csproj" />
+    <ProjectReference Include="..\..\src\Koan.Data.Analytics\Koan.Data.Analytics.csproj" />
+    <ProjectReference Include="..\..\src\Koan.Classification\Koan.Classification.csproj" />
+    <ProjectReference Include="..\..\src\Koan.Canon\Koan.Canon.csproj" />
+    <ProjectReference Include="..\..\src\Koan.Media.Web\Koan.Media.Web.csproj" />
+    <ProjectReference Include="..\..\src\Koan.Testing\Koan.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />
+    <ProjectReference Include="..\..\src\Connectors\Data\Sqlite\Koan.Data.Connector.Sqlite.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -319,7 +349,7 @@ try {
         }
         if (Test-Path $ReadmePath) { $candidates.Add('README.md') | Out-Null }
         # DX-0048: skill canonical-pattern blocks are in scope for the full sweep too.
-        $skillsRoot = Join-Path $repoRootPath '.claude/skills'
+        $skillsRoot = Join-Path $repoRootPath '.agents/skills'
         if (Test-Path $skillsRoot) {
             Get-ChildItem -Path $skillsRoot -Recurse -Filter '*.md' | ForEach-Object {
                 $rel = [System.IO.Path]::GetRelativePath($repoRootPath, $_.FullName)

@@ -179,6 +179,13 @@ public static class EntityJsonSerialization
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
         ArgumentNullException.ThrowIfNull(nominalType);
+        if (Model.EntityShape.TryFor(nominalType, out var shape) && shape.HasRenamedMembers)
+        {
+            if (JsonNode.Parse(json) is JsonObject document)
+            {
+                return MaterializeCore(document, nominalType, DocumentOptions, useOperationTarget: true);
+            }
+        }
         return JsonSerializer.Deserialize(json, nominalType, DocumentOptions)
             ?? throw new InvalidDataException(
                 $"Entity JSON could not materialize '{nominalType.FullName}'.");
@@ -232,6 +239,7 @@ public static class EntityJsonSerialization
 
         var deserializeOptions = GetBypassOptions(options, actualType);
         var targetDocument = document;
+        var clonedAlready = false;
 
         // Avoid leaking the framework discriminator into [JsonExtensionData] if present on actualType.
         if (document.ContainsKey(EntityFamilyStorage.TypeField) && HasExtensionData(actualType, deserializeOptions))
@@ -239,13 +247,125 @@ public static class EntityJsonSerialization
             var copy = (JsonObject)document.DeepClone();
             copy.Remove(EntityFamilyStorage.TypeField);
             targetDocument = copy;
+            clonedAlready = true;
+        }
+
+        List<(string CanonicalName, string PriorName)>? legacyAliasHits = null;
+        if (Model.EntityShape.TryFor(actualType, out var shape) && shape.HasRenamedMembers)
+        {
+            targetDocument = RewriteLegacyAliases(targetDocument, shape, clonedAlready, ref legacyAliasHits);
         }
 
         using var nestedLease = EntityPolymorphicConverterFactory.EnterNestedRead();
         using var bypassLease = EntityPolymorphicConverterFactory.BypassOnce(actualType);
-        return targetDocument.Deserialize(actualType, deserializeOptions)
+        var materialized = targetDocument.Deserialize(actualType, deserializeOptions)
             ?? throw new InvalidDataException(
                 $"Entity JSON could not materialize '{actualType.FullName}'.");
+
+        if (legacyAliasHits is not null)
+        {
+            foreach (var (canonicalName, priorName) in legacyAliasHits)
+            {
+                Model.EntityShape.NotifyLegacyAliasRead(actualType, canonicalName, priorName, materialized);
+            }
+        }
+
+        return materialized;
+    }
+
+    private static JsonObject RewriteLegacyAliases(
+        JsonObject targetDocument,
+        Model.EntityShape shape,
+        bool clonedAlready,
+        ref List<(string CanonicalName, string PriorName)>? hits)
+    {
+        JsonObject? working = clonedAlready ? targetDocument : null;
+
+        foreach (var alias in shape.RenamedAliases)
+        {
+            var current = working ?? targetDocument;
+            var hasCanonical = TryFindProperty(current, alias.PropertyName, caseInsensitive: true, out var canonicalKey, out var canonicalNode)
+                && canonicalNode is not null
+                && canonicalNode.GetValueKind() != JsonValueKind.Null;
+            if (hasCanonical) continue;
+
+            foreach (var prior in alias.PriorNames)
+            {
+                if (!TryFindLegacyProperty(current, prior, out var matchedKey, out var legacyNode))
+                    continue;
+
+                working ??= (JsonObject)targetDocument.DeepClone();
+                var targetKey = canonicalKey ?? JsonNamingPolicy.CamelCase.ConvertName(alias.PropertyName);
+                working[targetKey] = legacyNode?.DeepClone();
+                working.Remove(matchedKey);
+                (hits ??= new List<(string, string)>()).Add((alias.PropertyName, prior));
+                break;
+            }
+        }
+
+        return working ?? targetDocument;
+    }
+
+    private static bool TryFindLegacyProperty(JsonObject obj, string priorName, out string matchedKey, out JsonNode? value)
+    {
+        if (obj.TryGetPropertyValue(priorName, out value))
+        {
+            matchedKey = priorName;
+            return true;
+        }
+
+        var camel = JsonNamingPolicy.CamelCase.ConvertName(priorName);
+        if (!string.Equals(camel, priorName, StringComparison.Ordinal) && obj.TryGetPropertyValue(camel, out value))
+        {
+            matchedKey = camel;
+            return true;
+        }
+
+        var pascal = priorName.Length > 0 && char.IsLower(priorName[0])
+            ? string.Concat(char.ToUpperInvariant(priorName[0]).ToString(), priorName.AsSpan(1))
+            : priorName;
+        if (!string.Equals(pascal, priorName, StringComparison.Ordinal) && obj.TryGetPropertyValue(pascal, out value))
+        {
+            matchedKey = pascal;
+            return true;
+        }
+
+        matchedKey = string.Empty;
+        value = null;
+        return false;
+    }
+
+    private static bool TryFindProperty(JsonObject obj, string name, bool caseInsensitive, out string? matchedKey, out JsonNode? value)
+    {
+        if (obj.TryGetPropertyValue(name, out value))
+        {
+            matchedKey = name;
+            return true;
+        }
+
+        var camel = JsonNamingPolicy.CamelCase.ConvertName(name);
+        if (!string.Equals(camel, name, StringComparison.Ordinal) && obj.TryGetPropertyValue(camel, out value))
+        {
+            matchedKey = camel;
+            return true;
+        }
+
+        if (caseInsensitive)
+        {
+            foreach (var kv in obj)
+            {
+                if (string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedKey = kv.Key;
+                    value = kv.Value;
+                    return true;
+                }
+            }
+        }
+
+        matchedKey = null;
+        value = null;
+        return false;
     }
 
     internal static JsonSerializerOptions GetBypassOptions(JsonSerializerOptions options, Type actualType)

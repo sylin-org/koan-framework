@@ -126,11 +126,17 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         var (order, handledSort) = Order(plan, query.Sort);
         var sortComplete = query.Sort.Count == 0 || handledSort.Count == query.Sort.Count;
         var paged = query.HasPagination && sortComplete;
-        var sql = $"SELECT {plan.Select} FROM {FromTable(plan)}" +
+        var projection = query.Select is { Count: > 0 }
+            ? plan.TryBuildProjection(query.Select, StoreFeatures?.SupportsJsonFunctions ?? false)
+            : null;
+        var selectClause = projection?.SelectClause ?? plan.Select;
+        var sql = $"SELECT {selectClause} FROM {FromTable(plan)}" +
                   (where is null ? string.Empty : $" WHERE {where}") +
                   $" {order}" +
                   (paged ? " " + RepositoryDialect.PageClause(query.EffectiveOffset(), query.EffectivePageSize()) : string.Empty);
-        var items = await QueryEntities(session, plan, sql, PositionalParameters(values), ct).ConfigureAwait(false);
+        var items = projection is not null
+            ? await QueryEntities(session, projection.Hydrate, sql, PositionalParameters(values), ct).ConfigureAwait(false)
+            : await QueryEntities(session, plan, sql, PositionalParameters(values), ct).ConfigureAwait(false);
         long? total = null;
         if (query.CountStrategy is not null)
             total = paged
@@ -144,6 +150,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
             CountExecution = query.CountStrategy is null ? CountExecutionKind.None : CountExecutionKind.Exact,
             SortHandled = handledSort,
             PaginationHandled = paged,
+            ProjectionHandled = projection is not null,
             IsEstimate = false
         };
     }
@@ -193,7 +200,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
                 var binding = plan.Mapping.Use(
                     MappingPath.Of(item.Path.Members.Select(static member => member.Name).ToArray()),
                     MappingConsumer.Order).Bindings.Single();
-                var expr = RelationalEnumOrder.Read(plan.Dialect, binding);
+                var expr = RelationalEnumOrder.Read(plan.Dialect, plan.Mapping.EntityType, binding);
                 clauses.Add(RepositoryDialect.FormatOrderTerm(expr, item.Desc));
                 handled.Add(item);
             }

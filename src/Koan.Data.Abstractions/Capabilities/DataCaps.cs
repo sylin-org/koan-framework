@@ -49,6 +49,12 @@ public static class DataCaps
 
         /// <summary>Alias for <see cref="Lexical"/>.</summary>
         public static readonly Capability FullText = Lexical;
+
+        /// <summary>Provider applies <see cref="QueryDefinition.Select"/> projections natively.</summary>
+        public static readonly Capability Projection = new("query.projection");
+
+        /// <summary>Provider executes scalar aggregates (<see cref="IAggregateRepository{TEntity,TKey}"/>) natively.</summary>
+        public static readonly Capability Aggregate = new("query.aggregate");
     }
 
     /// <summary>Write negotiation tokens.</summary>

@@ -57,18 +57,77 @@ internal sealed class EntityEndpointService<TEntity> : IEntityEndpointService<TE
             logger)!;
     }
 
-    public Task<EntityCollectionResult<TEntity>> GetCollection(EntityCollectionRequest request) => _inner.GetCollection(request);
-    public Task<EntityCollectionResult<TEntity>> Query(EntityQueryRequest request) => _inner.Query(request);
-    public Task<EntityModelResult<TEntity>> GetNew(EntityGetNewRequest request) => _inner.GetNew(request);
-    public Task<EntityModelResult<TEntity>> GetById(EntityGetByIdRequest request) => _inner.GetById(request);
-    public Task<EntityModelResult<TEntity>> Upsert(EntityUpsertRequest<TEntity> request) => _inner.Upsert(request);
-    public Task<EntityEndpointResult> UpsertMany(EntityUpsertManyRequest<TEntity> request) => _inner.UpsertMany(request);
-    public Task<EntityModelResult<TEntity>> Delete(EntityDeleteRequest request) => _inner.Delete(request);
-    public Task<EntityEndpointResult> DeleteMany(EntityDeleteManyRequest request) => _inner.DeleteMany(request);
-    public Task<EntityEndpointResult> DeleteByQuery(EntityDeleteByQueryRequest request) => _inner.DeleteByQuery(request);
-    public Task<EntityEndpointResult> DeleteAll(EntityDeleteAllRequest request) => _inner.DeleteAll(request);
-    public Task<EntityModelResult<TEntity>> Patch(EntityPatchRequest<TEntity> request) => _inner.Patch(request);
-    public Task<EntityModelResult<TEntity>> Transition(EntityTransitionRequest<TEntity> request) => _inner.Transition(request);
+    public async Task<EntityCollectionResult<TEntity>> GetCollection(EntityCollectionRequest request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.GetCollection(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityCollectionResult<TEntity>> Query(EntityQueryRequest request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.Query(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityModelResult<TEntity>> GetNew(EntityGetNewRequest request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.GetNew(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityModelResult<TEntity>> GetById(EntityGetByIdRequest request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.GetById(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityModelResult<TEntity>> Upsert(EntityUpsertRequest<TEntity> request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.Upsert(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityEndpointResult> UpsertMany(EntityUpsertManyRequest<TEntity> request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.UpsertMany(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityModelResult<TEntity>> Delete(EntityDeleteRequest request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.Delete(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityEndpointResult> DeleteMany(EntityDeleteManyRequest request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.DeleteMany(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityEndpointResult> DeleteByQuery(EntityDeleteByQueryRequest request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.DeleteByQuery(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityEndpointResult> DeleteAll(EntityDeleteAllRequest request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.DeleteAll(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityModelResult<TEntity>> Patch(EntityPatchRequest<TEntity> request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.Patch(request).ConfigureAwait(false);
+    }
+
+    public async Task<EntityModelResult<TEntity>> Transition(EntityTransitionRequest<TEntity> request)
+    {
+        using var _ = EntityRequestContext.Enter(request.Context);
+        return await _inner.Transition(request).ConfigureAwait(false);
+    }
 }
 
 internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpointService<TEntity>

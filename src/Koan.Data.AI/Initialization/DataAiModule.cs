@@ -8,6 +8,7 @@ using Koan.Core;
 using Koan.Core.Context;
 using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Bootstrap;
+using Koan.Core.Observability;
 using Koan.Data.AI.Attributes;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
@@ -66,6 +67,7 @@ public sealed class DataAiModule : KoanModule
         services.TryAddSingleton<MeasuredEmbeddingWidths>();
         services.TryAddSingleton<Koan.Data.Abstractions.IEntitySemanticSearchProvider, EntitySemanticSearchProvider>();
         services.TryAddSingleton<Koan.Data.Abstractions.IEntityHybridSearchProvider, EntityHybridSearchProvider>();
+        services.TryAddSingleton<IDurablePlaybookRunStore, EntityDurablePlaybookRunStore>();
 
         // Register EmbeddingWorker as a hosted service (background worker)
         services.AddHostedService<Workers.EmbeddingWorker>();

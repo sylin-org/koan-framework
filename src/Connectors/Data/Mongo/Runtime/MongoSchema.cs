@@ -156,12 +156,13 @@ internal sealed class MongoSchema<TEntity, TKey>(
                     legacy.SequenceEqual(stored) ? null : Keys(legacy), []));
             }
         }
-        if (indexes.Count == 0) return [];
+        if (indexes.Count == 0 && SearchableMetadata.Get(typeof(TEntity)) is not { HasExplicitAttribute: true, Fields.Count: > 0 })
+            return [];
 
         using var cursor = await collection.Indexes.ListAsync(ct).ConfigureAwait(false);
         var existing = await cursor.ToListAsync(ct).ConfigureAwait(false);
         var pending = new List<CreateIndexModel<BsonDocument>>();
-        var names = new List<string>(indexes.Count);
+        var names = new List<string>(indexes.Count + 1);
         var render = new RenderArgs<BsonDocument>(collection.DocumentSerializer,
             MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry);
         foreach (var (index, legacy, superseded) in indexes)
@@ -223,9 +224,146 @@ internal sealed class MongoSchema<TEntity, TKey>(
                     collection.CollectionNamespace.CollectionName, old[Constants.Index.Name].AsString);
             pending.Add(index);
         }
+
+        if (BuildTextIndexPlan(collection, existing, collation, pending, names, out var textName))
+            names.Add(textName!);
+
         if (pending.Count != 0)
             names.AddRange(await collection.Indexes.CreateManyAsync(pending, cancellationToken: ct).ConfigureAwait(false));
         return names.ToArray();
+    }
+
+    internal static bool IsTextIndex(BsonDocument index) =>
+        index.TryGetValue(Constants.Index.Key, out var keyValue) &&
+        keyValue is BsonDocument keyDoc &&
+        keyDoc.TryGetValue(Constants.Index.FtsKey, out var fts) &&
+        fts.IsString &&
+        string.Equals(fts.AsString, Constants.Index.TextType, StringComparison.Ordinal);
+
+    private bool BuildTextIndexPlan(
+        IMongoCollection<BsonDocument> collection,
+        IReadOnlyList<BsonDocument> existing,
+        BsonValue collation,
+        List<CreateIndexModel<BsonDocument>> pending,
+        List<string> names,
+        out string? reusedName)
+    {
+        reusedName = null;
+        var searchable = SearchableMetadata.Get(typeof(TEntity));
+        if (searchable is not { HasExplicitAttribute: true } || searchable.Fields.Count == 0)
+            return false;
+
+        var weights = new BsonDocument();
+        var keys = new List<IndexKeysDefinition<BsonDocument>>(entity.ScopeFields.Count + searchable.Fields.Count);
+        foreach (var scopeField in entity.ScopeFields)
+            keys.Add(Builders<BsonDocument>.IndexKeys.Ascending(scopeField));
+
+        var minWeight = searchable.Fields.Min(static field => field.Weight);
+        var scale = minWeight > 0 && minWeight < 1.0 ? 1.0 / minWeight : 1.0;
+
+        foreach (var field in searchable.Fields)
+        {
+            var path = FieldPath.Of(field.Property.Name);
+            var resolved = FieldPathResolver.Resolve(typeof(TEntity), path);
+            var bsonField = entity.Field(path, resolved, MappingConsumer.Index);
+            keys.Add(Builders<BsonDocument>.IndexKeys.Text(bsonField));
+
+            var scaled = Math.Clamp(Math.Round(field.Weight * scale, 4), 1.0, 99999.0);
+            weights[bsonField] = scaled == Math.Floor(scaled)
+                ? new BsonInt32((int)scaled)
+                : new BsonDouble(scaled);
+        }
+
+        var defaultLanguage = MapTextLanguage(searchable.Language);
+        var indexName = $"LX_{collection.CollectionNamespace.CollectionName}";
+        var existingText = existing.FirstOrDefault(IsTextIndex);
+        if (existingText is not null)
+        {
+            if (TextIndexEquivalent(existingText, entity.ScopeFields, weights, defaultLanguage, collation))
+            {
+                reusedName = existingText[Constants.Index.Name].AsString;
+                logger.LogDebug("MongoDB collection {Collection} reuses equivalent text index {Index} for {Entity}.",
+                    collection.CollectionNamespace.CollectionName, reusedName, typeof(TEntity).FullName);
+                return true;
+            }
+
+            throw new InvalidOperationException(
+                $"MongoDB collection '{collection.CollectionNamespace.CollectionName}' already holds text index " +
+                $"'{existingText[Constants.Index.Name].AsString}', which is incompatible with the [Searchable] " +
+                $"declaration on '{typeof(TEntity).FullName}'. MongoDB allows at most one text index per collection, " +
+                "and Koan will not drop or rename existing indexes; drop the existing text index explicitly before restarting.");
+        }
+
+        var nameConflict = existing.FirstOrDefault(candidate =>
+            string.Equals(candidate[Constants.Index.Name].AsString, indexName, StringComparison.Ordinal));
+        if (nameConflict is not null)
+        {
+            throw new InvalidOperationException(
+                $"MongoDB index '{indexName}' on '{collection.CollectionNamespace.CollectionName}' conflicts with an " +
+                $"existing non-text index for '{typeof(TEntity).FullName}'. Resolve the difference with an explicit migration.");
+        }
+
+        pending.Add(new CreateIndexModel<BsonDocument>(
+            Builders<BsonDocument>.IndexKeys.Combine(keys),
+            new CreateIndexOptions
+            {
+                Name = indexName,
+                DefaultLanguage = defaultLanguage,
+                LanguageOverride = Constants.Index.KoanLanguageOverride,
+                Weights = weights
+            }));
+        return false;
+    }
+
+    private static string MapTextLanguage(string language) =>
+        string.Equals(language, "simple", StringComparison.OrdinalIgnoreCase) ? "none" : language;
+
+    private static bool TextIndexEquivalent(
+        BsonDocument existing,
+        IReadOnlyList<string> scopeFields,
+        BsonDocument desiredWeights,
+        string desiredLanguage,
+        BsonValue collation)
+    {
+        if (existing.GetValue(Constants.Index.Sparse, false).ToBoolean() ||
+            existing.GetValue(Constants.Index.Hidden, false).ToBoolean() ||
+            existing.Contains(Constants.Index.PartialFilter) ||
+            !existing.GetValue(Constants.Index.Collation, BsonNull.Value).Equals(collation))
+        {
+            return false;
+        }
+
+        var existingLanguage = existing.TryGetValue(Constants.Index.DefaultLanguage, out var langValue) && langValue.IsString
+            ? langValue.AsString
+            : "english";
+        if (!string.Equals(existingLanguage, desiredLanguage, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (!existing.TryGetValue(Constants.Index.Key, out var keyValue) || keyValue is not BsonDocument keyDoc)
+            return false;
+
+        var leading = keyDoc.Elements
+            .Where(static element => !string.Equals(element.Name, Constants.Index.FtsKey, StringComparison.Ordinal) &&
+                                     !string.Equals(element.Name, Constants.Index.FtsExtensionKey, StringComparison.Ordinal))
+            .Select(static element => element.Name)
+            .ToArray();
+        if (!leading.SequenceEqual(scopeFields, StringComparer.Ordinal))
+            return false;
+
+        if (!existing.TryGetValue(Constants.Index.Weights, out var weightsValue) || weightsValue is not BsonDocument existingWeights)
+            return false;
+        if (existingWeights.ElementCount != desiredWeights.ElementCount)
+            return false;
+
+        foreach (var expected in desiredWeights)
+        {
+            if (!existingWeights.TryGetValue(expected.Name, out var actualWeight) || !actualWeight.IsNumeric)
+                return false;
+            if (Math.Abs(actualWeight.ToDouble() - expected.Value.ToDouble()) > 1e-6)
+                return false;
+        }
+
+        return true;
     }
 
     private static IndexKeysDefinition<BsonDocument> Keys(IEnumerable<string> fields) =>

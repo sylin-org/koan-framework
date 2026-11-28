@@ -10,7 +10,12 @@ using Koan.Core.Provenance;
 using Koan.Data.Core.Pillars;
 using Koan.Data.Core.Composition;
 using Koan.Core.Composition;
+using Koan.Core.Modules;
 using Koan.Core.Semantics;
+using Koan.Data.Abstractions.Transactions;
+using Koan.Data.Core.Outbox;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Core.Initialization;
 
@@ -28,6 +33,11 @@ public sealed class KoanDataCoreModule : KoanModule
         services.TryAddSingleton<IMaintenanceScopes, AmbientMaintenanceScope>();
         DataPillarManifest.EnsureRegistered();
         ServiceCollectionExtensions.RegisterKoanDataCoreServices(services);
+        services.AddKoanOptions<OutboxOptions>(OutboxOptions.SectionPath);
+        services.TryAddSingleton<KoanOutboxProcessor>();
+        services.TryAddSingleton<IKoanOutboxProcessor>(sp => sp.GetRequiredService<KoanOutboxProcessor>());
+        services.TryAddSingleton<KoanOutboxWriter>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, KoanOutboxSweeper>());
     }
 
     public override async System.Threading.Tasks.Task Start(IServiceProvider services, System.Threading.CancellationToken ct)
@@ -61,7 +71,34 @@ public sealed class KoanDataCoreModule : KoanModule
         if (operational)
         {
             using var hostScope = Koan.Core.Hosting.App.AppHost.PushScope(services);
-            await TablesAtBoot.Make(services, services.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger("Koan.Data"), ct).ConfigureAwait(false);
+            var dataLogger = services.GetService<ILoggerFactory>()?.CreateLogger("Koan.Data");
+            await TablesAtBoot.Make(services, dataLogger, ct).ConfigureAwait(false);
+            await EnsureOutboxBootReadyAsync(services, dataLogger, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async System.Threading.Tasks.Task EnsureOutboxBootReadyAsync(
+        IServiceProvider services,
+        ILogger? logger,
+        System.Threading.CancellationToken ct)
+    {
+        var outboxOptions = services.GetService<IOptions<OutboxOptions>>()?.Value;
+        if (outboxOptions?.Mode == OutboxMode.Disabled) return;
+
+        try
+        {
+            var binding = AdapterResolver.ResolveDefault(services).Binding;
+            if (binding is null || services.GetRequiredService<Routing.DataProviderCatalog>().Find(binding.Plan.Adapter) is not IHeldTransactionProvider)
+                return;
+
+            await services.GetRequiredService<IDataService>()
+                .GetRepository<KoanOutboxEntry, string>()
+                .EnsureReady(ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not System.OperationCanceledException)
+        {
+            logger?.LogDebug(failure, "KoanOutboxEntry table was not provisioned at boot; it will initialize on first use.");
         }
     }
 

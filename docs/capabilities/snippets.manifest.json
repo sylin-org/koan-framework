@@ -2,11 +2,11 @@
   "generatedBy": "codex",
   "blocks": [
     { "file": "ai/semantic-search.md", "index": 0, "classification": "shape", "reason": "relies on an undefined Produce entity" },
-    { "file": "data/commands-and-atomicity.md", "index": 0, "classification": "shape", "reason": "demonstrates [Mcp] from Sylin.Koan.Mcp alongside [Command] and IPortableCommand<T>" },
+    { "file": "data/commands-and-atomicity.md", "index": 0, "classification": "compilable", "reason": "complete entity, portable command, [Mcp]/[Command]/[Access] declarations, and execution" },
     { "file": "data/entities.md", "index": 0, "classification": "compilable", "reason": "complete entity and call sequence" },
     { "file": "data/field-hygiene.md", "index": 0, "classification": "compilable", "reason": "complete entity and call sequence" },
     { "file": "data/search.md", "index": 0, "classification": "compilable", "reason": "complete entity declaration, using block, and search/scope call sequence" },
-    { "file": "data/state-machines.md", "index": 0, "classification": "shape", "reason": "demonstrates Emits/EmitsOnRemove from Sylin.Koan.Communication alongside Lifecycle.States and Jobs" },
+    { "file": "data/state-machines.md", "index": 0, "classification": "compilable", "reason": "complete Lifecycle.States, Jobs, and Communication Emits/EmitsOnRemove declarations and execution" },
     { "file": "records/canon-pipeline.md", "index": 0, "classification": "shape", "reason": "shows alternative calls with undefined context and a repeated result variable" },
     { "file": "records/canon-pipeline.md", "index": 1, "classification": "shape", "reason": "relies on undefined person and cancellation token variables" },
     { "file": "records/canon-pipeline.md", "index": 2, "classification": "shape", "reason": "combines pipeline fragments with undefined application symbols" },
@@ -14,6 +14,6 @@
     { "file": "records/canon-pipeline.md", "index": 4, "classification": "shape", "reason": "entity references undeclared name properties" },
     { "file": "records/canon-pipeline.md", "index": 5, "classification": "shape", "reason": "relies on undefined Person, auditTrail, and reviewQueue symbols" },
     { "file": "trust/field-protection.md", "index": 0, "classification": "compilable", "reason": "complete entity declaration with [Secret], [Pii], and [Privileged] attributes" },
-    { "file": "web/openapi.md", "index": 0, "classification": "shape", "reason": "shows WebApplication startup host and [Declared] EntityController<Account> configuration for Sylin.Koan.Web.OpenApi" }
+    { "file": "web/openapi.md", "index": 0, "classification": "compilable", "reason": "complete WebApplication startup host and [Declared] EntityController<Account> configuration for Sylin.Koan.Web.OpenApi" }
   ]
 }

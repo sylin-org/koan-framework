@@ -21,6 +21,7 @@ public sealed record QueryDefinition
 
     public Filter? Filter { get; init; }
     public IReadOnlyList<SortSpec> Sort { get; init; } = Array.Empty<SortSpec>();
+    public IReadOnlyList<FieldPath>? Select { get; init; }
     public int? Page { get; init; }
     public int? PageSize { get; init; }
     public string? Partition { get; init; }
@@ -32,6 +33,7 @@ public sealed record QueryDefinition
 
     public bool HasFilter => Filter is not null;
     public bool HasSort => Sort.Count > 0;
+    public bool HasSelect => Select is { Count: > 0 };
     public bool HasPagination => Page is > 0 && PageSize is > 0;
 
     public int EffectivePage(int fallback = 1) => Page is > 0 ? Page.Value : fallback;
@@ -52,6 +54,8 @@ public sealed record QueryDefinition
 
     public QueryDefinition Where(Filter? filter) => this with { Filter = filter };
     public QueryDefinition WithSort(IReadOnlyList<SortSpec> sort) => this with { Sort = sort ?? Array.Empty<SortSpec>() };
+    public QueryDefinition WithSelect(IReadOnlyList<FieldPath>? fields)
+        => this with { Select = fields is { Count: > 0 } ? fields : null };
     public QueryDefinition WithPagination(int page, int pageSize)
     {
         if (page <= 0) throw new ArgumentOutOfRangeException(nameof(page));

@@ -43,6 +43,14 @@ public sealed class AdminModule : KoanModule
             cfg,
             $"{ConfigurationConstants.Admin.Section}:{ConfigurationConstants.Admin.Keys.PathPrefix}",
             defaults.PathPrefix);
+        var studioEnabled = Configuration.ReadWithSource(
+            cfg,
+            $"{ConfigurationConstants.Admin.Section}:{ConfigurationConstants.Admin.Keys.StudioEnabled}",
+            defaults.StudioEnabled);
+        var studioRoute = Configuration.ReadWithSource(
+            cfg,
+            $"{ConfigurationConstants.Admin.Section}:{ConfigurationConstants.Admin.Keys.StudioRoute}",
+            defaults.StudioRoute);
         var policy = Configuration.ReadWithSource(
             cfg,
             $"{ConfigurationConstants.Admin.Authorization.Section}:{ConfigurationConstants.Admin.Authorization.Keys.Policy}",
@@ -53,12 +61,18 @@ public sealed class AdminModule : KoanModule
             defaults.Authorization.AutoCreateDevelopmentPolicy);
 
         var routes = KoanAdminPathUtility.BuildMap(prefix.Value);
+        var normalizedStudioRoute = KoanAdminPathUtility.NormalizeStudioRoute(studioRoute.Value);
         var active = KoanEnv.Gate.DevelopmentOnly(env) && enabled.Value;
+        var studioActive = active && studioEnabled.Value;
 
         module.AddSetting(AdminProvenanceItems.Enabled, FromConfigurationValue(enabled), active,
             sourceKey: enabled.ResolvedKey, usedDefault: enabled.UsedDefault);
         module.AddSetting(AdminProvenanceItems.PathPrefix, FromConfigurationValue(prefix), routes.Prefix,
             sourceKey: prefix.ResolvedKey, usedDefault: prefix.UsedDefault);
+        module.AddSetting(AdminProvenanceItems.StudioEnabled, FromConfigurationValue(studioEnabled), studioActive,
+            sourceKey: studioEnabled.ResolvedKey, usedDefault: studioEnabled.UsedDefault);
+        module.AddSetting(AdminProvenanceItems.StudioRoute, FromConfigurationValue(studioRoute), normalizedStudioRoute,
+            sourceKey: studioRoute.ResolvedKey, usedDefault: studioRoute.UsedDefault);
         module.AddSetting(AdminProvenanceItems.AuthorizationPolicy, FromConfigurationValue(policy), policy.Value,
             sourceKey: policy.ResolvedKey, usedDefault: policy.UsedDefault);
         module.AddSetting(AdminProvenanceItems.AuthorizationAutoCreatePolicy, FromConfigurationValue(autoPolicy), autoPolicy.Value,
@@ -79,5 +93,9 @@ public sealed class AdminModule : KoanModule
         module.AddTool("Admin UI", routes.RootPath, "Authenticated read-only Koan runtime dashboard", "admin.read");
         module.AddTool("Admin Status", routes.StatusPath, "Sanitized provenance, health, and runtime snapshot", "admin.read");
         module.AddTool("Admin Health", routes.HealthPath, "Current Koan health snapshot", "admin.read");
+        if (studioActive)
+        {
+            module.AddTool("Koan Studio", $"/{normalizedStudioRoute}", "Unified Development Studio for facts, entities, client, and surfaces", "admin.read");
+        }
     }
 }

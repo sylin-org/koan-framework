@@ -69,7 +69,7 @@ dotnet run --project samples/journeys/GardenCoop/04-MarketDay
 
 ```powershell
 dotnet new install Sylin.Koan.Templates
-dotnet new koan-web -o TodoApi
+dotnet new koan-web -o TodoApi      # or koan-agent, koan-semsearch, koan-console
 cd TodoApi
 dotnet run -- --urls http://localhost:5000
 ```
@@ -111,6 +111,8 @@ public class Todo : Entity, IConfiguredEntity
 ```csharp
 var todo = await new Todo { Title = "  Ship it  " }.Save();
 var open = await Todo.Where(item => !item.Done);
+var titles = await Todo.Where(item => !item.Done).Select(item => new { item.Id, item.Title });
+var anyOpen = await Todo.Where(item => !item.Done).Exists();
 var next = await Todo.Where(item => !item.Done).Sort("-CreatedAt").Page(1, 20);
 await Todo.Mutate(todo.Id, m => m.Set(t => t.Done, true));
 await EntityContext.Atomic(async ct => await todo.Transition("complete", ct: ct));
@@ -118,7 +120,7 @@ await EntityContext.Atomic(async ct => await todo.Transition("complete", ct: ct)
 
 ### 2. Add Semantic (`[Embed]`) + Progressive Full-Text (`[Searchable]`) Search
 
-Add `Sylin.Koan.Data.AI`, an embedding runtime (`Onnx`, `Ollama`, `OpenAI`, or `Gemini`), and a vector store (`SqliteVec`, `InMemory`, `Qdrant`, `Milvus`, `Weaviate`, `Chroma`, `Elasticsearch`, or `OpenSearch`) — or keep `[Searchable]` on `Sylin.Koan.Data.Core` alone for 3-tier progressive search (`hybrid` → `native-fts` → `portable-filter`):
+Add `Sylin.Koan.Data.AI`, an embedding runtime (`Onnx`, `Ollama`, `OpenAI`, or `Gemini`), and a vector store (`SqliteVec`, `InMemory`, `PgVector`, `RedisVector`, `MongoAtlasVector`, `Qdrant`, `Milvus`, `Weaviate`, `Chroma`, `Elasticsearch`, or `OpenSearch`) — or keep `[Searchable]` on `Sylin.Koan.Data.Core` alone for 3-tier progressive search (`hybrid` → `native-fts` on SQLite `FTS5`, PostgreSQL `tsvector`, MySQL/MariaDB `FULLTEXT`, and MongoDB `` `$text` `` → `portable-filter` with `SearchQueryParser` phrase/prefix/exclusion syntax, weighted BM25, and 12-word `<mark>` snippets across all 14 adapters):
 
 ```csharp
 [Embed("{Title}")]
@@ -134,11 +136,11 @@ Query by meaning or exact ranked keywords using the Entity's own vocabulary:
 
 ```csharp
 var byMeaning = await Todo.Ai.Search("something quick to finish before lunch", s => s.Top(5));
-var byWords = await Todo.Search("lunch", limit: 5);
+var byWords = await Todo.Search("\"finish before\" lunch* -weekend", limit: 5);
 var openMatches = await Todo.Where(t => !t.Done).Search("lunch", limit: 5);
 ```
 
-With `Sylin.Koan.Web`, `TodosController` automatically exposes `GET /api/todos/search?q=...`, `POST /api/todos/{id}/{verb}` for `Lifecycle.States(...)` transitions, selective `?with=project` expansion, and truthful [OpenAPI 3.1](docs/capabilities/web/openapi.md) contracts via `Sylin.Koan.Web.OpenApi` — with `[Access]` and `EntityAccess<T>` rules enforced on every hit.
+With `Sylin.Koan.Web`, `TodosController` automatically exposes `GET /api/todos/search?q=...`, `POST /api/todos/{id}/{verb}` for `Lifecycle.States(...)` transitions, selective `?with=project` expansion, a zero-build live typed browser client (`GET /_koan/client.mjs` & `/_koan/client.d.ts`, plus C# `KoanEntityClient<TEntity>`), the Unified Development Studio (`GET /_koan` via `Sylin.Koan.Web.Admin`), and truthful [OpenAPI 3.1](docs/capabilities/web/openapi.md) contracts via `Sylin.Koan.Web.OpenApi` — with `[Access]` and `EntityAccess<T>` rules enforced on every hit.
 
 ### 3. One Entity Spine, Two Governed Doors (HTTP + MCP)
 
@@ -233,9 +235,9 @@ public class GardenSteward : AiAgent;
 
 1. **10:1 Context-Window Compression = Reliability.** Instead of scattering one concept across 18 files of repository interfaces, DI setup, mappers, tenant filters, and tool wrappers, the whole intent fits on one screen. Humans review diffs in business language; coding agents hit first-pass accuracy without blowing their context budget.
 2. **One `Entity` Spine, Two Governed Doors.** HTTP (`EntityController<T>` + OpenAPI 3.1 + `[Command]`) and MCP (`[Mcp]`) project from the same compiled shape. `[Access]`, `EntityAccess<T>` row parity (across REST, MCP domain verbs, Analytics, Vector, and SSE), `[CurrentTenant]`, `[Version]`, and `[Privileged]` / `[Classified]` (`[Pii]`, `[Secret]`) field policies are defined once and enforced everywhere.
-3. **Sovereign-to-Cloud Continuum & Full Entity Lifecycle.** Start with zero keys and zero containers (`SQLite`, `SqliteVec`, `DuckDB`, in-process `ONNX`, and signed-in `claude` / `codex` / `agy` CLIs), declare `Lifecycle.States(...)`, `[Unique]`, `[Ttl]`/`[ExpiresAfter]`, `Entity.Schedule.Every(...)`, and auto-GC `BlobRef` / `MediaRef` attachments, then flip `Koan:Providers` (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`) to PostgreSQL/MongoDB/SQL Server, Qdrant/Milvus, and Cloud HTTP LLMs without rewriting application code.
-4. **Compile-Time Guardrails & NativeAOT.** `KOAN001`–`KOAN015` Roslyn analyzers catch invalid `[Classified]` prompt/embedding leaks (`KOAN006`, `KOAN012`), conflicting sensitivity attributes (`KOAN013`), invalid `[Ttl]` or `DeleteBehavior.SetNull` declarations (`KOAN014`–`KOAN015`), missing `[Mcp]` on `[Tools<T>]` (`KOAN008`), and broken `{Property}` templates (`KOAN009`) at compile time. Source-generated `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`), `AiWorkRegistry`, and `RegistrySourceGenerator` keep startup compiled and NativeAOT-ready ([NativeAOT deployment boundary](docs/reference/operations/native-aot.md)), while `KoanWebTestHost` exercises the real HTTP + data pipeline in milliseconds.
-5. **Magic With Receipts.** Every automatic composition decision is inspectable at build time (`koan.lock.json`), at boot, over HTTP (`/.well-known/Koan/facts`), over MCP (`koan://facts`), on probes (`/health/live`, `/health/ready`), and per AI workflow (`AiReceipt` step trace, provider, tokens, latency).
+3. **Sovereign-to-Cloud Continuum & Full Entity Lifecycle.** Start with zero keys and zero containers (`SQLite`, `SqliteVec`, `DuckDB`, in-process `ONNX`, and signed-in `claude` / `codex` / `agy` CLIs), declare `Lifecycle.States(...)`, `[RenamedFrom]` schema evolution, `[Unique]`, `[Ttl]`/`[ExpiresAfter]`, `Entity.Schedule.Every(...)`, transactional-outbox side effects (`KoanOutboxEntry`), crash-resumable `JobContext.Step` / `AiPlaybook.RunDurable` checkpoints, and auto-GC `BlobRef` / `MediaRef` attachments, then flip `Koan:Providers` (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`) to PostgreSQL/MongoDB/SQL Server, PgVector/Qdrant/Milvus, and Cloud HTTP LLMs without rewriting application code.
+4. **Compile-Time Guardrails & NativeAOT.** `KOAN001`–`KOAN016` Roslyn analyzers catch invalid `[Classified]` prompt/embedding leaks (`KOAN006`, `KOAN012`), conflicting sensitivity attributes (`KOAN013`), invalid `[Ttl]` or `DeleteBehavior.SetNull` declarations (`KOAN014`–`KOAN015`), invalid `[RenamedFrom]` aliases (`KOAN016`), missing `[Mcp]` on `[Tools<T>]` (`KOAN008`), and broken `{Property}` templates (`KOAN009`) at compile time. Source-generated `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`), `AiWorkRegistry`, and `RegistrySourceGenerator` keep startup compiled and NativeAOT-ready ([NativeAOT deployment boundary](docs/reference/operations/native-aot.md)), while `KoanWebTestHost` exercises the real HTTP + data pipeline in milliseconds.
+5. **Magic With Receipts.** Every automatic composition decision is inspectable at build time (`koan.lock.json`), at boot, in the Unified Development Studio (`GET /_koan`), over HTTP (`/.well-known/Koan/facts`), over MCP (`koan://facts`), on probes (`/health/live`, `/health/ready`), and per AI workflow (`AiReceipt` step trace, provider, tokens, latency).
 
 ---
 

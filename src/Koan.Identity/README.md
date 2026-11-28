@@ -3,6 +3,19 @@
 Koan's durable person, session, audit, erasure, and server-role core. Reference the package beside Web Auth and keep
 `AddKoan()` as the only bootstrap.
 
+## Install
+
+```powershell
+dotnet add package Sylin.Koan.Identity
+```
+
+## What it adds
+
+Referencing `Sylin.Koan.Identity` adds durable `Identity` person reconciliation (`IUserStore` / `IExternalIdentityStore`
+with `ExternalIdentityLink`), credential and lifecycle primitives (`IdentityLifecycleService` for suspension,
+deactivation, and erasure), and `RoleCollection` / `AccessExplainer` server-role and per-resource overwrite resolution
+through `AddKoan()`.
+
 ## A person and their logins
 
 A person's id is Koan's own, a GUID v7 made the first time one of their logins signs in; it is never a provider's subject.
@@ -189,7 +202,19 @@ Settings live under `Koan:Identity:Roles`. The bounds a person can meet are prop
 overwrite on a resource, or its absence). Past a capacity the cache evicts an entry nothing has read lately and keeps
 the rest warm.
 
-Reference `Sylin.Koan.Identity.Web` for management routes. See [TECHNICAL.md](TECHNICAL.md),
+## Guarantees and limits
+
+- Identity records, external login links, roles, memberships, and overwrites persist in the application's configured
+  Koan data store; no manual store registration is required.
+- Role and permission lists are bounded by `Koan:Identity:Roles` (`MaxRolesPerPerson`, `MaxPermissionsPerRole`,
+  `MaxMetadataEntries`, `MaxPageSize`), failing closed with `RoleBoundException` when exceeded.
+- Role mutations join `EntityContext.Hold` on hold-capable stores and reject deferred `EntityContext.Transaction` scopes
+  with `NotSupportedException`.
+- This package provides the durable domain and authorization core; HTTP management endpoints require
+  `Sylin.Koan.Identity.Web`, and external sign-in challenges require Web Auth connectors.
+
+See the generated [product surface](../../docs/reference/product-surface.md) for current capability posture, and
+[TECHNICAL.md](TECHNICAL.md),
 [SEC-0021](../../docs/decisions/SEC-0021-resource-overwrites-resolve-in-discord-order.md),
 [SEC-0030](../../docs/decisions/SEC-0030-bounds-belong-to-reads.md),
 [SEC-0031](../../docs/decisions/SEC-0031-roles-stand-in-one-order.md) and

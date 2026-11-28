@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Koan Studio</title>
+  <link rel="stylesheet" href="/_koan/studio/studio.css">
+</head>
+<body data-studio-root="/_koan">
+  <a href="#studio-main" class="skip-link visually-hidden">Skip to studio content</a>
+
+  <header class="studio-header">
+    <div class="header-copy">
+      <p class="eyebrow">KOAN / DEVELOPMENT STUDIO</p>
+      <h1 id="studio-main" tabindex="-1">Unified Runtime &amp; Surface Workbench</h1>
+    </div>
+    <div class="header-actions">
+      <div class="field-inline">
+        <label for="theme-select">Theme</label>
+        <select id="theme-select" aria-label="Color theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </div>
+      <button id="refresh-all" type="button" class="btn-primary">Refresh</button>
+    </div>
+  </header>
+
+  <main class="studio-shell">
+    <section id="studio-notice" class="notice" role="alert" hidden></section>
+
+    <section class="status-strip" aria-label="Studio status summary">
+      <article class="kpi-card">
+        <span class="kpi-label">Environment</span>
+        <strong id="kpi-environment" class="kpi-value">—</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Health</span>
+        <strong id="kpi-health" class="kpi-value">—</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Entities</span>
+        <strong id="kpi-entities" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">State Machines</span>
+        <strong id="kpi-machines" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Runtime Facts</span>
+        <strong id="kpi-facts" class="kpi-value">0</strong>
+      </article>
+    </section>
+
+    <div class="tabs">
+      <div role="tablist" aria-label="Koan Studio sections" class="tablist">
+        <button type="button" role="tab" id="tab-overview" aria-selected="true" tabindex="0">Overview &amp; Facts</button>
+        <button type="button" role="tab" id="tab-entities" aria-selected="false" tabindex="-1">Entities &amp; State Machines</button>
+        <button type="button" role="tab" id="tab-client" aria-selected="false" tabindex="-1">Typed Client</button>
+        <button type="button" role="tab" id="tab-surfaces" aria-selected="false" tabindex="-1">Surfaces (OpenAPI &amp; MCP)</button>
+      </div>
+
+      <section role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" class="tabpanel">
+        <div class="panel-surface">
+          <div class="section-grid">
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <p class="eyebrow">READINESS &amp; HOST</p>
+                  <h2>Active Surfaces &amp; Health</h2>
+                </div>
+                <span id="overview-captured" class="muted"></span>
+              </div>
+              <div id="readiness-badges" class="badge-row"></div>
+              <nav aria-label="Quick surface links" class="quick-links" id="quick-links"></nav>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <p class="eyebrow">MODULES</p>
+                  <h2>Runtime Status Snapshot</h2>
+                </div>
+              </div>
+              <div id="runtime-metrics" class="metric-grid"></div>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <p class="eyebrow">TRUTH ENVELOPE</p>
+                <h2 id="facts-heading">Runtime Facts (<code>/.well-known/Koan/facts</code>)</h2>
+              </div>
+              <div class="toolbar-controls">
+                <label for="facts-filter" class="visually-hidden">Filter runtime facts</label>
+                <input id="facts-filter" type="search" placeholder="Filter by code, subject, provider, AI, schema...">
+              </div>
+            </div>
+
+            <div class="chip-bar" role="group" aria-label="Fact category filters">
+              <button type="button" class="chip" data-fact-preset="" aria-pressed="true">All</button>
+              <button type="button" class="chip" data-fact-preset="provider" aria-pressed="false">Providers</button>
+              <button type="button" class="chip" data-fact-preset="koan.data.search.mode" aria-pressed="false">Search mode</button>
+              <button type="button" class="chip" data-fact-preset="koan.data.schema." aria-pressed="false">Schema</button>
+              <button type="button" class="chip" data-fact-preset="ai" aria-pressed="false">AI sources</button>
+            </div>
+
+            <div id="facts-empty" class="empty" hidden></div>
+            <div tabindex="0" role="region" aria-labelledby="facts-heading" class="table-wrapper">
+              <table id="facts-table">
+                <caption class="visually-hidden">Redacted runtime facts from /.well-known/Koan/facts</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Code</th>
+                    <th scope="col">State</th>
+                    <th scope="col">Subject</th>
+                    <th scope="col">Summary</th>
+                    <th scope="col">Source</th>
+                    <th scope="col">Reason</th>
+                  </tr>
+                </thead>
+                <tbody id="facts-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="panel-entities" aria-labelledby="tab-entities" class="tabpanel" hidden="until-found">
+        <div class="panel-surface">
+          <div class="card-head">
+            <div>
+              <p class="eyebrow">DOMAIN MODEL</p>
+              <h2>Entities, Relationships, Sensitivity &amp; Lifecycle.States</h2>
+            </div>
+            <div class="toolbar-controls">
+              <label for="entities-filter" class="visually-hidden">Filter entities</label>
+              <input id="entities-filter" type="search" placeholder="Filter entities, parents, fields, or verbs...">
+            </div>
+          </div>
+          <div id="entities-container" class="entity-grid"></div>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="panel-client" aria-labelledby="tab-client" class="tabpanel" hidden="until-found">
+        <div class="panel-surface">
+          <div class="card-head">
+            <div>
+              <p class="eyebrow">BROWSER / ESM SDK</p>
+              <h2>Typed Client (<code>/_koan/client</code>)</h2>
+            </div>
+            <span id="client-status-badge" class="pill">—</span>
+          </div>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Import Snippet</h3>
+              <span class="copy">
+                <button type="button" class="copy-button" command="--copy" commandfor="client-import-snippet" aria-label="Copy typed client import snippet">
+                  <svg class="icon-copy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                  <svg class="icon-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                  <span>Copy</span>
+                </button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+            <pre tabindex="0"><code id="client-import-snippet">import { koan } from '/_koan/client.mjs';</code></pre>
+          </article>
+
+          <div class="section-grid">
+            <article class="card">
+              <div class="card-head">
+                <h3>TypeScript Contract (<code>/_koan/client.d.ts</code>)</h3>
+                <span class="copy">
+                  <button type="button" class="copy-button" command="--copy" commandfor="client-dts-preview" aria-label="Copy client TypeScript declarations">
+                    <svg class="icon-copy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <svg class="icon-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span>Copy</span>
+                  </button>
+                  <span class="tip" role="status"></span>
+                </span>
+              </div>
+              <pre tabindex="0" class="code-scroll"><code id="client-dts-preview">Loading /_koan/client.d.ts…</code></pre>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <h3>Module Preview (<code>/_koan/client.mjs</code>)</h3>
+                <span class="copy">
+                  <button type="button" class="copy-button" command="--copy" commandfor="client-mjs-preview" aria-label="Copy client ESM module source">
+                    <svg class="icon-copy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <svg class="icon-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span>Copy</span>
+                  </button>
+                  <span class="tip" role="status"></span>
+                </span>
+              </div>
+              <pre tabindex="0" class="code-scroll"><code id="client-mjs-preview">Loading /_koan/client.mjs…</code></pre>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="panel-surfaces" aria-labelledby="tab-surfaces" class="tabpanel" hidden="until-found">
+        <div class="panel-surface">
+          <div class="section-grid">
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <p class="eyebrow">REST CONTRACT</p>
+                  <h2 id="openapi-heading">OpenAPI Paths (<code>/openapi/v1.json</code>)</h2>
+                </div>
+                <a id="swagger-link" href="/swagger" class="pill-link" rel="noreferrer">Open Swagger UI</a>
+              </div>
+              <p id="openapi-status" class="muted"></p>
+              <div tabindex="0" role="region" aria-labelledby="openapi-heading" class="table-wrapper">
+                <table id="openapi-table">
+                  <caption class="visually-hidden">OpenAPI endpoints discovered from /openapi/v1.json</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Method</th>
+                      <th scope="col">Path</th>
+                      <th scope="col">Summary</th>
+                    </tr>
+                  </thead>
+                  <tbody id="openapi-body"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <p class="eyebrow">AGENT SURFACE</p>
+                  <h2>MCP Tools (<code>/mcp/map.json</code>)</h2>
+                </div>
+                <span id="mcp-transport-badge" class="pill">—</span>
+              </div>
+              <p id="mcp-status" class="muted"></p>
+              <div id="mcp-tools-container" class="stack"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/_koan/studio/studio.js" defer></script>
+</body>
+</html>

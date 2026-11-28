@@ -46,7 +46,7 @@ Generated Entity tools are named `{Name}_{operation}` (e.g. `article_collection`
 domain-verb methods on `[Mcp]` Entities project `{Name}_{method}` (e.g. `reminder_mark_watered`),
 `Lifecycle.States(...)` transitions project `{Name}_{verb}` automatically when `AllowMutations = true`,
 `[Command]` records carrying `[Mcp]` or `[Tool]` project directly as governed tools, `[Searchable]`
-Entities project `{Name}_search`, and `[Embed]` Entities with `Sylin.Koan.Data.AI` (**not assessed**)
+Entities project `{Name}_search`, and `[Embed]` Entities with `Sylin.Koan.Data.AI`
 also project `{Name}_semantic_search` automatically. Every tool enforces `EntityAccess<T>` row
 constraints (including domain-verb `Read` and `Update`/`Delete` checks) and strips `[Privileged]` /
 `[Classified]` / `[Secret]` properties (`McpFieldPolicy`).

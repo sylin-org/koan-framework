@@ -104,6 +104,15 @@ public sealed class KoanWebOptions
     // Default: false; can be enabled via config. In Development, controller may allow it regardless.
     public bool ExposeObservabilitySnapshot { get; set; } = false;
 
+    /// <summary>
+    /// WEB-0094: controls exposure of the zero-build live typed client endpoints (<c>/_koan/client.mjs</c>
+    /// and <c>/_koan/client.d.ts</c>). When unset (<c>null</c>, the default), enabled automatically in
+    /// Development and disabled outside Development. Set to <c>true</c> to opt in outside Development,
+    /// or <c>false</c> to opt out in Development.
+    /// Configure via: Koan:Web:ExposeTypedClient (env: Koan__Web__ExposeTypedClient).
+    /// </summary>
+    public bool? ExposeTypedClient { get; set; }
+
     // Controls how RFC 7386 (merge-patch) treats nulls on non-nullable value types.
     // Default: map to default(T). Alternative: reject with 422.
     public MergePatchNullPolicy MergePatchNullsForNonNullable { get; set; } = MergePatchNullPolicy.SetDefault;

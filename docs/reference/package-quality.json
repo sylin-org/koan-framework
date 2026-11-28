@@ -4,38 +4,13 @@
   "summary": {
     "packages": 99,
     "repairRequired": 0,
-    "reviewRequired": 4,
-    "structurallyReady": 95,
+    "reviewRequired": 0,
+    "structurallyReady": 99,
     "ownedReadmes": 99,
     "technicalCompanions": 99,
-    "findings": 8
+    "findings": 0
   },
-  "findingDefinitions": [
-    {
-      "code": "docs.readme.boundaries.missing",
-      "severity": "warning",
-      "summary": "The README has no recognizable guarantees, requirements, failure, or limitation section.",
-      "correction": "State defaults, prerequisites, corrective failures, and unsupported guarantees proportionate to the package role."
-    },
-    {
-      "code": "docs.readme.install.missing",
-      "severity": "warning",
-      "summary": "The README does not show the package-specific install or reference expression.",
-      "correction": "Add the shortest supported dotnet add/tool/template installation command and state any current publication boundary."
-    },
-    {
-      "code": "docs.readme.meaningful-use.missing",
-      "severity": "warning",
-      "summary": "The README has no recognizable meaningful-use or behavior section.",
-      "correction": "Show the smallest honest result and explain what referencing the package makes available."
-    },
-    {
-      "code": "metadata.description.terse",
-      "severity": "warning",
-      "summary": "The package description may be too terse to explain its distinct reference intent.",
-      "correction": "Describe what capability appears, for whom, and the important boundary without repeating framework-wide marketing."
-    }
-  ],
+  "findingDefinitions": [],
   "packages": [
     {
       "packageId": "Sylin.Koan",
@@ -1277,7 +1252,7 @@
       "projectPath": "src/Koan.Identity/Koan.Identity.csproj",
       "shape": "library",
       "role": "capability",
-      "status": "review-required",
+      "status": "structurally-ready",
       "description": "SEC-0007 \u2014 the durable person (Identity) and the sign-in \u2192 identity reconciliation seam. Implements Koan.Web.Auth\u0027s IUserStore / IExternalIdentityStore with Entity\u003C\u003E-backed durable stores, upserts an Identity from claims on every sign-in, and gives Membership.IdentityId a real backing entity. Reference = Intent.",
       "targetFrameworks": [
         "net10.0"
@@ -1290,11 +1265,7 @@
       "readme": "src/Koan.Identity/README.md",
       "technicalDocumentation": "src/Koan.Identity/TECHNICAL.md",
       "packageIcon": "icon.png",
-      "findings": [
-        "docs.readme.boundaries.missing",
-        "docs.readme.install.missing",
-        "docs.readme.meaningful-use.missing"
-      ]
+      "findings": []
     },
     {
       "packageId": "Sylin.Koan.Identity.Tenancy",
@@ -1321,7 +1292,7 @@
       "projectPath": "src/Koan.Identity.Web/Koan.Identity.Web.csproj",
       "shape": "library",
       "role": "projection",
-      "status": "review-required",
+      "status": "structurally-ready",
       "description": "Reference-activated authenticated HTTP management for Koan.Identity: subject-scoped self-service, role-gated operator lifecycle and access APIs, and dual-control impersonation.",
       "targetFrameworks": [
         "net10.0"
@@ -1333,11 +1304,7 @@
       "readme": "src/Koan.Identity.Web/README.md",
       "technicalDocumentation": "src/Koan.Identity.Web/TECHNICAL.md",
       "packageIcon": "icon.png",
-      "findings": [
-        "docs.readme.boundaries.missing",
-        "docs.readme.install.missing",
-        "docs.readme.meaningful-use.missing"
-      ]
+      "findings": []
     },
     {
       "packageId": "Sylin.Koan.Jobs",
@@ -1591,8 +1558,8 @@
       "projectPath": "src/Connectors/Storage/S3/Koan.Storage.Connector.S3.csproj",
       "shape": "library",
       "role": "provider",
-      "status": "review-required",
-      "description": "S3-compatible Remote provider for Koan Storage.",
+      "status": "structurally-ready",
+      "description": "S3-compatible object storage connector for Koan.Storage, supporting MinIO and S3 buckets via AddKoan().",
       "targetFrameworks": [
         "net10.0"
       ],
@@ -1602,9 +1569,7 @@
       "readme": "src/Connectors/Storage/S3/README.md",
       "technicalDocumentation": "src/Connectors/Storage/S3/TECHNICAL.md",
       "packageIcon": "icon.png",
-      "findings": [
-        "metadata.description.terse"
-      ]
+      "findings": []
     },
     {
       "packageId": "Sylin.Koan.Templates",
@@ -1612,7 +1577,7 @@
       "shape": "template",
       "role": "template",
       "status": "structurally-ready",
-      "description": "\u0060dotnet new\u0060 templates for the Koan Framework: koan-web (minimal Entity \u002B EntityController web API), koan-semsearch (semantic search over your Entities via [Embedding] \u002B SqliteVec \u002B Ollama), and koan-console (Entity CRUD console app), all ready to run.",
+      "description": "\u0060dotnet new\u0060 templates for the Koan Framework: koan-web (minimal Entity \u002B EntityController web API), koan-semsearch (semantic \u002B keyword search via [Embed] \u002B [Searchable] \u002B SqliteVec \u002B Ollama), koan-agent (agentic Ticket Entity with [Mcp], Lifecycle.States, and AiPlaybook), and koan-console (Entity CRUD console app), all ready to run.",
       "targetFrameworks": [
         "net10.0"
       ],
@@ -1949,7 +1914,7 @@
       "projectPath": "src/Koan.Web.Forms/Koan.Web.Forms.csproj",
       "shape": "library",
       "role": "projection",
-      "status": "review-required",
+      "status": "structurally-ready",
       "description": "Opt-in HTML form binding, _method override middleware, Post/Redirect/Get (303 See Other) helpers, and form-preserving refusal enrichment for Koan.Web.",
       "targetFrameworks": [
         "net10.0"
@@ -1961,9 +1926,7 @@
       "readme": "src/Koan.Web.Forms/README.md",
       "technicalDocumentation": "src/Koan.Web.Forms/TECHNICAL.md",
       "packageIcon": "icon.png",
-      "findings": [
-        "docs.readme.boundaries.missing"
-      ]
+      "findings": []
     },
     {
       "packageId": "Sylin.Koan.Web.OpenApi",

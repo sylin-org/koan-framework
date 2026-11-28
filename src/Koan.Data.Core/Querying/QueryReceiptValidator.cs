@@ -17,6 +17,10 @@ internal static class QueryReceiptValidator
             throw Reject(QueryReceiptAxis.Pagination,
                 "The adapter reported provider pagination for a definition that contained no page.");
 
+        if (!adapterQuery.HasSelect && result.ProjectionHandled)
+            throw Reject(QueryReceiptAxis.Projection,
+                "The adapter reported provider projection for a definition that contained no Select projection.");
+
         if (adapterQuery.HasPagination && result.PaginationHandled &&
             result.Items.Count > adapterQuery.EffectivePageSize())
             throw Reject(QueryReceiptAxis.Bound,

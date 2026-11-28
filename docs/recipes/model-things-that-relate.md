@@ -78,8 +78,12 @@ referencing an `int` `Category`).
   `DeleteBehavior.Cascade` (deletes children in the same unit), or `DeleteBehavior.SetNull` (clears
   the foreign key on children; analyzer `KOAN015` warns if the property is not nullable).
 - **Selective edge expansion and fluent scopes:** pass `?with=customer,orders` over HTTP or chain
-  `.Where(...)` and `.Include(...)` on `EntityScope<T>` (`await Todo.Where(t => !t.Done).Include("Category").Relatives(ct)`)
-  so only requested relationships are materialized.
+  `.Where(...)`, `.Select(...)`, inline scalar aggregates (`.Exists()`, `.Sum(...)`, `.Avg(...)`, `.Min(...)`, `.Max(...)`),
+  and `.Include(...)` on `EntityScope<T>` (`await Todo.Where(t => !t.Done).Include("Category").Relatives(ct)`)
+  so only requested columns or relationships are materialized.
+- **Zero-ceremony schema evolution (`[RenamedFrom]`):** decorate a renamed property with
+  `[RenamedFrom("OldName")]` (verified by `KOAN016`) so reads resolve legacy names seamlessly and
+  `await Todo.Schema.Backfill(batchSize: 500, ct)` migrates existing rows in batches.
 - **Automatic expiry (`[Ttl, ExpiresAfter("24h")]`):** stamp a TTL property declaratively with
   `ExpiresAfter` (`"30s"`, `"24h"`, `"7d"`); adapters declaring `DataCaps.Retention.TtlIndex` expire
   rows natively.

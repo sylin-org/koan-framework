@@ -29,6 +29,7 @@ keeps saying `Recipe` while everything underneath changes.
 | "users delete things by accident" - undo | [recoverable deletion](data/recoverable-deletion.md) |
 | "emails/keys/regions keep arriving dirty, or must stay unique" | [field hygiene](data/field-hygiene.md) |
 | "find records by words they contain" - `[Searchable]` 3-tier ranked search | [progressive search](data/search.md) |
+| "project columns, aggregate inline, or rename fields safely" - `Select`, `Exists`/`Sum`/`Avg`/`Min`/`Max`, `[RenamedFrom]` | [Data reference](../reference/data/index.md) |
 | "search by meaning" - `[Embed]` vector similarity | [semantic search](ai/semantic-search.md) |
 | "enforce state transitions, guards, and post-commit events or jobs" | [state machines](data/state-machines.md) |
 | "run multi-step atomic scopes, CAS mutations, or `[Command]` endpoints" | [commands and atomicity](data/commands-and-atomicity.md) |

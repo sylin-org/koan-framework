@@ -301,6 +301,154 @@ public static partial class Data<TEntity, TKey>
         return finalized.TotalCount;
     }
 
+    public static async Task<TResult> Aggregate<TResult>(
+        QueryDefinition query,
+        ScalarAggregateKind kind,
+        FieldPath field,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(field);
+        using var partition = EntityContext.With(partition: query.Partition);
+        var normalized = query with
+        {
+            Filter = Filter.Snapshot(query.Filter),
+            Sort = Array.Empty<SortSpec>(),
+            Select = null
+        };
+        var repo = Repo;
+        object? raw;
+        if (repo is IAggregateRepository<TEntity, TKey> aggregateRepo)
+        {
+            raw = await aggregateRepo.Aggregate(normalized, kind, field, typeof(TResult), ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var resolved = FieldPathResolver.Resolve(typeof(TEntity), field);
+            foreach (var member in resolved.Members)
+            {
+                if (Abstractions.Annotations.FieldPolicy.Resolve(member).Wire == Abstractions.Annotations.WirePolicy.WriteOnly)
+                {
+                    throw new InvalidOperationException(
+                        $"Property '{typeof(TEntity).Name}.{member.Name}' is marked write-only ([Secret]) and cannot be aggregated.");
+                }
+            }
+
+            var items = await QueryItems(normalized.WithoutPagination().WithCountStrategy(null), ct).ConfigureAwait(false);
+            raw = EvaluateFallbackAggregate(items, resolved, kind, typeof(TResult));
+        }
+
+        return ConvertAggregateResult<TResult>(raw, kind);
+    }
+
+    internal static string ResolveProviderName()
+    {
+        var services = AppHost.Current;
+        if (services?.GetService(typeof(DataSourceRegistry)) is DataSourceRegistry sourceRegistry)
+            return AdapterResolver.ResolveForEntity<TEntity>(services, sourceRegistry).Adapter;
+        var repo = Repo;
+        return repo is Axes.IAxisScopeDiagnostics diag ? diag.AdapterName : repo.GetType().Name;
+    }
+
+    private static object? EvaluateFallbackAggregate(
+        IReadOnlyList<TEntity> items,
+        ResolvedField resolved,
+        ScalarAggregateKind kind,
+        Type resultType)
+    {
+        if (items.Count == 0) return null;
+        var baseType = Nullable.GetUnderlyingType(resultType) ?? resultType;
+        long count = 0;
+        long intSum = 0;
+        double doubleSum = 0;
+        decimal decimalSum = 0;
+        object? best = null;
+        var hasValue = false;
+
+        foreach (var item in items)
+        {
+            var val = resolved.GetValue(item);
+            if (val is null) continue;
+            hasValue = true;
+            count++;
+
+            switch (kind)
+            {
+                case ScalarAggregateKind.Sum:
+                case ScalarAggregateKind.Average:
+                    if (baseType == typeof(decimal))
+                        decimalSum += Convert.ToDecimal(val, System.Globalization.CultureInfo.InvariantCulture);
+                    else if (kind == ScalarAggregateKind.Sum && (baseType == typeof(int) || baseType == typeof(long)))
+                        intSum = checked(intSum + Convert.ToInt64(val, System.Globalization.CultureInfo.InvariantCulture));
+                    else
+                        doubleSum += Convert.ToDouble(val, System.Globalization.CultureInfo.InvariantCulture);
+                    break;
+                case ScalarAggregateKind.Min:
+                    if (best is null || System.Collections.Comparer.Default.Compare(val, best) < 0)
+                        best = val;
+                    break;
+                case ScalarAggregateKind.Max:
+                    if (best is null || System.Collections.Comparer.Default.Compare(val, best) > 0)
+                        best = val;
+                    break;
+            }
+        }
+
+        if (!hasValue) return null;
+
+        return kind switch
+        {
+            ScalarAggregateKind.Sum => baseType == typeof(decimal)
+                ? decimalSum
+                : baseType == typeof(int)
+                    ? checked((int)intSum)
+                    : baseType == typeof(long)
+                        ? intSum
+                        : baseType == typeof(float)
+                            ? (float)doubleSum
+                            : doubleSum,
+            ScalarAggregateKind.Average => baseType == typeof(decimal)
+                ? decimalSum / count
+                : baseType == typeof(float)
+                    ? (float)(doubleSum / count)
+                    : doubleSum / count,
+            ScalarAggregateKind.Min or ScalarAggregateKind.Max => best,
+            _ => null
+        };
+    }
+
+    internal static TResult ConvertAggregateResult<TResult>(object? raw, ScalarAggregateKind kind)
+    {
+        var resultType = typeof(TResult);
+        var underlying = Nullable.GetUnderlyingType(resultType);
+        var targetType = underlying ?? resultType;
+
+        if (raw is null || raw == DBNull.Value)
+        {
+            if (kind == ScalarAggregateKind.Sum)
+            {
+                object zero = targetType == typeof(int) ? 0
+                    : targetType == typeof(long) ? 0L
+                    : targetType == typeof(float) ? 0f
+                    : targetType == typeof(double) ? 0d
+                    : targetType == typeof(decimal) ? 0m
+                    : Activator.CreateInstance(targetType)!;
+                return (TResult)zero;
+            }
+
+            if (resultType.IsValueType && underlying is null)
+                throw new InvalidOperationException("Sequence contains no elements.");
+
+            return default!;
+        }
+
+        if (raw is TResult typed) return typed;
+        var converted = targetType.IsEnum
+            ? Enum.ToObject(targetType, raw)
+            : Convert.ChangeType(raw, targetType, System.Globalization.CultureInfo.InvariantCulture);
+        return (TResult)converted;
+    }
+
     private static CountResult ValidateCountResult(
         CountResult result,
         CountStrategy requested,

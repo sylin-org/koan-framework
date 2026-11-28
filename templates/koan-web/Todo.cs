@@ -1,9 +1,11 @@
 using System.ComponentModel.DataAnnotations;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 
 namespace KoanWebApp;
 
-public sealed class Todo : Entity
+[Searchable]
+public class Todo : Entity
 {
     [Required, MaxLength(140)]
     public string Title { get; set; } = "";

@@ -26,6 +26,12 @@ internal sealed class MySqlStoreFeatures : IRelationalStoreFeatures
 
     public bool SupportsNativeTtl => false;
 
+    /// <summary>
+    /// MySQL and MariaDB keep a stored generated <c>LONGTEXT</c> column computed from the declared fields on every
+    /// write and a <c>FULLTEXT</c> index over it (<see cref="MySqlLexical"/>).
+    /// </summary>
+    public bool SupportsLexicalIndex => true;
+
     // Numbers, dates and Guids get bounded column types; non-unique text and binary are held as longtext or
     // longblob with a 255-char prefix, which MySQL answers by seeking the prefix and then rechecking the full
     // column. Unique projected string columns are sized at varchar(512) with binary collation rather than

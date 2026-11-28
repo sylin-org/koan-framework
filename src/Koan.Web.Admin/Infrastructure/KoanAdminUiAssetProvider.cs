@@ -61,8 +61,9 @@ internal static class KoanAdminUiAssetProvider
         => Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".css" => "text/css; charset=utf-8",
-            ".js" => "application/javascript; charset=utf-8",
+            ".js" or ".mjs" => "application/javascript; charset=utf-8",
             ".json" => "application/json; charset=utf-8",
+            ".svg" => "image/svg+xml",
             _ => "text/html; charset=utf-8"
         };
 }

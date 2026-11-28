@@ -27,11 +27,11 @@ public class TodosController : EntityController<Todo>;
 ```
 
 That is enough for a persisted, queryable API in the Koan web starter. From there, the same `Todo`
-can gain composable `Where(...)` scopes, declarative `Lifecycle.States(...)` transitions, `[Unique]`
+can gain composable `Where(...)` / `Select(...)` / aggregate scopes, declarative `Lifecycle.States(...)` transitions, `[RenamedFrom]` schema evolution, `[Unique]`
 and `[Ttl]` policies, `[Command]` endpoints, semantic and keyword search (`[Embed]`, `[Searchable]`),
-durable work, events, identity, multi-tenancy, `[Privileged]` / `[Pii]` / `[Secret]` field policies
+durable work (`JobContext.Step`, `AiPlaybook.RunDurable`), transactional-outbox events, identity, multi-tenancy, `[Privileged]` / `[Pii]` / `[Secret]` field policies
 with `EntityAccess<T>` parity, `BlobRef` / `MediaRef` attachments with automatic cleanup, structured
-AI workflows (`Understand<T>`, `Verify`, `AiImage`, `AiAgent`, `AiPlaybook`), or a governed agent
+AI workflows (`Understand<T>`, `Verify`, `AiImage`, `AiAgent`, `AiPlaybook`), a zero-build typed client (`/_koan/client.mjs`), Unified Development Studio (`/_koan`), or a governed agent
 surface (`[Mcp]`) without turning into a different application at every layer.
 
 ## Start where you are

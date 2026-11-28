@@ -45,6 +45,8 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
 
     protected override string ProviderName => Infrastructure.Constants.Provider;
     protected override IRelationalRepositoryDialect RepositoryDialect => _dialect;
+    protected override IRelationalStoreFeatures StoreFeatures => MySqlStoreFeatures.Instance;
+    protected override IRelationalFullTextDialect FullTextDialect => MySqlFullTextDialect.Instance;
     protected override bool SupportsConditionalWrite => _conditionalReplace;
     protected override string ConditionalWriteUnsupportedMessage =>
         "MySQL conditional replacement requires UseAffectedRows=false so a matching unchanged row reports success.";
@@ -178,6 +180,22 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
             MySqlStoreFeatures.Instance,
             SchemaPolicy,
             ct).ConfigureAwait(false);
+    }
+
+    protected override Task<bool> HasLexicalIndexCore(
+        RelationalSession session,
+        RelationalEntityPlan<TEntity, TKey> plan,
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        CancellationToken ct)
+    {
+        var mysqlPlan = (MySqlEntityPlan<TEntity, TKey>)plan;
+        return new MySqlDdlExecutor(
+                (MySqlConnection)session.Connection,
+                mysqlPlan.Dialect,
+                (MySqlTransaction?)session.Transaction,
+                plan.Mapping)
+            .HasLexicalIndex(table, lexical, ct);
     }
 
     protected override async Task UpsertCore(

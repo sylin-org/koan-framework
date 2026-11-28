@@ -42,7 +42,7 @@ the result an offline self-contained bundle instead.
 > switch off, and in that mode every parameterized controller action throws on first request.
 > `Sylin.Koan.Core` build assets pin `MvcEnhancedModelMetadataSupport=true` and emit
 > `koan.modules.manifest` / `koan.trimroots.xml` for consuming apps, while `EntityShapeRegistry`
-> (`GeneratedEntityShapeSpec<T>`), `AiWorkRegistry`, and `KOAN001`–`KOAN015` keep Entity and AI
+> `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`), `AiWorkRegistry`, and `KOAN001`–`KOAN016` keep Entity and AI
 > metadata compiled and trim-safe, and `scripts/aot-lint.ps1` guards against `MetadataToken` and
 > `(dynamic)` regressions (see [ship a runtime-self-contained artifact](../../recipes/ship-a-single-binary.md)
 > and the [NativeAOT how-to](../../guides/nativeaot-howto.md)). Each OS/architecture target still owes

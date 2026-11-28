@@ -299,6 +299,80 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
         return new RelationalIndexState(name, $"DROP INDEX {MySqlDialect.Quote(name)} ON {Qualify(table)};");
     }
 
+    public async Task CreateLexicalIndex(
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        CancellationToken ct = default)
+    {
+        var column = MySqlDialect.Quote(MySqlLexical.ColumnName);
+        var indexName = MySqlLexical.IndexName(table);
+        var stamp = MySqlLexical.Stamp(_dialect, lexical);
+        var held = await LexicalStamp(table, ct).ConfigureAwait(false);
+        if (held is not null && !string.Equals(held, stamp, StringComparison.Ordinal))
+        {
+            // Dropping the generated column drops the FULLTEXT index on it; both are recreated below.
+            await Execute($"ALTER TABLE {Qualify(table)} DROP COLUMN {column}", ct).ConfigureAwait(false);
+            held = null;
+        }
+        if (held is null)
+        {
+            await Execute(
+                $"ALTER TABLE {Qualify(table)} ADD COLUMN {column} LONGTEXT " +
+                $"GENERATED ALWAYS AS ({MySqlLexical.Text(_dialect, lexical)}) STORED " +
+                $"COMMENT '{stamp.Replace("'", "''", StringComparison.Ordinal)}'",
+                ct).ConfigureAwait(false);
+        }
+        if (!await HasFullTextIndex(table, indexName, ct).ConfigureAwait(false))
+        {
+            await Execute(
+                $"CREATE FULLTEXT INDEX {MySqlDialect.Quote(indexName)} ON {Qualify(table)} ({column})",
+                ct).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<bool> HasLexicalIndex(
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        CancellationToken ct = default)
+    {
+        var held = await LexicalStamp(table, ct).ConfigureAwait(false);
+        if (!string.Equals(held, MySqlLexical.Stamp(_dialect, lexical), StringComparison.Ordinal))
+            return false;
+        return await HasFullTextIndex(table, MySqlLexical.IndexName(table), ct).ConfigureAwait(false);
+    }
+
+    private async Task<string?> LexicalStamp(RelationalTableDefinition table, CancellationToken ct)
+    {
+        await using var command = CreateCommand();
+        command.CommandText = """
+            SELECT column_comment
+              FROM information_schema.columns
+             WHERE table_schema = @database AND table_name = @table AND column_name = @column
+             LIMIT 1
+            """;
+        command.Parameters.AddWithValue("database", table.Schema);
+        command.Parameters.AddWithValue("table", table.Name);
+        command.Parameters.AddWithValue("column", MySqlLexical.ColumnName);
+        var result = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return result is null or DBNull ? null : Convert.ToString(result, CultureInfo.InvariantCulture) ?? string.Empty;
+    }
+
+    private async Task<bool> HasFullTextIndex(RelationalTableDefinition table, string indexName, CancellationToken ct)
+    {
+        await using var command = CreateCommand();
+        command.CommandText = """
+            SELECT index_type
+              FROM information_schema.statistics
+             WHERE table_schema = @database AND table_name = @table AND index_name = @name
+             LIMIT 1
+            """;
+        command.Parameters.AddWithValue("database", table.Schema);
+        command.Parameters.AddWithValue("table", table.Name);
+        command.Parameters.AddWithValue("name", indexName);
+        var result = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return result is string type && string.Equals(type, "FULLTEXT", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// The column that holds an indexed value. A part that reads inside the structured root is served by the
     /// projected column the store already computes for it, which is the column reads resolve through; anything

@@ -7,5 +7,6 @@ namespace Koan.Data.Core.Model
     {
         public static Func<IServiceProvider, IRelationshipMetadata>? RelationshipMetadataAccessor;
         public static Koan.Data.Core.Lifecycle.IEntityTransitionAccessEvaluator? TransitionAccessEvaluator { get; set; }
+        public static IEntityFieldAccessEvaluator? FieldAccessEvaluator { get; set; }
     }
 }

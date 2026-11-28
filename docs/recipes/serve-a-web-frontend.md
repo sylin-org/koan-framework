@@ -56,8 +56,15 @@ itself is a product.
 This is the default and needs no wiring. When `KoanWebOptions.EnableStaticFiles` is set (it is,
 by default) and a `wwwroot` folder exists, Koan Web applies default-files and static-file
 middleware during startup - see `KoanWebStartupFilter`. Same origin means cookies, Server-Sent
-Events, and `[Access]` authorization apply to UI calls with no CORS decision ever made. Add
-`Sylin.Koan.Web.Forms` when serving HTML `<form>` posts (`_method` override and `303`
+Events, and `[Access]` authorization apply to UI calls with no CORS decision ever made.
+
+For zero-build JavaScript or TypeScript UIs, import `koan` or `createKoanClient` straight from
+`/_koan/client.mjs` (with matching TypeScript types at `/_koan/client.d.ts`, controlled by
+`Koan:Web:ExposeTypedClient`) — it handles `ETag`/`If-Match`, `Idempotency-Key`, `KoanApiError`
+`Problem` responses, and `live()` SSE sync automatically (`KoanEntityClient<TEntity>` provides the
+matching typed C# client via `AddKoanEntityClient<TEntity>()`). Reference `Sylin.Koan.Web.Admin` to
+browse live facts, entities, and the generated client at `GET /_koan` (`StudioEnabled`, `StudioRoute`).
+Add `Sylin.Koan.Web.Forms` when serving HTML `<form>` posts (`_method` override and `303`
 Post/Redirect/Get), `Sylin.Koan.Web.OpenApi` for OpenAPI 3.1 API documentation, and `MediaRef.Url(...)`
 for Entity-owned media URLs (`/media/ref/{key}` or presigned reads).
 

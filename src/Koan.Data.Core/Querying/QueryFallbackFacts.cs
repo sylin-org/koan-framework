@@ -21,15 +21,16 @@ namespace Koan.Data.Core.Querying;
 /// </summary>
 internal static class QueryFallbackFacts
 {
-    public static void Record<TEntity>(bool filter, bool sort, bool pagination, bool materialized)
+    public static void Record<TEntity>(bool filter, bool sort, bool pagination, bool materialized, bool aggregate = false)
     {
         var services = AppHost.Current;
         if (services?.GetService(typeof(IKoanRuntimeFactRecorder)) is not IKoanRuntimeFactRecorder facts) return;
 
-        var axes = new List<string>(3);
+        var axes = new List<string>(4);
         if (filter) axes.Add("filter");
         if (sort) axes.Add("sort");
         if (pagination) axes.Add("pagination");
+        if (aggregate) axes.Add("aggregate");
         if (axes.Count == 0 && !materialized) return;
 
         var entity = typeof(TEntity).FullName ?? typeof(TEntity).Name;

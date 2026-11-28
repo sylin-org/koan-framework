@@ -8,6 +8,7 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Querying;
+using Koan.Data.Core.Search;
 
 namespace Koan.Data.Core;
 
@@ -47,6 +48,9 @@ public static partial class Data<TEntity, TKey>
         using var partitionScope = WithPartition(partition);
         var snapshotScope = Filter.Snapshot(scope);
 
+        var parsed = SearchQueryParser.Parse(query);
+        if (!parsed.HasPositiveClauses) return [];
+
         // Tier 1: Hybrid search provider (semantic + full-text fusion via Koan.Data.AI).
         if (AppHost.Current?.GetService<IEntityHybridSearchProvider>() is { } hybrid &&
             hybrid.IsActiveFor(typeof(TEntity)))
@@ -63,32 +67,36 @@ public static partial class Data<TEntity, TKey>
             return mapped;
         }
 
-        var terms = ExtractSearchTerms(query);
         var searchable = SearchableMetadata.Get(typeof(TEntity));
         var repo = Repo;
         var capabilities = DataCaps.Describe(repo, repo.GetType().Name);
 
-        // Tier 2: Native full-text index (SQLite FTS5 / PostgreSQL tsvector) for explicit [Searchable] entities.
+        // Tier 2: Native full-text index (SQLite FTS5 / PostgreSQL tsvector / MySQL FULLTEXT / Mongo $text)
+        // for explicit [Searchable] entities.
         if (searchable is { HasExplicitAttribute: true } &&
             capabilities.Has(DataCaps.Query.Lexical) &&
             repo is ILexicalSearchRepository<TEntity, TKey> fts)
         {
             RecordSearchMode("native-fts");
-            if (terms.Count == 0) return [];
+
+            var needsPostVerification = parsed.ExcludedTerms.Count > 0 ||
+                parsed.ExcludedPrefixes.Count > 0 ||
+                parsed.ExcludedPhrases.Count > 0 ||
+                parsed.Phrases.Count > 0;
 
             var filterSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
             var split = snapshotScope is null
                 ? new FilterSplit(null, null)
                 : FilterSplitter.Split(snapshotScope, filterSupport, typeof(TEntity));
 
-            var fetchLimit = split.Residual is null
+            var fetchLimit = split.Residual is null && !needsPostVerification
                 ? limit
                 : Math.Min(LexicalQuery.MaximumSize, Math.Max(limit * 4, 100));
 
-            var matches = await fts.Search(
-                new LexicalQuery(query, page: 1, size: fetchLimit, snippet: new LexicalSnippet()),
-                split.Pushable,
-                ct).ConfigureAwait(false);
+            var lexicalQuery = BuildLexicalQuery(parsed, fetchLimit);
+            if (lexicalQuery is null) return [];
+
+            var matches = await fts.Search(lexicalQuery, split.Pushable, ct).ConfigureAwait(false);
             if (matches.Count == 0) return [];
 
             var loaded = await repo.GetMany(matches.Select(static m => m.Id), ct).ConfigureAwait(false);
@@ -102,97 +110,136 @@ public static partial class Data<TEntity, TKey>
                 var entity = i < loaded.Count ? loaded[i] : null;
                 if (entity is null) continue;
                 if (residualPredicate is not null && !residualPredicate(entity)) continue;
+                if (needsPostVerification &&
+                    !Bm25Scorer.MatchesClauses(entity, searchable.Fields, parsed))
+                {
+                    continue;
+                }
+
                 var match = matches[i];
                 if (minScore is { } minThreshold && match.Score < minThreshold) continue;
-                hits.Add(new EntitySearchHit<TEntity>(entity, match.Score, match.Snippet));
+                var snippet = match.Snippet ?? SearchSnippetBuilder.Build(entity, searchable.Fields, parsed);
+                hits.Add(new EntitySearchHit<TEntity>(entity, match.Score, snippet));
             }
             return hits;
         }
 
-        // Tier 3: Portable filter fallback across all queryable stores.
+        // Tier 3: Portable filter + multi-field BM25 fallback across all queryable stores.
         RecordSearchMode("portable-filter");
-        if (terms.Count == 0) return [];
 
         var fields = searchable?.Fields ?? SearchableMetadata.GetPortableFallbackFields(typeof(TEntity));
         if (fields.Count == 0) return [];
 
-        var termFilters = new Filter[terms.Count];
-        for (var t = 0; t < terms.Count; t++)
-        {
-            var term = terms[t];
-            if (fields.Count == 1)
-            {
-                var field = fields[0];
-                termFilters[t] = new FieldFilter(
-                    FieldPath.Of(field.Property.Name),
-                    FilterOperator.Contains,
-                    FilterValue.Of(term),
-                    IgnoreCase: !field.CaseSensitive);
-            }
-            else
-            {
-                var fieldFilters = new Filter[fields.Count];
-                for (var f = 0; f < fields.Count; f++)
-                {
-                    var field = fields[f];
-                    fieldFilters[f] = new FieldFilter(
-                        FieldPath.Of(field.Property.Name),
-                        FilterOperator.Contains,
-                        FilterValue.Of(term),
-                        IgnoreCase: !field.CaseSensitive);
-                }
-                termFilters[t] = new AnyOf(fieldFilters);
-            }
-        }
-
-        var tokenFilter = termFilters.Length == 1 ? termFilters[0] : new AllOf(termFilters);
-        var effectiveFilter = Filter.And(snapshotScope, tokenFilter);
+        var repoFilterCaps = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var candidateFilter = BuildCandidateFilter(parsed, fields, repoFilterCaps);
+        var effectiveFilter = Filter.And(snapshotScope, candidateFilter);
         var candidates = await QueryItems(QueryDefinition.All.Where(effectiveFilter), ct).ConfigureAwait(false);
         if (candidates.Count == 0) return [];
 
-        var shape = EntityShape<TEntity>.Current;
-        var getters = new Func<object, object?>[fields.Count];
-        for (var f = 0; f < fields.Count; f++)
-            getters[f] = shape.GetPropertyGetter(fields[f].Property.Name);
+        return Bm25Scorer.Score(candidates, fields, parsed, limit, minScore);
+    }
 
-        var scored = new List<(EntitySearchHit<TEntity> Hit, string IdKey)>(candidates.Count);
-        foreach (var candidate in candidates)
+    private static LexicalQuery? BuildLexicalQuery(ParsedSearchQuery parsed, int fetchLimit)
+    {
+        if (parsed.ExcludedTerms.Count == 0 &&
+            parsed.ExcludedPrefixes.Count == 0 &&
+            parsed.ExcludedPhrases.Count == 0 &&
+            parsed.Phrases.Count == 0 &&
+            parsed.Prefixes.Count == 0)
         {
-            double score = 0;
-            string? snippet = null;
-            for (var f = 0; f < fields.Count; f++)
-            {
-                if (getters[f](candidate) is not string value || value.Length == 0) continue;
-                var field = fields[f];
-                var cmp = field.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-                for (var t = 0; t < terms.Count; t++)
-                {
-                    var term = terms[t];
-                    if (value.Contains(term, cmp))
-                    {
-                        score += field.Weight;
-                        snippet ??= BuildPortableSnippet(value, term, cmp);
-                    }
-                }
-            }
-
-            if (score <= 0) continue;
-            if (minScore is { } minThreshold && score < minThreshold) continue;
-            var idKey = shape.FormatKey(candidate.Id) ?? string.Empty;
-            scored.Add((new EntitySearchHit<TEntity>(candidate, score, snippet), idKey));
+            return new LexicalQuery(parsed.RawQuery, page: 1, size: fetchLimit, snippet: new LexicalSnippet());
         }
 
-        scored.Sort(static (left, right) =>
+        var sb = new StringBuilder();
+        foreach (var phrase in parsed.Phrases)
         {
-            var byScore = right.Hit.Score.CompareTo(left.Hit.Score);
-            return byScore != 0 ? byScore : string.CompareOrdinal(left.IdKey, right.IdKey);
-        });
+            foreach (var token in phrase)
+            {
+                if (sb.Length > 0) sb.Append(' ');
+                sb.Append(token);
+            }
+        }
 
-        var resultCount = Math.Min(limit, scored.Count);
-        var results = new EntitySearchHit<TEntity>[resultCount];
-        for (var i = 0; i < resultCount; i++)
-            results[i] = scored[i].Hit;
-        return results;
+        foreach (var term in parsed.Terms)
+        {
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(term);
+        }
+
+        foreach (var prefix in parsed.Prefixes)
+        {
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(prefix);
+        }
+
+        if (sb.Length == 0) return null;
+
+        return new LexicalQuery(
+            sb.ToString(),
+            page: 1,
+            size: fetchLimit,
+            snippet: new LexicalSnippet(),
+            typed: parsed.Prefixes.Count > 0);
+    }
+
+    private static Filter? BuildCandidateFilter(
+        ParsedSearchQuery parsed,
+        IReadOnlyList<SearchableFieldSpec> fields,
+        FilterSupport filterSupport)
+    {
+        // Only push ASCII-clean Contains filters on stores that do not apply OrdinalIgnoreCase in memory
+        // (and when every searchable field is CaseSensitive), so diacritic folding ("cafe" -> "Café")
+        // is never pre-filtered out before Bm25Scorer runs.
+        if (!parsed.IsAsciiClean ||
+            filterSupport.IgnoreCase ||
+            !filterSupport.CanPush(FilterOperator.Contains, collectionField: false) ||
+            !fields.All(static field => field.CaseSensitive))
+        {
+            return null;
+        }
+
+        var anchors = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var term in parsed.Terms)
+        {
+            if (seen.Add(term)) anchors.Add(term);
+        }
+
+        foreach (var prefix in parsed.Prefixes)
+        {
+            if (seen.Add(prefix)) anchors.Add(prefix);
+        }
+
+        foreach (var phrase in parsed.Phrases)
+        {
+            if (phrase.Count == 0) continue;
+            var longest = phrase[0];
+            for (var i = 1; i < phrase.Count; i++)
+            {
+                if (phrase[i].Length > longest.Length)
+                    longest = phrase[i];
+            }
+            if (seen.Add(longest)) anchors.Add(longest);
+        }
+
+        if (anchors.Count == 0) return null;
+
+        var predicates = new List<Filter>(fields.Count * anchors.Count);
+        for (var f = 0; f < fields.Count; f++)
+        {
+            var fieldPath = FieldPath.Of(fields[f].Property.Name);
+            for (var a = 0; a < anchors.Count; a++)
+            {
+                predicates.Add(new FieldFilter(
+                    fieldPath,
+                    FilterOperator.Contains,
+                    FilterValue.Of(anchors[a]),
+                    IgnoreCase: false));
+            }
+        }
+
+        return predicates.Count == 1 ? predicates[0] : new AnyOf(predicates);
     }
 
     private static void RecordSearchMode(string mode)
@@ -207,37 +254,5 @@ public static partial class Data<TEntity, TKey>
             null,
             "Koan.Data.Core",
             typeof(TEntity).FullName ?? typeof(TEntity).Name));
-    }
-
-    private static IReadOnlyList<string> ExtractSearchTerms(string text)
-    {
-        var terms = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var start = -1;
-        for (var index = 0; index <= text.Length; index++)
-        {
-            var inTerm = index < text.Length && char.IsLetterOrDigit(text[index]);
-            if (inTerm && start < 0) start = index;
-            if (inTerm || start < 0) continue;
-            var term = text[start..index];
-            start = -1;
-            if (seen.Add(term)) terms.Add(term);
-        }
-        return terms;
-    }
-
-    private static string BuildPortableSnippet(string text, string term, StringComparison cmp)
-    {
-        var matchIndex = text.IndexOf(term, cmp);
-        if (matchIndex < 0) return text.Length <= 120 ? text : text[..120];
-        var start = Math.Max(0, matchIndex - 40);
-        var end = Math.Min(text.Length, matchIndex + term.Length + 60);
-        var sb = new StringBuilder(end - start + 24);
-        if (start > 0) sb.Append("...");
-        sb.Append(text.AsSpan(start, matchIndex - start));
-        sb.Append("<mark>").Append(text.AsSpan(matchIndex, term.Length)).Append("</mark>");
-        sb.Append(text.AsSpan(matchIndex + term.Length, end - (matchIndex + term.Length)));
-        if (end < text.Length) sb.Append("...");
-        return sb.ToString();
     }
 }

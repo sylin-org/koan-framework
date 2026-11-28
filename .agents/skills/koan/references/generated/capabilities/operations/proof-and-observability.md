@@ -39,7 +39,8 @@ actionable without reconstructing composition from source code.
 |---|---|
 | Is the process alive? | `/health/live` |
 | Are selected dependencies ready? | `/health/ready` |
-| What composed, which provider/search tier won? | startup report · `/.well-known/Koan/facts` · `koan://facts` (includes `koan.data.search.mode` and `AiPlaybook.Step` / `JobContext.Step` progress) |
+| What composed, which provider/search tier won? | startup report · `/.well-known/Koan/facts` · `koan://facts` (includes `koan.data.search.mode`, `koan.data.schema.{aliases,drift,backfill}`, and `AiPlaybook.Step` / `JobContext.Step` progress) · `GET /_koan` Unified Development Studio (`Sylin.Koan.Web.Admin`: `StudioEnabled`, `StudioRoute`) |
+| What is the search or schema backfill state? | `TEntity.SearchIndex.Status()` / `Rebuild()`, `TEntity.Schema.Backfill(batchSize, ct)` |
 | What did package references compose? | `koan.lock.json` |
 | Does the real public journey work? | a test through the real host and selected provider |
 
