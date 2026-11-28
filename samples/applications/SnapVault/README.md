@@ -53,15 +53,15 @@ docker compose -f docker/compose.yml --profile app down
 
 - [`Program.cs`](Program.cs) — standard `AddKoan()` host with `[assembly: KoanApp(...)]` and `app.MapFallbackToFile("index.html")`.
 - [`Domain/Models.cs`](Domain/Models.cs) — `PhotoRecipes`, `Event` (`[Mcp]`), `Collection` (`[Mcp]`), `[HostScoped] AnalysisStyle`,
-  `UploadStaging` (`StorageEntity`), `PhotoAsset` (`MediaEntity`, `[Embed(..., Async = true)]`, `[Mcp]`,
-  `IConfiguredEntity` `AfterRemove` cascade), `PhotoSetSession` (windowed query materialization), `GalleryGrant`,
-  `ProofSelection`, and `ClientAccessClosureReceipt`.
+  `UploadStaging` (`StorageEntity`), `PhotoAsset` (`MediaEntity`, `[Embed(..., Async = true)]`, `[Searchable]`, `[Mcp]`,
+  `IConfiguredEntity` `AfterRemove` cascade), `PhotoSetSession` (windowed `PhotoAsset.Where` query materialization
+  with `[Ttl, ExpiresAfter("24h")]`), `GalleryGrant`, `ProofSelection`, and `ClientAccessClosureReceipt`.
 - [`Domain/Workloads.cs`](Domain/Workloads.cs) — `PhotoCritique`, `StylePick`, `PhotoRestyle : AiImage<PhotoAsset>` (`[Mcp]`),
   `AnalysisCatalog` (embedded [`analysis-catalog.json`](Resources/analysis-catalog.json)), `AiActivityLog` (20-entry
   `AiReceipt` ring buffer), `PhotoWorkloads` (`HybridSearch` fusing `PhotoAsset.Ai.SearchScored` on `SqliteVec` +
-  portable `PhotoAsset.Query` keyword matching + optional `Ai.Rerank`, `ProcessUpload` with EXIF
-  extraction, `GenerateCritique`, `RegenerateCritique` with summary/fact holds, `Restyle`), and `PhotoProcessingJob`
-  (`IKoanJob` + SSE batch progress projection).
+  `[Searchable]` `PhotoAsset.SearchScored` / `PhotoAsset.Where(...).SearchScored(...)` + optional `Ai.Rerank`,
+  `ProcessUpload` with EXIF extraction, `GenerateCritique`, `RegenerateCritique` with summary/fact holds, `Restyle`),
+  and `PhotoProcessingJob` (`IKoanJob` + SSE batch progress projection).
 - [`Initialization/SnapVaultModule.cs`](Initialization/SnapVaultModule.cs) — seeds default analysis styles at startup,
   registers `SnapVaultContextContributor` (`IWebContextContributor`), and enforces `[OperatorOnly]`.
 - [`Web/StudioControllers.cs`](Web/StudioControllers.cs) — parameterless studio controllers (`EventsController`,
@@ -104,6 +104,9 @@ dotnet test tests/Suites/Samples/Koan.Samples.SnapVault.Tests/Koan.Samples.SnapV
 
 The test suite boots the real web host, exercises upload, durable jobs, media recipes, tenant isolation, guest gallery
 grants, proofing, cleanup, SSE progress, AI critique locks, and runtime facts.
+
+In Development, Koan also exposes the built-in **Development Studio** (`GET /_koan`), typed ESM client
+(`/_koan/client.mjs`), and OpenAPI schema (`/openapi/v1.json`).
 
 ---
 

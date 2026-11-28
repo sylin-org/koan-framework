@@ -40,24 +40,36 @@ public class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
 
     public static async Task<HarvestPackage> Run(Produce produce, CancellationToken ct = default)
     {
-        var listing = await produce.Understand<MarketListing>(ct: ct);
-        var check = await listing.Story.Verify(against: produce.Description, ct: ct);
+        var listing = await AiPlaybook.Step(
+            "Understand",
+            token => produce.Understand<MarketListing>(ct: token),
+            ct);
+        var check = await AiPlaybook.Step(
+            "Verify",
+            token => listing.Story.Verify(against: produce.Description, ct: token),
+            ct);
 
-        string? posterId = null;
-        try
-        {
-            var poster = await ProducePoster.Render(produce, ct).SaveTo(new PosterAsset
+        var posterId = await AiPlaybook.Step<string?>(
+            "ProducePoster",
+            async token =>
             {
-                Name = $"{produce.Id}-{Guid.CreateVersion7():N}.png",
-                Title = produce.Name,
-                Kind = "produce"
-            }, ct);
-            posterId = poster.Id;
-        }
-        catch (InvalidOperationException)
-        {
-            // Text-only runtimes still complete listing synthesis and ONNX grounding.
-        }
+                try
+                {
+                    var poster = await ProducePoster.Render(produce, token).SaveTo(new PosterAsset
+                    {
+                        Name = $"{produce.Id}-{Guid.CreateVersion7():N}.png",
+                        Title = produce.Name,
+                        Kind = "produce"
+                    }, token);
+                    return poster.Id;
+                }
+                catch (InvalidOperationException)
+                {
+                    // Text-only runtimes still complete listing synthesis and ONNX grounding.
+                    return null;
+                }
+            },
+            ct);
 
         return new HarvestPackage(listing, check, posterId);
     }

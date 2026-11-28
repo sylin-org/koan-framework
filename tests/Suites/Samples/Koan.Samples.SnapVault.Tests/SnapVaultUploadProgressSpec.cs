@@ -16,18 +16,12 @@ using Xunit;
 namespace Koan.Samples.SnapVault.Tests;
 
 /// <summary>
-/// SnapVault D4 — upload progress as a read-projection of the durable jobs ledger (the SSE replacement for the
-/// SignalR hub). A real <c>AddKoan()</c> boot (ARCH-0079, in-memory, no Docker) proves the transport end-to-end
-/// against the REAL ledger: a batch of <c>PhotoProcessingJob</c>s is submitted (queued), one is advanced with a
-/// real <c>ctx.Progress</c>-equivalent ledger write (stage flows through), then all settle — and the
-/// <see cref="UploadProgressProjection"/> reports each photo's state and a single terminal completion. The SSE
-/// stream leg proves the wire the browser's <c>EventSource</c> consumes: <c>PhotoProgress</c>/<c>JobCompleted</c>
-/// frame names + camelCase field names.
-///
-/// <para>The <c>processing</c>/<c>completed</c> statuses and dense per-stage emission are driven by the rebuilt
-/// ingest pipeline in step 5 (its <c>ctx.Progress</c> calls are the emitter this reads); step 4 owns the read side,
-/// so terminal state here is reached deterministically via <c>Cancel</c> rather than by running the (still-legacy,
-/// unregistered) ingest service.</para>
+/// SnapVault upload progress as a read-projection of the durable jobs ledger (the SSE replacement for SignalR).
+/// A real <c>AddKoan()</c> boot proves the transport end-to-end against the real ledger: a batch of
+/// <c>PhotoProcessingJob</c> items is submitted (queued), one is advanced with a <c>ctx.Progress</c>-equivalent
+/// ledger write (stage flows through), then all settle — and <see cref="PhotoProcessingJob.GetBatchProgressAsync"/>
+/// reports each photo's state and a single terminal completion. The SSE stream leg proves the wire the browser's
+/// <c>EventSource</c> consumes: <c>PhotoProgress</c>/<c>JobCompleted</c> frame names + camelCase field names.
 /// </summary>
 [Collection("snapvault")]
 public sealed class SnapVaultUploadProgressSpec

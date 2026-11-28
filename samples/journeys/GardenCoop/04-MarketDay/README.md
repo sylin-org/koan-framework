@@ -46,6 +46,7 @@ Useful inspection points:
 - `POST /api/garden/market/steward` — invokes `GardenSteward` with governed MCP tools and optional `sessionId` (`AiSession`);
 - `POST /mcp` (`tools/list`) — lists governed entity tools alongside `reminder_mark_watered` and `harvest_listing_studio`;
 - `GET /api/garden/analytics/readings/garden.reading.moisture-by-plot` — runs the declared `Reading` analytics question;
+- `GET /_koan`, `GET /_koan/client.mjs`, `GET /openapi/v1.json` — Development Studio, typed ES module client, and OpenAPI spec;
 - `GET /.well-known/Koan/facts` — includes `HarvestListingStudio` compiled playbook topology.
 
 [← Previous: Chapter 3 — Multi-Co-op](../03-MultiCoop/README.md) | [GardenCoop Journey](../README.md)

@@ -6,6 +6,9 @@ POST {{baseUrl}}/api/publication/reset
 ### Generated EntityController surface over the editorial source
 GET {{baseUrl}}/api/articles
 
+### Full-text search across [Searchable] Article fields
+GET {{baseUrl}}/api/articles/search?q=composition
+
 ### Zero-infrastructure publication to the local SQLite preview source
 POST {{baseUrl}}/api/publication/preview
 

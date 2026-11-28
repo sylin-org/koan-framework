@@ -109,7 +109,7 @@ public class OpsController : ControllerBase
         var createdTickets = 0;
         foreach (var ticket in tickets)
         {
-            if (await Ticket.Get(ticket.Id, ct).ConfigureAwait(false) is null)
+            if (!await Ticket.Where(t => t.Id == ticket.Id).Exists(ct).ConfigureAwait(false))
             {
                 await ticket.Save(ct).ConfigureAwait(false);
                 createdTickets++;

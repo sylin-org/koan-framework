@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 using Koan.Mcp;
 using Koan.Web.Authorization;
@@ -12,5 +13,6 @@ public class Member : Entity
     [Required]
     public string DisplayName { get; set; } = "";
 
+    [Privileged]
     public string? Phone { get; set; }
 }

@@ -30,6 +30,7 @@ Useful inspection points (see [requests.http](requests.http)):
 - `GET /api/garden/produce/search?q=pasta%20sauce&topK=3` — built-in semantic search returning `EntitySemanticSearchHit<Produce>[]`;
 - `GET /api/garden/produce/lexical?q=beefsteak%20tomatoes&topK=3` — SQLite FTS5 keyword search (`Produce.Search` / `ILexicalSearchRepository`);
 - `POST /mcp` (`tools/list` / `tools/call`) — governed MCP tools including `produce_semantic_search`;
+- `GET /_koan`, `GET /_koan/client.mjs`, `GET /openapi/v1.json` — Development Studio, typed ES module client, and OpenAPI spec;
 - `GET /.well-known/Koan/facts` — composition and provider decisions;
 - `GET /health/ready` — canonical readiness.
 

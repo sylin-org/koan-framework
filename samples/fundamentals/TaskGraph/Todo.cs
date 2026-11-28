@@ -20,7 +20,7 @@ public class Category : Entity
 public class User : Entity
 {
     [Required, MaxLength(120)] public string Name { get; set; } = string.Empty;
-    [Required, EmailAddress, MaxLength(254)] public string Email { get; set; } = string.Empty;
+    [Required, EmailAddress, MaxLength(254), Trim, Lowercase] public string Email { get; set; } = string.Empty;
 }
 
 public class TodoItem : Entity
@@ -50,11 +50,6 @@ public class Todo : Entity, IConfiguredEntity
 
     public static async Task<DemoSeedResult> SeedDemo(CancellationToken ct = default)
     {
-        await TodoItem.RemoveAll(RemoveStrategy.Safe, ct);
-        await Todo.RemoveAll(RemoveStrategy.Safe, ct);
-        await User.RemoveAll(RemoveStrategy.Safe, ct);
-        await Category.RemoveAll(RemoveStrategy.Safe, ct);
-
         User[] users =
         [
             new() { Id = "user-alex", Name = "Alex Rivera", Email = "alex@example.test" },
@@ -79,10 +74,18 @@ public class Todo : Entity, IConfiguredEntity
             new() { Id = "item-produce", TodoId = todos[2].Id, Description = "Choose fresh produce", Priority = 1 }
         ];
 
-        await users.Save(ct);
-        await categories.Save(ct);
-        await todos.Save(ct);
-        await items.Save(ct);
+        await EntityContext.Atomic(async token =>
+        {
+            await TodoItem.RemoveAll(RemoveStrategy.Safe, token);
+            await Todo.RemoveAll(RemoveStrategy.Safe, token);
+            await User.RemoveAll(RemoveStrategy.Safe, token);
+            await Category.RemoveAll(RemoveStrategy.Safe, token);
+
+            await users.Save(token);
+            await categories.Save(token);
+            await todos.Save(token);
+            await items.Save(token);
+        }, ct);
 
         return new(users.Length, categories.Length, todos.Length, items.Length, todos[0].Id);
     }

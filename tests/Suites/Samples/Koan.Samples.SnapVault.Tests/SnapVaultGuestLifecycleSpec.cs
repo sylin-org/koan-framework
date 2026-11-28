@@ -24,14 +24,13 @@ using PersonIdentity = Koan.Identity.Identity;
 namespace Koan.Samples.SnapVault.Tests;
 
 /// <summary>
-/// SEC-0007 P5 / SEC-0008 — the studio↔client lifecycle flagship. A real <c>AddKoan()</c> boot of the SnapVault sample
-/// (ARCH-0079, in-memory, no Docker) under the FAIL-CLOSED access posture proves the whole arc the framework now
-/// backs: a studio grants a known durable client access to ONE event's gallery → the client sees ONLY that event's
-/// photos, cross-event get-by-id is a
-/// fail-closed null (the Web contributor's predicate reaches raw <c>Entity.Query()</c>, not only a controller
-/// hook) → the client proofs (favorite/rate/select, attributed to the guest, never overwriting the studio's marks) →
-/// the studio reads the selections → closing this client's access removes the grant and seat and emits an
-/// integrity-checked operation record, after which the client's reads fail closed.
+/// The studio↔client lifecycle flagship. A real <c>AddKoan()</c> boot of the SnapVault sample under the fail-closed
+/// access posture proves the full lifecycle: a studio grants a known durable client access to one event's gallery →
+/// the client sees only that event's photos, cross-event get-by-id is a fail-closed null (the Web contributor's
+/// predicate reaches raw <c>Entity.Where()</c>/<c>Entity.Get()</c> reads, not only a controller hook) → the client
+/// proofs (favorite/rate/select, attributed to the guest, never overwriting the studio's marks) → the studio reads
+/// the selections → closing this client's access removes the grant and seat and emits an integrity-checked operation
+/// record, after which the client's reads fail closed.
 /// </summary>
 [Collection("snapvault")]
 public sealed class SnapVaultGuestLifecycleSpec
@@ -147,11 +146,10 @@ public sealed class SnapVaultGuestLifecycleSpec
     [Fact(DisplayName = "media serving inherits gallery context: MediaEntitySource resolves only a visible photo")]
     public async Task Media_serving_inherits_the_access_axis()
     {
-        // The framework generic SnapVault registers as its IMediaSource. Serving resolves the media id THROUGH
+        // The framework generic SnapVault registers as its IMediaSource. Serving resolves the media id through
         // PhotoAsset.Get, so the contributed request predicate gates media bytes exactly like a raw Entity read —
-        // the moat: a guest can't fetch another event's photo bytes by id (an IDOR the legacy anonymous
-        // MediaController allowed), and a subject-less request fails closed. All three assertions short-circuit
-        // at the Get gate (null) before any storage read, so they hold even while the blob leg is parked.
+        // a guest cannot fetch another event's photo bytes by id, and a subject-less request fails closed.
+        // All three assertions short-circuit at the Get gate (null) before any storage read.
         var source = new MediaEntitySource<PhotoAsset>();
 
         var stamp = Stamp();

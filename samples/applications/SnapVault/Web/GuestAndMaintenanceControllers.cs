@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using System.Text.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Instructions;
@@ -155,16 +154,18 @@ public class MaintenanceController(ILogger<MaintenanceController>? logger = null
     [HttpGet("stats")]
     public async Task<ActionResult<StorageStats>> GetStats(CancellationToken ct = default)
     {
-        var (photos, derivations) = (await PhotoAsset.All(ct), await MediaDerivation.All(ct));
-        var (origBytes, derivBytes) = (photos.Sum(p => p.Size), derivations.Sum(d => d.Size));
+        var photoCount = (int)await PhotoAsset.Count.Exact(ct);
+        var origBytes = await PhotoAsset.Sum(p => p.Size, ct);
+        var derivCount = (int)await MediaDerivation.Count.Exact(ct);
+        var derivBytes = await MediaDerivation.Sum(d => d.Size, ct);
         return Ok(new StorageStats
         {
             HotTierGB = 0,
             WarmTierGB = Math.Round(derivBytes / BytesPerGB, 2),
             ColdTierGB = Math.Round(origBytes / BytesPerGB, 2),
             TotalGB = Math.Round((origBytes + derivBytes) / BytesPerGB, 2),
-            PhotoCount = photos.Count,
-            CacheEntries = derivations.Count,
+            PhotoCount = photoCount,
+            CacheEntries = derivCount,
             CacheSizeMB = (int)Math.Round(derivBytes / BytesPerMB)
         });
     }
@@ -234,8 +235,8 @@ public class MaintenanceController(ILogger<MaintenanceController>? logger = null
 
             if (Tenant.Current?.Id is { Length: > 0 } studio)
             {
-                await WipeWhereAsync<GalleryGrant>(g => g.StudioTenantId == studio, ct);
-                await WipeWhereAsync<ProofSelection>(p => p.StudioTenantId == studio, ct);
+                await GalleryGrant.Where(g => g.StudioTenantId == studio).Remove(ct);
+                await ProofSelection.Where(p => p.StudioTenantId == studio).Remove(ct);
             }
 
             await Progress(100, "Repository wiped successfully");
@@ -257,20 +258,6 @@ public class MaintenanceController(ILogger<MaintenanceController>? logger = null
         {
             logger?.LogWarning(ex, "Wipe: {Entity} failed", typeof(TEntity).Name);
             return 0;
-        }
-    }
-
-    private static async Task WipeWhereAsync<TEntity>(Expression<Func<TEntity, bool>> predicate, CancellationToken ct) where TEntity : class, IEntity<string>
-    {
-        foreach (var item in await Data<TEntity, string>.Query(predicate, ct))
-        {
-            try
-            {
-                await Data<TEntity, string>.Delete(item.Id, ct);
-            }
-            catch
-            {
-            }
         }
     }
 }

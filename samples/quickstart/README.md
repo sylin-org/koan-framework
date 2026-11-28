@@ -11,7 +11,7 @@ cd samples/quickstart
 dotnet run app.cs -- --urls http://localhost:5000
 ```
 
-SQLite is elected automatically from `#:package Sylin.Koan.Data.Connector.Sqlite@1.*` and stores data in `.koan/data/Koan.sqlite`.
+SQLite is elected automatically from `#:package Sylin.Koan.Data.Connector.Sqlite@2.*` and stores data in `.koan/data/Koan.sqlite`.
 
 ## Try it in 60 seconds
 
@@ -37,12 +37,13 @@ Invoke-RestMethod -Method Put -Uri "http://localhost:5000/api/todos/$($todo.id)"
   -ContentType application/json `
   -Body "{`"id`":`"$($todo.id)`",`"title`":`"Shipped!`",`"done`":true,`"version`":$($todo.version)}"
 
-# 5. Inspect dependency readiness and composition facts
+# 5. Inspect dependency readiness, composition facts, and the zero-build ES module client
 Invoke-RestMethod http://localhost:5000/health/ready
 Invoke-RestMethod http://localhost:5000/.well-known/Koan/facts
+Invoke-RestMethod http://localhost:5000/_koan/client.mjs
 ```
 
-A stale `If-Match` header (for example, re-sending the old `$etag` after the update) returns `412 Precondition Failed` with a structured `Problem` response.
+A stale `If-Match` header (for example, re-sending the old `$etag` after the update) returns `412 Precondition Failed` with a structured `Problem` response. Browser and JS callers can also import the zero-build client directly from `/_koan/client.mjs` (`import { koan } from '/_koan/client.mjs'`).
 
 ## Graduate to a project
 

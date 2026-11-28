@@ -65,10 +65,11 @@ public static class AnalysisCatalog
     }
 
     public static async Task<IReadOnlyList<AnalysisStyleDefinition>> GetActiveDefinitions(CancellationToken ct = default)
-        => (await AnalysisStyle.Query(s => s.IsActive, ct))
-            .OrderBy(static s => s.Priority)
+        => await AnalysisStyle
+            .Where(s => s.IsActive)
+            .Sort(static b => b.OrderBy(s => s.Priority))
             .Select(static s => new AnalysisStyleDefinition(s.Id, s.Name, s.Icon, s.Description, s.Priority))
-            .ToList();
+            .ToList(ct);
 
     public static string BuildPrompt(AnalysisStyle? style, PhotoContext ctx)
     {
@@ -172,20 +173,18 @@ public static class PhotoWorkloads
             Logger?.LogDebug(ex, "Vector search skipped in HybridSearch");
         }
 
-        var q = normalized.ToLowerInvariant();
         if (alpha < 1.0)
         {
             try
             {
-                var exactHits = (await PhotoAsset.Query(
-                    p => (string.IsNullOrEmpty(eventId) || p.EventId == eventId)
-                        && p.SearchKeywords != null
-                        && p.SearchKeywords.Contains(q),
-                    ct)).Take(limit).ToList();
+                var exactHits = string.IsNullOrEmpty(eventId)
+                    ? await PhotoAsset.SearchScored(normalized, limit, ct)
+                    : await PhotoAsset.Where(p => p.EventId == eventId).SearchScored(normalized, limit, ct);
                 for (var i = 0; i < exactHits.Count; i++)
                 {
-                    loaded[exactHits[i].Id] = exactHits[i];
-                    scores[exactHits[i].Id] = scores.GetValueOrDefault(exactHits[i].Id) + (1.0 - alpha) * (1.0 / (60.0 + i));
+                    var hit = exactHits[i];
+                    loaded[hit.Entity.Id] = hit.Entity;
+                    scores[hit.Entity.Id] = scores.GetValueOrDefault(hit.Entity.Id) + (1.0 - alpha) * (1.0 / (60.0 + i));
                 }
             }
             catch (Exception ex)
@@ -224,11 +223,19 @@ public static class PhotoWorkloads
 
         if (photos.Count > 0) return photos;
 
-        return (await PhotoAsset.Query(
-            p => (string.IsNullOrEmpty(eventId) || p.EventId == eventId)
-                && p.SearchKeywords != null
-                && p.SearchKeywords.Contains(q),
-            ct)).Take(topK).ToList();
+        try
+        {
+            var fallbackLimit = Math.Clamp(topK, 1, 200);
+            var fallbackHits = string.IsNullOrEmpty(eventId)
+                ? await PhotoAsset.SearchScored(normalized, fallbackLimit, ct)
+                : await PhotoAsset.Where(p => p.EventId == eventId).SearchScored(normalized, fallbackLimit, ct);
+            return fallbackHits.Select(static h => h.Entity).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger?.LogDebug(ex, "Fallback search skipped in HybridSearch");
+            return [];
+        }
     }
 
     public static async Task<PhotoAsset> ProcessUpload(
@@ -471,10 +478,10 @@ public static class PhotoWorkloads
             return cached;
         }
 
-        var styles = await AnalysisStyle.Query(s => !s.IsSmartStyle && s.IsActive && s.IsSystemStyle, ct);
+        var styles = await AnalysisStyle.Where(s => !s.IsSmartStyle && s.IsActive && s.IsSystemStyle).ToList(ct);
         if (!styles.Any())
         {
-            return (await AnalysisStyle.Query(s => s.IsActive, ct)).FirstOrDefault()
+            return await AnalysisStyle.Where(s => s.IsActive).First(ct)
                 ?? throw new InvalidOperationException("No active analysis styles found");
         }
 

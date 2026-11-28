@@ -9,6 +9,6 @@ namespace Koan.Mcp.FieldExclusion.Tests;
 /// output-excluded field and confirms an input-excluded field was blocked by MCP.
 /// </summary>
 [Route("api/[controller]")]
-public sealed class CatalogItemsController : EntityController<CatalogItem>
+public class CatalogItemsController : EntityController<CatalogItem>
 {
 }

@@ -13,7 +13,7 @@ namespace Koan.FirstUse.Domain;
 [StreamChanges]
 public class Approval : Entity
 {
-    [Required, MaxLength(200)]
+    [Required, MaxLength(200), Trim]
     public string Subject { get; set; } = "";
     public ApprovalState State { get; set; } = ApprovalState.Pending;
     [Version]

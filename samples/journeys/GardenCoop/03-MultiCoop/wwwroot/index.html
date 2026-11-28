@@ -261,8 +261,8 @@
       <h2>Find the harvest by meaning</h2>
       <p class="muted">Compare meaning-based search against exact-word matching inside {{vm.coopDisplayName()}}.</p>
       <div class="mode-pills" role="group" aria-label="Search mode">
-        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'semantic' }" ng-click="vm.setSearchMode('semantic')">By meaning</button>
-        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'lexical' }" ng-click="vm.setSearchMode('lexical')">Exact words</button>
+        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'semantic' }" ng-click="vm.setSearchMode('semantic')" aria-pressed="{{vm.produceSearchMode === 'semantic'}}">By meaning</button>
+        <button type="button" class="mode-pill" ng-class="{ 'active': vm.produceSearchMode === 'lexical' }" ng-click="vm.setSearchMode('lexical')" aria-pressed="{{vm.produceSearchMode === 'lexical'}}">Exact words</button>
       </div>
       <div class="preset-chips">
         <span class="muted">Try:</span>
@@ -370,7 +370,7 @@
     </div>
 
     <div class="rail-section" ng-if="vm.produceHits.length">
-      <h3 class="rail-kicker">{{vm.produceSearchMode === 'lexical' ? 'Produce.Lexical BM25 Scores' : 'Produce.Search Vector Scores'}}</h3>
+      <h3 class="rail-kicker">{{vm.produceSearchMode === 'lexical' ? 'Produce.Search FTS5 Scores' : 'Produce.Search Vector Scores'}}</h3>
       <ul class="score-list">
         <li class="score-item" ng-repeat="hit in vm.produceHits track by hit.item.id">
           <span>{{hit.item.name}}</span>
@@ -403,7 +403,7 @@
         <summary>Under the Hood · Koan Mechanics</summary>
         <ul>
           <li>Enforced by <code>[Access]</code> role gates (<code>steward</code> writes, <code>admin</code> deletes) and <code>[CurrentTenant]</code>.</li>
-          <li><code>[Mcp] Member</code> &amp; <code>Produce</code> isolate REST, <code>[Lexical]</code>, and MCP tool calls inside <code>{{vm.activeTenant}}</code>.</li>
+          <li><code>[Mcp] Member</code> &amp; <code>Produce</code> isolate REST, <code>[Searchable]</code>, and MCP tool calls inside <code>{{vm.activeTenant}}</code>.</li>
           <li>Development personas sign in through <code>/auth/dev/login</code> + <code>X-Koan-Tenant</code>.</li>
         </ul>
       </details>

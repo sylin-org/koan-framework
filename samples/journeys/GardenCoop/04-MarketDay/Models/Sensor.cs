@@ -24,7 +24,7 @@ public class Sensor : Entity<string>, IConfiguredEntity
 
     public string DisplayName { get; set; } = "";
 
-    [Parent(typeof(Plot))]
+    [Parent<Plot>]
     public string? PlotId { get; set; }
 
     public SensorCapabilities Capabilities { get; set; } = SensorCapabilities.SoilHumidity | SensorCapabilities.Temperature;
@@ -49,7 +49,7 @@ public class Sensor : Entity<string>, IConfiguredEntity
             var ct = ctx.CancellationToken;
             if (string.IsNullOrWhiteSpace(current.PlotId) || ctx.Prior?.PlotId == current.PlotId) return;
 
-            var orphanReadings = await Reading.Query(r => r.SensorId == current.Id && r.PlotId == null, ct);
+            var orphanReadings = await Reading.Where(r => r.SensorId == current.Id && r.PlotId == null).ToList(ct);
             if (orphanReadings.Count == 0) return;
 
             foreach (var reading in orphanReadings)

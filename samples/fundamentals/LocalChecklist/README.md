@@ -63,7 +63,7 @@ JSON writes one file per Entity type under `./data` by default. Standard configu
 
 ## Honest JSON boundary
 
-JSON supports local persistence and bounded materialized operations such as `Get`, `All`, and `Query`. It does not advertise provider-bounded paging, so `AllStream()` and `QueryStream()` deliberately throw a corrective `QueryStreamRejectedException`.
+JSON supports local persistence and bounded materialized operations such as `Get`, `All`, and `Where`. It does not advertise provider-bounded paging, so `AllStream()` and `QueryStream()` deliberately throw a corrective `QueryStreamRejectedException`.
 
 Use a streaming-capable adapter when the business requires provider-bounded streaming. Do not treat an in-memory scan of an arbitrarily large JSON file as a stream guarantee.
 
