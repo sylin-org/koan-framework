@@ -121,11 +121,12 @@ export class SplitButton {
     });
 
     // Close dropdown when clicking outside
-    document.addEventListener('click', (e) => {
+    this._outsideClickHandler = (e) => {
       if (this.isDropdownOpen && !this.container.contains(e.target)) {
         this.closeDropdown();
       }
-    });
+    };
+    document.addEventListener('click', this._outsideClickHandler);
 
     // Keyboard navigation for menu
     this.dropdown.addEventListener('keydown', (e) => {
@@ -233,15 +234,11 @@ export class SplitButton {
     return this.container;
   }
 
-  escapeHtml(str) {
-    if (!str) return '';
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
-  }
-
   destroy() {
-    // Clean up event listeners
+    if (this._outsideClickHandler) {
+      document.removeEventListener('click', this._outsideClickHandler);
+      this._outsideClickHandler = null;
+    }
     if (this.container && this.container.parentNode) {
       this.container.parentNode.removeChild(this.container);
     }

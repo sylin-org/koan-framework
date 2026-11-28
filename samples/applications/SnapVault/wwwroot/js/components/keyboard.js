@@ -10,6 +10,10 @@ export class KeyboardShortcuts {
   }
 
   setupListeners() {
+    document.querySelector('.btn-shortcuts')?.addEventListener('click', () => {
+      this.showShortcutsHelp();
+    });
+
     document.addEventListener('keydown', (e) => {
       // Don't handle shortcuts when typing in input fields or contentEditable elements
       if (e.target.matches('input, textarea, select') ||
@@ -141,9 +145,14 @@ export class KeyboardShortcuts {
       </div>
     `;
 
-    this.app.components.toast.show(shortcuts, {
+    const toastId = this.app.components.toast.show(shortcuts, {
       duration: 0, // Don't auto-close
       allowHtml: true
+    });
+
+    const toastEl = this.app.components.toast.toasts.get(toastId);
+    toastEl?.querySelector('.btn-close-help')?.addEventListener('click', () => {
+      this.app.components.toast.hide(toastId);
     });
   }
 }

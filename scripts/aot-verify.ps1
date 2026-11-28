@@ -185,7 +185,7 @@ function Import-VcEnvironment {
     $batch = Join-Path $install 'VC/Auxiliary/Build/vcvars64.bat'
     if (-not (Test-Path $batch)) { throw "vcvars64.bat not found under $install" }
     cmd /c "`"$batch`" >nul 2>&1 && set" | ForEach-Object {
-        if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($matches[1])" -Value $matches[2] }
+        if ($_ -match '^([^=]+)=(.*)$' -and $matches[1] -ine 'Platform') { Set-Item -Path "env:$($matches[1])" -Value $matches[2] }
     }
 }
 

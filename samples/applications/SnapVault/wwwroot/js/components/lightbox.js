@@ -306,7 +306,7 @@ export class Lightbox {
       this.announcer.announcePhotoChange(
         this.currentIndex,
         this.totalCount,
-        this.currentPhoto.originalFileName
+        this.currentPhoto.fileName || this.currentPhoto.originalFileName || 'Photo'
       );
     }
 
@@ -325,32 +325,21 @@ export class Lightbox {
    */
   async fetchFullPhotoDetails(photoId) {
     try {
-      console.log('[Lightbox] Fetching full photo details including AI analysis...');
-
-      // Fetch complete photo data from backend
       const fullPhoto = await this.app.api.get(`/api/photos/${photoId}`);
+      if (this.currentPhotoId !== photoId) return;
 
-      // Update current photo with full details
-      this.currentPhoto = fullPhoto;
+      this.currentPhoto = { ...this.currentPhoto, ...fullPhoto };
+      this.updateMetadata();
 
-      console.log('[Lightbox] Full photo details loaded:', {
-        hasAiAnalysis: !!fullPhoto.aiAnalysis,
-        factCount: fullPhoto.aiAnalysis?.facts ? Object.keys(fullPhoto.aiAnalysis.facts).length : 0
-      });
-
-      // Update panel with complete data including AI analysis
       if (this.panel && this.currentPhoto) {
         this.panel.render(this.currentPhoto);
       }
 
-      // Update actions with complete photo data
       if (this.actions && this.currentPhoto) {
         this.actions.setPhoto(this.currentPhoto);
       }
-
     } catch (error) {
       console.error('[Lightbox] Failed to fetch full photo details:', error);
-      // Keep using lightweight cached data - it's good enough for basic viewing
     }
   }
 
@@ -406,7 +395,7 @@ export class Lightbox {
 
     // PHASE 1: Load gallery version (fast, ~200KB)
     image.src = galleryUrl;
-    image.alt = this.currentPhoto.originalFileName;
+    image.alt = this.currentPhoto.fileName || this.currentPhoto.originalFileName || 'Photo';
 
     try {
       await new Promise((resolve, reject) => {
@@ -638,9 +627,10 @@ export class Lightbox {
 
   updateMetadata() {
     const photo = this.currentPhoto;
+    if (!photo) return;
 
     // Filename and dimensions
-    this.container.querySelector('.photo-filename').textContent = photo.originalFileName;
+    this.container.querySelector('.photo-filename').textContent = photo.fileName || photo.originalFileName || 'Photo';
     this.container.querySelector('.photo-dimensions').textContent = `${photo.width} × ${photo.height}`;
 
     // Favorite button state
@@ -752,7 +742,7 @@ export class Lightbox {
         this.announcer.announcePhotoChange(
           this.currentIndex,
           this.totalCount,
-          this.currentPhoto.originalFileName
+          this.currentPhoto.fileName || this.currentPhoto.originalFileName || 'Photo'
         );
       }
 
@@ -820,7 +810,7 @@ export class Lightbox {
         this.announcer.announcePhotoChange(
           this.currentIndex,
           this.totalCount,
-          this.currentPhoto.originalFileName
+          this.currentPhoto.fileName || this.currentPhoto.originalFileName || 'Photo'
         );
       }
 
@@ -863,19 +853,6 @@ export class Lightbox {
     }
   }
 
-  async regenerateAIDescription() {
-    if (this.actions) {
-      return this.actions.regenerateAI();
-    }
-  }
-
-  // Deprecated: kept for backward compatibility
-  toggleAIPanel() {
-    if (this.panel) {
-      this.panel.toggle();
-    }
-  }
-
   showFirstUseHint() {
     // Check if user has seen the hint before
     if (localStorage.getItem('lightbox-hint-seen')) return;
@@ -892,35 +869,6 @@ export class Lightbox {
 
     // Mark hint as seen
     localStorage.setItem('lightbox-hint-seen', 'true');
-  }
-
-  formatMarkdown(text) {
-    // Simple markdown-to-HTML converter for the AI description
-    let html = text;
-
-    // Headers (## Header)
-    html = html.replace(/^## (.+)$/gm, '<h4>$1</h4>');
-    html = html.replace(/^# (.+)$/gm, '<h3>$1</h3>');
-
-    // Bold (**text**)
-    html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-
-    // Italic (*text*)
-    html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
-
-    // Line breaks (preserve double newlines as paragraphs)
-    const paragraphs = html.split('\n\n').filter(p => p.trim());
-    html = paragraphs.map(p => {
-      // Don't wrap headers in paragraphs
-      if (p.trim().startsWith('<h')) {
-        return p;
-      }
-      // Replace single newlines within paragraphs with <br>
-      const withBreaks = p.replace(/\n/g, '<br>');
-      return `<p>${withBreaks}</p>`;
-    }).join('');
-
-    return html;
   }
 
   calculatePhotoLayout(photo, viewport, panelState) {

@@ -18,7 +18,9 @@ export class ProcessMonitor {
     this.isExpanded = false;
     this.isMinimized = false;
     this.photoProgress = new Map();
-    this.eventSource = null;
+    this.eventSources = [];
+    this.pendingBatchIds = new Set();
+    this.batchTotals = { successCount: 0, failureCount: 0 };
     this.render();
   }
 
@@ -108,15 +110,20 @@ export class ProcessMonitor {
     closeBtn.addEventListener('click', () => this.hide());
   }
 
-  startJob(batchId, totalFiles) {
+  startJob(batchIds, totalFiles) {
+    this.disconnect();
+
+    const ids = (Array.isArray(batchIds) ? batchIds : [batchIds]).filter(Boolean);
     this.currentJob = {
-      id: batchId,
+      id: ids[0],
       totalFiles: totalFiles,
       completedCount: 0,
       failedCount: 0
     };
 
     this.photoProgress.clear();
+    this.pendingBatchIds = new Set(ids);
+    this.batchTotals = { successCount: 0, failureCount: 0 };
     this.show();
 
     // Update UI
@@ -124,8 +131,10 @@ export class ProcessMonitor {
     this.container.querySelector('.completed-count').textContent = '0';
     this.container.querySelector('.badge-count').textContent = totalFiles;
 
-    // Open the SSE progress stream for this batch.
-    this.connectToProgress(batchId);
+    // Open an SSE progress stream for each batch chunk.
+    for (const batchId of ids) {
+      this.connectToProgress(batchId);
+    }
   }
 
   connectToProgress(batchId) {
@@ -134,17 +143,30 @@ export class ProcessMonitor {
       const source = new EventSource(`/api/photos/progress/${encodeURIComponent(batchId)}`);
 
       source.addEventListener('PhotoProgress', (e) => this.handlePhotoProgress(JSON.parse(e.data)));
-      source.addEventListener('JobCompleted', (e) => this.handleJobCompleted(JSON.parse(e.data)));
+      source.addEventListener('JobCompleted', (e) => {
+        const event = JSON.parse(e.data);
+        this.batchTotals.successCount += event.successCount || 0;
+        this.batchTotals.failureCount += event.failureCount || 0;
+        this.pendingBatchIds.delete(batchId);
+        try { source.close(); } catch {}
+
+        if (this.pendingBatchIds.size === 0) {
+          this.handleJobCompleted(this.batchTotals);
+        }
+      });
 
       // EventSource auto-reconnects on transient drops (its job). A hard error while we have no live job means
       // the stream is done/unavailable — surface it once and stop reconnecting.
       source.onerror = () => {
         if (source.readyState === EventSource.CLOSED) {
-          this.disconnect();
+          this.pendingBatchIds.delete(batchId);
+          if (this.pendingBatchIds.size === 0) {
+            this.disconnect();
+          }
         }
       };
 
-      this.eventSource = source;
+      this.eventSources.push(source);
     } catch (error) {
       console.error('SSE progress connection failed:', error);
       this.app.components.toast.show('Real-time updates unavailable', { icon: '⚠️', duration: 3000 });
@@ -161,10 +183,21 @@ export class ProcessMonitor {
       stage: event.stage,
       error: event.error
     });
+    this.app.api.emitBackendEvent({
+      kind: 'job-progress',
+      fileName: event.fileName,
+      status: event.status,
+      stage: event.stage
+    });
     this.updateUI();
   }
 
   handleJobCompleted(event) {
+    this.app.api.emitBackendEvent({
+      kind: 'job-completed',
+      successCount: event.successCount,
+      failureCount: event.failureCount
+    });
     this.app.components.toast.show(
       `Processing complete: ${event.successCount} succeeded, ${event.failureCount} failed`,
       { icon: '✅', duration: 5000 }
@@ -176,8 +209,10 @@ export class ProcessMonitor {
     // Invalidate all-photos cache (new photos uploaded)
     PhotoSetManager.invalidateCache('all-photos');
 
-    // Reload current view to show newly processed photos
+    // Reload current view, stats, and auto-created daily events
     this.app.components.collectionView.loadPhotos();
+    this.app.loadStats?.();
+    this.app.loadEvents?.();
 
     // Close the stream (prevents EventSource auto-reconnect after the server ends it).
     this.disconnect();
@@ -301,13 +336,15 @@ export class ProcessMonitor {
   }
 
   disconnect() {
-    if (!this.eventSource) return;
-    try {
-      this.eventSource.close();
-    } catch (error) {
-      console.debug('EventSource close error (expected if already closed):', error.message);
+    if (!this.eventSources || this.eventSources.length === 0) return;
+    for (const source of this.eventSources) {
+      try {
+        source.close();
+      } catch (error) {
+        console.debug('EventSource close error (expected if already closed):', error.message);
+      }
     }
-    this.eventSource = null;
+    this.eventSources = [];
   }
 
   getStatusIcon(status) {

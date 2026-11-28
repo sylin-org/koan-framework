@@ -1,987 +1,307 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PulseDesk — Koan B2B Agentic Support Desk</title>
-  <style>
-    :root {
-      --bg: #0b101b;
-      --surface: #121a2b;
-      --surface-2: #192338;
-      --border: #26344f;
-      --text: #e6edf7;
-      --muted: #93a4c3;
-      --accent: #4f8cff;
-      --accent-2: #22d3ee;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --danger: #ef4444;
-      --ribbon: #0f172a;
-      --shadow: 0 10px 30px rgba(0, 0, 0, .35);
-    }
-    html[data-theme="light"] {
-      --bg: #f4f7fb;
-      --surface: #ffffff;
-      --surface-2: #eef3fa;
-      --border: #d5dfec;
-      --text: #111827;
-      --muted: #52627a;
-      --accent: #2563eb;
-      --accent-2: #0891b2;
-      --ok: #16a34a;
-      --warn: #d97706;
-      --danger: #dc2626;
-      --ribbon: #e8eff9;
-      --shadow: 0 8px 24px rgba(15, 23, 42, .08);
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.45;
-    }
-    .ribbon {
-      position: sticky;
-      top: 0;
-      z-index: 30;
-      background: var(--ribbon);
-      border-bottom: 1px solid var(--border);
-      padding: 10px 18px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      justify-content: space-between;
-      box-shadow: var(--shadow);
-    }
-    .ribbon-group {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-    .brand {
-      font-weight: 700;
-      letter-spacing: -.02em;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-right: 6px;
-    }
-    .brand-badge {
-      font-size: 11px;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(79, 140, 255, .18);
-      color: var(--accent-2);
-      border: 1px solid rgba(34, 211, 238, .35);
-    }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      font-size: 12px;
-      color: var(--text);
-      text-decoration: none;
-    }
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--warn);
-    }
-    .dot.live {
-      background: var(--ok);
-      box-shadow: 0 0 8px var(--ok);
-    }
-    select, input, textarea, button {
-      font: inherit;
-      color: var(--text);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 10px;
-      font-size: 13px;
-    }
-    button {
-      cursor: pointer;
-      font-weight: 600;
-      transition: border-color .15s ease, transform .05s ease;
-    }
-    button:hover { border-color: var(--accent); }
-    button:active { transform: translateY(1px); }
-    button.primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-    }
-    button.secondary {
-      background: var(--surface-2);
-    }
-    button:disabled {
-      opacity: .55;
-      cursor: not-allowed;
-    }
-    .container {
-      max-width: 1340px;
-      margin: 0 auto;
-      padding: 20px;
-      display: grid;
-      grid-template-columns: 380px 1fr;
-      gap: 18px;
-    }
-    @media (max-width: 960px) {
-      .container { grid-template-columns: 1fr; }
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px;
-      box-shadow: var(--shadow);
-    }
-    .card + .card { margin-top: 16px; }
-    h2 {
-      margin: 0 0 10px;
-      font-size: 15px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .muted { color: var(--muted); font-size: 12px; }
-    .stack { display: flex; flex-direction: column; gap: 10px; }
-    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .row > input[type="search"], .row > input[type="text"] { flex: 1; min-width: 180px; }
-    .list-item {
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      border-radius: 10px;
-      padding: 12px;
-    }
-    .list-item + .list-item { margin-top: 10px; }
-    .badge {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-    }
-    .badge.Open { color: var(--accent-2); border-color: rgba(34, 211, 238, .4); }
-    .badge.Triaged { color: var(--ok); border-color: rgba(34, 197, 94, .4); }
-    .badge.NeedsHumanReview { color: var(--warn); border-color: rgba(245, 158, 11, .4); }
-    .badge.Quarantined { color: var(--danger); border-color: rgba(239, 68, 68, .5); }
-    .resolution {
-      margin-top: 10px;
-      padding: 10px;
-      border-radius: 8px;
-      background: var(--surface);
-      border: 1px dashed var(--border);
-      font-size: 12px;
-    }
-    .drawer {
-      position: fixed;
-      top: 0;
-      right: 0;
-      width: min(560px, 95vw);
-      height: 100vh;
-      background: var(--surface);
-      border-left: 1px solid var(--border);
-      box-shadow: -12px 0 36px rgba(0, 0, 0, .45);
-      z-index: 50;
-      display: none;
-      flex-direction: column;
-    }
-    .drawer.open { display: flex; }
-    .drawer-header {
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .drawer-body {
-      padding: 16px 18px;
-      overflow-y: auto;
-      flex: 1;
-    }
-    pre {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
-      overflow-x: auto;
-      font-size: 11px;
-      margin: 8px 0;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12px;
-      margin-top: 8px;
-    }
-    th, td {
-      text-align: left;
-      padding: 6px 8px;
-      border-bottom: 1px solid var(--border);
-    }
-    .toast {
-      margin-top: 8px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      font-size: 12px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      display: none;
-    }
-    .toast.show { display: block; }
-    .ribbon-ai {
-      width: 100%;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
-    }
-    .ai-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .ai-pill:hover:not(:disabled) { border-color: var(--accent); }
-    .ai-pill.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-    }
-    .ai-pill.passive {
-      cursor: default;
-      opacity: .85;
-      border-style: dashed;
-    }
-    .ai-pill.unready {
-      cursor: default;
-      opacity: .65;
-      font-weight: 500;
-    }
-    .ai-unready-list {
-      width: 100%;
-      display: none;
-      flex-wrap: wrap;
-      gap: 6px;
-      padding-top: 4px;
-    }
-    .ai-unready-list.open { display: flex; }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PulseDesk — Support Operations</title>
+  <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="ribbon">
-    <div class="ribbon-group">
-      <div class="brand">
-        <span>PulseDesk</span>
-        <span class="brand-badge">Koan 1.0 Dev Ribbon</span>
-      </div>
-      <label class="muted" for="personaSelect">Persona</label>
-      <select id="personaSelect" title="Sign in via /auth/dev/login">
-        <option value="">Anonymous (dev floor)</option>
-      </select>
-      <label class="muted" for="tenantSelect">Tenant</label>
-      <select id="tenantSelect" title="X-Koan-Tenant scope">
-        <option value="acme">Acme Ops (acme)</option>
-        <option value="globex">Globex Ops (globex)</option>
-      </select>
-      <span class="pill" id="contextPill">Scope: loading...</span>
-    </div>
-    <div class="ribbon-group">
-      <span class="pill" title="Live SSE connection to /api/tickets/stream">
-        <span class="dot" id="sseDot"></span>
-        <span id="sseStatus">SSE: connecting</span>
-      </span>
-      <button type="button" class="secondary" id="drawerBtn">AI Receipt &amp; Koan Facts</button>
-      <a class="pill" href="/mcp/explorer" target="_blank" rel="noopener">MCP Explorer</a>
-      <a class="pill" href="/.koan/admin/" target="_blank" rel="noopener">Admin</a>
-      <button type="button" class="secondary" id="themeBtn">Theme</button>
-    </div>
-    <div class="ribbon-ai" id="aiRibbonBar" aria-label="AI Runtime Selector">
-      <span class="muted">AI Runtime:</span>
-      <span class="pill" id="aiActiveSummary">probing /ai/sources…</span>
-      <div class="ribbon-group" id="aiFunctionalPills"></div>
-      <button type="button" class="secondary" id="aiResetBtn" style="display:none;padding:3px 9px;font-size:11px;">Reset auto</button>
-      <button type="button" class="secondary" id="aiUnreadyToggleBtn" style="display:none;padding:3px 9px;font-size:11px;"></button>
-      <button type="button" class="secondary" id="aiRefreshBtn" style="padding:3px 9px;font-size:11px;">Refresh AI</button>
-      <div class="ai-unready-list" id="aiUnreadyList"></div>
-    </div>
-  </header>
+  <a class="skip-link" href="#main-content">Skip to main workspace</a>
 
-  <main class="container">
-    <section>
-      <div class="card">
-        <h2>
-          <span>Workspace Actions</span>
-          <button type="button" class="primary" id="seedBtn">Seed Tenant Data</button>
-        </h2>
-        <p class="muted">Seeds canonical customers and tenant-scoped tickets with automatic 384-dim embeddings.</p>
-        <div class="toast" id="opsToast"></div>
-      </div>
-
-      <div class="card">
-        <h2>Canon Customer Intake</h2>
-        <form id="customerForm" class="stack">
-          <input id="custEmail" type="email" placeholder="Email (e.g. Alice@Acme.COM)" required />
-          <input id="custName" type="text" placeholder="Customer name" required />
-          <input id="custPhone" type="text" placeholder="Phone ([Pii] encrypted at rest)" />
-          <div class="row">
-            <select id="custTier">
-              <option value="Standard">Standard</option>
-              <option value="Growth">Growth</option>
-              <option value="Enterprise">Enterprise</option>
-            </select>
-            <button type="submit" class="primary">Canonize Customer</button>
-          </div>
-        </form>
-        <div class="toast" id="canonToast"></div>
-        <div id="customerList" style="margin-top:12px;"></div>
-      </div>
-
-      <div class="card">
-        <h2>
-          <span>Declared Analytics</span>
-          <button type="button" class="secondary" id="analyticsBtn">Refresh</button>
-        </h2>
-        <div id="analyticsBody" class="muted">Loading /analytics/catalog...</div>
-      </div>
-    </section>
-
-    <section>
-      <div class="card">
-        <h2>Semantic Ticket Search</h2>
-        <form id="searchForm" class="row">
-          <input id="searchQuery" type="search" placeholder="Search tickets by meaning (e.g. eu-west webhook timeout)" />
-          <button type="submit" class="primary">Semantic Search</button>
-          <button type="button" class="secondary" id="clearSearchBtn">Show Queue</button>
-        </form>
-        <div id="searchResults" style="margin-top:12px;"></div>
-      </div>
-
-      <div class="card">
-        <h2>Create Ticket</h2>
-        <form id="ticketForm" class="stack">
-          <input id="tktSubject" type="text" placeholder="Ticket subject" required />
-          <textarea id="tktBody" rows="3" placeholder="Customer description" required></textarea>
-          <div class="row">
-            <input id="tktEmail" type="email" placeholder="Customer email" required />
-            <select id="tktPriority">
-              <option value="Normal">Normal</option>
-              <option value="High">High</option>
-              <option value="Critical">Critical</option>
-              <option value="Low">Low</option>
-            </select>
-            <button type="submit" class="primary">Create Ticket</button>
-          </div>
-        </form>
-      </div>
-
-      <div class="card">
-        <h2>
-          <span>Ticket Queue</span>
-          <button type="button" class="secondary" id="refreshBtn">Reload</button>
-        </h2>
-        <div id="ticketList"></div>
-      </div>
-    </section>
-  </main>
-
-  <aside class="drawer" id="drawer">
-    <div class="drawer-header">
-      <strong>AI Receipt &amp; /.well-known/Koan/facts</strong>
-      <button type="button" class="secondary" id="closeDrawerBtn">Close</button>
-    </div>
-    <div class="drawer-body">
-      <h3 style="margin-top:0;">Latest SupportTriage Receipt</h3>
-      <div id="receiptView" class="muted">Run "Triage with AI Playbook" on a ticket to inspect step telemetry.</div>
-      <hr style="border:0;border-top:1px solid var(--border);margin:16px 0;" />
-      <div class="row" style="justify-content:space-between;">
-        <h3 style="margin:0;">Runtime Facts</h3>
-        <button type="button" class="secondary" id="reloadFactsBtn">Reload Facts</button>
-      </div>
-      <pre id="factsView">Loading...</pre>
-    </div>
-  </aside>
-
-  <script>
-    const state = {
-      tenant: 'acme',
-      persona: '',
-      sseCount: 0,
-      lastReceipt: null,
-      aiSources: null,
-      showUnreadyAi: false
-    };
-
-    const $ = id => document.getElementById(id);
-
-    function aiEndpointLabel(ep) {
-      const id = String(ep?.id || '').toLowerCase();
-      const map = {
-        'claude': 'Claude CLI',
-        'claude-cli': 'Claude CLI',
-        'codex': 'Codex CLI',
-        'codex-cli': 'Codex CLI',
-        'gemini-cli': 'Gemini CLI',
-        'gemini': 'Gemini Cloud',
-        'openai': 'OpenAI Cloud',
-        'anthropic': 'Anthropic Cloud',
-        'ollama': 'Ollama',
-        'ollama-local': 'Ollama',
-        'onnx': 'Onnx'
-      };
-      return map[id] || ep?.name || ep?.id || 'unknown';
-    }
-
-    async function loadAiSources() {
-      const resp = await apiFetch('/ai/sources');
-      if (!resp.ok) {
-        $('aiActiveSummary').textContent = `AI sources HTTP ${resp.status}`;
-        return;
-      }
-      state.aiSources = await resp.json();
-      renderAiSources();
-    }
-
-    function renderAiSources() {
-      const data = state.aiSources || {};
-      const endpoints = data.endpoints || [];
-      const functional = endpoints.filter(ep => String(ep.state || '').toLowerCase() === 'functional');
-      const unready = endpoints.filter(ep => String(ep.state || '').toLowerCase() !== 'functional');
-
-      const summaryParts = [];
-      if (data.activeChatSource) summaryParts.push(`Chat=${data.activeChatSource}`);
-      if (data.activeEmbedSource) summaryParts.push(`Embed=${data.activeEmbedSource}`);
-      $('aiActiveSummary').textContent = summaryParts.length ? summaryParts.join(' · ') : 'No active chat runtime';
-
-      const pills = $('aiFunctionalPills');
-      pills.innerHTML = functional.map(ep => {
-        const caps = ep.capabilities || [];
-        const canChat = caps.some(c => String(c).toLowerCase() === 'chat');
-        const isActive = Boolean(ep.isSelected) ||
-          (data.activeChatSource && String(data.activeChatSource).toLowerCase() === String(ep.id || '').toLowerCase()) ||
-          (ep.activeFor || []).length > 0;
-        const cls = ['ai-pill', isActive ? 'active' : '', !canChat ? 'passive' : ''].filter(Boolean).join(' ');
-        const title = escapeHtml(ep.detail || `${ep.name} (${caps.join(', ')})`);
-        return `<button type="button" class="${cls}" data-ai-source="${escapeHtml(ep.id)}" ${canChat ? '' : 'disabled'} title="${title}">${escapeHtml(aiEndpointLabel(ep))} ✓ <span style="opacity:.75;font-weight:500;">(${escapeHtml(caps.join('/'))})</span></button>`;
-      }).join('') || '<span class="muted">No functional AI endpoints probed yet.</span>';
-
-      for (const btn of pills.querySelectorAll('[data-ai-source]')) {
-        btn.addEventListener('click', () => selectAiSource(btn.getAttribute('data-ai-source')));
-      }
-
-      const hasSelected = endpoints.some(ep => Boolean(ep.isSelected));
-      $('aiResetBtn').style.display = hasSelected ? 'inline-flex' : 'none';
-
-      const unreadyToggle = $('aiUnreadyToggleBtn');
-      const unreadyList = $('aiUnreadyList');
-      if (unready.length) {
-        unreadyToggle.style.display = 'inline-flex';
-        unreadyToggle.textContent = `${state.showUnreadyAi ? 'Hide' : 'Show'} ${unready.length} unavailable`;
-        unreadyList.classList.toggle('open', state.showUnreadyAi);
-        unreadyList.innerHTML = unready.map(ep => `
-          <span class="ai-pill unready" title="${escapeHtml(ep.detail || ep.setupHint || ep.state)}">
-            ${escapeHtml(aiEndpointLabel(ep))} [${escapeHtml(ep.state)}]${ep.setupHint ? ' · ' + escapeHtml(ep.setupHint) : ''}
-          </span>
-        `).join('');
-      } else {
-        unreadyToggle.style.display = 'none';
-        unreadyList.classList.remove('open');
-        unreadyList.innerHTML = '';
-      }
-    }
-
-    async function selectAiSource(sourceId) {
-      if (!sourceId) return;
-      const resp = await apiFetch('/ai/sources/select', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: sourceId })
-      });
-      if (resp.ok) {
-        state.aiSources = await resp.json();
-        renderAiSources();
-        showToast('opsToast', `Switched live AI runtime to '${sourceId}'.`);
-      } else {
-        const errText = await resp.text();
-        showToast('opsToast', `Unable to select '${sourceId}' (${resp.status}): ${errText}`);
-      }
-    }
-
-    async function resetAiSource() {
-      const resp = await apiFetch('/ai/sources/select', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reset: true })
-      });
-      if (resp.ok) {
-        state.aiSources = await resp.json();
-        renderAiSources();
-        showToast('opsToast', 'Reset AI runtime selection to automatic priority.');
-      }
-    }
-
-    function apiHeaders(extra = {}) {
-      const headers = { ...extra };
-      if (state.tenant) headers['X-Koan-Tenant'] = state.tenant;
-      return headers;
-    }
-
-    async function apiFetch(url, options = {}) {
-      const headers = apiHeaders(options.headers || {});
-      const resp = await fetch(url, { ...options, headers, credentials: 'same-origin' });
-      return resp;
-    }
-
-    function showToast(id, text) {
-      const el = $(id);
-      el.textContent = text;
-      el.classList.add('show');
-    }
-
-    async function loadPersonas() {
-      const resp = await apiFetch('/auth/dev');
-      if (!resp.ok) return;
-      const data = await resp.json();
-      const select = $('personaSelect');
-      select.innerHTML = '<option value="">Anonymous (dev floor)</option>';
-      for (const p of data.personas || []) {
-        const opt = document.createElement('option');
-        opt.value = JSON.stringify(p);
-        opt.textContent = `${p.name} (${p.subject})`;
-        select.appendChild(opt);
-      }
-      if (!data.currentSubject && data.personas?.length) {
-        const admin = data.personas[0];
-        select.value = JSON.stringify(admin);
-        await signInPersona(admin);
-      }
-    }
-
-    async function signInPersona(persona) {
-      if (!persona) {
-        await apiFetch('/auth/dev/logout', { method: 'POST' });
-      } else {
-        await apiFetch('/auth/dev/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            subject: persona.subject,
-            name: persona.name,
-            email: persona.email,
-            roles: persona.roles,
-            tenantId: state.tenant
-          })
-        });
-      }
-      await refreshAll();
-    }
-
-    async function refreshContext() {
-      const resp = await apiFetch('/api/ops/context');
-      if (resp.ok) {
-        const ctx = await resp.json();
-        $('contextPill').textContent = `Scope: ${ctx.tenantId} · ${ctx.authenticated ? ctx.subject : 'anonymous'}`;
-      }
-    }
-
-    async function loadCustomers() {
-      const resp = await apiFetch('/api/customers');
-      const list = $('customerList');
-      if (!resp.ok) {
-        list.innerHTML = '<div class="muted">Unable to load customers.</div>';
-        return;
-      }
-      const customers = await resp.json();
-      if (!customers.length) {
-        list.innerHTML = '<div class="muted">No customers yet. Click Seed Tenant Data or submit Canon intake.</div>';
-        return;
-      }
-      list.innerHTML = customers.map(c => `
-        <div class="list-item">
-          <div class="row" style="justify-content:space-between;">
-            <strong>${escapeHtml(c.name || c.email)}</strong>
-            <span class="badge">${escapeHtml(c.planTier)}</span>
-          </div>
-          <div class="muted">${escapeHtml(c.email)} · ${escapeHtml(c.phone || 'no phone')}</div>
+  <div class="app-shell" id="appShell">
+    <div class="workspace-column">
+      <header class="workspace-header">
+        <div class="header-brand">
+          <h1>PulseDesk</h1>
+          <p class="subtitle">Multi-tenant B2B support desk · <span id="scopeSummary">Acme Ops · dev floor</span></p>
         </div>
-      `).join('');
-    }
 
-    async function loadTickets() {
-      const resp = await apiFetch('/api/tickets');
-      const list = $('ticketList');
-      if (!resp.ok) {
-        list.innerHTML = '<div class="muted">Unable to load tickets.</div>';
-        return;
-      }
-      const tickets = await resp.json();
-      if (!tickets.length) {
-        list.innerHTML = '<div class="muted">No tickets in this tenant yet.</div>';
-        return;
-      }
-      list.innerHTML = tickets.map(t => renderTicketCard(t)).join('');
-      for (const btn of list.querySelectorAll('[data-triage-id]')) {
-        btn.addEventListener('click', () => triageTicket(btn.getAttribute('data-triage-id'), btn));
-      }
-    }
+        <div class="header-controls">
+          <div class="control-group">
+            <label for="tenantSelect">Tenant</label>
+            <select id="tenantSelect" name="tenant">
+              <option value="acme">Acme Ops</option>
+              <option value="globex">Globex Ops</option>
+            </select>
+          </div>
 
-    function renderTicketCard(t, score = null) {
-      const res = t.resolution
-        ? `<div class="resolution">
-             <div><strong>Summary:</strong> ${escapeHtml(t.resolution.summary)}</div>
-             <div><strong>Root Cause:</strong> ${escapeHtml(t.resolution.rootCause)}</div>
-             <div><strong>Action Plan:</strong> ${escapeHtml(t.resolution.actionPlan)}</div>
-             ${t.resolution.suggestedReply ? `<div><strong>Draft Reply:</strong> ${escapeHtml(t.resolution.suggestedReply)}</div>` : ''}
-             <div class="muted">Grounding score: ${Number(t.resolution.groundingScore ?? 0).toFixed(2)}</div>
-           </div>`
-        : '';
-      const scoreBadge = score !== null ? `<span class="badge">Similarity ${Number(score).toFixed(3)}</span>` : '';
-      return `
-        <div class="list-item">
-          <div class="row" style="justify-content:space-between;">
-            <strong>${escapeHtml(t.subject)}</strong>
-            <div class="row">
-              ${scoreBadge}
-              <span class="badge">${escapeHtml(t.priority)}</span>
-              <span class="badge ${escapeHtml(t.status)}">${escapeHtml(t.status)}</span>
+          <div class="control-group">
+            <label for="personaSelect">Persona</label>
+            <select id="personaSelect" name="persona">
+              <option value="">Anonymous (dev floor)</option>
+            </select>
+          </div>
+
+          <button type="button" id="seedBtn" class="btn btn-primary">Seed Tenant Data</button>
+          <button type="button" id="railToggleBtn" class="inspector-toggle" aria-expanded="true" aria-controls="koanSideRail">Hide Side Rail</button>
+        </div>
+      </header>
+
+      <div id="workspaceStatus" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+      <main id="main-content" class="workspace-main" tabindex="-1">
+        <section class="panel" aria-labelledby="searchHeading">
+          <div class="panel-header">
+            <h2 id="searchHeading">Semantic Ticket Search</h2>
+            <span class="badge badge-muted">SqliteVec · 384-dim ONNX</span>
+          </div>
+          <search>
+            <form id="searchForm" class="search-form" novalidate>
+              <label for="searchQuery" class="field-label">Search tickets by meaning</label>
+              <div class="search-row">
+                <input
+                  id="searchQuery"
+                  name="q"
+                  type="search"
+                  placeholder="e.g. eu-west webhook timeout or VAT invoice"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false">
+                <button type="submit" id="searchSubmitBtn" class="btn btn-primary">Search</button>
+                <button type="button" id="clearSearchBtn" class="btn btn-secondary">Reset</button>
+              </div>
+            </form>
+          </search>
+          <div id="searchResults" class="search-results" aria-live="polite"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="queueHeading">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 id="queueHeading">Ticket Queue</h2>
+              <span id="ticketCountBadge" class="badge badge-muted">0 tickets</span>
             </div>
+            <button type="button" id="refreshTicketsBtn" class="btn btn-secondary">Reload</button>
           </div>
-          <div class="muted">${escapeHtml(t.customerEmail)} · id=${escapeHtml(t.id)}</div>
-          <p style="margin:8px 0;">${escapeHtml(t.body)}</p>
-          <div class="row">
-            <button type="button" class="primary" data-triage-id="${escapeHtml(t.id)}">Triage with AI Playbook</button>
+
+          <div id="ticketList" class="ticket-list"></div>
+
+          <div class="subpanel">
+            <h3 id="newTicketHeading">+ New Ticket</h3>
+            <form id="ticketForm" class="form-grid" aria-labelledby="newTicketHeading">
+              <div class="field span-2">
+                <label for="tktSubject">Subject</label>
+                <input id="tktSubject" name="subject" type="text" maxlength="180" required placeholder="Brief summary of the customer issue">
+              </div>
+
+              <div class="field">
+                <label for="tktEmail">Customer Email</label>
+                <input id="tktEmail" name="customerEmail" type="email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" required placeholder="alice@acme.com">
+              </div>
+
+              <div class="field">
+                <label for="tktPriority">Priority</label>
+                <select id="tktPriority" name="priority">
+                  <option value="Normal">Normal</option>
+                  <option value="High">High</option>
+                  <option value="Critical">Critical</option>
+                  <option value="Low">Low</option>
+                </select>
+              </div>
+
+              <div class="field span-2">
+                <label for="tktBody">Description</label>
+                <textarea id="tktBody" name="body" rows="3" maxlength="4000" required placeholder="Observed symptoms, region, timestamps, or error details"></textarea>
+              </div>
+
+              <div class="form-actions span-2">
+                <button type="submit" id="createTicketBtn" class="btn btn-primary">Create Ticket</button>
+              </div>
+            </form>
           </div>
-          ${res}
+        </section>
+
+        <section class="panel" aria-labelledby="customersHeading">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 id="customersHeading">Customer Directory &amp; Canon Intake</h2>
+              <span class="badge badge-muted">[MatchKey] Email · [Pii] Phone</span>
+            </div>
+            <button type="button" id="refreshCustomersBtn" class="btn btn-secondary">Reload</button>
+          </div>
+
+          <form id="customerForm" class="form-grid canon-form" aria-label="Canon Customer Intake">
+            <div class="field">
+              <label for="custEmail">Email</label>
+              <input id="custEmail" name="email" type="email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" required placeholder="Alice@Acme.COM">
+            </div>
+
+            <div class="field">
+              <label for="custName">Customer Name</label>
+              <input id="custName" name="name" type="text" autocomplete="name" required placeholder="Alice Chen">
+            </div>
+
+            <div class="field">
+              <label for="custPhone">Phone ([Pii] encrypted at rest)</label>
+              <input id="custPhone" name="phone" type="tel" autocomplete="tel" placeholder="+1 (415) 555-0199">
+            </div>
+
+            <div class="field">
+              <label for="custTier">Plan Tier</label>
+              <select id="custTier" name="planTier">
+                <option value="Standard">Standard</option>
+                <option value="Growth">Growth</option>
+                <option value="Enterprise">Enterprise</option>
+              </select>
+            </div>
+
+            <div class="form-actions span-2">
+              <button type="submit" id="canonizeBtn" class="btn btn-primary">Canonize Customer</button>
+              <span id="canonFeedback" class="inline-feedback" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+
+          <div class="table-wrapper">
+            <table>
+              <caption>Authorized decrypted customer records for the active tenant</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Normalized Email</th>
+                  <th scope="col">Plan Tier</th>
+                  <th scope="col">Decrypted Phone</th>
+                </tr>
+              </thead>
+              <tbody id="customerTableBody">
+                <tr>
+                  <td colspan="4" class="muted">Loading customers…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="analyticsHeading">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h2 id="analyticsHeading">Support Volume Breakdown</h2>
+              <span class="badge badge-muted">DuckDB Analytics</span>
+            </div>
+            <button type="button" id="analyticsBtn" class="btn btn-secondary">Refresh</button>
+          </div>
+          <div id="analyticsBody" class="analytics-grid">
+            <p class="muted">Loading /analytics/catalog…</p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <aside id="koanSideRail" class="inspector-rail" aria-label="Koan Side Rail">
+      <div class="rail-config-pane">
+        <div class="rail-pane-header">
+          <div>
+            <h2>Configuration</h2>
+            <p class="rail-subtitle">AI Providers &amp; Pillars</p>
+          </div>
+          <div class="rail-header-actions">
+            <button type="button" id="aiResetBtn" class="rail-btn" hidden>Reset</button>
+            <button type="button" id="aiRefreshBtn" class="rail-btn">Refresh</button>
+          </div>
         </div>
-      `;
-    }
 
-    function renderLiveTraceSteps(liveSteps) {
-      const rows = liveSteps.map(s => `
-        <tr>
-          <td>${escapeHtml(s.name)}</td>
-          <td>${escapeHtml(s.kind || '-')}</td>
-          <td>${escapeHtml(s.provider || '-')}</td>
-          <td>${escapeHtml(s.model || '-')}</td>
-          <td>${s.status === 'running' ? 'running…' : `${s.tokensIn ?? 0} / ${s.tokensOut ?? 0}`}</td>
-        </tr>
-      `).join('');
-      $('receiptView').innerHTML = `
-        <div class="row">
-          <span class="badge">Live Ai.StreamTrace</span>
+        <div class="ai-switchboard">
+          <div id="aiRuntimeSummary" class="ai-runtime-summary">
+            <span class="muted">Probing /ai/sources…</span>
+          </div>
+
+          <div class="ai-runtime-row" id="aiBrainRow" hidden>
+            <span class="ai-runtime-row-label">AI Brain (Ai)</span>
+            <div id="aiBrainPills" class="ai-runtime-pills"></div>
+          </div>
+
+          <div class="ai-runtime-row" id="aiUnderstandRow" hidden>
+            <span class="ai-runtime-row-label">Understand (Ai.Understand)</span>
+            <div id="aiUnderstandPills" class="ai-runtime-pills"></div>
+          </div>
+
+          <div class="ai-runtime-row" id="aiPassiveRow" hidden>
+            <span class="ai-runtime-row-label">Verify &amp; Embed</span>
+            <div id="aiPassivePills" class="ai-runtime-pills"></div>
+          </div>
+
+          <p id="aiSourceError" class="rail-error" role="alert" hidden></p>
+
+          <details id="aiUnreadyDetails" hidden>
+            <summary id="aiUnreadySummary">Unavailable endpoints</summary>
+            <div id="aiUnreadyDrawer" class="ai-unready-drawer"></div>
+          </details>
         </div>
-        <table>
-          <thead><tr><th>Step</th><th>Kind</th><th>Provider</th><th>Model</th><th>Status / Tokens</th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="5">Starting SupportTriage…</td></tr>'}</tbody>
-        </table>
-      `;
-    }
 
-    async function triageTicket(id, button) {
-      button.disabled = true;
-      button.textContent = 'Streaming SupportTriage...';
-      const liveSteps = [];
-      $('drawer').classList.add('open');
-      renderLiveTraceSteps(liveSteps);
-
-      try {
-        const resp = await apiFetch(`/api/ops/tickets/${encodeURIComponent(id)}/triage/stream`, {
-          headers: { 'Accept': 'text/event-stream' }
-        });
-
-        if (!resp.ok || !resp.body) {
-          await triageTicketPostFallback(id);
-          return;
-        }
-
-        const reader = resp.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let completed = false;
-
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const frames = buffer.split(/\r?\n\r?\n/);
-          buffer = frames.pop() || '';
-
-          for (const frame of frames) {
-            if (!frame.trim()) continue;
-            let eventName = 'message';
-            const dataLines = [];
-            for (const line of frame.split(/\r?\n/)) {
-              if (line.startsWith('event:')) eventName = line.slice(6).trim();
-              else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
-            }
-            const rawData = dataLines.join('\n');
-            if (!rawData) continue;
-
-            let payload;
-            try { payload = JSON.parse(rawData); } catch { continue; }
-
-            if (eventName === 'step.started') {
-              const step = payload.step || payload;
-              liveSteps.push({
-                name: step.name || payload.name || step.kind || 'Step',
-                kind: step.kind || payload.kind || '',
-                provider: step.provider || payload.provider || '',
-                model: step.model || payload.model || '',
-                status: 'running'
-              });
-              renderLiveTraceSteps(liveSteps);
-            } else if (eventName === 'step.completed') {
-              const step = payload.step || payload;
-              const name = step.name || payload.name || step.kind || 'Step';
-              const idx = liveSteps.findLastIndex(s => s.status === 'running' && s.name === name);
-              const doneStep = {
-                name,
-                kind: step.kind || payload.kind || '',
-                provider: step.provider || payload.provider || '',
-                model: step.model || payload.model || '',
-                tokensIn: step.tokensIn ?? payload.tokensIn ?? 0,
-                tokensOut: step.tokensOut ?? payload.tokensOut ?? 0,
-                status: 'done'
-              };
-              if (idx >= 0) liveSteps[idx] = doneStep;
-              else liveSteps.push(doneStep);
-              renderLiveTraceSteps(liveSteps);
-            } else if (eventName === 'completed') {
-              completed = true;
-              const receipt = payload.receipt || (payload.value && payload.value.receipt);
-              if (receipt) {
-                state.lastReceipt = receipt;
-                renderReceipt(receipt);
-              }
-              await loadTickets();
-            } else if (eventName === 'error') {
-              completed = true;
-              showToast('opsToast', `Triage failed: ${payload.error || payload.detail || payload.title || rawData}`);
-            }
-          }
-        }
-
-        if (!completed) {
-          await triageTicketPostFallback(id);
-        }
-      } catch {
-        await triageTicketPostFallback(id);
-      } finally {
-        button.disabled = false;
-        button.textContent = 'Triage with AI Playbook';
-      }
-    }
-
-    async function triageTicketPostFallback(id) {
-      const resp = await apiFetch(`/api/ops/tickets/${encodeURIComponent(id)}/triage`, { method: 'POST' });
-      const text = await resp.text();
-      if (!resp.ok) {
-        showToast('opsToast', `Triage failed (${resp.status}): ${text}`);
-        return;
-      }
-      const data = JSON.parse(text);
-      state.lastReceipt = data.receipt;
-      renderReceipt(data.receipt);
-      $('drawer').classList.add('open');
-      await loadTickets();
-    }
-
-    function renderReceipt(receipt) {
-      if (!receipt) return;
-      const steps = (receipt.steps || []).map(s => `
-        <tr>
-          <td>${escapeHtml(s.name)}</td>
-          <td>${escapeHtml(s.kind)}</td>
-          <td>${escapeHtml(s.provider || '-')}</td>
-          <td>${escapeHtml(s.model || '-')}</td>
-          <td>${s.tokensIn ?? 0} / ${s.tokensOut ?? 0}</td>
-        </tr>
-      `).join('');
-      $('receiptView').innerHTML = `
-        <div class="row">
-          <span class="badge">Provider: ${escapeHtml(receipt.provider || 'n/a')}</span>
-          <span class="badge">Tokens: ${receipt.tokensIn} in / ${receipt.tokensOut} out</span>
+        <div class="rail-section">
+          <h3 class="rail-kicker">Active Pillar Providers</h3>
+          <div id="pillarRow" class="pillar-row">
+            <span class="pillar-pill">Data: sqlite</span>
+            <span class="pillar-pill">Vector: sqlite-vec</span>
+            <span class="pillar-pill">Analytics: duckdb</span>
+          </div>
+          <p class="rail-note"><code>Koan:Providers:Data</code>, <code>:Vector</code>, and <code>:Analytics</code> follow the same switchboard pattern as <code>Koan:Providers:Ai</code>.</p>
         </div>
-        <table>
-          <thead><tr><th>Step</th><th>Kind</th><th>Provider</th><th>Model</th><th>Tokens</th></tr></thead>
-          <tbody>${steps || '<tr><td colspan="5">No steps recorded</td></tr>'}</tbody>
-        </table>
-      `;
-    }
+      </div>
 
-    async function loadAnalytics() {
-      const el = $('analyticsBody');
-      const resp = await apiFetch('/analytics/catalog');
-      if (!resp.ok) {
-        el.textContent = `Analytics catalog returned ${resp.status}.`;
-        return;
-      }
-      const catalog = await resp.json();
-      el.innerHTML = (catalog || []).map(q => `<div class="badge" style="margin:2px;">${escapeHtml(q.name || JSON.stringify(q))}</div>`).join('') || 'No questions declared.';
-    }
+      <div class="rail-backend-pane">
+        <div class="rail-pane-header">
+          <h2>Backend Activity</h2>
+          <span class="sse-pill" title="Live SSE connection to /api/tickets/stream">
+            <span class="sse-dot" id="sseDot" aria-hidden="true"></span>
+            <span id="sseStatus">SSE: connecting</span>
+          </span>
+        </div>
 
-    async function loadFacts() {
-      const resp = await apiFetch('/.well-known/Koan/facts');
-      if (resp.ok) {
-        const json = await resp.json();
-        $('factsView').textContent = JSON.stringify(json, null, 2);
-      } else {
-        $('factsView').textContent = `HTTP ${resp.status}`;
-      }
-    }
+        <div class="rail-section">
+          <h3 class="rail-kicker">Governance &amp; MCP Proofs</h3>
+          <div class="rail-actions">
+            <button type="button" id="mcpRedactionBtn" class="rail-btn-dark">Verify [Pii] Redaction via MCP</button>
+            <button type="button" id="mcpToolsBtn" class="rail-btn-dark">List MCP Tools</button>
+          </div>
+          <details id="mcpProofDetails" hidden>
+            <summary id="mcpProofSummary">MCP response</summary>
+            <pre class="log-panel" role="region" aria-label="MCP probe output" tabindex="0"><code id="mcpProofOutput"></code></pre>
+          </details>
+        </div>
 
-    function connectSse() {
-      const source = new EventSource('/api/tickets/stream');
-      source.onopen = () => {
-        $('sseDot').classList.add('live');
-        $('sseStatus').textContent = `SSE: live (${state.sseCount})`;
-      };
-      source.onerror = () => {
-        $('sseDot').classList.remove('live');
-        $('sseStatus').textContent = 'SSE: reconnecting';
-      };
-      const onChange = () => {
-        state.sseCount++;
-        $('sseStatus').textContent = `SSE: live (${state.sseCount})`;
-        loadTickets();
-      };
-      source.addEventListener('upserted', onChange);
-      source.addEventListener('deleted', onChange);
-      source.onmessage = onChange;
-    }
+        <div class="rail-section" id="triageTelemetrySection">
+          <h3 class="rail-kicker">Latest SupportTriage AiReceipt</h3>
+          <div id="liveStepTicker" class="step-ticker" hidden></div>
+          <div id="receiptSummary" class="receipt-summary">
+            <p class="rail-muted">Run <strong>Run AI Triage</strong> on any ticket to watch live <code>SupportTriage</code> steps and inspect the traced <code>AiReceipt</code>.</p>
+          </div>
+        </div>
 
-    async function refreshAll() {
-      await Promise.all([loadAiSources(), refreshContext(), loadCustomers(), loadTickets(), loadAnalytics(), loadFacts()]);
-    }
+        <div class="rail-section">
+          <details id="factsDetails">
+            <summary>Runtime Facts &amp; Readiness (/.well-known/Koan/facts)</summary>
+            <div class="health-row">
+              <span id="healthReadyPill" class="health-pill">/health/ready: checking…</span>
+              <span id="factsCountPill" class="health-pill">Facts: 0</span>
+              <button type="button" id="reloadFactsBtn" class="rail-btn-dark">Refresh</button>
+            </div>
+            <div id="healthComponentsRow" class="health-row"></div>
+            <ul id="factsList" class="facts-list"></ul>
+          </details>
+        </div>
 
-    function escapeHtml(value) {
-      return String(value ?? '').replace(/[&<>"']/g, c => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[c]));
-    }
+        <div class="rail-section">
+          <details>
+            <summary>Under the Hood · Koan 2.0 Mechanics</summary>
+            <ul class="mechanics-list">
+              <li><code>Customer : CanonEntity</code> — <code>[MatchKey, Trim, Lowercase]</code> email deduplication &amp; <code>[Pii]</code> AES-GCM phone encryption.</li>
+              <li><code>Ticket : Entity</code> — <code>[Embed]</code> local 384-dim ONNX vectors in <code>SqliteVec</code> &amp; <code>[StreamChanges]</code> SSE.</li>
+              <li><code>SafetyGate : AiJudge&lt;Ticket&gt;</code> — single-step prompt-injection quarantine gate.</li>
+              <li><code>OpsInvestigator : AiAgent, IConfiguredAi</code> — <code>[Tools&lt;Ticket, Customer&gt;]</code> bounded to 4 steps.</li>
+              <li><code>SupportTriage : AiPlaybook&lt;Ticket, TriageResolution&gt;</code> — traced playbook with <code>.Verify()</code> grounding check.</li>
+            </ul>
+          </details>
+        </div>
 
-    $('themeBtn').addEventListener('click', () => {
-      const html = document.documentElement;
-      html.setAttribute('data-theme', html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
-    });
+        <div class="rail-section">
+          <h3 class="rail-kicker">Live Backend Event Stream</h3>
+          <pre class="log-panel" role="region" aria-label="Backend event stream" tabindex="0"><code id="eventLogCode">Events appear here as tickets stream, customers canonize, MCP tools run, or AI providers switch.</code></pre>
+        </div>
+      </div>
+    </aside>
+  </div>
 
-    $('drawerBtn').addEventListener('click', () => {
-      $('drawer').classList.add('open');
-      loadFacts();
-    });
-    $('closeDrawerBtn').addEventListener('click', () => $('drawer').classList.remove('open'));
-    $('reloadFactsBtn').addEventListener('click', loadFacts);
-    $('refreshBtn').addEventListener('click', loadTickets);
-    $('analyticsBtn').addEventListener('click', loadAnalytics);
-    $('aiRefreshBtn').addEventListener('click', loadAiSources);
-    $('aiResetBtn').addEventListener('click', resetAiSource);
-    $('aiUnreadyToggleBtn').addEventListener('click', () => {
-      state.showUnreadyAi = !state.showUnreadyAi;
-      renderAiSources();
-    });
-
-    $('tenantSelect').addEventListener('change', async e => {
-      state.tenant = e.target.value;
-      await refreshAll();
-    });
-
-    $('personaSelect').addEventListener('change', async e => {
-      const raw = e.target.value;
-      await signInPersona(raw ? JSON.parse(raw) : null);
-    });
-
-    $('seedBtn').addEventListener('click', async () => {
-      const resp = await apiFetch('/api/ops/seed', { method: 'POST' });
-      const data = await resp.json();
-      showToast('opsToast', `Seeded tenant '${data.tenant}': ${data.canonized} customer(s), ${data.createdTickets} new ticket(s).`);
-      await refreshAll();
-    });
-
-    $('customerForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      const resp = await apiFetch('/api/canon/customer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: $('custEmail').value,
-          name: $('custName').value,
-          phone: $('custPhone').value,
-          planTier: $('custTier').value
-        })
-      });
-      const result = await resp.json();
-      showToast('canonToast', `Canon outcome: ${result.outcome} (email=${result.canonical?.email ?? ''})`);
-      await loadCustomers();
-    });
-
-    $('ticketForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      await apiFetch('/api/tickets', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subject: $('tktSubject').value,
-          body: $('tktBody').value,
-          customerEmail: $('tktEmail').value,
-          priority: $('tktPriority').value
-        })
-      });
-      e.target.reset();
-      await loadTickets();
-    });
-
-    $('searchForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      const q = $('searchQuery').value.trim();
-      if (!q) return;
-      const resp = await apiFetch(`/api/tickets/search?q=${encodeURIComponent(q)}&topK=5`);
-      const target = $('searchResults');
-      if (!resp.ok) {
-        target.innerHTML = `<div class="muted">Search returned ${resp.status}.</div>`;
-        return;
-      }
-      const hits = await resp.json();
-      target.innerHTML = hits.length
-        ? hits.map(h => renderTicketCard(h.entity ?? h, h.score ?? h.similarity ?? null)).join('')
-        : '<div class="muted">No semantic matches found.</div>';
-      for (const btn of target.querySelectorAll('[data-triage-id]')) {
-        btn.addEventListener('click', () => triageTicket(btn.getAttribute('data-triage-id'), btn));
-      }
-    });
-
-    $('clearSearchBtn').addEventListener('click', () => {
-      $('searchQuery').value = '';
-      $('searchResults').innerHTML = '';
-    });
-
-    (async () => {
-      await loadPersonas();
-      await refreshAll();
-      connectSse();
-    })();
-  </script>
+  <script src="/app.js" defer></script>
 </body>
 </html>

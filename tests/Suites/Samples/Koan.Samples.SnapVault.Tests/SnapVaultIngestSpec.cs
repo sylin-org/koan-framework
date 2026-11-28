@@ -11,8 +11,7 @@ using Koan.Jobs;
 using Koan.Storage.Model;
 using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
-using SnapVault.Models;
-using SnapVault.Progress;
+using SnapVault.Domain;
 using System.Text;
 using SkiaSharp;
 using Xunit;
@@ -168,7 +167,7 @@ public sealed class SnapVaultIngestSpec
         // The step-4 SSE projection sees the batch complete (closes the loop between ingest and progress).
         using (Tenant.Use(studio))
         {
-            var snap = await UploadProgressProjection.SnapshotAsync(batch);
+            var snap = await PhotoProcessingJob.GetBatchProgressAsync(batch);
             snap.IsComplete.Should().BeTrue();
             snap.Completion!.SuccessCount.Should().Be(1);
             snap.Completion.FailureCount.Should().Be(0);

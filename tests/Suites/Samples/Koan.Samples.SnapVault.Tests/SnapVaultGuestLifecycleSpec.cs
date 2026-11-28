@@ -8,6 +8,7 @@ using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
 using Koan.Identity;
+using Koan.Identity.Tenancy.Deprovisioning;
 using Koan.Media.Web.Routing;
 using Koan.Tenancy;
 using Koan.Web.Context;
@@ -15,9 +16,8 @@ using Koan.Testing.Integration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
-using SnapVault.Controllers;
-using SnapVault.Models;
-using SnapVault.Services;
+using SnapVault.Domain;
+using SnapVault.Web;
 using Xunit;
 using PersonIdentity = Koan.Identity.Identity;
 
@@ -86,9 +86,7 @@ public sealed class SnapVaultGuestLifecycleSpec
     [Fact(DisplayName = "lifecycle: explicit client grant → event-scoped proofing gallery → access-closure receipt")]
     public async Task Full_studio_client_lifecycle()
     {
-        var grants = Svc<GalleryGrantService>();
-        var proofing = Svc<ProofingService>();
-        var deprov = Svc<SnapVaultDeprovisioningService>();
+        var deprov = Svc<DeprovisioningService>();
 
         var stamp = Stamp();
         var studio = "studio-" + stamp;
@@ -108,7 +106,7 @@ public sealed class SnapVaultGuestLifecycleSpec
         }
 
         // 1. The studio explicitly grants the known durable client access to eventA.
-        var granted = await grants.GrantAsync(studio, eventA.Id, guestId);
+        var granted = await GalleryGrant.Grant(studio, eventA.Id, guestId);
         granted.Outcome.Should().Be(GalleryGrantOutcome.Granted);
         granted.Grant.Should().NotBeNull();
         granted.Grant!.EventId.Should().Be(eventA.Id);
@@ -125,16 +123,16 @@ public sealed class SnapVaultGuestLifecycleSpec
         scopedRead.Rejected.Should().BeFalse();
 
         // 3. Proofing: the guest selects + rates photoA 5; the studio's own PhotoAsset.Rating (3) is untouched.
-        await proofing.SetSelectionAsync(guestId, eventA.Id, photoA.Id, studio, selected: true, rating: 5, comment: "love this");
+        await ProofSelection.Mark(guestId, eventA.Id, photoA.Id, studio, selected: true, rating: 5, comment: "love this");
         (await ProofSelection.Get(ProofSelection.KeyFor(guestId, photoA.Id)))!.Rating.Should().Be(5);
         using (Tenant.Use(studio))
             (await PhotoAsset.Get(photoA.Id, CancellationToken.None))!.Rating.Should().Be(3);
 
         // 4. The studio reads the client's selections.
-        (await proofing.SelectionsForEventAsync(eventA.Id, studio)).Select(s => s.PhotoId).Should().Contain(photoA.Id);
+        (await ProofSelection.SelectionsForEvent(eventA.Id, studio)).Select(s => s.PhotoId).Should().Contain(photoA.Id);
 
         // 5. Close this client's access and retain an integrity-checked, chained operation record.
-        var receipt = await deprov.CloseAccessAsync(guestId, studio);
+        var receipt = await ClientAccessClosureReceipt.CloseAccess(guestId, studio, deprov);
         receipt.HasValidHash().Should().BeTrue();
         receipt.GrantsRemoved.Should().Be(1);
         receipt.SeatReceiptHash.Should().NotBeNullOrEmpty();
@@ -155,7 +153,6 @@ public sealed class SnapVaultGuestLifecycleSpec
         // MediaController allowed), and a subject-less request fails closed. All three assertions short-circuit
         // at the Get gate (null) before any storage read, so they hold even while the blob leg is parked.
         var source = new MediaEntitySource<PhotoAsset>();
-        var grants = Svc<GalleryGrantService>();
 
         var stamp = Stamp();
         var studio = "studio-" + stamp;
@@ -174,7 +171,7 @@ public sealed class SnapVaultGuestLifecycleSpec
         }
 
         // The guest is granted eventA only.
-        (await grants.GrantAsync(studio, eventA.Id, guestId)).Outcome.Should().Be(GalleryGrantOutcome.Granted);
+        (await GalleryGrant.Grant(studio, eventA.Id, guestId)).Outcome.Should().Be(GalleryGrantOutcome.Granted);
 
         var scopedMedia = await RunGalleryContext(guestId, eventA.Id, async () =>
         {
@@ -192,7 +189,6 @@ public sealed class SnapVaultGuestLifecycleSpec
     [Fact(DisplayName = "gallery grant is fail-closed: an inactive durable person cannot receive access")]
     public async Task Grant_requires_an_active_durable_person()
     {
-        var grants = Svc<GalleryGrantService>();
         var stamp = Stamp();
         var studio = "studio-" + stamp;
 
@@ -205,7 +201,7 @@ public sealed class SnapVaultGuestLifecycleSpec
         var inactive = "inactive-" + stamp;
         await new PersonIdentity { Id = inactive, Status = IdentityStatus.Deactivated }.Save();
 
-        var result = await grants.GrantAsync(studio, eventId, inactive);
+        var result = await GalleryGrant.Grant(studio, eventId, inactive);
         result.Outcome.Should().Be(GalleryGrantOutcome.PersonInactive);
         result.Grant.Should().BeNull();
         (await GalleryGrant.Get(GalleryGrant.KeyFor(inactive, eventId))).Should().BeNull();
@@ -214,7 +210,6 @@ public sealed class SnapVaultGuestLifecycleSpec
     [Fact(DisplayName = "guest role: a viewer grant is view-only; the default proofer grant adds select + comment")]
     public async Task Guest_role_maps_to_grant_permissions()
     {
-        var grants = Svc<GalleryGrantService>();
         var stamp = Stamp();
         var studio = "studio-" + stamp;
 
@@ -224,7 +219,7 @@ public sealed class SnapVaultGuestLifecycleSpec
         // A viewer grant can view but not select.
         var viewer = "viewer-" + stamp; var viewerEmail = "viewer-" + stamp + "@example.com";
         await SeedGuestAsync(viewer, IdentityEmail.Normalize(viewerEmail));
-        await grants.GrantAsync(studio, eventId, viewer, role: "viewer");
+        await GalleryGrant.Grant(studio, eventId, viewer, role: "viewer");
         var viewerGrant = await GalleryGrant.Get(GalleryGrant.KeyFor(viewer, eventId));
         viewerGrant!.Allows("view").Should().BeTrue();
         viewerGrant.Allows("select").Should().BeFalse();
@@ -232,16 +227,16 @@ public sealed class SnapVaultGuestLifecycleSpec
         // The default proofer grant can select + comment.
         var proofer = "proofer-" + stamp; var prooferEmail = "proofer-" + stamp + "@example.com";
         await SeedGuestAsync(proofer, IdentityEmail.Normalize(prooferEmail));
-        await grants.GrantAsync(studio, eventId, proofer);
+        await GalleryGrant.Grant(studio, eventId, proofer);
         var prooferGrant = await GalleryGrant.Get(GalleryGrant.KeyFor(proofer, eventId));
         prooferGrant!.Allows("select").Should().BeTrue();
         prooferGrant.Allows("comment").Should().BeTrue();
     }
 
-    private GalleryController Gallery()
+    private static GalleryController Gallery()
     {
         var http = new DefaultHttpContext();
-        return new GalleryController(Svc<GalleryGrantService>()) { ControllerContext = new ControllerContext { HttpContext = http } };
+        return new GalleryController() { ControllerContext = new ControllerContext { HttpContext = http } };
     }
 
     [Fact(DisplayName = "gallery HTTP: an operator grants a known durable person access inside the resolved studio")]

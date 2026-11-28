@@ -1,5 +1,6 @@
 using Koan.AI;
 using Koan.AI.Web;
+using Koan.Data.Analytics.Web.Controllers;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Tenancy;
@@ -15,6 +16,9 @@ public class TicketsController : EntityController<Ticket>;
 
 [Route("api/customers")]
 public class CustomersController : EntityReadController<Customer>;
+
+[Route("api/analytics/tickets")]
+public class TicketsAnalyticsController : AnalyticsController<Ticket>;
 
 [ApiController]
 [Route("api/ops")]
@@ -124,13 +128,25 @@ public class OpsController : ControllerBase
             return NotFound();
         }
 
-        var traced = await AiPlaybook.RunTraced(token => SupportTriage.Run(ticket, token), ct).ConfigureAwait(false);
-        return Ok(new
+        try
         {
-            resolution = traced.Value,
-            receipt = traced.Receipt,
-            ticket
-        });
+            var traced = await AiPlaybook.RunTraced(token => SupportTriage.Run(ticket, token), ct).ConfigureAwait(false);
+            return Ok(new
+            {
+                resolution = traced.Value,
+                receipt = traced.Receipt,
+                ticket
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+            {
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Title = "AI runtime unavailable",
+                Detail = ex.Message
+            });
+        }
     }
 
     [HttpGet("tickets/{id}/triage/stream")]

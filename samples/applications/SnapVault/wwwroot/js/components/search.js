@@ -130,6 +130,11 @@ export class SearchBar {
     }
 
     try {
+      this.app.api.emitBackendEvent({
+        kind: 'search',
+        query,
+        alpha: this.alpha
+      });
       // Use CollectionView's native search support
       await this.app.components.collectionView.setView('search', {
         query: query,
@@ -155,5 +160,13 @@ export class SearchBar {
       input.focus();
       input.select();
     }
+  }
+
+  async searchFor(query) {
+    const input = this.container?.querySelector('.search-input');
+    if (input) {
+      input.value = query;
+    }
+    await this.performSearch(query);
   }
 }

@@ -1,8 +1,9 @@
-# SnapVault — a local photo studio that grows with you
+# SnapVault — multi-studio agentic photo vault
 
-SnapVault accepts a photo, durably organizes it into a daily event, serves the original and gallery recipes,
-grants known durable clients scoped proofing access to one event, and scales cleanly from zero-config local storage
-to multi-provider AI vision, embeddings, reranking, and artistic restyling.
+SnapVault accepts studio uploads, durably organizes them into daily events, serves on-demand image recipes,
+grants known durable clients scoped proofing access to one event, and scales from zero-config local SQLite +
+`SqliteVec` + FTS5 hybrid search to multi-provider AI vision, in-process ONNX embeddings, reranking, MCP tools,
+and artistic restyling on Koan 2.0.
 
 ## Run it
 
@@ -12,75 +13,67 @@ From a new Koan checkout, run [`start.bat`](start.bat) or:
 dotnet run --project samples/applications/SnapVault
 ```
 
-Open `http://localhost:5086` and upload a JPEG or PNG. No container, database server, AI model, vector service,
-cloud credential, schema command, or tenant identifier is required. SQLite records and local blobs are kept
-under `samples/applications/SnapVault/.koan/`.
+Open `http://localhost:5086` and upload a JPEG or PNG. No container, database server, external AI model server,
+vector service, cloud credential, schema command, or tenant identifier is required. SQLite records, `SqliteVec`
+embeddings, SQLite FTS5 lexical indexes, and local blobs live under `samples/applications/SnapVault/.koan/`, and the
+bundled `all-MiniLM-L6-v2` ONNX model is copied to the output directory for immediate in-process embeddings.
 
-The upload returns immediately with a batch identifier. A durable Koan Job stages and processes each file,
-creates or reuses its UTC-day event, stores the photo, and reports progress to the browser through Server-Sent
-Events. Refreshing or restarting the application does not turn that work into an application-managed queue.
+## Six-file Koan 2.0 architecture
 
-## Read the business in the code
+- [`Program.cs`](Program.cs) — standard `AddKoan()` host with `[assembly: KoanApp(...)]` and `app.MapFallbackToFile("index.html")`.
+- [`Domain/Models.cs`](Domain/Models.cs) — `PhotoRecipes`, `Event` (`[Mcp]`), `Collection` (`[Mcp]`), `[HostScoped] AnalysisStyle`,
+  `UploadStaging` (`StorageEntity`), `PhotoAsset` (`MediaEntity`, `[Embed(..., Async = true)]`, `[Lexical]`, `[Mcp]`,
+  `IConfiguredEntity` `AfterRemove` cascade), `PhotoSetSession` (windowed query materialization), `GalleryGrant`,
+  `ProofSelection`, and `ClientAccessClosureReceipt`.
+- [`Domain/Workloads.cs`](Domain/Workloads.cs) — `PhotoCritique`, `StylePick`, `PhotoRestyle : AiImage<PhotoAsset>` (`[Mcp]`),
+  `AnalysisCatalog` (embedded [`analysis-catalog.json`](Resources/analysis-catalog.json)), `AiActivityLog` (20-entry
+  `AiReceipt` ring buffer), `PhotoWorkloads` (`HybridSearch` fusing `PhotoAsset.Ai.SearchScored` on `SqliteVec` +
+  `PhotoAsset.Lexical.Search` on SQLite FTS5 + optional `Ai.Rerank`, `ProcessUpload` with EXIF extraction,
+  `GenerateCritique`, `RegenerateCritique` with summary/fact holds, `Restyle`), and `PhotoProcessingJob` (`IKoanJob` +
+  SSE batch progress projection).
+- [`Initialization/SnapVaultModule.cs`](Initialization/SnapVaultModule.cs) — seeds default analysis styles at startup,
+  registers `SnapVaultContextContributor` (`IWebContextContributor`), and enforces `[OperatorOnly]`.
+- [`Web/StudioControllers.cs`](Web/StudioControllers.cs) — parameterless studio controllers (`EventsController`,
+  `AnalysisStylesController`, `CollectionsController`, `UploadProgressController`, and `PhotosController`).
+- [`Web/GuestAndMaintenanceControllers.cs`](Web/GuestAndMaintenanceControllers.cs) — `PhotoSetsController`,
+  `GalleryController`, `ProofingController`, and `MaintenanceController`.
 
-- [`Program.cs`](Program.cs) is the standard `AddKoan().AsWebApi()` host plus the SPA fallback.
-- [`PhotoAsset`](Models/PhotoAsset.cs) declares the stored photo, media source, embedding, relationships,
-  `IConfiguredEntity` structural `AfterRemove` cleanup, typed `PhotoCritique` vision output, and `PhotoRestyle : AiImage<PhotoAsset>` workload.
-- [`PhotoProcessingJob`](Models/PhotoProcessingJob.cs) is the durable, studio-carrying unit of ingest and reanalysis work.
-- [`PhotoProcessingService`](Services/PhotoProcessingService.cs) owns upload ingest, EXIF extraction, typed `Ai.Understand<PhotoCritique>`, `PhotoRestyle` generation, and batched vector search with optional `Ai.Rerank`.
-- [`AnalysisCatalog`](Services/AI/AnalysisCatalog.cs) loads the embedded [`analysis-catalog.json`](Resources/analysis-catalog.json) definitions and idempotently seeds `AnalysisStyle` rows once.
-- [`PhotosController`](Controllers/PhotosController.cs) extends `EntityReadController<PhotoAsset>` (read-only CRUD; writes flow through `/upload`, `/bulk/delete`, `/favorite`, `/rate`, and `/restyle`).
-- [`PhotoRecipes`](Media/PhotoRecipes.cs) names the gallery transformations served on demand.
+## Two-column Photo Vault + Koan 2.0 Side Rail
 
-## Zero-code multi-provider AI switching (Cloud + CLI + Local)
+The main studio UI pairs the Photo Vault workspace with a collapsible **Koan Side Rail** (`Hide Side Rail`):
 
-`SnapVault.csproj` references six Koan AI provider connectors out of the box—all non-blocking on `/health/ready`
-until configured or discovered. At startup, Koan probes every Cloud API, sandboxed local subscription CLI, and local
-runtime without spending tokens, and `Koan.AI.Web` (when referenced) exposes live inspection and runtime switching
-via `GET /ai/sources` and `POST /ai/sources/select` (or `Ai.Sources` in code):
+- **Configuration card**: live per-verb **AI Switchboard** powered by `Koan.AI.Web` (`GET /ai/sources`,
+  `POST /ai/sources/select`, `GET /ai/health`) for `AI Brain (Ai)`, `Critique (Ai.Understand)`, `Restyle (Ai.Imagine)`,
+  and passive `Embed & Rerank` providers (`Claude CLI`, `Codex CLI`, `Gemini / Agy CLI`, `ComfyUI`, `ONNX Local`,
+  `Ollama`, plus cloud APIs), alongside active Data, Vector, Storage, and Media pillar pills from `/.well-known/Koan/facts`.
+- **Backend Activity card**: live `AiReceipt` telemetry from `GET /api/photos/ai-activity` (`provider`, `model`,
+  `tokensIn→tokensOut`, `latency`, and step traces for `Understand<PhotoCritique>`, `PhotoRestyle`, and `HybridSearch`),
+  `/health/ready` and `/.well-known/Koan/facts` inspection, and a live backend event stream.
 
-- **OpenAI (`openai` + `codex` CLI)** (`Koan.AI.Connector.OpenAI`) — set `OPENAI_API_KEY` (or `Koan:Ai:OpenAi:ApiKey`) for GPT vision, strict JSON Schema, embeddings, and `gpt-image-1` restyling, or sign in with local `codex` CLI (`Priority = 30`).
-- **Anthropic (`anthropic` + `claude` CLI)** (`Koan.AI.Connector.Anthropic`) — set `ANTHROPIC_API_KEY` for Claude vision and structured `PhotoCritique`, or sign in with local `claude` CLI (`Priority = 30`).
-- **Gemini (`gemini` + `gemini` CLI)** (`Koan.AI.Connector.Gemini`) — set `GEMINI_API_KEY` for Gemini vision, embeddings, and Nano Banana (`gemini-2.5-flash-image`) `POST /api/photos/{id}/restyle`, or sign in with local `gemini` CLI (`Priority = 30`).
-- **Ollama** (`Koan.AI.Connector.Ollama`) — auto-discovered local vision, chat, and embeddings (`nomic-embed-text`).
-- **ComfyUI** (`Koan.AI.Connector.ComfyUi`) — local node-graph image generation and restyling via `POST /api/photos/{id}/restyle`.
-- **ONNX** (`Koan.AI.Connector.Onnx`) — set `Koan:Ai:Onnx:ModelPath` (and optional `EvaluatorModelPath`) for in-process embeddings and `Ai.Rerank` search refinement.
+## Zero-key multi-provider AI switching (Cloud + CLI + Local)
 
-Each unavailable or unauthenticated endpoint reports a concrete `setupHint` (`"Run 'claude auth login'"`, `"Set GEMINI_API_KEY..."`) without failing ingest or blocking readiness: uploads always complete with storage, EXIF, and recipes, and enrichment can be run or restyled later.
+`SnapVault.csproj` references six Koan AI provider connectors plus `Koan.AI.Web` and `Koan.Mcp`—all non-blocking on
+`/health/ready` until configured or discovered:
 
-## Inspect the running application
+- **Claude CLI & Anthropic API (`anthropic-cli` / `anthropic`)** (`Koan.AI.Connector.Anthropic`)
+- **Codex CLI & OpenAI API (`openai-cli` / `openai`)** (`Koan.AI.Connector.OpenAI`)
+- **Gemini / Agy CLI & Gemini API (`gemini-cli` / `gemini`)** (`Koan.AI.Connector.Gemini`)
+- **ComfyUI (`comfyui`)** (`Koan.AI.Connector.ComfyUi`) — local node-graph image generation and restyling
+- **ONNX (`onnx`)** (`Koan.AI.Connector.Onnx`) — bundled `all-MiniLM-L6-v2` model for zero-server embeddings
+- **Ollama (`ollama`)** (`Koan.AI.Connector.Ollama`) — auto-discovered local vision, chat, and embeddings
 
-Use [`requests.http`](requests.http), or inspect these directly:
+## Inspect & verify
 
-- `GET /health/ready` — whether the selected runtime composition can serve work.
-- `GET /.well-known/Koan/facts` — elected providers, capabilities, guarantees, and corrections.
-- `GET /api/photos/stats` — the current studio totals.
-- `GET /api/analysis-styles/active` — active seeded analysis styles.
-- `POST /api/photos/{id}/restyle` — editorial restyle via `PhotoRestyle : AiImage<PhotoAsset>`.
-- `GET /media/{photoId}` and `GET /media/{photoId}/gallery` — the original and recipe under the current validated request context.
-
-## Honest boundaries
-
-The checked-in Development posture supplies a local operator identity so the complete studio can be explored
-without external identity infrastructure. It is not a production authentication policy. A deployed application
-must choose real authentication and tenant resolution, durable infrastructure appropriate to its availability
-requirements, backup and retention policy, and any desired AI/vector providers.
-
-The meaningful supported upload path is JPEG and PNG, at most 10 files per batch and 25 MB per file. The sample
-does not claim HEIC decoding, production scale, or certification of every optional provider combination.
-
-## Verify the contract
+Use [`requests.http`](requests.http) or run the test suite:
 
 ```powershell
 dotnet test tests/Suites/Samples/Koan.Samples.SnapVault.Tests/Koan.Samples.SnapVault.Tests.csproj -c Release
 ```
 
-The cumulative proof boots the real web application on SQLite, uploads a generated JPEG over HTTP, drains its
-durable job, verifies the stored event and photo, serves media, and checks readiness and runtime facts. Focused
-tests also cover tenant isolation, guest gallery grants, proofing, cleanup, progress, and mutation behavior.
+The test suite boots the real web host on SQLite + `SqliteVec`, exercises upload, durable jobs, media recipes,
+tenant isolation, guest gallery grants, proofing, cleanup, SSE progress, AI critique locks, and runtime facts.
 
 ---
 
-**Working with a coding agent?** [AGENTS.md](../../../AGENTS.md) at the repository root orients any
-agent to Koan's application grammar, the evidence an application produces about itself, and the
-capability map. If you lifted this sample out of the repository, start from the
-[agent retrieval map](https://github.com/sylin-org/koan-framework/blob/main/llms.txt).
+**Working with a coding agent?** [AGENTS.md](../../../AGENTS.md) at the repository root orients any agent to Koan's
+application grammar, the evidence an application produces about itself, and the capability map.

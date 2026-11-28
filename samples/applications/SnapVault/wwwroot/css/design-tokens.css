@@ -38,6 +38,15 @@
   --color-accent-danger: #F87171;
   --color-accent-favorite: #FFC947;
 
+  /* Star ratings */
+  --star-active: #FFC947;
+  --star-inactive: #3A3A3A;
+  --star-hover: #FFD700;
+
+  /* Overlays */
+  --overlay-dark: rgba(10, 10, 10, 0.95);
+  --overlay-backdrop: rgba(10, 10, 10, 0.75);
+
   /* State Colors */
   --color-focus-ring: rgba(91, 159, 255, 0.4);
   --color-selection: rgba(91, 159, 255, 0.15);

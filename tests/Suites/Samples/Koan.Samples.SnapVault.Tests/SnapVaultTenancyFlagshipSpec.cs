@@ -23,9 +23,9 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using SnapVault.Controllers;
+using SnapVault.Domain;
 using SnapVault.Initialization;
-using SnapVault.Models;
+using SnapVault.Web;
 using Xunit;
 
 namespace Koan.Samples.SnapVault.Tests;
@@ -77,7 +77,9 @@ public sealed class SnapVaultHostFixture : IAsyncLifetime
             ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
             ["Koan:Data:Sources:Default:ConnectionString"] =
                 $"Data Source={Path.Combine(_storageRoot, "snapvault.db")}",
-            ["Koan:Data:VectorDefaults:DefaultProvider"] = "inmemory",
+            ["Koan:Data:Sqlite:ConnectionString"] =
+                $"Data Source={Path.Combine(_storageRoot, "snapvault.db")}",
+            ["Koan:Ai:Onnx:ModelPath"] = "",
             // PhotoAsset declares no width; with no AI provider here to measure one, the global layer supplies it.
             ["Koan:Ai:Embed:Dimensions"] = "3",
             ["Koan:Data:AI:EmbeddingWorker:Enabled"] = "false",

@@ -3,9 +3,8 @@
  * Toolbar for batch operations on selected photos
  */
 
-import { getSelectedPhotoIds, formatActionMessage } from '../utils/selection.js';
-import { confirmDelete } from '../utils/dialogs.js';
-import { executeWithFeedback } from '../utils/operations.js';
+import { pluralize } from '../utils/html.js';
+import { PhotoSetManager } from '../services/PhotoSetManager.js';
 
 export class BulkActions {
   constructor(app) {
@@ -15,7 +14,6 @@ export class BulkActions {
   }
 
   render() {
-    // Create toolbar element
     this.toolbar = document.createElement('div');
     this.toolbar.className = 'bulk-actions-toolbar';
     this.toolbar.innerHTML = `
@@ -54,112 +52,92 @@ export class BulkActions {
       </div>
     `;
 
-    // Append to body (it's fixed position)
     document.body.appendChild(this.toolbar);
-
-    // Setup event listeners
     this.setupListeners();
   }
 
   setupListeners() {
-    // Clear selection
-    const btnClear = this.toolbar.querySelector('.btn-clear-selection');
-    btnClear.addEventListener('click', () => {
+    this.toolbar.querySelector('.btn-clear-selection').addEventListener('click', () => {
       this.app.clearSelection();
     });
-
-    // Bulk favorite
-    const btnFavorite = this.toolbar.querySelector('.btn-bulk-favorite');
-    btnFavorite.addEventListener('click', async () => {
-      await this.bulkFavorite();
-    });
-
-    // Bulk download
-    const btnDownload = this.toolbar.querySelector('.btn-bulk-download');
-    btnDownload.addEventListener('click', async () => {
-      await this.bulkDownload();
-    });
-
-    // Bulk delete
-    const btnDelete = this.toolbar.querySelector('.btn-bulk-delete');
-    btnDelete.addEventListener('click', async () => {
-      await this.bulkDelete();
-    });
+    this.toolbar.querySelector('.btn-bulk-favorite').addEventListener('click', () => this.bulkFavorite());
+    this.toolbar.querySelector('.btn-bulk-download').addEventListener('click', () => this.bulkDownload());
+    this.toolbar.querySelector('.btn-bulk-delete').addEventListener('click', () => this.bulkDelete());
   }
 
   update(count) {
-    const countSpan = this.toolbar.querySelector('.selection-count');
-    countSpan.textContent = `${count} selected`;
+    this.toolbar.querySelector('.selection-count').textContent = `${count} selected`;
+    this.toolbar.classList.toggle('visible', count > 0);
+  }
 
-    if (count > 0) {
-      this.show();
-    } else {
-      this.hide();
+  _getSelectedPhotoIds() {
+    const photoIds = Array.from(this.app.state.selectedPhotos);
+    if (photoIds.length === 0) {
+      this.app.components.toast.show('No photos selected', { icon: 'ℹ️', duration: 2000 });
+      return null;
     }
-  }
-
-  show() {
-    this.toolbar.classList.add('visible');
-  }
-
-  hide() {
-    this.toolbar.classList.remove('visible');
+    return photoIds;
   }
 
   async bulkFavorite() {
-    const photoIds = getSelectedPhotoIds(this.app.state.selectedPhotos, this.app.components.toast);
+    const photoIds = this._getSelectedPhotoIds();
     if (!photoIds) return;
 
-    await executeWithFeedback(
-      () => this.app.api.post('/api/photos/bulk/favorite', {
-        photoIds: photoIds,
+    try {
+      await this.app.api.post('/api/photos/bulk/favorite', {
+        photoIds,
         isFavorite: true
-      }),
-      {
-        successMessage: formatActionMessage(photoIds.length, 'added', { target: 'Favorites' }),
-        errorMessage: 'Failed to add photos to favorites',
-        successIcon: '⭐',
-        reloadCurrentView: true,
-        clearSelection: true,
-        toast: this.app.components.toast,
-        app: this.app
-      }
-    );
+      });
+      PhotoSetManager.invalidateCache('favorites');
+      await this.app.components.collectionView.loadPhotos();
+      await this.app.loadStats();
+      this.app.clearSelection();
+      this.app.components.toast.show(
+        `Added ${photoIds.length} ${pluralize(photoIds.length, 'photo')} to Favorites`,
+        { icon: '⭐', duration: 2000 }
+      );
+    } catch (error) {
+      console.error('[BulkActions] Favorite failed:', error);
+      this.app.components.toast.show('Failed to add photos to favorites', { icon: '⚠️', duration: 3000 });
+    }
   }
 
-  async bulkDownload() {
-    const photoIds = getSelectedPhotoIds(this.app.state.selectedPhotos, this.app.components.toast);
+  bulkDownload() {
+    const photoIds = this._getSelectedPhotoIds();
     if (!photoIds) return;
 
     this.app.components.toast.show(
-      formatActionMessage(photoIds.length, 'downloading'),
+      `Downloading ${photoIds.length} ${pluralize(photoIds.length, 'photo')}`,
       { icon: '⬇️', duration: 2000 }
     );
 
-    // Download each photo by opening in new tab (browser will handle download)
     photoIds.forEach(photoId => {
-      const url = `/api/photos/${photoId}/download`;
-      window.open(url, '_blank');
+      window.open(`/api/photos/${photoId}/download`, '_blank');
     });
   }
 
   async bulkDelete() {
-    const photoIds = getSelectedPhotoIds(this.app.state.selectedPhotos, this.app.components.toast);
+    const photoIds = this._getSelectedPhotoIds();
     if (!photoIds) return;
 
-    if (!confirmDelete(photoIds.length, 'photo')) return;
+    const noun = pluralize(photoIds.length, 'photo');
+    if (!confirm(`Permanently delete ${photoIds.length} ${noun}?\n\nThis cannot be undone.`)) {
+      return;
+    }
 
-    await executeWithFeedback(
-      () => this.app.api.post('/api/photos/bulk/delete', { photoIds }),
-      {
-        successMessage: formatActionMessage(photoIds.length, 'deleted'),
-        errorMessage: 'Failed to delete photos',
-        successIcon: '🗑️',
-        reloadCurrentView: true,
-        clearSelection: true,
-        toast: this.app.components.toast,
-        app: this.app
-      }
-    );
+    try {
+      await this.app.api.post('/api/photos/bulk/delete', { photoIds });
+      PhotoSetManager.invalidateCache();
+      await this.app.components.collectionView.loadPhotos();
+      await this.app.loadStats();
+      this.app.clearSelection();
+      this.app.components.toast.show(
+        `Deleted ${photoIds.length} ${noun}`,
+        { icon: '🗑️', duration: 2000 }
+      );
+    } catch (error) {
+      console.error('[BulkActions] Delete failed:', error);
+      this.app.components.toast.show('Failed to delete photos', { icon: '⚠️', duration: 3000 });
+    }
   }
 }

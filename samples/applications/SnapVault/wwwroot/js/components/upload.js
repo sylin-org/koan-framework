@@ -358,9 +358,14 @@ export class UploadModal {
         duration: 2000
       });
 
-      // Start process monitor for the first job (they'll all process)
+      // Start process monitor across all uploaded chunk jobs
       if (jobIds.length > 0) {
-        this.app.components.processMonitor.startJob(jobIds[0], totalQueued);
+        this.app.api.emitBackendEvent({
+          kind: 'upload-queued',
+          batchId: jobIds.length === 1 ? jobIds[0] : `${jobIds[0]} (+${jobIds.length - 1})`,
+          count: totalQueued
+        });
+        this.app.components.processMonitor.startJob(jobIds, totalQueued);
       }
 
       // Close modal immediately - processing continues in background

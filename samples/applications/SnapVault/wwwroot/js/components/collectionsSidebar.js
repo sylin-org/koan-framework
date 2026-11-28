@@ -126,10 +126,9 @@ export class CollectionsSidebar {
       this.app.components.collectionView.setView(viewId);
     }
 
-    // Clear library section active state
-    document.querySelectorAll('.library-section .sidebar-item').forEach(i => i.classList.remove('active'));
-
-    console.log(`[CollectionsSidebar] Selected view: ${viewId}`);
+    // Clear library & events active states
+    document.querySelectorAll('.library-section .sidebar-item, .events-section .sidebar-item')
+      .forEach(i => i.classList.remove('active'));
   }
 
   async createCollection(name = null, photoIds = []) {
@@ -167,125 +166,30 @@ export class CollectionsSidebar {
     const collection = this.collections.find(c => c.id === collectionId);
     if (!collection) return;
 
-    // NOTE: Confirmation is now handled by ActionRegistry (collection.delete action)
-    // No need to confirm again here
-
     try {
       await this.app.api.delete(`/api/collections/${collectionId}`);
 
-      // Invalidate collection cache
       PhotoSetManager.invalidateCache('collection');
 
-      // If we're viewing this collection, switch to All Photos
       if (this.activeViewId === collectionId) {
         this.activeViewId = 'all-photos';
         if (this.app.components.collectionView) {
-          this.app.components.collectionView.setView('all-photos');
+          await this.app.components.collectionView.setView('all-photos');
         }
       }
 
       await this.loadCollections();
       this.render();
 
-      // NOTE: Success feedback is now handled by ActionExecutor
-      // No need to show toast here
+      this.app.components.toast.show(`Collection "${collection.name}" deleted`, {
+        icon: '🗑️',
+        duration: 2000
+      });
 
-      return collection; // Return collection for ActionRegistry feedback
+      return collection;
     } catch (error) {
       console.error('[CollectionsSidebar] Failed to delete collection:', error);
-      throw error; // Let ActionExecutor handle error feedback
+      throw error;
     }
   }
-
-  /**
-   * Programmatically start rename mode for a collection by ID
-   * Used after instant collection creation to trigger auto-rename
-   */
-  startRenameById(collectionId) {
-    // Find the collection item by ID
-    const collectionItem = document.querySelector(`.collection-item[data-collection-id="${collectionId}"]`);
-
-    if (!collectionItem) {
-      console.warn('[CollectionsSidebar] Collection item not found for rename:', collectionId);
-      return;
-    }
-
-    // Find the name element
-    const nameElement = collectionItem.querySelector('.collection-name');
-
-    if (!nameElement) {
-      console.warn('[CollectionsSidebar] Name element not found');
-      return;
-    }
-
-    // Use existing rename logic
-    this.startRename(nameElement);
-
-    console.log('[CollectionsSidebar] Auto-started rename for collection:', collectionId);
-  }
-
-  /**
-   * Start inline rename mode for a collection
-   * Handles Enter (save), Escape (cancel), and blur (save) events
-   */
-  startRename(nameElement) {
-    const collectionItem = nameElement.closest('.collection-item');
-    const collectionId = collectionItem.dataset.collectionId;
-    const originalName = nameElement.textContent;
-
-    nameElement.contentEditable = true;
-    nameElement.focus();
-
-    // Select all text
-    const range = document.createRange();
-    range.selectNodeContents(nameElement);
-    const sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
-
-    const finishRename = async () => {
-      const newName = nameElement.textContent.trim();
-      nameElement.contentEditable = false;
-
-      // Only save if name actually changed
-      if (newName && newName !== originalName) {
-        try {
-          await this.app.api.put(`/api/collections/${collectionId}`, {
-            name: newName
-          });
-          await this.loadCollections();
-          this.render();
-          this.app.components.toast.show(`Renamed to "${newName}"`, {
-            icon: '✏️',
-            duration: 2000
-          });
-        } catch (error) {
-          console.error('[CollectionsSidebar] Failed to rename collection:', error);
-          nameElement.textContent = originalName;
-          this.app.components.toast.show('Failed to rename collection', {
-            icon: '⚠️',
-            duration: 3000
-          });
-        }
-      } else {
-        // No change or empty - revert to original
-        nameElement.textContent = originalName;
-      }
-    };
-
-    // Save on blur (user clicks away)
-    nameElement.addEventListener('blur', finishRename, { once: true });
-
-    // Handle keyboard shortcuts
-    nameElement.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        nameElement.blur(); // Triggers finishRename via blur event
-      } else if (e.key === 'Escape') {
-        nameElement.textContent = originalName;
-        nameElement.blur();
-      }
-    });
-  }
-
 }
