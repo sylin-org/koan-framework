@@ -4,12 +4,12 @@ domain: ai
 title: "AI capabilities"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: passed
-  scope: docs/capabilities/ai.md - Wave 8 Ai facade, declarative AI work, Cloud/CLI endpoints, and route table
+  scope: docs/capabilities/ai.md - Wave 8-14 Ai facade, declarative AI work, AiPlaybook.Step, [AllowClassifiedAi], Cloud/CLI endpoints, and route table
 ---
 
 # AI capabilities
@@ -20,14 +20,14 @@ zero-key local subscription CLIs (`codex`, `claude`, `gemini` / `agy`), and host
 width derived from the active provider. Pick the capability; the node or leaf carries the
 constraints.
 
-- **Semantic search** - index entities by meaning (`[Embed]`), query by intent (`Entity.Ai.Search`),
-  or pair with `[Searchable]` keyword/hybrid search (`Entity.Search`, `Entity.Where(...).Search`):
-  [semantic-search](ai/semantic-search.md)
+- **Semantic & hybrid search** - index entities by meaning (`[Embed]`), query by intent (`Entity.Ai.Search`),
+  or pair with `[Searchable]` progressive search (`Entity.Search`, `Entity.Where(...).Search`):
+  [semantic-search](ai/semantic-search.md) · [progressive search](data/search.md)
 - **Chat, structured extraction, evaluation, agents, playbooks, and media generation** - the `Ai`
   facade (`Ai.Chat`, `Ai.Stream`, `Ai.Embed`, `Ai.Understand<T>`, `Ai.Judge` / `.Verify(against:)`,
   `Ai.ImagineArtifact`), declarative `IAiWork` types (`AiJudge`, `AiImage<T>`, `AiSpeech<T>`,
-  `AiAgent`, `AiPlaybook<TIn, TOut>`), sandboxed `AiAttachment`, `Ai.Sources`, and
-  `Koan:Providers:Ai`:
+  `AiAgent`, `AiPlaybook<TIn, TOut>` with `AiPlaybook.Step(...)` trace and job progress forwarding),
+  sandboxed `AiAttachment`, `Ai.Sources`, and `Koan:Providers:Ai`:
   [AI reference](../reference/ai/index.md)
 - **Vision** - read and reason over images:
   [read-an-image](../recipes/read-an-image.md)
@@ -39,9 +39,12 @@ Constraints that span steps live on the capability nodes - read them before writ
 - Local engines and authenticated subscription CLIs run without external API keys (CLIs are gated in
   Production unless `AllowCliInProduction = true`); hosted Cloud connectors activate when their API
   key is configured and stay inactive otherwise.
-- `Sylin.Koan.Data.AI` owns `[Embed]` / `[Embedding]` and `Entity.Ai` - no other package brings it
-  in transitively; reference it explicitly whenever a save should produce a vector.
-- Capabilities marked *not assessed* on the product surface carry no guarantees.
+- `Sylin.Koan.Data.AI` (**not assessed**) owns `[Embed]` / `[Embedding]`, `Entity.Ai`, and Tier 1
+  hybrid search (`EntityHybridSearchProvider`) - no other package brings it in transitively; reference
+  it explicitly whenever a save should produce a vector.
+- `[Privileged]` / `[Classified]` members are scrubbed from AI prompts, `Understand<T>`, and `[Embed]`
+  by default (`KOAN006`, `KOAN012`); opt in explicitly with `[AllowClassifiedAi]`, while `[Secret]`
+  (`WirePolicy.WriteOnly`) is forbidden unconditionally.
 
 ## Do not, at this level
 

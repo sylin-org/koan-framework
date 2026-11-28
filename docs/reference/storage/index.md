@@ -3,8 +3,8 @@ type: REFERENCE
 domain: storage
 title: "Store Entity-owned bytes"
 audience: [developers, architects, ai-agents]
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 status: current
 validation:
   date_last_tested: 2026-07-17
@@ -80,6 +80,45 @@ var copy = await document.CopyTo<ArchivedDocument>();
 var moved = await document.MoveTo<ArchivedDocument>();
 ```
 
+## Embed `BlobRef` properties and automatic post-commit GC
+
+When an ordinary `Entity` needs one or more attached files without modelling each attachment as its own
+`StorageEntity` table, declare `BlobRef` properties (singular or collection) directly on the `Entity`:
+
+```csharp
+using Koan.Storage.Model;
+
+public class Claim : Entity
+{
+    public BlobRef? Receipt { get; set; }
+    public List<BlobRef> SupportingDocs { get; set; } = [];
+}
+
+var receipt = await BlobRef.Store(stream, "receipt.pdf", "application/pdf", ct: ct);
+await using var body = await receipt.OpenRead(ct);
+byte[] bytes = await receipt.ReadAllBytes(ct);
+ObjectStat? stat = await receipt.Head(ct);
+```
+
+`BlobRef.Store(stream|bytes, fileName, contentType?, container?, ct)` and `BlobRef.Store<TOwner>(...)`
+generate a UUIDv7-prefixed logical key with a sanitized filename, onboard the bytes, and populate
+`Key`, `Name`, `ContentType`, `Size`, `ContentHash`, `Provider`, and `Container`. Instance helpers on
+`BlobRef` expose `.OpenRead()`, `.ReadAllBytes()`, `.Head()`, and `.Delete()` (plus `.Url(recipe?, ttl?)`
+on `MediaRef : BlobRef`).
+
+`StorageBlobGcContributor` hooks into the Entity lifecycle to reclaim physical blobs automatically after
+commit (deferred through `EntityContext.UncommittedScope` when inside a hold or transaction):
+
+- **On `StorageEntity` removal:** deletes the backing physical blob after commit only when no sibling
+  `StorageEntity` row still shares the deduplicated `Key`.
+- **On `BlobRef` replacement or owner removal:** compares prior and current `BlobRef` /
+  `IEnumerable<BlobRef>` values on upsert and deletes orphaned blobs after commit; deletes all referenced
+  blobs when the owning `Entity` is removed.
+- **`[SoftDelete]` preservation:** soft-deleted `StorageEntity` and `BlobRef`-owning entities preserve
+  their physical blobs until physical purge.
+
+See [STOR-0012](../../decisions/STOR-0012-owned-blobref-mediaref-auto-gc-and-multisource-media-routing.md).
+
 ## Configure profiles
 
 Each profile accepts:
@@ -129,7 +168,8 @@ public class ExportWriter(IStorageService storage)
 }
 ```
 
-The service exposes put/read/range/delete/exists/stat, cross-profile transfer, presign, and listing. Optional operations
+The service exposes put/read/range/delete/exists/stat, cross-profile transfer, presign (`PresignRead` and
+non-throwing `TryPresignRead` returning `Uri?` when unsupported), and listing. Optional operations
 require the provider's compiled capability; unsupported intent throws the standard capability correction.
 
 ## Operational boundaries

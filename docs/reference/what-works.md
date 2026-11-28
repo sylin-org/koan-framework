@@ -4,7 +4,7 @@ domain: framework
 title: "What you can make with Koan today"
 audience: [developers, architects, technical-leads, ai-agents]
 status: current
-last_updated: 2026-11-27
+last_updated: 2026-11-28
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-27
@@ -31,17 +31,29 @@ about `Todo`.
 
 ## Make it persistent and reachable
 
-Entities can save, query, page, stream where the provider supports it, and travel through
-conventional HTTP APIs. Start with durable local SQLite, or bring PostgreSQL, SQL Server,
-CockroachDB, MySQL, MongoDB, CouchDB, Couchbase, Firebird, DuckDB (embedded analytics), or Redis
-when the application needs their reach. Swap active pillar backends via `Koan:Providers` (`Data`,
-`Vector`, `Storage`, `Cache`) without changing domain code.
+Entities can save, query, compose fluent scopes (`EntityScope<T>`: `Where`, `Sort`, `InPartition`,
+`Include`, `Relatives`, `Page`, `Stream`, `Search`, and bounded multi-key `Remove`), page by offset or
+sealed `Keyset<T>`, and travel through conventional HTTP APIs. Start with durable local SQLite, or
+bring PostgreSQL, SQL Server, CockroachDB, MySQL, MongoDB, CouchDB, Couchbase, Firebird, DuckDB
+(embedded analytics), or Redis when the application needs their reach. Swap active pillar backends
+via `Koan:Providers` (`Data`, `Vector`, `Storage`, `Cache`) without changing domain code.
+
+Declare `[Parent<TParent>(OnDelete = DeleteBehavior.Restrict | Cascade | SetNull)]` across any `TKey`
+pair, `[Ttl]` + `[ExpiresAfter]` for universal row expiration across all stores, `[Unique]` for
+conflict-safe uniqueness (`409` `unique-value`), `[Trim]`/`[Lowercase]`/`[Uppercase]` for cache-safe
+write-stamp hygiene, `EntityContext.Atomic` / `IPortableCommand<T>` / `Entity.Mutate(...)` for
+multi-entity and contended writes, and `[Command("POST /api/...")]` with `Idempotency-Key` and
+truthful OpenAPI 3.1 (`EntityOperationOpenApiTransformer` and `EntitySchemaTransformer`).
 
 [Explore data](data/index.md) · [Explore HTTP APIs](web/index.md)
 
 ## Give it work to do
 
-Run Entity-owned jobs with progress, retries, cancellation, and schedules. Raise a business event or
+Run Entity-owned jobs with progress (`JobContext.Step` bridging live traces via `AmbientStepBridge`),
+retries, cancellation, and entity-first recurring schedules (`TEntity.Schedule.Every(...)`). Declare
+typed state machines (`Lifecycle.States`, `TEntity.States`) with automatic `POST /{id}/{verb}` and
+`{entity}_{verb}` projection, stateless `Lifecycle.Rule` checks, and commit-safe
+`Lifecycle.Emits(ctx => ...)` / `EmitsOnRemove` / `.Enqueue<TJob>(...)`. Raise a business event or
 send an Entity snapshot without beginning with a queue topology. Keep it in-process, or use RabbitMQ
 when the message must cross a process boundary.
 
@@ -50,30 +62,36 @@ when the message must cross a process boundary.
 ## Let it recognize people—and boundaries
 
 Add sign-in, authorization, durable identities, OAuth token issuance, tenant isolation (`[CurrentTenant]`),
-and classified-field encryption (`[Pii]` / `[Classified]`). Google, Microsoft, and Discord providers
+and field sensitivity (`[Privileged]` → `[Classified]` / `[Pii]` / `[Phi]` / `[Pci]` / `[Secret]`,
+with `WirePolicy.Authorized`, `WriteOnly`, and `Redact`). Google, Microsoft, and Discord providers
 are available, along with a deterministic local identity provider for development and tests.
 
-The same `[Access]` declaration governs what HTTP callers, MCP clients, and `AiAgent` tool calls are
-allowed to see and do—and `KOAN006` prevents `[Classified]` properties from leaking into AI prompts.
+The same `[Access]` and `EntityAccess<T>` rules govern HTTP callers, MCP domain verbs and search,
+`AnalyticsController<T>`, pre-TopK Vector/Search queries, `[StreamChanges]` SSE streams (including
+deletes), `[Declared]` `[Writes]` endpoints, and `AiAgent` tool calls—while `[AllowClassifiedAi]`
+and `KOAN006` / `KOAN012` / `KOAN013` keep classified and `[Secret]` properties out of AI prompts
+and embeddings.
 
-[Explore identity and isolation](identity/index.md)
+[Explore identity and isolation](identity/index.md) · [Field classification and access](identity/field-classification-and-access.md)
 
 ## Teach it to understand meaning—and act
 
-Declare semantic (`[Embed]`) and full-text (`[Searchable]`) search directly on Entities (`Todo.Ai.Search`,
-`Todo.Search`, `Todo.Where(...).Search(...)`), or compose typed AI workflows:
+Declare semantic (`[Embed]` via `Sylin.Koan.Data.AI` (**not assessed**)) and full-text (`[Searchable]`)
+search directly on Entities (`Todo.Ai.Search`, `Todo.Search`, `Todo.Where(...).Search(...)`), or compose
+typed AI workflows:
 
 - **Structured extraction & grounding:** `await item.Understand<MarketListing>()` and
   `await story.Verify(against: item.Description)` (fast local System-1 `ONNX` evaluation cascading
   only `Uncertain` cases to System-2 LLMs).
 - **Images, agents & playbooks:** `AiImage<T>` + `.Render(...).SaveTo(...)`, `AiAgent` with
   `[Tools<...>]` and `.InSession(...)`, and traced/SSE-streamed `AiPlaybook<TIn, TOut>` with
-  step-level `AiReceipt` telemetry.
+  `AiPlaybook.Step(...)` and step-level `AiReceipt` telemetry.
 - **Dual Cloud + CLI + Local AI:** Local `Onnx`, `Ollama`, `LMStudio`, `LlamaCpp`, and `ComfyUi`
   compose alongside Cloud HTTP (`OpenAI`, `Anthropic`, `Gemini`) and zero-key signed-in subscription
   CLIs (`claude`, `codex`, `agy` / `gemini`), switched via `Koan:Providers:Ai` and `Koan:Providers:Ai.Imagine`.
 - **Vector stores:** Start in memory or with embedded `sqlite-vec`; move to Qdrant, Milvus, Weaviate,
-  Chroma, Elasticsearch, or OpenSearch when external reach makes sense.
+  Chroma, Elasticsearch, or OpenSearch when external reach makes sense, with pre-TopK `EntityAccess<T>`
+  and `EntityScope<T>.Where` metadata pushdown (`FilterSplitter`).
 
 [Explore AI and vector search](ai/index.md)
 
@@ -95,18 +113,23 @@ public class Todo : Entity
 }
 ```
 
-Now an MCP client can discover and work with the same Entity, its domain-verb `[Mcp]` methods, and
-any `[Mcp]` `AiPlaybook` or `AiAgent`. No mirrored agent model. No handwritten CRUD tool handlers.
-Koan advertises only the operations and fields that caller is allowed to use.
+Now an MCP client can discover and work with the same Entity, its `{entity}_search` and
+`{entity}_{verb}` state-transition tools, domain-verb `[Mcp]` methods, `[Command]` + `[Tool]`/`[Mcp]`
+actions, and any `[Mcp]` `AiPlaybook` or `AiAgent`. No mirrored agent model. No handwritten CRUD tool
+handlers. Koan advertises only the operations and fields (`[Privileged]` and `[Secret]` stripped) that
+caller is allowed to use.
 
 [Explore agents and MCP](agents/index.md)
 
 ## Give it files, images, and memory
 
-Bind Entities to local file storage, transform and serve images through named media recipes (`MediaEntity`,
-`EntityReadController<PosterAsset>`), or add typed caching without changing ordinary Entity operations.
-Cache can stay local, survive restart through the supported SQLite adapter, or move to another engine
-after checking its current support status.
+Bind Entities to local file storage (`StorageEntity`) or embed `BlobRef` and `MediaRef` properties
+directly on any `Entity` with automatic post-commit orphan garbage collection (`StorageBlobGcContributor`
+and `MediaDerivationGcContributor`), `SKCodec` image probing, presign-or-route `.Url(...)` fallback
+(`TryPresignRead` / `/media/ref/{key}`), multi-source `AddMediaSource<T>()` routing
+(`/media/source/{source}/{id}`), and typed caching (`[Cacheable]`). Cache can stay local, survive
+restart through the supported SQLite adapter, or move to another engine after checking its current
+support status.
 
 [Explore storage, media, and cache](state-content/index.md)
 
@@ -114,16 +137,18 @@ after checking its current support status.
 
 Canon can normalize and reconcile imperfect customer, device, account, or other arrivals into a
 trusted Entity. Your code names the identity and business rules; Koan runs the deterministic
-pipeline, persistence, lineage, audit, and optional HTTP projection.
+pipeline, persistence, lineage, audit (`[Privileged]`/`[Classified]` values redacted in conflict
+evidence), and optional HTTP projection.
 
 [Explore Canon](canon/index.md)
 
 ## See what the application became
 
 Health endpoints (`/health/live`, `/health/ready`), runtime facts (`/.well-known/Koan/facts`,
-`koan://facts`), `AiReceipt` traces, OpenTelemetry, `koan.lock.json`, and `KoanTestHost` conformance
-tests make Koan's choices visible. You can keep the short application code without treating the
-framework as a black box.
+`koan://facts`, including `koan.data.search.mode`), `AiReceipt` traces, OpenTelemetry, `koan.lock.json`,
+`KoanWebTestHost` (with `FakeTimeProvider` and `.AsUser(...)` / `.CreateClientAs(...)`), and
+`EntityConformanceSpecs<TEntity, TKey>` make Koan's choices visible and testable. You can keep the
+short application code without treating the framework as a black box.
 
 [Explore testing and operations](operations/index.md)
 
@@ -133,8 +158,9 @@ Koan 2.x is the .NET 10 compatibility train. It does not provision production in
 general cross-provider transactions or transparent failover, or manage backups and disaster recovery.
 Provider-specific consistency, query, durability, and deployment limits still matter.
 
-NativeAOT is supported and verified through compiled `EntityShape<T>`, `AiWorkRegistry`,
-`RegistrySourceGenerator`, and `KOAN001`–`KOAN009` analyzers—see the
+NativeAOT is supported and verified through compiled `EntityShape<T>`, `EntityShapeRegistry`
+(`GeneratedEntityShapeSpec<T>`), `AiWorkRegistry`, `RegistrySourceGenerator`, and
+`KOAN001`–`KOAN015` (plus `KOAN0002`–`KOAN0005`) analyzers—see the
 [NativeAOT deployment boundary](operations/native-aot.md) for the nightly-verified connector and
 platform matrix.
 

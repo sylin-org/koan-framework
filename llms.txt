@@ -39,15 +39,16 @@ Entity operations:
 
     await new Todo().Save();
     var todo = await Todo.Get(id);
-    var open = await Todo.Query(item => !item.Done);
+    var open = await Todo.Where(item => !item.Done);
     await todo.Remove();
 
-References make capabilities available. AddKoan() compiles referenced semantic modules, `EntityShape<T>`,
-and `AiWorkRegistry` once (supporting NativeAOT and checked by `KOAN001`–`KOAN009` analyzers). A capability
-elects providers (honoring `Koan:Providers` overrides) and rejects unsupported configured intent with a
-corrective explanation. Provider registration, endpoint mapping, and the plumbing around ordinary Entity
-operations all belong to that compilation, so application code states business intent and nothing else.
-Where a capability genuinely needs an escape hatch, that capability documents it.
+References make capabilities available. AddKoan() compiles referenced semantic modules,
+`EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`), and `AiWorkRegistry` once (supporting NativeAOT
+and checked by `KOAN001`–`KOAN015` analyzers). A capability elects providers (honoring `Koan:Providers`
+overrides) and rejects unsupported configured intent with a corrective explanation. Provider registration,
+endpoint mapping, and the plumbing around ordinary Entity operations all belong to that compilation, so
+application code states business intent and nothing else. Where a capability genuinely needs an escape
+hatch, that capability documents it.
 
 ## Intent-to-document map
 
@@ -62,7 +63,7 @@ Where a capability genuinely needs an escape hatch, that capability documents it
   `koan-create-adapter` to extend the framework with a new connector)
 - Engineer or migrate an application with an agent: docs/guides/agent-application-engineering.md
 - Foundation/composition/configuration (`Koan:Providers` switchboard): docs/reference/core/index.md
-- Entity persistence/query/providers: docs/reference/data/index.md (`IConfiguredEntity`, `[Required]`, `[Version]` optimistic concurrency, `[Searchable]` / `Entity.Search(...)` / `Where(...).Search(...)`)
+- Entity persistence/query/search/lifecycle/commands: docs/reference/data/index.md, docs/capabilities/data/search.md, docs/capabilities/data/state-machines.md, docs/capabilities/data/commands-and-atomicity.md (`EntityScope<T>` `Where`/`InPartition`/`Sort`/`Include`/`Page`/`Stream`/`First`/`Count`/`Remove`, `[Trim]`/`[Lowercase]`/`[Uppercase]`, `[IgnoreStorage]`, `[Unique]` 409 refusals, `Lifecycle.Rule` + unified `ValidationAttribute`/`IValidatableObject`, `Lifecycle.States` declarative state machines, `[Parent<TParent>(OnDelete=...)]` cross-`TKey` relationships, `[Ttl]`/`[ExpiresAfter]`, `EntityContext.Atomic`, `IPortableCommand<T>`/`SendPortable()`, `Entity.Mutate()`, `[Searchable]` 3-tier progressive search)
 - Entity document encoding, create-only writes, conditional replacement, and deferred routes: src/Koan.Data.Core/README.md
 - MongoDB index adoption and provider diagnostics: docs/reference/data/adapter-diagnostics.md
 - Typed HTTP updates and writable-member admission: docs/guides/patch-capabilities-howto.md
@@ -70,20 +71,20 @@ Where a capability genuinely needs an escape hatch, that capability documents it
 - Use DuckDB as the embedded analytics engine: docs/guides/data/duckdb-engine.md
 - Let agents ask declared analytics questions (MCP): docs/guides/data/entity-analytics.md#agents
 - Move the active default Entity database: docs/guides/data/default-route-cutover.md
-- HTTP/API/OpenAPI/SSE: docs/reference/web/index.md (`EntityReadController<T>` / `EntityWriteController<T>` / `EntityBulkController<T>` / `EntityController<T>`, `Sylin.Koan.Web.Forms`)
-- Authentication/authorization/tenancy (`[Access]`, `[CurrentTenant]`, `[Pii]`): docs/reference/identity/index.md
-- Jobs/Events/Transport: docs/reference/work/index.md
+- HTTP/API/OpenAPI/SSE: docs/reference/web/index.md, docs/capabilities/web/openapi.md (`EntityReadController<T>` / `EntityWriteController<T>` / `EntityBulkController<T>` / `EntityController<T>`, `[Command]` REST + MCP + `Idempotency-Key`, auto `POST {id}/{verb}` state transitions, selective `?with=`, truthful OpenAPI 3.1 via `Sylin.Koan.Web.OpenApi`, `Sylin.Koan.Web.Forms`)
+- Authentication/authorization/tenancy/field protection (`[Access]`, `EntityAccess<T>` cross-surface parity across REST, MCP domain verbs, Analytics, Vector, and SSE, `[CurrentTenant]`, `[Privileged]`, `[Classified]`/`[Pii]`/`[Phi]`/`[Pci]`, `[Secret]` `WirePolicy.WriteOnly`, `[AllowClassifiedAi]`): docs/reference/identity/index.md, docs/capabilities/trust/field-protection.md
+- Jobs/Events/Transport (`Entity.Schedule.Every`, `JobContext.Step`, commit-safe `Lifecycle.Emits`/`.EmitsOnRemove`/`.Enqueue<TJob>`): docs/reference/work/index.md, docs/capabilities/work/background-jobs.md
 - Jobs: docs/reference/jobs/index.md
 - Cache fill/removal ordering and consistency limits: docs/reference/data/cache.md
 - OpenGraph rendering and controller outcomes: docs/guides/opengraph-howto.md
 - Entity events and snapshot transport: docs/reference/communication/index.md
-- Cache/Storage/Media (`MediaEntity`, `AiImage<T>.Render(...).SaveTo(...)`): docs/reference/state-content/index.md
-- AI/model operations (`Understand<T>()`, `Verify()`, `AiJudge<T>`, `AiImage<T>`, `AiAgent`, `AiPlaybook<TIn, TOut>`, dual Cloud HTTP + CLI `claude`/`codex`/`agy`, `Koan:Providers:Ai` & `Ai.Imagine`, `AiReceipt`): docs/reference/ai/index.md
+- Cache/Storage/Media (`BlobRef`, `MediaRef`, automatic post-commit GC via `StorageBlobGcContributor` & `MediaDerivationGcContributor`, `TryPresignRead`, multi-source `/media`, `MediaEntity`, `AiImage<T>.Render(...).SaveTo(...)`): docs/reference/state-content/index.md, docs/capabilities/state/entity-files.md, docs/capabilities/state/media-derivatives.md
+- AI/model operations (`Understand<T>()`, `Verify()`, `AiJudge<T>`, `AiImage<T>`, `AiAgent`, `AiPlaybook<TIn, TOut>`, `AiPlaybook.Step`, `[AllowClassifiedAi]`, dual Cloud HTTP + CLI `claude`/`codex`/`agy`, `Koan:Providers:Ai` & `Ai.Imagine`, `AiReceipt`): docs/reference/ai/index.md
 - Entity embeddings (`[Embed]`), `Entity.Ai.Search`, and vector search: docs/reference/ai/vector.md, docs/capabilities/ai/semantic-search.md
-- MCP/agent tools/resources/transports (`[Mcp]` on Entities, domain-verb methods, `AiPlaybook`, and `AiAgent`): docs/reference/agents/index.md, docs/capabilities/agents/entity-mcp.md
+- MCP/agent tools/resources/transports (`[Mcp]` on Entities, domain-verb methods, `Lifecycle.States` verbs, `[Command]` tools, `AiPlaybook`, and `AiAgent`): docs/reference/agents/index.md, docs/capabilities/agents/entity-mcp.md
 - Canonical Entity pipelines: docs/reference/canon/index.md
-- Testing/health/facts/diagnostics: docs/reference/operations/index.md (`KoanTestHost.StartAsync()`)
-- NativeAOT (`EntityShape<T>`, `AiWorkRegistry`, `KOAN001`–`KOAN009`): docs/reference/operations/native-aot.md, docs/guides/nativeaot-howto.md
+- Testing/health/facts/diagnostics (`KoanTestHost.StartAsync()`, `KoanWebTestHost`, `EntityConformanceSpecs<TEntity, TKey>`): docs/reference/operations/index.md, docs/capabilities/operations/proof-and-observability.md
+- NativeAOT (`EntityShapeRegistry`, `AiWorkRegistry`, `KOAN001`–`KOAN015`): docs/reference/operations/native-aot.md, docs/guides/nativeaot-howto.md
 - OpenTelemetry export: docs/reference/operations/observability.md
 - External infrastructure boundary: docs/reference/operations/external-topology.md
 - Architecture and adoption decisions: docs/architecture/index.md

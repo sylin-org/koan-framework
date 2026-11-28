@@ -3,10 +3,10 @@ type: GUIDE
 domain: security
 audience: [developers, architects]
 status: current
-last_updated: 2026-07-18
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-18
+  date_last_tested: 2026-11-28
   status: reviewed
   scope: front matter added; links to SEC-0002 and SEC-0004 resolve
 ---
@@ -60,6 +60,26 @@ public class MemoAccess : EntityAccess<Memo>
 ```
 
 **Project** — *what you may actually do, per item* (the honesty counterweight to the open default). Every response advertises the realized `can:[...]` verbs: a single item → the `Koan-Access: read, write` header; a collection → an opt-in `{ items, access: { "<id>": { can: [...] } } }` sidecar (`?access=true`); MCP → per-item `can` in the tool metadata, **default-on**. The per-row `can` is free — gate-result-per-verb ∩ whether the row satisfies that verb's `Constrain`.
+
+### Cross-surface parity (`SEC-0042`)
+
+Declaring `[Access]` and `EntityAccess<T>` once governs every Koan surface, not just standard REST CRUD ([SEC-0042](../decisions/SEC-0042-cross-surface-entity-access-parity-across-mcp-analytics-vector-and-sse.md)):
+
+- **MCP domain verbs (`[Mcp]` instance methods):** `EndpointToolExecutor` evaluates `EntityAccess<T>` `Read` and `Update`/`Delete` constraints before loading the target row or invoking the method.
+- **Analytics (`AnalyticsController<T>`, `AnalyticsCatalogController`):** enforces `EntityAuthorization.Decide` and folds `EntityAccess<T>` read filters into `AnalyticsAskOptions.Filter` (bypassing shared materialized projections whenever a caller-scoped filter is active).
+- **Vector / Semantic Search:** pushes pushable `EntityAccess<T>` filters into `VectorSearchRequest.Filter` *before* Top-K ranking (over-fetching when residual CLR predicates remain) so other owners' vectors cannot starve the caller's results.
+- **SSE change streams (`[StreamChanges]`):** captures visible prior snapshots before physical single, multi, and batch deletes and folds `WebContext.CurrentReadFilter` alongside `EntityAccess<T>`.
+- **`[Declared]` `[Writes(...)]` inputs:** `FieldAccessMvcOptions.Input` checks `DemandWritePath` only on the declared writable members so non-admin callers can submit narrow payloads on entities that also declare admin-gated properties.
+
+### Field sensitivity and `WirePolicy` (`[Privileged]`, `[Secret]`)
+
+Root property-level sensitivity on the entity itself ([SEC-0041](../decisions/SEC-0041-privileged-field-policy-hierarchy-and-wire-redaction.md)):
+
+| Attribute | Encrypted at rest? | REST `WirePolicy` | MCP · SSE · AI · Vector · Canon |
+|---|---|---|---|
+| `[Privileged]` | No (plaintext, SQL-indexable) | `Authorized` (governed by endpoint + property `[Access]`) | Stripped / excluded (unless `[AllowClassifiedAi]` for AI) |
+| `[Pii]` / `[Phi]` / `[Pci]` | Yes (AES-256-GCM) | `Authorized` (governed by endpoint + property `[Access]`) | Stripped / excluded (unless `[AllowClassifiedAi]` for AI) |
+| `[Secret]` | Yes (AES-256-GCM) | `WriteOnly` (accepted on input, **never** echoed on REST output, filter, sort, or JSON Patch `copy`/`move`/`test`) | Unconditionally excluded |
 
 The rest of this guide is the **seam beneath** the entity model — use it for custom (non-entity) actions, the generic capability gates, and adding your own provider rung.
 

@@ -40,7 +40,7 @@ public class TodosController : EntityController<Todo>;
 
 ```csharp
 var todo = await new Todo { Title = "Ship it" }.Save();
-var open = await Todo.Query(item => !item.Done);
+var open = await Todo.Where(item => !item.Done);
 ```
 
 ## Two rules that shorten most tasks

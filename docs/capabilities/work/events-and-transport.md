@@ -4,12 +4,12 @@ domain: jobs
 title: "Entity events and transport"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-27
+  date_last_tested: 2026-11-28
   status: passed
-  scope: cold-executed by an external agent on the local provider against published packages (Communication) - Events.Raise reached a discovered subscriber and settled one delivery, Transport.Send delivered an isolated snapshot copy with settlement, and direct RabbitMQ reference with an unreachable broker failed startup without local fallback
+  scope: cold-executed by an external agent on the local provider against published packages (Communication) - Events.Raise, Transport.Send, RabbitMQ fail-closed, and commit-safe Lifecycle.Emits / EmitsOnRemove
 ---
 
 # Entity events and transport
@@ -35,7 +35,7 @@ without teaching persistence about either concern.
 
 | They said | Use | First reach |
 |---|---|---|
-| “Tell billing the order was approved” | `order.Events.Raise<OrderApproved>()` | in-process unless a second deployable must react |
+| “Tell billing the order was approved” | `order.Events.Raise<OrderApproved>()` or commit-safe `Lifecycle.Emits(...)` / `.EmitsOnRemove(...)` | in-process unless a second deployable must react |
 | “Give reporting the order as it is now” | `order.Transport.Send()` | in-process unless a second deployable must receive it |
 | “Finish this reliably after the request” | a [background Job](background-jobs.md) | the Job owns retries and visible execution state |
 | “A second service must receive snapshots” | Transport plus RabbitMQ | operate, secure, and monitor the broker |

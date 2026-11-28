@@ -4,8 +4,8 @@ domain: ai
 title: "Store and search Entity vectors"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-27
   status: verified
@@ -89,11 +89,20 @@ A clause is available only when the selected adapter announces and implements it
 continuation, filtering, named spaces, visibility, export, or atomic batch behavior fails with a correction; Koan does
 not simulate a stronger provider.
 
-## Routing and policy
+## Routing, access pushdown, and sensitivity policy
 
 `EntityContext.Source(...)` selects among declared source spaces. `Vector<T>.WithPartition(...)` applies the same
 partition and isolation plan as Entity data. Read-only sources reject saves, deletes, clears, and lifecycle mutation
 before adapter creation or I/O. External lifecycle rejects schema creation or repair but does not imply read-only data.
+
+- **Pre-TopK access & scope pushdown:** `Entity.Ai.Search` and `Vector<T>.Search` push `EntityAccess<T>`
+  read constraints and `EntityScope<T>.Where` filters into pre-TopK metadata filtering (`FilterSplitter`)
+  before vector ranking whenever the vector store supports those operators, preventing unauthorized rows
+  from displacing authorized Top-K results ([SEC-0042](../../decisions/SEC-0042-cross-surface-entity-access-parity-across-mcp-analytics-vector-and-sse.md)).
+- **Sensitive fields (`[Privileged]`, `[Secret]`, `[AllowClassifiedAi]`):** `[Privileged]` and
+  `[Classified]` fields are excluded from vector metadata and `[Embed]`/`[Embedding]` inputs unless
+  `[AllowClassifiedAi]` is declared (`KOAN012`), and `[Secret]` (`WirePolicy.WriteOnly`) is forbidden
+  unconditionally — see [Field classification and cross-surface access](../identity/field-classification-and-access.md).
 
 Use `Vector<T>.GetCapabilities()` to inspect the selected provider. A configured provider failure or unsupported
 operation never falls back silently to another store.

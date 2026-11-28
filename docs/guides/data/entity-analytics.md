@@ -4,10 +4,10 @@ domain: data
 title: "Entity Analytics How-To"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-08-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-27
+  date_last_tested: 2026-11-28
   status: verified
   scope: declaration, catalog, run envelope, projections, refresh triggers, read-model door, agent tools
 related_guides:
@@ -256,7 +256,7 @@ That one line exposes, gated exactly like the entity:
 
 The literal doors win route precedence over the inherited `{id}` parameter deterministically, and the
 inherited Entity CRUD surface keeps working underneath — the analytics controller *is* the entity
-controller, plus the questions.
+controller, plus the questions. Every analytics action enforces `EntityAuthorization.Decide` and folds `EntityAccess<T>` read filters into `AnalyticsAskOptions.Filter` (bypassing shared materialized projections whenever a caller-scoped filter is active, [SEC-0042](../../decisions/SEC-0042-cross-surface-entity-access-parity-across-mcp-analytics-vector-and-sse.md)). Plaintext `[Privileged]` properties remain aggregatable, whereas encrypted `[Classified]` properties are excluded ([SEC-0041](../../decisions/SEC-0041-privileged-field-policy-hierarchy-and-wire-redaction.md)).
 
 ## Configuration
 

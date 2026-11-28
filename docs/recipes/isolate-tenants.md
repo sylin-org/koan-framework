@@ -4,9 +4,9 @@ recipe: isolate-tenants
 title: "Keep customers from seeing each other's data"
 domain: identity
 status: current
-last_updated: 2026-08-27
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-27
   status: passed
@@ -99,7 +99,8 @@ Depth: [tenancy how-to](../guides/tenancy-howto.md).
    feature is inverted.
 
 Prove cross-tenant denial through **every** surface that reaches the same data — HTTP, agent tools,
-jobs, events, storage, media, and vector search. One unscoped surface undoes all of them, and counts,
+jobs, events, storage, media, analytics, and vector search (with `KoanWebTestHost.AsUser(..., tenantId: ...)`
+for multi-tenant integration tests). One unscoped surface undoes all of them, and counts,
 error messages, and search relevance all leak.
 
 ## Boundaries

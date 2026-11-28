@@ -3,8 +3,8 @@ type: REFERENCE
 domain: data
 title: "Entity Lifecycle"
 audience: [developers, architects, ai-agents]
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 status: current
 validation:
   date_last_tested: 2026-07-17
@@ -92,29 +92,48 @@ as it stands then, and the refusal is the inner exception of the `TransactionExc
 
 ## Declarative state machines (`Lifecycle.States`) and rules (`Lifecycle.Rule`)
 
-When an entity has named workflow verbs with access gates, guards, stamps, and post-commit actions, declare a typed state machine with `Lifecycle.States(...)` (DATA-0178) alongside stateless validation via `Lifecycle.Rule(...)`:
+When an entity has named workflow verbs with access gates, guards, stamps, and post-commit actions, declare a typed state machine with `Lifecycle.States(...)` ([DATA-0178](../../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)) alongside stateless validation via `Lifecycle.Rule(...)`:
 
 ```csharp
 builder.Services.AddKoan(() =>
 {
-    CaseTicket.Lifecycle.Rule(t => !string.IsNullOrWhiteSpace(t.Title), "Title is required.");
+    CaseTicket.Lifecycle
+        .Rule(t => t.Title, t => !string.IsNullOrWhiteSpace(t.Title), "Title is required.")
+        .Rule("priority", t => t.Priority is >= 1 and <= 5, "Priority must be between 1 and 5.");
 
     CaseTicket.Lifecycle.States(t => t.Stage, sm => sm
         .Initial(WorkStage.Open)
+        .Word(s => s.ToString().ToLowerInvariant())
         .On("resolve", WorkStage.Open, WorkStage.Resolved,
             access: "is:steward",
             guard: t => !string.IsNullOrWhiteSpace(t.Resolution),
             guardMessage: "Provide a resolution before resolving.",
-            stamp: t => t.ResolvedAt = DateTimeOffset.UtcNow)
+            stamp: t => t.ResolvedAt = EntityContext.Clock.GetUtcNow())
             .Emits(ctx => new CaseTransitioned(ctx.Current.Id, ctx.Prior!.Stage, ctx.Current.Stage))
             .Enqueue(ctx => new NotifyJob { TicketId = ctx.Current.Id })
         .On("archive", WorkStage.Resolved, WorkStage.Archived));
 });
 ```
 
-- `Initial(...)` restricts allowed states on initial insert; `On(verb, from, to, access, guard, stamp)` declares named transitions (from one or multiple source states), per-verb access tokens, predicate guards, and automatic stamps.
-- `.AfterTransition(...)`, `.Emits(...)` (when `Sylin.Koan.Communication` is referenced), and `.Enqueue(...)` (when `Sylin.Koan.Jobs` is referenced) run only after the transition commits, rolling back cleanly when an enclosing hold or transaction aborts.
-- Invoke transitions directly in code with `await ticket.Transition("resolve", t => t.Resolution = "Fixed", ct)` or `await CaseTicket.Transition(id, "resolve", ct)`.
+- `Lifecycle.Rule` supports entity-level (`Rule(predicate, message)`), string-field (`Rule("field", predicate, message)`),
+  and strongly-typed member-targeted (`Rule(t => t.Prop, predicate, message)`) overloads evaluated during
+  persistence without triggering a prior read.
+- `Initial(...)` restricts allowed states on initial insert; `.Word(state => ...)` formats state values in
+  refusal messages; `On(verb, from, to, access, guard, stamp)` declares named transitions (from one or
+  multiple source states), per-verb access tokens, predicate guards, and automatic stamps (using
+  `EntityContext.Clock.GetUtcNow()` so deterministic test clocks apply).
+- Inspect declared state machines at runtime via `CaseTicket.States`: `.IsDeclared`, `.All`,
+  `.AllowedFrom(stage)`, `.AllowedFor(instance, user?)`, and `.Find("resolve")`.
+- Invoke transitions directly in code with `await ticket.Transition("resolve", t => t.Resolution = "Fixed", ct)`
+  or `await CaseTicket.Transition(id, "resolve", ct)`, plus overloads accepting `ClaimsPrincipal user` and/or
+  `string partition` (for example `CaseTicket.Transition(id, "resolve", partition, user, ct: ct)`).
+- Commit-safe side-effect bridges:
+  - `.AfterTransition(...)`, `.Emits(ctx => ...)` (exposing `ctx.Prior` and `ctx.Current`), and
+    `Lifecycle.EmitsOnRemove<TEvent>(...)` (when `Sylin.Koan.Communication` is referenced) defer event
+    emission through `EntityContext.UncommittedScope` until the enclosing hold or transaction commits.
+  - `.Enqueue<TJob>(ctx => ...)` on both `EntityLifecycleBuilder<T>` and transition rules (when
+    `Sylin.Koan.Jobs` is referenced) likewise defers job submission until commit, rolling back cleanly if
+    an enclosing hold or transaction aborts.
 - When `Sylin.Koan.Web` is referenced, non-`[Declared]` / non-`[ExplicitEndpoints]` write controllers (`EntityController<T>` / `EntityWriteController<T>`) automatically project `POST {id}/{verb}` endpoints (honoring `access` and `If-Match`), and `Sylin.Koan.Mcp` projects governed `{entity}_{verb}` tools with the same gate.
 
 ## Bulk and transaction semantics

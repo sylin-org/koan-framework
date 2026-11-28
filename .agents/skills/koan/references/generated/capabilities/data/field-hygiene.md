@@ -4,15 +4,12 @@ domain: data
 title: "Field hygiene"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: reviewed
-  scope: docs/capabilities/data/field-hygiene.md - built-in HygieneWriteStamp in Koan.Data.Core
-    (DATA-0173): normalizes [Trim], [Lowercase], and [Uppercase] string properties in place on the
-    entity before validation ([Trim, Required] rejects whitespace-only strings) and encryption, while
-    keeping L2 cache and online cutover active.
+  scope: docs/capabilities/data/field-hygiene.md - built-in HygieneWriteStamp, [IgnoreStorage] document exclusion, [Unique] 409 refusals, and unified multi-field validation in Koan.Data.Core (DATA-0173)
 ---
 
 # Field hygiene
@@ -24,8 +21,8 @@ without touching job code, controllers, or setters.
 
 | Piece | Package | Note |
 |---|---|---|
-| Hygiene attributes and write-stamp engine | `Sylin.Koan.Data.Core` (built-in via `Sylin.Koan` / `Sylin.Koan.App`, DATA-0173) | No extra package needed — `HygieneWriteStamp` runs automatically whenever an Entity declares hygiene attributes |
-| Attribute declarations | `Koan.Data.Abstractions` (already referenced by every Entity app) | `[Trim]`, `[Lowercase]`, `[Uppercase]` on string properties |
+| Hygiene attributes, `[Unique]`, `[IgnoreStorage]`, and validation | `Sylin.Koan.Data.Core` (built-in via `Sylin.Koan` / `Sylin.Koan.App`, DATA-0173) | No extra package needed — `HygieneWriteStamp` runs automatically on every `Entity` |
+| Attribute declarations | `Koan.Data.Abstractions` (already referenced by every Entity app) | `[Trim]`, `[Lowercase]`, `[Uppercase]`, `[Unique]`, `[IgnoreStorage]` |
 
 ## The constraint box
 
@@ -74,14 +71,17 @@ var stored = await Contact.Get(contact.Id, ct);
 | Enforce invariant uppercase (region codes, country codes) | `[Uppercase]` |
 | Combine (trim then case) | stack attributes: `[Trim, Lowercase]` — trim applies first |
 | Reject whitespace-only input | stack `[Trim, Required]` — `HygieneWriteStamp` trims in place before validation |
+| Enforce uniqueness with `409 Conflict` refusal | `[Unique]` (compiles to a unique index; `UniqueValueConflictException` becomes `409 unique-value` across REST, `[Command]`, and MCP) |
+| Exclude computed/transient properties from JSON & relational storage | `[IgnoreStorage]` (or `[NotMapped]`) — respected by JSON document stores (`Sqlite`, `Mongo`, `Redis`, `Couchbase`) without requiring `[JsonIgnore]` |
+| Multi-field validation rules | combine DataAnnotations (`[EmailAddress]`, `[Url]`, `[Phone]`, `[RegularExpression]`, `[MinLength]`, `[Compare]`), `IValidatableObject`, and `Lifecycle.Rule(...)` — all field errors aggregate in one `400` `Problem.Errors` pass |
 | Ask about cache or cutover compatibility | `HygieneWriteStamp` is a write-stamp, not a stored-field transform, so L2 cache and online cutover stay active |
 
 ## Do not, at this level
 
 - Do not assume the caller's instance stays unnormalized — `HygieneWriteStamp` normalizes annotated properties in place before validation and persistence.
-- Do not annotate non-`string` properties — non-writable, indexer, or non-string properties are skipped silently at scan time.
+- Do not annotate non-`string` properties with `[Trim]`/`[Lowercase]`/`[Uppercase]` — non-writable, indexer, or non-string properties are skipped silently at scan time.
 
 ## Read next
 
 - [Entity capability hooks](entities.md) — the full hook map around `Entity`
-- Design record: `docs/initiatives/data-hygiene.md`
+- Design record: [DATA-0173](../../decisions/DATA-0173-core-hygiene-stamps-unique-refusals-and-unified-validation.md)

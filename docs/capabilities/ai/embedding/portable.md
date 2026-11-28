@@ -4,8 +4,8 @@ domain: ai
 title: "Embedding variant: portable offline bundle"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-24
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-24
   status: passed

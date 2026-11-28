@@ -4,9 +4,9 @@ recipe: entity-analytics
 title: "Ask analytics questions about my own entities"
 domain: data
 status: current
-last_updated: 2026-08-27
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: verified
   scope: docs/recipes/entity-analytics.md
@@ -84,6 +84,11 @@ The host refuses to start if questions are declared but no engine is elected —
 - **Loud refusals**: an unknown name lists the catalog; an unexpressible member names itself. Nothing
   fails with a plausible-looking wrong number.
 - **Agents never touch SQL**: they enumerate the catalog and ask declared questions.
+- **Row-scope and field-policy parity**: `AnalyticsController<T>` and `AnalyticsCatalogController`
+  enforce `EntityAuthorization.Decide` and fold `EntityAccess<T>` read constraints into
+  `AnalyticsAskOptions.Filter` (bypassing shared materialized projections whenever a caller-specific
+  row filter is active). Plaintext `[Privileged]` fields remain aggregatable in analytics, while
+  encrypted `[Classified]` / `[Secret]` fields are excluded.
 
 ## Serve it everywhere
 

@@ -4,8 +4,8 @@ domain: mcp
 title: "Agents"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-27
   status: verified
@@ -56,10 +56,12 @@ is immediately available to the agent. Both reach the same model and the same ap
 `[Mcp]` works in three places across the same governed pipeline:
 
 1. **On an `Entity` class** — `[Mcp("...")]` (concise alias for `[McpEntity]` defaulting to tool
-   exposure) projects Entity CRUD, query, and `[Embed]` semantic search tools.
+   exposure) projects Entity CRUD, query, `{entity}_search` (full-text / hybrid search),
+   `{entity}_{verb}` state-transition tools (for `Lifecycle.States(...)`), and `[Embed]` semantic
+   search tools.
 2. **On a domain-verb `Entity` instance method** — mark a business method on an `[Mcp]` entity to
-   project a typed tool that loads the target entity by `id`, enforces `[Access]`, runs the method,
-   and returns the updated entity:
+   project a typed tool that loads the target entity by `id`, enforces `[Access]` and
+   `EntityAccess<T>` row constraints, runs the method, and returns the updated entity:
 
 ```csharp
 [Mcp("Garden bed watering reminder", Name = "reminder")]
@@ -92,10 +94,12 @@ An agent sees only what you deliberately expose and what its identity may use.
 
 | Write this | The agent gets |
 |---|---|
-| `[Mcp("...")]` (or `[McpEntity]`) on an Entity | The applicable Entity operations and schema |
-| `[Mcp("...")]` on an Entity instance method | One typed domain-verb tool (`{entity}_{method}`, e.g. `reminder_mark_watered`) |
+| `[Mcp("...")]` (or `[McpEntity]`) on an Entity | Entity CRUD, query, `{entity}_search`, and `{entity}_{verb}` state-transition tools |
+| `[Mcp("...")]` on an Entity instance method | One typed domain-verb tool (`{entity}_{method}`, e.g. `reminder_mark_watered`) enforcing `EntityAccess<T>` |
 | `[Mcp("...")]` on `AiPlaybook<TIn, TOut>` / `AiAgent` / `AiJudge` | That AI workflow exposed as a typed MCP tool |
-| `[Access(...)]` and `EntityAccess<T>` | The same gate and row boundaries used by other Entity surfaces |
+| `[Command("POST /api/...")]` with `[Tool]` / `[Mcp]` | One command tool executing `Outcome<T>` with the same input and gate |
+| `[Access(...)]` and `EntityAccess<T>` | The same gate, pre-TopK search pushdown, and row boundaries used by other Entity surfaces |
+| `[Privileged]` / `[Classified]` / `[Secret]` | Sensitive fields stripped from MCP schemas, outputs, and caller filters automatically |
 | `[Tool]` on a controller or action | That route as a tool: one definition, with the same input, gate, refusals and effect |
 | `[McpTool]` | One business action with no route |
 | `analytics_list_questions` / `analytics_ask` | Declared analytics questions over entities (no free-form SQL) |

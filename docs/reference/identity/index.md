@@ -4,8 +4,8 @@ domain: identity
 title: "Identity and isolation"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-07-22
   status: verified
@@ -27,7 +27,7 @@ Entity state separated by tenant or classification boundary.
 | Test OAuth/OIDC deterministically | reference `Sylin.Koan.Web.Auth.Connector.Test` | [Test connector README](../../../src/Connectors/Web/Auth/Test/README.md) |
 | Give roles permissions, and allow or deny them per container (Discord's overwrites) | `roles.Overwrite(...)`, then `bag.On(resourceId, overwrites, now)` | [Identity README](../../../src/Koan.Identity/README.md) |
 | Scope Entity work to one tenant | `using var scope = Tenant.Use(tenantId);` | [Tenancy](../../guides/tenancy-howto.md) |
-| Classify and transform protected fields at rest | declare the supported classification attribute and provider | [Product surface](../product-surface.md) |
+| Classify fields, control wire redaction, and enforce cross-surface `EntityAccess<T>` | `[Privileged]`, `[Pii]`/`[Phi]`/`[Pci]`/`[Secret]`, `WirePolicy`, `[AllowClassifiedAi]` | [Field classification and cross-surface access](field-classification-and-access.md) |
 
 ## Smallest authentication shape
 
@@ -71,7 +71,11 @@ public class Memo : Entity
 ```
 
 `EntityAccess<T>` owns row constraints and server-truth stamps when gate-only authorization is not
-enough. Custom non-Entity controller actions continue to use ordinary ASP.NET Core authorization.
+enough, enforced across REST, MCP domain verbs, `AnalyticsController<T>`, pre-TopK Vector/Search
+queries, `[StreamChanges]` SSE deletes, and `[Declared]` `[Writes]` endpoints. See
+[Field classification and cross-surface access](field-classification-and-access.md) for `[Privileged]`,
+`[Classified]`, `WirePolicy`, `[AllowClassifiedAi]`, and cross-surface access parity. Custom non-Entity
+controller actions continue to use ordinary ASP.NET Core authorization.
 
 ## Isolate tenant-owned work
 

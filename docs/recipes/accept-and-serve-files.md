@@ -4,9 +4,9 @@ recipe: accept-and-serve-files
 title: "Let people upload files and serve them back"
 domain: media
 status: current
-last_updated: 2026-08-24
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-24
   status: passed
@@ -47,8 +47,11 @@ Then the questions that actually change the build:
   governed like any other read.
 - **Derive on upload or on first request?** Ingest cost versus first-view latency — and on-upload work
   belongs in [background work](run-work-in-background.md).
-- **How long do you keep it?** Retention and deletion are policy, and deleting an Entity does not by
-  itself dispose of what it owned.
+- **How long do you keep it?** Retention and deletion are policy. Koan runs automatic post-commit
+  garbage collection (`StorageBlobGcContributor` and `MediaDerivationGcContributor`) when a
+  `StorageEntity` or `MediaEntity` is hard-deleted, or when `BlobRef` / `MediaRef` properties on an
+  ordinary `Entity` are replaced or removed (soft-deleted rows retain their blobs until permanent
+  removal).
 
 The local connector is the honest default. The S3 connector is **not assessed** and its own README
 calls it shelved — prefer the local path and say so plainly.
@@ -85,22 +88,38 @@ Without at least one profile the first upload fails with "Koan Storage has no pr
 The local provider needs nothing else — bytes land under `.koan/storage` unless
 `Koan:Storage:Providers:Local:BasePath` says otherwise.
 
-An Entity that owns files derives from `MediaEntity` and names where its bytes belong:
+An Entity that owns files either derives from `MediaEntity` (or `StorageEntity` for raw blobs) or
+embeds `BlobRef` / `MediaRef` value-object properties directly on an ordinary `Entity`:
 
 ```csharp
 using Koan.Data.Core;
 using Koan.Storage;
-using Koan.Media;   // MediaEntity
+using Koan.Storage.Model; // BlobRef
+using Koan.Media;         // MediaEntity, MediaRef
 
 [StorageBinding(Profile = "cold", Container = "photos")]
 public class PhotoAsset : MediaEntity
 {
     public string OriginalFileName { get; set; } = "";
 }
+
+public class Invoice : Entity
+{
+    public BlobRef? ReceiptPdf { get; set; }
+    public MediaRef? CoverPhoto { get; set; } // probes Width/Height and serves via /media/ref/{key}
+}
 ```
 
+Use `BlobRef.Store<TOwner>(stream, fileName, contentType, ct: ct)` or
+`MediaRef.Upload<TOwner>(stream, fileName, contentType, ct: ct)` to attach owned files to any
+Entity. Call `await invoice.CoverPhoto.Url("masonry", TimeSpan.FromMinutes(15), ct)` to generate a
+presigned URL when the storage provider supports `TryPresignRead` (with no recipe), falling back
+automatically to `/media/ref/{key}` (or `/media/ref/{key}/{recipe}`).
+
 Named derivatives are declared once, discovered automatically, and served by `Koan.Media.Web` at
-`GET /media/{id}/{name}` — the seedless route returns the original:
+`GET /media/{id}/{name}` (single `MediaEntity` source), `GET /media/source/{source}/{id}/{name}`
+(when multiple media sources exist), and `GET /media/ref/{key}/{name}` (for `MediaRef` properties)
+— the seedless route returns the original:
 
 ```csharp
 [MediaRecipe("masonry", Description = "300px masonry grid tile, JPEG")]

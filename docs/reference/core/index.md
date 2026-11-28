@@ -4,8 +4,8 @@ domain: core
 title: "Compose and inspect an application"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-07-17
   status: verified
@@ -109,9 +109,16 @@ See [ARCH-0128](../../decisions/ARCH-0128-environment-posture-is-a-named-decisio
 
 ## Composition and provider decisions
 
-Core compiles structural contributions once per host shape. Pillars then own semantic policy and
-immutable plans; adapters own mechanics. Runtime operations consume those plans without rediscovering
-contributors or renegotiating providers on every call.
+Core compiles structural contributions once per host shape (`EntityShapeRegistry` /
+`GeneratedEntityShapeSpec<T>` for entities, `KoanRegistry` for modules, and `AiWorkRegistry` for AI work),
+while Roslyn diagnostics `KOAN001`–`KOAN015` and `KOAN0002`–`KOAN0005` verify entity annotations and
+single-module assembly rules at build time. Pillars then own semantic policy and immutable plans; adapters
+own mechanics. Runtime operations consume those plans without rediscovering contributors or renegotiating
+providers on every call.
+
+Core also hosts `AmbientStepBridge` (`IWorkStepProgressSink` / `IAiStepTraceSink`), a flow-local async
+bridge that connects `JobContext.Step(...)` durable progress with `AiPlaybook.Step(...)` live traces
+without coupling `Koan.Jobs` and `Koan.AI`.
 
 Reference means availability, not universal activation. A pillar may ship a low-priority local
 provider; a referenced eligible provider can supersede it. Explicit configured intent wins or fails

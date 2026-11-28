@@ -4,19 +4,21 @@ domain: mcp
 title: "Agent surfaces"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-25
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-25
+  date_last_tested: 2026-11-28
   status: passed
-  scope: docs/capabilities/agents.md - route table verified against leaf targets
+  scope: docs/capabilities/agents.md - route table verified against leaf targets including state-machine verbs, [Command] tools, and EntityAccess<T> parity
 ---
 
 # Agent surfaces
 
 There is no second agent-specific domain model to drift. MCP projects your application's Entities
-and `[Tool]` / `[McpTool]` routes to external clients while enforcing the exact same `[Access]`
-rules as HTTP - the agent sees only what you exposed.
+(including `Lifecycle.States` verbs, `[Searchable]` / `[Embed]` search, and `[Command]` tools) and
+`[Tool]` / `[McpTool]` routes to external clients while enforcing the exact same `[Access]`,
+`EntityAccess<T>`, and `[Privileged]` / `[Secret]` redaction rules as HTTP - the agent sees only
+what you exposed.
 
 ## Route by need
 

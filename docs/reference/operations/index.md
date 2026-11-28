@@ -4,8 +4,8 @@ domain: operations
 title: "Testing and operations"
 audience: [developers, operators, support-engineers, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-07-22
   status: verified
@@ -19,14 +19,35 @@ and correct failures without reconstructing composition from logs or source code
 
 ## Test application behavior
 
-Reference `Sylin.Koan.Testing` and express a valid Entity fixture:
+Reference `Sylin.Koan.Testing` and express a valid Entity fixture (using `EntityConformanceSpecs<T>` for
+string-keyed entities, or `EntityConformanceSpecs<TEntity, TKey>` for explicit `Guid`/`int`/`long` keys):
 
 ```csharp
 public class TodoConformance : EntityConformanceSpecs<Todo>
 {
     protected override Todo NewValid() => new() { Title = "A valid business example" };
 }
+
+public class OrderConformance : EntityConformanceSpecs<Order, Guid>
+{
+    protected override Order NewValid() => new() { Total = 42m };
+}
 ```
+
+For HTTP endpoint, authorization, and TTL integration tests without opening a TCP port, reference
+`Sylin.Koan.Testing.Hosting` and boot `KoanWebTestHost`:
+
+```csharp
+await using var host = await KoanWebTestHost.Start(ct: ct);
+using var alice = host.AsUser("alice", roles: ["approver"], tenantId: "t-1");
+var response = await alice.PostAsJsonAsync("/api/orders", new { total = 42m }, ct);
+
+host.AdvanceTime(TimeSpan.FromHours(2)); // drives FakeTimeProvider (host.Time) for [Ttl] / clock specs
+```
+
+`KoanWebTestHost` wraps an in-memory `TestServer` around `AddKoan()`, manages `AppHost` scope isolation,
+wires a `FakeTimeProvider` (`host.Time` / `host.Clock` + `host.AdvanceTime(...)`), and supplies
+per-caller authenticated clients via `.AsUser(...)` and `.CreateClientAs(...)` (`X-Koan-Test-Principal`).
 
 Koan owns the real host, isolated test state, and Entity binding. Capability traits skip only when the
 provider does not declare that behavior; a skip is not certification.

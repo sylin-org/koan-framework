@@ -4,8 +4,8 @@ domain: web
 title: "Patch an Entity"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-09-10
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   status: reviewed
   scope: source-aligned HTTP and Entity patch guidance; existing typed PATCH owner and public consumer evidence
@@ -71,8 +71,8 @@ A `test` compares the loaded working copy; it does not make the later write a da
 
 ## Keep permission at the public boundary
 
-The endpoint applies its update constraints and shared member Access rules before accepting the
-change. Partial and merge documents require whole-value write admission, including protected members
+The endpoint applies its update constraints, `[Secret]` `WirePolicy.WriteOnly` guards (forbidding reading or copying write-only members via JSON Patch `copy`/`move`/`test`, `SEC-0041`), and shared member Access rules before accepting the
+change. On `[Declared]` actions carrying `[Writes(...)]`, input admission validates only the declared writable members (`SEC-0042`), letting non-admin callers patch allowed fields on entities that also hold admin-only properties. Partial and merge documents require whole-value write admission, including protected members
 omitted from the body. JSON Patch supports selective admission through its operation paths.
 
 Typed restoration preserves private stored state, but a private setter is not caller permission.
@@ -104,7 +104,12 @@ The Entity statics provide partial and merge semantics without HTTP:
 ```csharp
 await Todo.Patch(id, new { Title = "Buy oat milk" }, ct: ct);
 await Todo.PatchMerge(id, new { Title = (string?)null }, ct: ct);
+
+// For race-safe counters, flags, or collection appends/removals (`DATA-0177`):
+await Todo.Mutate(id, m => m.Set(t => t.Title, "Buy oat milk").Append(t => t.Tags, "errand"), ct);
 ```
+
+`Data.Patch` and `Data.PatchCopy` also participate in deferred `EntityContext.Transaction` scopes (`DATA-0177`), while `Entity.Mutate` runs inside a native `Hold` or a bounded `[Version]` CAS retry loop.
 
 These statics normalize their input into a Data `PatchPayload` and use the canonical in-process
 executor. This is a different path from the HTTP typed applicators. It supports `add`, `remove`, and

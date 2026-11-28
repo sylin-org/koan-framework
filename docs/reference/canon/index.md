@@ -4,8 +4,8 @@ domain: canon
 title: "Reconcile arrivals into trusted Entities"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-07-18
   status: tested
@@ -73,6 +73,9 @@ then type name. The first failed or parked contributor terminates before later c
 indexing, audit, or canonical persistence. Web maps those outcomes to 422 and 202.
 
 Models without application contributors still receive the built-in Matching and Reconcile phases.
+Built-in field hygiene (`[Trim]`, `[Lowercase]`, `[Uppercase]`) uses Core's shared `HygieneTransform`
+so arrival normalization and `Entity.Save` agree, and `ReconcileContributor` redacts `[Privileged]` /
+`[Classified]` values (`"[REDACTED]"`) in emitted conflict-evidence audit footprints.
 
 ## Package boundaries
 

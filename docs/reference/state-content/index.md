@@ -4,8 +4,8 @@ domain: storage
 title: "State and content"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-07-22
   status: verified
@@ -24,7 +24,9 @@ does not make them interchangeable.
 |---|---|---|
 | Cache Entity reads while preserving ordinary Entity verbs | `[Cacheable(...)]` | [Cache](../data/cache.md) |
 | Bind an Entity to durable byte storage | `[StorageBinding(...)]` on a `StorageEntity` | [Storage](../storage/index.md) |
-| Render and serve named image transformations | `[MediaRecipe(...)]` with a `MediaEntity` | [Media](../media/index.md) |
+| Attach inline or collection file blobs with post-commit GC | `BlobRef` properties (`BlobRef.Store`, `StorageBlobGcContributor`) | [Storage](../storage/index.md#embed-blobref-properties-and-automatic-post-commit-gc) |
+| Render and serve named image transformations | `[MediaRecipe(...)]` with a `MediaEntity` (`AddMediaSource<T>()`) | [Media](../media/index.md) |
+| Attach probed images with presign/route URLs and derivative GC | `MediaRef` properties (`MediaRef.Upload`, `.Url()`, `MediaDerivationGcContributor`) | [Media](../media/index.md#entity-backed-originals-and-owned-mediaref-properties) |
 
 References make providers available and `AddKoan()` compiles their plans. Configuration selects
 profiles and explicit provider intent. An unavailable required provider, unsupported topology, or
@@ -39,9 +41,8 @@ or media behavior.
 - Package READMEs own provider-specific durability, consistency, streaming, range, and deployment
   limits.
 
-Local Storage is a supported foundation and Media a supported extension. The S3 connector and Data
-Backup carry no product claim; check the [generated product surface](../product-surface.md) before
-choosing either.
+Local Storage is a supported foundation and Media a supported extension. The S3 connector carries no
+product claim; check the [generated product surface](../product-surface.md) before choosing it.
 
 ## Deeper contracts
 

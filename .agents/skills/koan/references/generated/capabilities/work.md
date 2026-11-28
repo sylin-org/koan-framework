@@ -4,12 +4,12 @@ domain: jobs
 title: "Work and integration"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-23
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-23
+  date_last_tested: 2026-11-28
   status: passed
-  scope: docs/capabilities/work.md - route table verified against leaf targets
+  scope: docs/capabilities/work.md - route table verified against leaf targets including Entity.Schedule.Every and commit-safe Emits/Enqueue
 ---
 
 # Work and integration
@@ -22,8 +22,8 @@ wrong one costs a rewrite.
 
 | The request says | Fetch |
 |---|---|
-| "do this in the background" / "run it nightly" / "return fast, finish later" | [background jobs](work/background-jobs.md) |
-| "when X happens, tell Y" / "raise an event" | [events and transport](work/events-and-transport.md) |
+| "do this in the background" / "run it nightly" / "sweep matching Entities on a schedule" | [background jobs](work/background-jobs.md) |
+| "when X happens, tell Y" / "emit an event after commit" | [events and transport](work/events-and-transport.md) · [state machines](data/state-machines.md) |
 | "another service needs the current state of this Entity" | [events and transport](work/events-and-transport.md) - Transport, not Events |
 
 ## Standing constraints

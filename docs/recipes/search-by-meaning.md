@@ -4,9 +4,9 @@ recipe: search-by-meaning
 title: "Search by meaning"
 domain: ai
 status: current
-last_updated: 2026-08-28
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-24
   status: passed
@@ -83,8 +83,14 @@ public class Article : Entity
 To exercise the flow over HTTP, expose the Entity controller with one line — saves trigger
 embedding automatically, and `EntityController<Article>` automatically exposes
 `GET /api/articles/search?q=...&topK=10` (plus `article_semantic_search` / `article_search` in MCP when `Sylin.Koan.Mcp`
-and `[Mcp]` are active) with `[Access]` read rules enforced on every hit. Adding `[Searchable]` on
-`Title` and `Body` enables `Article.Search(...)`, `Article.SearchScored(...)`, and `Article.Where(...).Search(...)` across progressive `hybrid`, `native-fts`, and `portable-filter` tiers:
+and `[Mcp]` are active). `[Access]` read rules and `EntityAccess<T>` row constraints are pushed
+into `Vector<T>.Search` **prior to Top-K** (splitting pushable metadata predicates from residuals)
+so authorized hits are never starved by another owner's matches, while `[Privileged]` and `[Secret]`
+fields are stripped from Vector metadata and `[Embed]` payloads (`[AllowClassifiedAi]` opts in
+non-`WriteOnly` fields at both compile time via `KOAN012` and runtime; `[Secret]` is never embedded).
+Adding `[Searchable]` on `Title` and `Body` enables `Article.Search(...)`, `Article.SearchScored(...)`,
+and `Article.Where(...).Search(...)` across progressive `hybrid`, `native-fts`, and `portable-filter`
+tiers, recording the active tier in `koan.data.search.mode`:
 
 ```csharp
 [Route("api/articles")]
@@ -164,10 +170,10 @@ public class ArticleSearchController : ControllerBase
 ```
 
 `s => s.Top(...)` is a `SemanticSearchQuery` declaration (`Top`, `Threshold`, `Partition`); omit the
-lambda to take the defaults (top 10, no threshold). The gateway ships in `Sylin.Koan.Data.AI`
-**1.0.24 and newer** and is proven by `EntityAiGatewaySpec`; on older published packages the long
-form below is the path this page verified against the feed. The long form also stays the right shape when
-you need the vector execution receipt or the raw match list:
+lambda to take the defaults (top 10, no threshold). The `Entity.Ai` gateway is proven by
+`EntityAiGatewaySpec` and is the concise path for semantic queries; the lower-level `Ai.Embed` +
+`Vector<T>.Search` form below stays the right shape when you need the vector execution receipt or
+the raw match list:
 
 ```csharp
 using Koan.AI;           // Ai.Embed lives here

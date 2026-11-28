@@ -4,7 +4,7 @@ domain: operations
 title: "NativeAOT deployment boundary"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
+last_updated: 2026-11-28
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-27
@@ -22,9 +22,18 @@ This sits outside the 2.x compatibility guarantee, and it is measured rather tha
 
 ## What is ready
 
-- **Compiled host composition:** `Koan.Core` emits compiled module manifests (`koan.modules.manifest`)
-  and trim roots (`koan.trimroots.xml`) through its MSBuild targets, keeping `AddKoan()`
-  Reference = Intent behavior intact under ILC trimming.
+- **Compiled host composition & entity shapes:** `Koan.Core` emits compiled module manifests
+  (`koan.modules.manifest`) and trim roots (`koan.trimroots.xml`) through its MSBuild targets, while
+  `RegistrySourceGenerator` emits `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`) registrations
+  so `EntityShape<T>` resolves key/id accessors, adapters, storage bindings, traits, and property getters
+  without runtime reflection under ILC trimming.
+- **Compile-time Roslyn diagnostics:** `KOAN001`–`KOAN015` (plus module/contribution errors
+  `KOAN0002`–`KOAN0005`) catch invalid entity shapes and sensitivity leaks at build time — including
+  `KOAN010` (invalid/duplicate `[Version]` / concurrency token), `KOAN011` (`__koan_type` or
+  case-colliding property names), `KOAN012` (sensitive property in `[Embedding]`/`[Embed]` without
+  `[AllowClassifiedAi]`, or `[Secret]` unconditionally), `KOAN013` (conflicting `[Privileged]` /
+  `[Classified]` / `[IgnoreStorage]` attributes), `KOAN014` (`[Ttl]` requires `DateTimeOffset`/`DateTime`),
+  and `KOAN015` (`[Parent(..., OnDelete = DeleteBehavior.SetNull)]` requires a nullable property).
 - **Static AOT guardrails:** `scripts/aot-lint.ps1` enforces zero `MemberInfo.MetadataToken` and zero
   `(dynamic)` dispatch across `src/`.
 - **Relational backends:** [AotRelational](../../../tests/Fixtures/AotRelational/) writes and reads one

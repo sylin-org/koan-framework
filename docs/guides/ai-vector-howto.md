@@ -4,8 +4,8 @@ domain: ai
 title: "AI & Vector Search How-To"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-07-19
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/guides/ai-vector-howto.md
@@ -281,7 +281,11 @@ automatically, so queries and indexing stay on the same model by construction. C
 `Search` works even without the attribute.
 
 For progressive keyword and hybrid search alongside semantic vectors, add `[Searchable]` on string
-properties and query `Media.Search("...", limit: 20, ct: ct)`, `Media.SearchScored("...", limit: 20, ct: ct)`, or `Media.Where(...).Search("...", limit: 20, ct: ct)`.
+properties and query `Media.Search("...", limit: 20, ct: ct)`, `Media.SearchScored("...", limit: 20, ct: ct)`, or `Media.Where(m => m.Published).Search("...", limit: 20, ct: ct)` (`DATA-0175`).
+
+Two security rules govern vector and AI search automatically:
+- **Pre-TopK `EntityAccess<T>` filtering ([SEC-0042](../decisions/SEC-0042-cross-surface-entity-access-parity-across-mcp-analytics-vector-and-sse.md)):** pushable `EntityAccess<T>` row filters are pushed into `VectorSearchRequest.Filter` *before* Top-K ranking (with safe over-fetching for residual predicates), so another owner's top vector hits never starve your caller's matches.
+- **Field sensitivity ([SEC-0041](../decisions/SEC-0041-privileged-field-policy-hierarchy-and-wire-redaction.md)):** `[Privileged]` and `[Classified]` (`[Pii]`, `[Phi]`, `[Pci]`) properties are excluded from embeddings, vector metadata, and AI prompts by default (`KOAN012`); opt in explicitly with `[AllowClassifiedAi]` where permitted. `[Secret]` fields are unconditionally excluded everywhere.
 
 > Published packages 1.0.13–1.0.23 spell this `Media.AI.Search("sunset beach", limit: 20)` with
 > a static `Media.AI.Similar(media)`; from **1.0.24** the `.Ai` spelling and the instance

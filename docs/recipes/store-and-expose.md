@@ -4,9 +4,9 @@ recipe: store-and-expose
 title: "Store my things and expose them over HTTP"
 domain: data
 status: current
-last_updated: 2026-08-24
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-24
   status: passed
@@ -84,6 +84,10 @@ Or run the [.NET 10 single-file quickstart](../../samples/quickstart/README.md) 
 
 No `DbContext`, repository, schema script, or endpoint mapping. A server-backed store needs its
 endpoint and credentials configured under `Koan:Data:Sources` (and can be selected via `Koan:Providers:Data`); an embedded one needs nothing.
+Add `[Trim]`, `[Lowercase]`, or `[Unique]` directly on properties for built-in write hygiene and
+uniqueness, chain fluent queries with `EntityScope<T>` (`Todo.Where(t => !t.Done).Sort("-CreatedAt").FirstPage(20, ct)`),
+use `Todo.Mutate(id, m => m.Set(t => t.Done, true), ct)` for concurrency-safe partial updates, and
+add `Sylin.Koan.Web.OpenApi` whenever you want OpenAPI 3.1 schemas projected from the same model.
 
 ## Prove it
 

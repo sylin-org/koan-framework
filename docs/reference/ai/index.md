@@ -4,8 +4,8 @@ domain: ai
 title: "Add model-powered operations"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-27
   status: demonstrated
@@ -194,8 +194,11 @@ Agents execute tools through the same `[Access]` and tenant gates as external MC
 
 ### Playbooks and live tracing (`AiPlaybook<TIn, TOut>`, `Ai.Traced`, `StreamAiTrace`)
 
-Compose multi-step workflows in `AiPlaybook<TIn, TOut>` and capture step-level provider, model,
-token, and latency receipts (`AiReceipt`), or stream live progress over SSE via `Sylin.Koan.AI.Web`:
+Compose multi-step workflows in `AiPlaybook<TIn, TOut>` with `AiPlaybook.Step(...)` and capture
+step-level provider, model, token, and latency receipts (`AiReceipt`), or stream live progress over
+SSE via `Sylin.Koan.AI.Web`. Through `AmbientStepBridge`, `AiPlaybook.Step(...)` emits `step.started`
+and `step.completed` trace events while automatically updating durable progress on any enclosing
+`JobContext.Step(...)` execution:
 
 ```csharp
 [Mcp("Prepare a harvest listing, grounding check, and poster")]
@@ -206,9 +209,9 @@ public class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
 
     public static async Task<HarvestPackage> Run(Produce produce, CancellationToken ct = default)
     {
-        var listing = await produce.Understand<MarketListing>(ct: ct);
-        var check = await listing.Story.Verify(against: produce.Description, ct: ct);
-        var poster = await ProducePoster.Render(produce, ct).SaveTo<PosterAsset>(ct: ct);
+        var listing = await AiPlaybook.Step("understand", token => produce.Understand<MarketListing>(ct: token), ct);
+        var check = await AiPlaybook.Step("verify", token => listing.Story.Verify(against: produce.Description, ct: token), ct);
+        var poster = await AiPlaybook.Step("render", token => ProducePoster.Render(produce, token).SaveTo<PosterAsset>(ct: token), ct);
         return new HarvestPackage(listing, check, poster.Id);
     }
 }
@@ -219,6 +222,16 @@ AiTraced<HarvestPackage> traced = await AiPlaybook.RunTraced(
 // In an ASP.NET Core controller (Sylin.Koan.AI.Web):
 // return this.StreamAiTrace(token => HarvestListingStudio.Run(produce, token), ct);
 ```
+
+### Sensitivity boundaries (`[Privileged]`, `[AllowClassifiedAi]`, `[Secret]`)
+
+By default, Koan excludes `[Privileged]` and `[Classified]` (`[Pii]`, `[Phi]`, `[Pci]`, `[Secret]`)
+Entity properties from `[Prompt]` templates, `Understand<T>`, and `[Embed]`/`[Embedding]` payloads.
+Declare `[AllowClassifiedAi]` on a property, entity, or AI work type to opt non-`WriteOnly`
+classified/privileged fields into AI workflows; `[Secret]` (`WirePolicy.WriteOnly`) is forbidden
+unconditionally even with `[AllowClassifiedAi]`. Both compile-time analyzers (`KOAN006` and `KOAN012`)
+and runtime execution enforce this exact rule — see
+[Field classification and cross-surface access](../identity/field-classification-and-access.md).
 
 ## Connectors: Cloud HTTP, local CLI, and local engines
 

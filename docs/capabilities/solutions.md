@@ -4,8 +4,8 @@ domain: core
 title: "Solution compositions"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/capabilities/solutions.md
@@ -60,9 +60,9 @@ Build path: [store and expose](../recipes/store-and-expose.md) +
 | Receipt field | Composition |
 |---|---|
 | Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.Cache` |
-| Entity vocabulary | `User`; `[Cacheable] Category`; `Todo` with `[Parent]` edges to both; `TodoItem` with a parent `Todo`; paginated `EntityController<T>` declarations |
+| Entity vocabulary | `User`; `[Cacheable] Category`; `Todo` with `[Parent<T>]` (`OnDelete`) edges to both; `TodoItem` with a parent `Todo`; paginated `EntityController<T>` declarations |
 | Runtime dependencies | one local SQLite file; process-local cache unless a shared cache connector is deliberately added |
-| Inherited constraints | a parent edge is not a foreign key or cascade; child reads are bounded; cache keys and relationships inherit tenant scope |
+| Inherited constraints | `[Parent<TParent>]` uses `DeleteBehavior.None` unless `Restrict`, `Cascade`, or `SetNull` is declared; child reads are bounded; cache keys and relationships inherit tenant scope |
 | Proof | create the graph; read one parent plus a page and stream of children; reject an unbounded route; prove deletion invalidates cached lookup state |
 
 Build path: [store and expose](../recipes/store-and-expose.md) +
@@ -74,8 +74,8 @@ Build path: [store and expose](../recipes/store-and-expose.md) +
 
 | Receipt field | Composition |
 |---|---|
-| Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.AI` · `Sylin.Koan.AI.Connector.Onnx` · `Sylin.Koan.Data.AI` · `Sylin.Koan.Data.Vector` · `Sylin.Koan.Data.Vector.Connector.SqliteVec` |
-| Entity vocabulary | `[Embed]` on `KnowledgeItem : Entity`; ordinary saves index; `EntityController<KnowledgeItem>` automatically projects `GET /api/.../search?q=`, or a custom controller can use `KnowledgeItem.Ai.Search` / `Ai.Embed` + `Vector<KnowledgeItem>.Search` |
+| Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.AI` · `Sylin.Koan.AI.Connector.Onnx` · `Sylin.Koan.Data.AI` (**not assessed**) · `Sylin.Koan.Data.Vector` · `Sylin.Koan.Data.Vector.Connector.SqliteVec` |
+| Entity vocabulary | `[Embed]` and/or `[Searchable]` on `KnowledgeItem : Entity`; ordinary saves index; `EntityController<KnowledgeItem>` automatically projects `GET /api/.../search?q=`, or code can use `KnowledgeItem.Ai.Search` / `KnowledgeItem.Search` / `Ai.Embed` + `Vector<KnowledgeItem>.Search` |
 | Runtime dependencies | ONNX model and vocabulary files beside the executable; local SQLite data and vector files; no model or vector service |
 | Inherited constraints | indexing and querying use the same model and dimensions; model/version change requires re-indexing; old rows are not indexed retroactively |
 | Proof | save clearly different items and assert a known neighbour ranks first; prove ONNX and sqlite-vec won; missing model files fail clearly |
@@ -91,7 +91,7 @@ Build path: [turn an idea into a running app](../recipes/poc-an-idea.md) +
 | Package union | `Sylin.Koan.App` · `Sylin.Koan.Data.Connector.Sqlite` · `Sylin.Koan.Tenancy` · `Sylin.Koan.Web.Auth` · `Sylin.Koan.Web.Auth.Connector.Test` · `Sylin.Koan.Jobs` · `Sylin.Koan.Storage` · `Sylin.Koan.Storage.Connector.Local` · `Sylin.Koan.Media.Core` · `Sylin.Koan.Media.Web` · `Sylin.Koan.Web.Sse` |
 | Entity vocabulary | tenant-scoped `Event`; `[StorageBinding] PhotoAsset : MediaEntity` with `[Parent]`; `UploadStaging : StorageEntity`; `PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>` |
 | Runtime dependencies | SQLite plus owned local storage; an authenticated tenant selector; disk backup remains the operator's responsibility |
-| Inherited constraints | original bytes are never overwritten; staging is removed only after success; tenant scope crosses HTTP, Jobs, data, and storage; SSE reports progress but does not make work durable |
+| Inherited constraints | original bytes are never overwritten; `BlobRef` / `MediaRef` references and non-soft-deleted `StorageEntity` / `MediaEntity` rows garbage-collect orphaned blobs after commit; staging is removed only after success; tenant scope crosses HTTP, Jobs, data, and storage; SSE reports progress but does not make work durable |
 | Proof | upload returns a Job receipt; restart mid-ingest; fetch original and derivative only inside the owning tenant; deny cross-tenant access and retain staging after failure |
 
 Build path: [accept and serve files](../recipes/accept-and-serve-files.md) +

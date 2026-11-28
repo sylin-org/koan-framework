@@ -4,7 +4,12 @@ domain: framework
 title: "Capability leaf conventions"
 audience: [maintainers, ai-agents, developers]
 status: current
-last_updated: 2026-08-26
+last_updated: 2026-11-28
+framework_version: v2.0.0
+validation:
+  date_last_tested: 2026-11-28
+  status: reviewed
+  scope: docs/engineering/capability-leaf-conventions.md
 ---
 
 # Capability leaf conventions
@@ -22,7 +27,7 @@ title: "<Human title>"
 audience: [ai-agents, developers]
 status: current
 last_updated: <date>
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: <date>
   status: passed | not-yet-tested

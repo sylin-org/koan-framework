@@ -4,8 +4,8 @@ domain: data
 title: "Data adapter diagnostics and readiness"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-09-10
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-07-17
   status: verified
@@ -76,6 +76,14 @@ Entity route has already been used.
 Data records provider/source participation when a repository or direct source is actually resolved. Health contributors
 read that snapshot and probe active routes. Runtime facts project the resulting decisions through both
 `/.well-known/Koan/facts` and `koan://facts`; these are two views of the same facts envelope, not separate authorities.
+
+Key per-capability runtime facts and capability tokens:
+
+- `koan.data.search.mode` records the elected `Entity.Search` tier (`hybrid`, `native-fts`, or `portable-filter`).
+  Native full-text stores advertise `DataCaps.Query.Lexical` (`"query.lexical"`, alias `DataCaps.Query.FullText`).
+- `DataCaps.Retention.TtlIndex` (`"retention.ttlIndex"`) indicates store-native TTL expiry; universal `[Ttl]`
+  and `[ExpiresAfter]` still enforce expiry across every store via `TtlWriteStamp`, `TtlReadFilterContributor`,
+  and `TtlPurgeService`.
 
 Keep credentials, tokens, and raw secret-bearing endpoints out of facts. Use Koan redaction/de-identification for logs,
 startup provenance, health data, and corrections.

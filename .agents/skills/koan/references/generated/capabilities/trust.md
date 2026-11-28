@@ -4,12 +4,12 @@ domain: security
 title: "Trust and isolation"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-23
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-23
+  date_last_tested: 2026-11-28
   status: passed
-  scope: docs/capabilities/trust.md - route table verified against leaf targets
+  scope: docs/capabilities/trust.md - route table verified against leaf targets including EntityAccess<T> parity and [Privileged] wire policies
 ---
 
 # Trust and isolation
@@ -18,8 +18,9 @@ Four decisions, kept separate: who is acting, what they may do, whose data exist
 scope, and which fields need protection at rest. Authentication is not authorization,
 authorization is not tenancy, and tenancy is not encryption - each node owns exactly one.
 
-The cheapest governance you will ever buy: declare an `[Access]` rule once and every doorway -
-HTTP, MCP, jobs - inherits it.
+The cheapest governance you will ever buy: declare `[Access]`, `EntityAccess<T>`, or
+`[Privileged]` / `[Pii]` / `[Secret]` once and every doorway — HTTP, MCP, Analytics, Vector search,
+SSE, and jobs — inherits it.
 
 ## Route by need
 
@@ -28,7 +29,7 @@ HTTP, MCP, jobs - inherits it.
 | "let people sign in" / "add Google login" | [sign-in](trust/sign-in.md) |
 | "only admins may delete" / "who can touch what?" | [access rules](trust/access-rules.md) |
 | "multiple customers, one app" - isolation | [tenant isolation](trust/tenant-isolation.md) |
-| "encrypt these fields at rest" | [field protection](trust/field-protection.md) |
+| "encrypt these fields at rest or hide internal/secret fields from wires" | [field protection](trust/field-protection.md) |
 
 ## Standing constraints
 

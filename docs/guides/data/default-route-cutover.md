@@ -4,10 +4,10 @@ domain: data
 title: "Change the default Entity database safely"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-08-06
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-06
+  date_last_tested: 2026-11-28
   status: verified
   scope: single-host verified default-route cutover across SQLite, MongoDB, and PostgreSQL
 ---

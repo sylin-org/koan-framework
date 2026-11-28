@@ -4,9 +4,9 @@ recipe: tell-another-system
 title: "Tell another system when something happens"
 domain: messaging
 status: current
-last_updated: 2026-08-19
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/recipes/tell-another-system.md
@@ -54,6 +54,18 @@ dotnet add package Sylin.Koan.Communication
 ```csharp
 await order.Events.Raise<OrderApproved>(ct);
 await order.Transport.Send(ct);
+```
+
+When events belong to an Entity's lifecycle or state transitions, declare them directly on
+`Lifecycle` inside `IConfiguredEntity.Configure()` or `AddKoan(() => ...)` so they wait for commit:
+
+```csharp
+Order.Lifecycle
+    .Emits<OrderSaved>()
+    .EmitsOnRemove(order => new OrderRemoved(order.Id))
+    .States(o => o.Status, sm => sm
+        .On("approve", OrderStatus.Pending, OrderStatus.Approved)
+            .Emits(ctx => new OrderApproved(ctx.Current.Id)));
 ```
 
 The event carries meaning; the transport carries state. Add a broker connector only when a second

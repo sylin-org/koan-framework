@@ -4,10 +4,10 @@ domain: web
 title: "Authentication & Identity How-To"
 audience: [developers, architects, security-engineers]
 status: current
-last_updated: 2026-09-10
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-18
+  date_last_tested: 2026-11-28
   status: verified
   scope: Auth fabric covered by Koan.Security.Trust.IntegrationTests (HTTP e2e)
 related_guides:
@@ -97,9 +97,15 @@ By default a request is anonymous, so `[Authorize]` denies it until you log in (
 
 ---
 
-## 3. Stepping into a persona — the `?_as=` quick override
+## 3. Stepping into a persona — `/auth/dev` and `?_as=`
 
-The login page (§0) is how a *person* signs in. For **scripted / automated** testing there's a faster path: `?_as=` puts you into a **transient** persona for a single request — no page, no cookie.
+The login page (§0) exercises the OIDC simulator when `Sylin.Koan.Web.Auth.Connector.Test` is referenced. Even without any external connector, `Sylin.Koan.Web.Auth` exposes zero-config **Dev Persona** endpoints automatically in `Development` (and always returns `404` in `Production`):
+
+- `GET /auth/dev` — lists starter personas (`admin`, `alice`, `bob`)
+- `POST /auth/dev/login` — sets a signed persona cookie
+- `POST /auth/dev/logout` — clears the persona cookie
+
+For **scripted / automated** single-request testing there's also `?_as=`, which puts you into a **transient** persona for one request — no page, no cookie:
 
 | Request | You are… |
 |---|---|
@@ -195,7 +201,7 @@ public class SyncTrigger(IIssuer issuer)
 ```
 
 The default key is safe but ephemeral: tokens stop validating after a process restart. For public-client issuance,
-restart continuity, rotating keys, and JWKS publication, reference `Koan.Web.Auth.Server`; it replaces the key store
+restart continuity, rotating keys, and JWKS publication, reference `Sylin.Koan.Web.Auth.Server`; it replaces the key store
 with its persisted implementation outside Development. Trust does not currently discover remote JWKS or enroll a
 fleet, so do not treat the direct package as zero-configuration cross-service identity.
 
@@ -233,22 +239,18 @@ Two things change the moment the environment isn't Development, and you don't ha
 
 ## 9. Testing your auth, end-to-end
 
-Auth bugs love the seams *between* components—exactly where unit tests can't see. Koan ships an HTTP-level pattern for this: a fixture boots your app over an in-memory server, and you drive real requests, asserting status codes. You can mint bearer tokens via the app's *own* issuer (so the scheme accepts them) and step into personas with `?_as=`:
+Auth bugs love the seams *between* components—exactly where unit tests can't see. Boot your app over an in-memory `TestServer` with `KoanWebTestHost.Start(...)` (`Sylin.Koan.Testing.Hosting`) and issue requests anonymously or as any persona with `host.AsUser(...)` / `host.CreateClientAs(...)` ([TEST-0003](../decisions/TEST-0003-koan-web-test-host-controllable-clock-and-multikey-conformance.md)):
 
 ```csharp
-[Fact]
-public async Task Bearer_endpoint_rejects_a_missing_token()
-{
-    var res = await _fixture.CreateClient().GetAsync("/internal/sync");
-    res.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-}
+await using var host = await KoanWebTestHost.Start();
 
-[Fact]
-public async Task Admin_route_allows_the_admin_dev_identity()
-{
-    var res = await _fixture.CreateClient().GetAsync("/admin/reports");
-    res.StatusCode.Should().Be(HttpStatusCode.OK);
-}
+var anon  = host.Client;
+var admin = host.AsUser("alice", roles: ["admin"]);
+var bob   = host.AsUser("bob", roles: ["viewer"]);
+
+(await anon.GetAsync("/internal/sync")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+(await bob.GetAsync("/admin/reports")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+(await admin.GetAsync("/admin/reports")).StatusCode.Should().Be(HttpStatusCode.OK);
 ```
 
 A complete runnable example lives in

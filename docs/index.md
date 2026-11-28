@@ -4,10 +4,10 @@ domain: framework
 title: "Koan documentation"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
+last_updated: 2026-11-28
 framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: reviewed
   scope: public documentation home and reader paths
 ---
@@ -27,10 +27,12 @@ public class TodosController : EntityController<Todo>;
 ```
 
 That is enough for a persisted, queryable API in the Koan web starter. From there, the same `Todo`
-can gain semantic and keyword search (`[Embed]`, `[Searchable]`), durable work, events, identity,
-multi-tenancy, field encryption, media, structured AI workflows (`Understand<T>`, `Verify`, `AiImage`,
-`AiAgent`, `AiPlaybook`), or a governed agent surface (`[Mcp]`) without turning into a different
-application at every layer.
+can gain composable `Where(...)` scopes, declarative `Lifecycle.States(...)` transitions, `[Unique]`
+and `[Ttl]` policies, `[Command]` endpoints, semantic and keyword search (`[Embed]`, `[Searchable]`),
+durable work, events, identity, multi-tenancy, `[Privileged]` / `[Pii]` / `[Secret]` field policies
+with `EntityAccess<T>` parity, `BlobRef` / `MediaRef` attachments with automatic cleanup, structured
+AI workflows (`Understand<T>`, `Verify`, `AiImage`, `AiAgent`, `AiPlaybook`), or a governed agent
+surface (`[Mcp]`) without turning into a different application at every layer.
 
 ## Start where you are
 

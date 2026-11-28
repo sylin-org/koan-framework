@@ -4,10 +4,10 @@ domain: mcp
 title: "MCP over HTTP"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-02
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-19
+  date_last_tested: 2026-11-28
   status: verified
   scope: Streamable HTTP source contract, security posture, and focused integration evidence
 related_guides:
@@ -120,8 +120,7 @@ A normal MCP client performs this negotiation. Application code should not imple
 
 ## Tool authoring and discovery
 
-`[Mcp]` (and `[McpEntity]`) projects applicable Entity operations through the same endpoint service and access
-rules as REST. `AllowMutations=false` removes generated mutation tools; it is not authorization.
+`[Mcp]` (and `[McpEntity]`) projects applicable Entity operations through the same endpoint service, `EntityAccess<T>` row constraints (`SEC-0042` — across CRUD, `{entity}_search` / `{entity}_semantic_search`, and `[Mcp]` domain verbs), and `[Privileged]`/`[Secret]` redaction (`SEC-0041`) as REST. Entities with `[Searchable]` project `{entity}_search`, `Lifecycle.States(...)` projects `{entity}_{verb}` transition tools (`DATA-0178`), and `[Command]` + `[Mcp]` records project idempotent command tools (`DATA-0177`). `AllowMutations=false` removes generated mutation tools; it is not authorization.
 
 Use a `[Mcp]` domain-verb method directly on the Entity (or a `Toolset` `[McpTool]` / `[Mcp]` `AiPlaybook` for cross-entity workflows) rather than recreating Entity CRUD:
 

@@ -4,9 +4,9 @@ recipe: know-it-works
 title: "Know it works, and know why when it doesn't"
 domain: observability
 status: current
-last_updated: 2026-08-19
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/recipes/know-it-works.md
@@ -63,17 +63,25 @@ dotnet add package Sylin.Koan.Testing
 dotnet add package Sylin.Koan.Testing.Hosting
 ```
 
-Boot the compiled `AddKoan()` host in three lines with `KoanTestHost`:
+Boot the compiled `AddKoan()` host in three lines with `KoanTestHost`, or boot a full
+`TestServer`-backed HTTP host with controllable `FakeTimeProvider` and per-caller test identities
+using `KoanWebTestHost`:
 
 ```csharp
 using Koan.Testing.Integration;
 
-await using var host = await KoanTestHost.StartAsync();
-var principal = KoanTestHost.CreatePrincipal("alice", roles: ["admin"], tenantId: "acme");
-var service = host.GetRequiredService<MyApplicationService>();
+await using var web = await KoanWebTestHost.Start();
+using var adminClient = web.AsUser("alice", roles: ["admin"], tenantId: "acme");
+web.AdvanceTime(TimeSpan.FromMinutes(30)); // drives web.Time (FakeTimeProvider)
 ```
 
-`KoanTestHost.StartAsync()` starts `KoanIntegrationHost` with `AddKoan()`, binds the ambient `AppHost.Current` scope for the async test flow, and disposes it cleanly when the test finishes.
+`KoanWebTestHost.Start()` (or `KoanTestHost.StartAsync()` when HTTP is not needed) binds the
+ambient `AppHost.Current` scope for the async test flow, injects `X-Koan-Test-Principal` for
+`AsUser(...)`, exposes `web.Time` (`FakeTimeProvider`), and disposes cleanly when the test finishes.
+
+For Entity-level data conformance (round-trip, paging, filter pushdown vs. reference oracle,
+partition isolation, cache invalidation, and embedding), subclass `EntityConformanceSpecs<TEntity, TKey>`
+(or `EntityConformanceSpecs<TEntity>` for default string keys) and implement `NewValid()`.
 
 For AI-powered flows, add `InMemoryAiAdapter` (from `Sylin.Koan.AI`) and `AssertAi` (from `Sylin.Koan.Testing`) to stub `Understand<T>`, `Verify`/`Judge`, `Embed`, and image/speech calls without network keys, and assert groundedness or token/step budgets (`AssertAi.Passed`, `AssertAi.GroundedAsync`, `AssertAi.WithinBudget`).
 

@@ -4,8 +4,8 @@ domain: canon
 title: "Canon pipeline"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-26
   status: passed
@@ -126,7 +126,8 @@ Two phases always have framework occupants:
   `identity-union` and accumulated in the `identity:merged-from` tag.
 - **Reconcile** — applies each property's conflict rule (`[Reconcile(Keep.Latest)]` by default,
   newest-wins) against the loaded snapshot, writing a footprint per field: winner, arrival token,
-  timestamps, evidence (`incoming` / `existing` / `selected`).
+  timestamps, evidence (`incoming` / `existing` / `selected`), while excluding `[Privileged]` /
+  `[Classified]` / `[Secret]` values from exposed footprints (`SEC-0041`).
 
 Projection and Distribution have no built-in occupants — they are application seams for read-model
 updates and downstream fan-out. `result.ReprojectionTriggered` and `DistributionSkipped` report what

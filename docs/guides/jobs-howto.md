@@ -4,10 +4,10 @@ domain: jobs
 title: "Background Jobs How-To"
 audience: [developers, architects]
 status: current
-last_updated: 2026-09-12
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-09-12
+  date_last_tested: 2026-11-28
   status: verified
   scope: transaction-bound submission wording checked against the deferred coordinator and durable-prefix regression
 related_guides:
@@ -311,17 +311,33 @@ The resolved key is frozen onto the job exactly like a property gate, so dispatc
 public class Maintenance : Entity, IKoanJob<Maintenance> { … }
 ```
 
-**Code-first twin.** The same grammar registers at host-configuration time through the type gateway —
-useful when the cadence lives in config or composition rather than on the type:
+**Code-first twin (`TEntity.Schedule.Every` and `Jobs.Schedule`).** Register recurring work at host configuration time — either against a filtered entity query via `TEntity.Schedule.Every(...)` (streaming through `QueryStream` when supported) or a job action via `.Jobs.Schedule(...)`:
 
 ```csharp
-Maintenance.Jobs.Schedule("Reconcile", TimeSpan.FromMinutes(10));
-Maintenance.Jobs.Schedule("NightlySweep", "0 2 * * *");   // or a TimeSpan / "@boot" / "@continuous"
+builder.Services.AddKoan(() =>
+{
+    // Sweep matching entities on a cron or TimeSpan cadence:
+    Session.Schedule.Every("0 2 * * *", s => s.Expired, async (session, ct) =>
+    {
+        await session.Remove(ct);
+    });
+
+    // Or bind a job action cadence in code:
+    Maintenance.Jobs.Schedule("Reconcile", TimeSpan.FromMinutes(10));
+    Maintenance.Jobs.Schedule("NightlySweep", "0 2 * * *");   // or a TimeSpan / "@boot" / "@continuous"
+});
 ```
 
-One cadence per action: re-registering the same action with the same expression is idempotent;
-a *different* expression fails correctively naming both. `Maintenance.Jobs.ResetSchedules()` clears
-gateway registrations for the type (test isolation); attribute schedules are untouched.
+**Commit-safe lifecycle enqueue (`Lifecycle...Enqueue<TJob>`).** Trigger a background job directly from an entity write or `Lifecycle.States` transition; if an uncommitted transaction scope is active, Koan defers submission until commit (`AfterCommitWithContext`) with ambient context restored ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
+
+```csharp
+Ticket.Lifecycle.States(t => t.Status, s => s
+    .Initial(TicketStatus.Open)
+    .On("triage", from: TicketStatus.Open, to: TicketStatus.Triaged)
+        .Enqueue(ctx => new TriageTicketJob { TicketId = ctx.Current.Id }));
+```
+
+`Maintenance.Jobs.ResetSchedules()` and `Session.Schedule.ResetSchedules()` clear code-first registrations for test isolation; attribute schedules are untouched.
 
 `Schedule` accepts a **TimeSpan interval** (`"00:10:00"`), a **cron** expression (`"0 2 * * *"`), or a **sentinel** (`@boot`, `@continuous`). `@continuous` fires again only once its previous run has settled and at least one `PollInterval` has passed since that run fired, so a pump writes one ledger row per settled run, never one per scheduler tick. The scheduler runs on its own timer beside the worker's other duties, so a long job never stops it. A scheduled action runs on its own **singleton** work-item, so its handler typically does the bulk operation or fans out per-entity submits:
 
@@ -598,7 +614,10 @@ saved!.ThumbUrl.Should().NotBeNull();
 ```
 
 For schedules, timeouts, and deferrals, inject a `TimeProvider` (Koan uses the standard
-`System.TimeProvider`) and a fake clock to **advance time** instead of waiting.
+`System.TimeProvider`) and a fake clock to **advance time** instead of waiting. In Web integration tests,
+`KoanWebTestHost.Start(...)` wires a controllable `FakeTimeProvider` into DI, `EntityContext.Clock`, and
+`JobScheduler` automatically — call `host.AdvanceTime(TimeSpan.FromMinutes(10))` (or inspect `host.Time`)
+before calling `driver.TriggerDueAsync()`.
 
 **When to use it.** Always—assert your handler's logic and chain decisions in milliseconds.
 
@@ -701,6 +720,7 @@ Everything a handler needs arrives on `ctx`:
 | `ctx.Logger` | a logger for this job |
 | `ctx.State` | read-only history: `Attempt`, `Reschedules`, `FirstSubmittedAt`, `LastError`, … |
 | `ctx.Progress(0.5, "…")` | report durable progress (surfaced to dashboards) |
+| `ctx.Step("fetch", async ct => ...)` | execute a named step with asymptotic durable `Progress` updates and AI trace forwarding |
 | `ctx.ContinueWith(action)` / `ctx.StopChain()` | steer a chain |
 | `ctx.Reschedule(after \| until)` / `ctx.Backoff(after, key?)` | cooperative backoff |
 

@@ -82,16 +82,43 @@ Already have an ASP.NET Core app? [Bring Koan into an existing ASP.NET Core appl
 
 Today it is a local SQLite API. Tomorrow it needs semantic and keyword search, tenant isolation, governed agent tools, and multimodal AI workflows. **The code keeps saying `Todo` (or `Produce`)**—never rewriting into a second architecture.
 
-### 1. Persistence + Direct Entity Verbs
+### 1. Persistence, Hygiene, Search & Relationships
 
 ```csharp
-var todo = await new Todo { Title = "Ship it" }.Save();
-var open = await Todo.Query(item => !item.Done);
+[Searchable]
+public class Todo : Entity, IConfiguredEntity
+{
+    [Trim, Required, Unique]
+    public string Title { get; set; } = "";
+    public bool Done { get; set; }
+    public TodoStatus Status { get; set; } = TodoStatus.Open;
+
+    [Parent<Project>(OnDelete = DeleteBehavior.Cascade)]
+    public string? ProjectId { get; set; }
+
+    [Ttl, ExpiresAfter("30d")]
+    public DateTimeOffset ExpiresAt { get; set; }
+
+    public static void Configure() => Lifecycle
+        .Rule(t => t.Title, t => t.Title.Length >= 3, "Title must be at least 3 characters.")
+        .States(t => t.Status, s => s
+            .Initial(TodoStatus.Open)
+            .On("complete", from: TodoStatus.Open, to: TodoStatus.Done, stamp: t => t.Done = true)
+                .Emits(ctx => new TodoCompleted(ctx.Current.Id)));
+}
 ```
 
-### 2. Add Semantic (`[Embed]`) + Full-Text (`[Searchable]`) Search
+```csharp
+var todo = await new Todo { Title = "  Ship it  " }.Save();
+var open = await Todo.Where(item => !item.Done);
+var next = await Todo.Where(item => !item.Done).Sort("-CreatedAt").Page(1, 20);
+await Todo.Mutate(todo.Id, m => m.Set(t => t.Done, true));
+await EntityContext.Atomic(async ct => await todo.Transition("complete", ct: ct));
+```
 
-Add `Sylin.Koan.Data.AI`, an embedding runtime (`Onnx`, `Ollama`, `OpenAI`, or `Gemini`), and a vector store (`SqliteVec`, `InMemory`, `Qdrant`, `Milvus`, `Weaviate`, `Chroma`, `Elasticsearch`, or `OpenSearch`):
+### 2. Add Semantic (`[Embed]`) + Progressive Full-Text (`[Searchable]`) Search
+
+Add `Sylin.Koan.Data.AI`, an embedding runtime (`Onnx`, `Ollama`, `OpenAI`, or `Gemini`), and a vector store (`SqliteVec`, `InMemory`, `Qdrant`, `Milvus`, `Weaviate`, `Chroma`, `Elasticsearch`, or `OpenSearch`) — or keep `[Searchable]` on `Sylin.Koan.Data.Core` alone for 3-tier progressive search (`hybrid` → `native-fts` → `portable-filter`):
 
 ```csharp
 [Embed("{Title}")]
@@ -111,11 +138,11 @@ var byWords = await Todo.Search("lunch", limit: 5);
 var openMatches = await Todo.Where(t => !t.Done).Search("lunch", limit: 5);
 ```
 
-With `Sylin.Koan.Web`, `TodosController` automatically exposes `GET /api/todos/search?q=...` (serving `[Embed]` semantic search and `[Searchable]` keyword/hybrid search) with `[Access]` rules enforced on every hit.
+With `Sylin.Koan.Web`, `TodosController` automatically exposes `GET /api/todos/search?q=...`, `POST /api/todos/{id}/{verb}` for `Lifecycle.States(...)` transitions, selective `?with=project` expansion, and truthful [OpenAPI 3.1](docs/capabilities/web/openapi.md) contracts via `Sylin.Koan.Web.OpenApi` — with `[Access]` and `EntityAccess<T>` rules enforced on every hit.
 
 ### 3. One Entity Spine, Two Governed Doors (HTTP + MCP)
 
-Add `Sylin.Koan.Mcp`, `Sylin.Koan.Tenancy`, and `[Access]` / `[Mcp]`:
+Add `Sylin.Koan.Mcp`, `Sylin.Koan.Tenancy`, and `[Access]` / `[Mcp]` (plus `[Command]` for idempotent command endpoints with `Idempotency-Key` protection):
 
 ```csharp
 [CurrentTenant]
@@ -127,6 +154,15 @@ public class Todo : Entity
     public string Title { get; set; } = "";
     public bool Done { get; set; }
 
+    [Privileged]
+    public decimal InternalEstimateHours { get; set; } // plaintext & queryable; hidden from MCP/SSE/AI
+
+    [Secret]
+    public string? WebhookSecret { get; set; }         // encrypted at rest; write-only, never echoed on REST
+
+    [Pii]
+    public string? AssigneeEmail { get; set; }         // encrypted at rest; authorized REST only unless [AllowClassifiedAi]
+
     [Mcp("Mark a todo item complete with an optional completion note")]
     public Task<Todo> Complete(string? note = null, CancellationToken ct = default)
     {
@@ -134,9 +170,15 @@ public class Todo : Entity
         return this.Save(ct);
     }
 }
+
+[Command("POST /api/todos/{TodoId}/escalate"), Access(write: "steward"), Mcp("Escalate a todo item")]
+public record EscalateTodo(string TodoId, string Reason) : ICommand<Todo>
+{
+    public async Task<Outcome<Todo>> Run(CancellationToken ct) { /* EntityContext.Atomic / Hold */ }
+}
 ```
 
-Now both HTTP callers and MCP clients (`STDIO` or Streamable HTTP `POST /mcp`) share the exact same model, `[CurrentTenant]` isolation, `[Access]` authorization, `[Classified]` field redaction, and domain-verb tool projection (`todo_complete`, `todo_semantic_search`, and governed CRUD)—no mirrored DTOs and no duplicate MCP handler classes. See the [MCP recipe](docs/recipes/let-an-agent-use-my-app.md).
+Now both HTTP callers and MCP clients (`STDIO` or Streamable HTTP `POST /mcp`) share the exact same model, `[CurrentTenant]` isolation, `[Access]` authorization, `EntityAccess<T>` row parity (across REST, MCP domain verbs, Analytics, Vector, and SSE), `[Privileged]` / `[Classified]` (`[Pii]`, `[Secret]`) wire policies, and domain-verb or state-machine tool projection (`todo_complete`, `todo_search`, `todo_semantic_search`, `[Command]` routes, and governed CRUD)—no mirrored DTOs and no duplicate MCP handler classes. See [State machines](docs/capabilities/data/state-machines.md), [Commands and atomicity](docs/capabilities/data/commands-and-atomicity.md), and the [MCP recipe](docs/recipes/let-an-agent-use-my-app.md).
 
 ### 4. Declarative AI Playbooks, System-1/2 Verification, Images & Agents
 
@@ -190,9 +232,9 @@ public class GardenSteward : AiAgent;
 ## Why Koan Works (For Humans and Coding Agents)
 
 1. **10:1 Context-Window Compression = Reliability.** Instead of scattering one concept across 18 files of repository interfaces, DI setup, mappers, tenant filters, and tool wrappers, the whole intent fits on one screen. Humans review diffs in business language; coding agents hit first-pass accuracy without blowing their context budget.
-2. **One `Entity` Spine, Two Governed Doors.** HTTP (`EntityController<T>`) and MCP (`[Mcp]`) project from the same compiled shape. `[Access]`, `[CurrentTenant]`, `[Version]`, and `[Classified]` field protection are defined once and enforced everywhere.
-3. **Sovereign-to-Cloud Continuum.** Start with zero keys and zero containers (`SQLite`, `SqliteVec`, `DuckDB`, in-process `ONNX`, and signed-in `claude` / `codex` / `agy` CLIs), then flip `Koan:Providers` (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`) to PostgreSQL/MongoDB/SQL Server, Qdrant/Milvus, and Cloud HTTP LLMs without rewriting application code.
-4. **Compile-Time Guardrails & NativeAOT.** `KOAN001`–`KOAN009` Roslyn analyzers catch invalid `[Classified]` prompt leaks (`KOAN006`), missing `[Mcp]` on `[Tools<T>]` (`KOAN008`), and broken `{Property}` templates (`KOAN009`) at compile time. Source-generated `EntityShape<T>`, `AiWorkRegistry`, and `RegistrySourceGenerator` keep startup compiled and NativeAOT-ready ([NativeAOT deployment boundary](docs/reference/operations/native-aot.md)).
+2. **One `Entity` Spine, Two Governed Doors.** HTTP (`EntityController<T>` + OpenAPI 3.1 + `[Command]`) and MCP (`[Mcp]`) project from the same compiled shape. `[Access]`, `EntityAccess<T>` row parity (across REST, MCP domain verbs, Analytics, Vector, and SSE), `[CurrentTenant]`, `[Version]`, and `[Privileged]` / `[Classified]` (`[Pii]`, `[Secret]`) field policies are defined once and enforced everywhere.
+3. **Sovereign-to-Cloud Continuum & Full Entity Lifecycle.** Start with zero keys and zero containers (`SQLite`, `SqliteVec`, `DuckDB`, in-process `ONNX`, and signed-in `claude` / `codex` / `agy` CLIs), declare `Lifecycle.States(...)`, `[Unique]`, `[Ttl]`/`[ExpiresAfter]`, `Entity.Schedule.Every(...)`, and auto-GC `BlobRef` / `MediaRef` attachments, then flip `Koan:Providers` (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`) to PostgreSQL/MongoDB/SQL Server, Qdrant/Milvus, and Cloud HTTP LLMs without rewriting application code.
+4. **Compile-Time Guardrails & NativeAOT.** `KOAN001`–`KOAN015` Roslyn analyzers catch invalid `[Classified]` prompt/embedding leaks (`KOAN006`, `KOAN012`), conflicting sensitivity attributes (`KOAN013`), invalid `[Ttl]` or `DeleteBehavior.SetNull` declarations (`KOAN014`–`KOAN015`), missing `[Mcp]` on `[Tools<T>]` (`KOAN008`), and broken `{Property}` templates (`KOAN009`) at compile time. Source-generated `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`), `AiWorkRegistry`, and `RegistrySourceGenerator` keep startup compiled and NativeAOT-ready ([NativeAOT deployment boundary](docs/reference/operations/native-aot.md)), while `KoanWebTestHost` exercises the real HTTP + data pipeline in milliseconds.
 5. **Magic With Receipts.** Every automatic composition decision is inspectable at build time (`koan.lock.json`), at boot, over HTTP (`/.well-known/Koan/facts`), over MCP (`koan://facts`), on probes (`/health/live`, `/health/ready`), and per AI workflow (`AiReceipt` step trace, provider, tokens, latency).
 
 ---
@@ -213,14 +255,15 @@ public class GardenSteward : AiAgent;
 
 | You want to… | Explore… |
 |---|---|
-| Store, query, relate, or cut over business data | [Data capabilities](docs/capabilities/data.md) |
+| Store, query (`Where`, `[Searchable]`), relate (`[Parent<T>]`), transition (`Lifecycle.States`), or run atomic commands | [Data capabilities](docs/capabilities/data.md) · [Search](docs/capabilities/data/search.md) · [State machines](docs/capabilities/data/state-machines.md) · [Commands & atomicity](docs/capabilities/data/commands-and-atomicity.md) |
+| Expose REST APIs, `[Command]` routes, or truthful OpenAPI 3.1 contracts | [Web capabilities](docs/capabilities/web.md) · [OpenAPI 3.1](docs/capabilities/web/openapi.md) |
 | Search by meaning (`[Embed]`), keywords (`[Searchable]`), or compose AI workflows | [AI capabilities](docs/capabilities/ai.md) · [Semantic search](docs/capabilities/ai/semantic-search.md) |
-| Run background work or exchange events and records | [Work and integration](docs/capabilities/work.md) |
-| Establish identity, `[Access]` rules, `[CurrentTenant]` isolation, or `[Pii]` protection | [Trust and isolation](docs/capabilities/trust.md) |
-| Cache data, accept files, or produce media derivatives | [State and content](docs/capabilities/state.md) |
-| Let agents discover and use entities, domain verbs, and playbooks via MCP | [Agent surfaces](docs/capabilities/agents.md) |
+| Run background work (`Entity.Schedule.Every`), or exchange commit-safe events | [Work and integration](docs/capabilities/work.md) |
+| Establish identity, `[Access]`, `EntityAccess<T>` parity, `[CurrentTenant]`, or `[Privileged]` / `[Pii]` / `[Secret]` protection | [Trust and isolation](docs/capabilities/trust.md) |
+| Cache data, attach `BlobRef` / `MediaRef` files with post-commit GC, or produce media derivatives | [State and content](docs/capabilities/state.md) |
+| Let agents discover and use entities, state transitions, `[Command]` tools, and playbooks via MCP | [Agent surfaces](docs/capabilities/agents.md) |
 | Reconcile messy arrivals from several sources into trusted records | [Trusted records (Canon)](docs/capabilities/records.md) |
-| Verify, observe, publish NativeAOT, and harden for production | [Operations](docs/capabilities/operations.md) |
+| Verify (`KoanWebTestHost`), observe, publish NativeAOT, and harden for production | [Operations](docs/capabilities/operations.md) |
 
 ---
 

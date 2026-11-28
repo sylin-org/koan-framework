@@ -4,9 +4,9 @@ recipe: control-who-can-do-what
 title: "Control who can do what"
 domain: identity
 status: current
-last_updated: 2026-08-19
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-27
   status: passed
@@ -53,7 +53,20 @@ dotnet add package Sylin.Koan.Web.Auth
 ```
 
 Authorization rides on the same package as sign-in; there is no separate one to add. Express the rule
-at the operation boundary rather than inside business code, and let every projection inherit it.
+at the operation boundary rather than inside business code, and let every projection inherit it:
+
+- **Entity and operation gates:** `[Access(...)]` and `EntityAccess<T>` enforce uniform row- and
+  field-level constraints across REST (including `[Declared]` `[Writes(...)]` actions), `[Mcp]`
+  domain-verb tools, `AnalyticsController<T>` / `AnalyticsCatalogController`, pre-Top-K Vector
+  search (`Vector<T>.Search`), and `[StreamChanges]` SSE deletes.
+- **State-machine gates:** `Lifecycle.States(...)` `access:` parameters (for example
+  `.On("approve", ..., access: "is:steward")`) enforce identical permissions on code transitions,
+  `POST /api/.../{id}/{verb}`, and MCP `{entity}_{verb}` tools.
+- **Field sensitivity:** add `[Privileged]` (plaintext, SQL-queryable, stripped from MCP/SSE/AI) or
+  `[Secret]` (`WirePolicy.WriteOnly`, encrypted at rest with `Sylin.Koan.Classification`, never
+  echoed or queried on REST) — see [protect sensitive fields](protect-sensitive-fields.md).
+- **Test identities:** exercise anonymous, allowed, and forbidden callers across HTTP and MCP with
+  `KoanWebTestHost.AsUser("alice", roles: ["steward"], tenantId: "acme")`.
 
 The Entity being protected needs durable rows — reference one Data connector and configure it:
 

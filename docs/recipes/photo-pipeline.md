@@ -4,9 +4,9 @@ recipe: photo-pipeline
 title: "Let people upload photos and find them by what's in them"
 domain: media
 status: current
-last_updated: 2026-08-19
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: source-verified
   scope: snippets copied from samples/applications/SnapVault, which compiles and runs
@@ -62,7 +62,11 @@ public class PhotoAsset : MediaEntity
 }
 ```
 
-`MediaEntity` rather than `Entity` is what makes it media-owning. `Async = true` moves embedding
+`MediaEntity` rather than `Entity` makes the row itself media-owning (served at `/media/{id}/{name}`
+or `/media/source/{source}/{id}/{name}` when multiple media sources exist). Alternatively, attach
+`MediaRef` properties on any `Entity` via `MediaRef.Upload<TOwner>(...)`, resolve delivery URLs with
+`await photo.Media.Url("masonry", ct: ct)` (`TryPresignRead` with `/media/ref/{key}` fallback), and
+rely on automatic post-commit blob and derivation GC when rows or references are removed. `Async = true` moves embedding
 off the save. `Version` matters: stored and query embeddings must share one vector space, so bumping
 the model means bumping the version and re-embedding.
 
@@ -95,8 +99,11 @@ public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
         switch (ctx.Action)
         {
             case Ingest:
-                await using (var raw = await UploadStaging.OpenRead(job.StagingKey, ct))
-                    await service.ProcessUpload(raw, (f, stage) => ctx.Progress(f, stage), ct);
+                await ctx.Step("extract-and-embed", async token =>
+                {
+                    await using var raw = await UploadStaging.OpenRead(job.StagingKey, token);
+                    await service.ProcessUpload(raw, (f, stage) => ctx.Progress(f, stage), token);
+                }, ct);
                 await UploadStaging.Get(job.StagingKey).Delete(ct);   // only after success
                 break;
         }
@@ -117,7 +124,8 @@ public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
 
 - Nothing here provisions a model, backs up your disk, or scans uploads.
 - Analysis is a suggestion. If it drives anything a customer sees, require an explicit human approval
-  state before publishing.
+  state via `Lifecycle.States(...)` before publishing — see
+  [model workflows and states](model-workflows-and-states.md).
 - Changing the embedding model invalidates the index; that is why `Version` exists.
 
 ## Interacts with

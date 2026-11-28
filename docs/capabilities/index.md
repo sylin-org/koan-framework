@@ -4,8 +4,8 @@ domain: core
 title: "Koan capabilities"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-23
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/capabilities/index.md
@@ -26,9 +26,9 @@ Entity code and provider mechanics. Stop when the leaf lets you act.
 
 - **AI** - chat, embeddings, semantic search, vision, and prompts:
   [ai.md](ai.md)
-- **Data** - Entity grammar, relationships, stores, named sources, migration and cutover:
+- **Data** - Entity grammar, `Where` scopes, `[Searchable]`, `Lifecycle.States`, `EntityContext.Atomic`, relationships, stores, named sources, and cutover:
   [data.md](data.md)
-- **Web** - entity controllers, OpenAPI, SSE, and the frontend topology decision:
+- **Web** - entity controllers, `[Command]` routes, OpenAPI 3.1, SSE, and frontend topology:
   [web.md](web.md)
 - **Trust and isolation** - sign-in, access rules, tenants, field protection:
   [trust.md](trust.md)

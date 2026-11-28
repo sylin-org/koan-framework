@@ -4,12 +4,12 @@ domain: web
 title: "Web"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-23
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-23
+  date_last_tested: 2026-11-28
   status: passed
-  scope: docs/capabilities/web.md - route table verified against leaf targets
+  scope: docs/capabilities/web.md - route table verified against leaf targets including OpenAPI 3.1
 ---
 
 # Web
@@ -22,8 +22,9 @@ pipeline, so the API never becomes a second authority.
 
 | The request says | Fetch |
 |---|---|
-| "expose this Entity over HTTP" | [Entity HTTP API](web/entity-api.md) |
-| "we need an OpenAPI description / Swagger UI" | [OpenAPI README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.OpenApi/README.md) |
+| "expose this Entity over HTTP" (including search & `Lifecycle.States` transitions) | [Entity HTTP API](web/entity-api.md) |
+| "project an `ICommand<T>` directly over HTTP with `Idempotency-Key`" | [Commands and atomicity](data/commands-and-atomicity.md) |
+| "we need a wire-faithful OpenAPI 3.1 contract / Swagger UI" | [OpenAPI 3.1 contracts](web/openapi.md) |
 | "push live updates to the browser" | [SSE README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.Sse/README.md) |
 | "give it a frontend / let people click it" | [frontend topology](web/frontend-topology.md) |
 

@@ -4,10 +4,10 @@ domain: core
 title: "Build your first Koan application"
 audience: [developers, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: passed
   scope: single-file app.cs and public template install, SQLite-backed REST create/read, and runtime facts
 ---
@@ -92,9 +92,9 @@ The response shows what Koan found, what it selected, and why. For quick operati
 
 Keep the Entity. Add only what the application needs:
 
-- [Change or expand its data](../reference/data/index.md), or switch providers with `Koan:Providers`.
+- [Change or expand its data](../reference/data/index.md), switch providers with `Koan:Providers`, or enable progressive `[Searchable]` text/hybrid search and `Lifecycle.States` workflows.
 - [Give it identity and tenant boundaries](../reference/identity/index.md).
-- [Add jobs, events, or messaging](../reference/work/index.md).
+- [Add jobs, events, messaging, or portable `[Command]` endpoints](../reference/work/index.md).
 - [Add AI, semantic search (`[Embed]`), playbooks, and agents](../reference/ai/index.md).
 - [Let an agent discover and work with it (`[Mcp]`)](../reference/agents/index.md).
 
@@ -108,7 +108,7 @@ without replacing what already works.
 
 ## Start small. Know the edges.
 
-Koan 1.x is the .NET 10 stabilization train. The template uses compatible `1.*` packages and durable embedded
+Koan 2.0 targets .NET 10. The template uses compatible `2.*` packages and durable embedded
 SQLite storage, which is a great fit for local and single-node applications—not a promise of
 remote-database or multi-node-write behavior.
 

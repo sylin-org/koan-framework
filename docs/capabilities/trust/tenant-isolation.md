@@ -4,12 +4,12 @@ domain: security
 title: "Tenant isolation"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-27
+  date_last_tested: 2026-11-28
   status: passed
-  scope: cold-executed by an external agent on the SQLite path against published packages (Tenancy 1.0.9, Data.Connector.Sqlite) — cross-tenant read/write denial matrix, fail-closed unscoped query with the verbatim SegmentationRequiredException, koan.lock.json composition proof
+  scope: cold-executed by an external agent on the SQLite path against published packages (Tenancy, Data.Connector.Sqlite) — cross-tenant read/write denial matrix, fail-closed unscoped query with the verbatim SegmentationRequiredException, koan.lock.json composition proof
 ---
 
 # Tenant isolation
@@ -31,8 +31,9 @@ Verified against: `Sylin.Koan.Tenancy` 1.0.8 or newer, `Sylin.Koan.Identity.Tena
 ## The constraint box
 
 > **The constraint:** Tenant scope must be established before tenant-owned work and must survive
-> every HTTP, MCP, Job, event, Data, Storage, Media, Cache, and Vector boundary. Adding tenancy does
-> not partition rows that already exist; production work with no resolvable tenant must fail closed.
+> every HTTP, MCP, Job, `[Command]`, `[Searchable]`, `[Ttl]`, event, Data, Storage (`BlobRef`),
+> Media (`MediaRef`), Cache, Analytics, and Vector boundary. Adding tenancy does not partition rows
+> that already exist; production work with no resolvable tenant must fail closed.
 
 ## Settle these decisions before data exists
 

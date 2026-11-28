@@ -4,10 +4,10 @@ domain: data
 title: "Recoverable Entity deletion"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-27
+  date_last_tested: 2026-11-28
   status: passed
   scope: cold-executed by an external agent on the SQLite path against published packages (SoftDelete) - remove hides from ordinary reads while the type-scoped recycle bin retains, restore returns the same payload, purge is physical, restart-durable, and a misconfigured adapter fails closed at startup
 ---
@@ -29,7 +29,10 @@ purge operations.
 
 > **The constraint:** Soft deletion is a persistence semantic, not authorization, an audit log,
 > retention policy, legal hold, or automatic recycle-bin API. Tenant and request filters still
-> apply inside `WithDeleted()`; opening the recycle bin never bypasses them.
+> apply inside `WithDeleted()`; opening the recycle bin never bypasses them. Conditional deletes
+> (`DeleteIf`), bounded `Entity.Where(...).Remove()` sweeps, and `BlobRef` / `MediaRef` /
+> `StorageEntity` / `MediaEntity` garbage collection all honor `[SoftDelete]` so soft-deleted rows
+> and their attached blobs survive until physical purge.
 
 ## Choose the operation deliberately
 

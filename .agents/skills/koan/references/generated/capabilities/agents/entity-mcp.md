@@ -4,12 +4,12 @@ domain: mcp
 title: "Entity MCP surface"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: passed
-  scope: docs/capabilities/agents/entity-mcp.md - [Mcp] on Entities, domain-verb methods, and AiPlaybook/AiAgent
+  scope: docs/capabilities/agents/entity-mcp.md - [Mcp] on Entities, domain-verb methods, Lifecycle.States verbs, [Command] tools, EntityAccess<T> parity, [Privileged] redaction, and AiPlaybook/AiAgent
 ---
 
 # Entity MCP surface
@@ -44,8 +44,12 @@ discoverable to an MCP client without mirroring the model or writing CRUD tool h
 
 Generated Entity tools are named `{Name}_{operation}` (e.g. `article_collection`, `article_get_by_id`),
 domain-verb methods on `[Mcp]` Entities project `{Name}_{method}` (e.g. `reminder_mark_watered`),
-`[Mcp]` AI work projects `{work_name}` (e.g. `harvest_listing_studio`), and `[Embed]` Entities with
-`Sylin.Koan.Data.AI` also project `{Name}_semantic_search` automatically.
+`Lifecycle.States(...)` transitions project `{Name}_{verb}` automatically when `AllowMutations = true`,
+`[Command]` records carrying `[Mcp]` or `[Tool]` project directly as governed tools, `[Searchable]`
+Entities project `{Name}_search`, and `[Embed]` Entities with `Sylin.Koan.Data.AI` (**not assessed**)
+also project `{Name}_semantic_search` automatically. Every tool enforces `EntityAccess<T>` row
+constraints (including domain-verb `Read` and `Update`/`Delete` checks) and strips `[Privileged]` /
+`[Classified]` / `[Secret]` properties (`McpFieldPolicy`).
 `AllowMutations = false` filters persisting verbs but keeps `new` — a non-persisting factory for
 client-side construction.
 

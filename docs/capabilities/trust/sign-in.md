@@ -4,14 +4,14 @@ domain: security
 title: "Sign-in"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-24
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-24
+  date_last_tested: 2026-11-28
   status: passed
   scope: docs/capabilities/trust/sign-in.md - cold-executed via let-people-sign-in on the Test
     connector path: eligibility evidence, code flow over HTTP, anonymous 401 behind [Access],
-    logout revocation, fail-closed startup on an incomplete provider intent
+    logout revocation, fail-closed startup on an incomplete provider intent; updated for KoanWebTestHost
 ---
 
 # Sign-in
@@ -27,7 +27,7 @@ issuer, or tokens minted elsewhere.
 | Google | `Sylin.Koan.Web.Auth.Connector.Google` | connector brings the runtime transitively |
 | Microsoft | `Sylin.Koan.Web.Auth.Connector.Microsoft` | connector brings the runtime transitively |
 | Discord | `Sylin.Koan.Web.Auth.Connector.Discord` | connector brings the runtime transitively |
-| Deterministic development and tests | `Sylin.Koan.Web.Auth.Connector.Test` | never a production identity path |
+| Deterministic development and tests | `Sylin.Koan.Web.Auth.Connector.Test` | never a production identity path; pair with `KoanWebTestHost.AsUser(...)` in integration tests |
 | Zero-config Dev Personas (Development only) | `Sylin.Koan.Web.Auth` | `/auth/dev` lists starter personas and sets a persona cookie in `Development`; always returns `404` in `Production` |
 
 ## The constraint box

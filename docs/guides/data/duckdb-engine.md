@@ -4,10 +4,10 @@ domain: data
 title: "DuckDB Engine Guide"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-08-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-27
+  date_last_tested: 2026-11-28
   status: verified
   scope: install split, single-writer posture, engine options, materialization store, ATTACH pairing
 related_guides:

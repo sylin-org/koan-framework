@@ -4,8 +4,8 @@ domain: framework
 title: "Glossary"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-07-15
   status: verified
@@ -167,3 +167,46 @@ returns `null` (a cache miss), never stale data. Bounded stale serving is an exp
 per-call opt-in via an `AllowStaleFor` window; it does not claim background revalidation.
 There is no global toggle, so staleness is never a surprise. Defined by `CacheReadOptions.Default` in
 [`CacheReadOptions`](../../src/Koan.Cache.Abstractions/Primitives/CacheReadOptions.cs).
+
+## Wave 9–14 primitives
+
+**EntityScope\<T\>** — A zero-allocation fluent query/command builder returned by `Entity.Where(...)`,
+`Entity.Sort(...)`, `Entity.InPartition(...)`, and `Entity.Include(...)`. Accumulates filters, sort
+order, partition, and relationship edges and executes on await, `.ToList()`, `.First()`, `.Page()`,
+`.Stream()`, `.Count`, `.Relatives()`, `.Search()`, `.SearchScored()`, or bounded `.Remove()`. Defined by
+[`EntityScope<TEntity>`](../../src/Koan.Data.Core/Querying/EntityScope.cs).
+
+**EntityShape / EntityShapeRegistry** — The compiled per-entity metadata descriptor and compile-time
+factory registry populated by `RegistrySourceGenerator` (`GeneratedEntityShapeSpec<TEntity>`) so
+`EntityShape<T>` initializes key accessors, storage bindings, traits, and property getters without
+runtime reflection under NativeAOT. Defined by
+[`EntityShapeRegistry`](../../src/Koan.Data.Core/Model/EntityShapeRegistry.cs) and
+[`EntityShape`](../../src/Koan.Data.Core/Model/EntityShape.cs).
+
+**Privileged / WirePolicy** — The root field-sensitivity attribute (`[Privileged]`, inherited by
+`[Classified]`, `[Pii]`, `[Phi]`, `[Pci]`, and `[Secret]`) and its REST wire-visibility policy
+(`WirePolicy.Authorized`, `WirePolicy.WriteOnly`, `WirePolicy.Redact`). Strips sensitive fields from
+ambient surfaces (MCP, SSE, AI, Vector, Canon) while keeping `[Privileged]` plaintext/indexable unless
+`[Classified]` (`EncryptAtRest = true`) is applied. Defined by
+[`PrivilegedAttribute` / `WirePolicy`](../../src/Koan.Data.Abstractions/Annotations/PrivilegedAttribute.cs).
+
+**BlobRef / MediaRef** — Owned value-object references (`BlobRef` and `MediaRef : BlobRef`) embedded
+directly as singular or collection properties on any `Entity`, with automatic post-commit orphan garbage
+collection (`StorageBlobGcContributor` and `MediaDerivationGcContributor`), `SKCodec` dimension probing
+on `MediaRef.Upload`, and presign-or-`/media/ref/{key}` URL resolution via `.Url()`. Defined by
+[`BlobRef`](../../src/Koan.Storage/Model/BlobRef.cs) and
+[`MediaRef`](../../src/Koan.Media.Core/Model/MediaRef.cs).
+
+**Lifecycle.States** — Declarative entity state-machine builder (`Entity.Lifecycle.States(...)`) with
+`.Initial(...)`, `.Word(...)`, and `.On(verb, from, to, access, guard, stamp)` rules, runtime inspection
+via `TEntity.States` (`IsDeclared`, `All`, `AllowedFrom`, `AllowedFor`, `Find`), commit-safe
+`.Emits(...)`/`.Enqueue(...)` bridges, and auto-projected `POST /{id}/{verb}` HTTP endpoints and
+`{entity}_{verb}` MCP tools. Defined in
+[`EntityStateMachine`](../../src/Koan.Data.Core/Lifecycle/EntityStateMachine.cs).
+
+**Command / IPortableCommand** — Value-typed write operations implementing `ICommand<TResult>` (run
+inside a single-store hold via `.Send()`) or `IPortableCommand<TResult>` (coordinated across multiple
+stores via `.SendPortable()`), returning `Outcome<TResult>` (`Done`, `Refused`, `Failed`) and directly
+projectable over HTTP and MCP via `[Command("POST /api/...")]`. Defined by
+[`IPortableCommand<TResult>`](../../src/Koan.Data.Core/Commands/ICommand.cs) and
+[`CommandAttribute`](../../src/Koan.Web/Attributes/CommandAttribute.cs).

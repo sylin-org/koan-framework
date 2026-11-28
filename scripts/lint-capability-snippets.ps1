@@ -127,9 +127,14 @@ function New-ScratchProject([string] $directory, [string] $block, [string] $slug
             $usingLines.Add($line)
             continue
         }
-        if ($line -match '\b(class|record|interface|enum)\s+\w+') {
+        if (-not $inType -and $line -match '^\s*(?:(?:public|internal|private|protected|sealed|abstract|static|partial|file)\s+)*(?:class|record|struct|interface|enum)\s+\w+') {
             $inType = $true
             $braceDepth = 0
+            $typeInsertIndex = $typeLines.Count
+            while ($statementLines.Count -gt 0 -and $statementLines[$statementLines.Count - 1] -match '^\s*\[') {
+                $typeLines.Insert($typeInsertIndex, $statementLines[$statementLines.Count - 1])
+                $statementLines.RemoveAt($statementLines.Count - 1)
+            }
         }
         if ($inType) {
             $typeLines.Add($line)
@@ -142,16 +147,10 @@ function New-ScratchProject([string] $directory, [string] $block, [string] $slug
         }
     }
 
-    if ($typeLines.Count -gt 0 -and $statementLines.Count -gt 0) {
+    $nonBlankStatements = @($statementLines | Where-Object { $_ -match '\S' })
+    if ($typeLines.Count -gt 0 -and $nonBlankStatements.Count -gt 0) {
         # mixed: the top-level-program shape is usings → statements → type declarations.
-        # Attribute lines that trail at the end of statementLines (they precede a type declaration
-        # in the original doc) are moved to the type block — they belong to the type, not the flow.
-        while ($statementLines.Count -gt 0 -and $statementLines[$statementLines.Count - 1] -match '^\s*\[') {
-            $typeLines.Insert(0, $statementLines[$statementLines.Count - 1])
-            $statementLines.RemoveAt($statementLines.Count - 1)
-        }
-
-        $stmtBlock = ($statementLines | Where-Object { $_ -match '\S' }) -join "`n"
+        $stmtBlock = $nonBlankStatements -join "`n"
         $typeBlock = ($typeLines | Where-Object { $_ -match '\S' }) -join "`n"
         $usingBlock = if ($usingLines.Count -gt 0) { ($usingLines | ForEach-Object { $_.Trim() }) -join "`n" } else { $preamble }
 

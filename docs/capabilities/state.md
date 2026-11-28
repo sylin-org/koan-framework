@@ -4,12 +4,12 @@ domain: storage
 title: "State and content"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-23
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-23
+  date_last_tested: 2026-11-28
   status: passed
-  scope: docs/capabilities/state.md - route table verified against leaf targets
+  scope: docs/capabilities/state.md - route table verified against leaf targets including BlobRef/MediaRef post-commit GC
 ---
 
 # State and content
@@ -31,8 +31,9 @@ original with named derivatives. Annotate the Entity - do not architect storage 
 - Cache invalidation truth is Entity-owned: ordinary Entity verbs keep the cache correct, so
   side-door writes are what break it.
 - Media keeps one original and names its derivatives; the original is never overwritten.
-- Entity-owned files ride the same Entity grammar - metadata beside your other entities, bytes in
-  storage.
+- `BlobRef` and `MediaRef` properties (and non-soft-deleted `StorageEntity` / `MediaEntity` rows)
+  automatically garbage-collect orphaned blobs and derivatives after commit (`StorageBlobGcContributor`
+  and `MediaDerivationGcContributor`), while soft-deleted entities retain their blobs until purge.
 
 ## Do not, at this level
 

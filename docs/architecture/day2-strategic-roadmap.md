@@ -7,27 +7,30 @@ owner: leonaquitaine
 theme: strategic product horizons
 domain: architecture
 audience: [developers, architects, maintainers]
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: reviewed
-  scope: strategic roadmap over greenfield v2 and Koan.AI v2 primitives
+  scope: strategic roadmap over Koan 2.0 (Waves 1-14) foundation and AI-native primitives
 ---
 
 # Day 2 Strategic Roadmap — Post-Greenfield & AI-Native Horizons
 
 > [!NOTE]
-> **Purpose:** Captures the immediate Wave 8 agentic-symmetry bridge and the six strategic product
-> and platform initiatives unlocked by the Waves 1–8 greenfield architecture (`EntityShape<T>`,
-> `IConfiguredEntity`, `ScopePlan`, `RelationalTransactionHub`, `IAiWork<TIn, TOut>`, `AiShape<T>`,
-> `KOAN001`–`KOAN009`, `Problem`, `WorkloadIdentity`, `KoanTestHost`, and `InMemoryAiAdapter`).
-> Persisted in-repo so future sessions inherit the roadmap cleanly.
+> **Purpose:** Captures the Koan 2.0 foundation completed across Waves 1–14 (`EntityShapeRegistry`,
+> `IConfiguredEntity`, `EntityScope<T>` `Where(...)`, `[Searchable]` 3-tier search, `Lifecycle.States(...)`,
+> `[Command]` endpoints with `Idempotency-Key`, `EntityContext.Atomic(...)`, `Entity.Mutate(...)`,
+> `[Privileged]`/`[Secret]` + `EntityAccess<T>` cross-surface parity, `BlobRef`/`MediaRef` post-commit
+> GC, `ScopePlan`, `RelationalTransactionHub`, `IAiWork<TIn, TOut>`, `AiShape<T>`, `KOAN001`–`KOAN015`,
+> `Problem`, `WorkloadIdentity`, `KoanTestHost`, `KoanWebTestHost`, and `InMemoryAiAdapter`) and the
+> six Day-2 strategic horizons unlocked by it. Persisted in-repo so future sessions inherit the
+> roadmap cleanly.
 
 ```mermaid
 flowchart TD
-    Base["Waves 1–8 Greenfield &amp; AI-Native Foundation<br/>EntityShape&lt;T&gt; · IAiWork&lt;TIn, TOut&gt; · AiShape&lt;T&gt; · KOAN001–009 · Domain-Verb &amp; Playbook MCP · System-1/2 Cascade · ScopePlan · RelationalTransactionHub · KoanTestHost"]
-    Base --> W8["Wave 8 Bridge: Agentic Symmetry<br/>Domain-Verb [Mcp] · KOAN008–009 &amp; NativeAOT AiWorkShape · Uncertain Cascade · Playbook MCP/SSE/Jobs · WithRelatives() · AiSession · [Cacheable] · AssertAi"]
+    Base["Waves 1–14 Koan 2.0 Foundation<br/>EntityShapeRegistry · EntityScope &amp; Searchable · Lifecycle.States · EntityContext.Atomic &amp; [Command] · Privileged &amp; EntityAccess Parity · OpenAPI 3.1 · IAiWork · KOAN001–015 · KoanWebTestHost"]
+    Base --> W8["Wave 8–14 Symmetry &amp; Hardening<br/>Domain-Verb &amp; State-Machine MCP · KOAN001–015 &amp; NativeAOT · Uncertain Cascade · Playbook/Job Steps · BlobRef/MediaRef GC · [Ttl] &amp; [Parent OnDelete] · AssertAi"]
     W8 --> H1["Horizon 1: Speculative Agent Sandboxes<br/>Multi-step savepoint rehearsal + multi-entity diff + HITL commit"]
     W8 --> H2["Horizon 2: Compliance-by-Construction<br/>Compile/CI Data &amp; AI Governance BOM (HIPAA / GDPR / SOC2)"]
     W8 --> H3["Horizon 3: Sovereign Continuum<br/>Single-binary NativeAOT offline edge/desktop → Multi-tenant cloud"]
@@ -93,9 +96,9 @@ flowchart TD
 - **Koan Primitives Leveraged:**
   - `RelationalTransactionHub` (`HeldTransaction` + savepoints across the relational engines),
   - Commit-deferred `Communication` outbox, `[Cacheable]` invalidation, and `[Embed]` deferral,
-  - Domain-verb `[Mcp]` methods, `EntityShape<T>` mutation tracking, and `MutationDeltaProjector`,
+  - Domain-verb `[Mcp]` methods, `EntityShapeRegistry` mutation tracking, and `MutationDeltaProjector`,
   - Standardized `Problem` refusals when a rehearsed step violates `[Required]`, `[Access]`, or
-    `Lifecycle.Transitions`.
+    `Lifecycle.States`.
 - **Day 2 Deliverable:**
   - Introduce a bounded-TTL `mcp/session/rehearse` transactional lease: an agent executes $N$
     sequential domain-verb tool calls, playbooks, and queries inside an isolated savepoint, reading
@@ -115,10 +118,11 @@ flowchart TD
   application developers or coding agents have not leaked PII/PHI into LLM prompts, vector metadata,
   plaintext indexes, or unguarded MCP tools.
 - **Koan Primitives Leveraged:**
-  - `[Pii]`, `[Phi]`, `[Pci]`, `[Secret]` classification attributes + `AesGcmFieldCipher` AAD and
-    tenant-scoped key custody,
-  - `KOAN001`–`KOAN009` Roslyn analyzers (including `KOAN006` prompt PII guard and automatic
-    `[Classified]` scrubbing on `Understand<T>`, `Canon`, and MCP),
+  - `[Privileged]`, `[Pii]`, `[Phi]`, `[Pci]`, `[Secret]` classification attributes + `AesGcmFieldCipher`
+    AAD and tenant-scoped key custody + `EntityAccess<T>` cross-surface parity,
+  - `KOAN001`–`KOAN015` Roslyn analyzers (including `KOAN006` / `KOAN012` prompt/embedding sensitivity
+    guards and automatic `[Privileged]` / `[Classified]` scrubbing on `Understand<T>`, `Canon`, SSE,
+    Vector, and MCP),
   - `IIdentityErasureContributor`, `AuditChain`, `OpsGate`, `ScopePlan`, and `koan.lock.json`.
 - **Day 2 Deliverable:**
   - Extend `Koan.Packaging` / `koan.lock.json` to emit a machine-verifiable **Governance Manifest**
@@ -136,7 +140,7 @@ flowchart TD
 - **Problem Solved:** Teams currently build one stack for local, desktop, or air-gapped edge tools
   (often Rust/Go + SQLite) and rewrite from scratch when graduating to multi-tenant cloud SaaS.
 - **Koan Primitives Leveraged:**
-  - `NativeAOT` + `EntityShape<T>` + `AiWorkShape` + `SQLite` + `SqliteVec` + `DuckDB` +
+  - `NativeAOT` + `EntityShapeRegistry` + `AiWorkShape` + `SQLite` + `SqliteVec` + `DuckDB` +
     `.koan/storage` + `DataJobLedger` + local `ONNX` (Embed + JEV) / `Ollama` / `LlamaCpp` /
     `ComfyUI`,
   - `ScopePlan` (`Logical | Container | Physical` isolation modes), `IConfiguredEntity`,
@@ -160,8 +164,8 @@ flowchart TD
   action buttons, analytics dashboards, and human-in-the-loop (HITL) review queues for uncertain AI
   extractions or Canon merges.
 - **Koan Primitives Leveraged:**
-  - `EntityShape<T>`, `AiShape<T>`, domain-verb `[Mcp]` metadata, `?access=true`
-    (`AccessProjection`), `Lifecycle.Transitions`,
+  - `EntityShapeRegistry`, `AiShape<T>`, domain-verb `[Mcp]` metadata, `?access=true`
+    (`AccessProjection`), `Lifecycle.States`,
   - `Canon` `Parked` records and `AiJudge` `Uncertain` dispositions,
   - `Analytics` shape/facets/deltas, `[StreamChanges]` & `Ai.StreamTrace` SSE, and
     `McpSurfaceProjector`.
@@ -200,14 +204,14 @@ flowchart TD
 ## Horizon 6 — Open Agentic Framework Eval Benchmark
 
 - **Problem Solved:** In the agentic coding era, coding agents and engineering leads select stacks
-  based on token efficiency, compile-time feedback (`KOAN001`–`KOAN009`), and first-pass test pass
+  based on token efficiency, compile-time feedback (`KOAN001`–`KOAN015`), and first-pass test pass
   rates—yet no open benchmark measures full-stack agentic correctness end to end.
 - **Koan Primitives Leveraged:**
   - Concise `Entity` + `IConfiguredEntity` + `AiPlaybook` vertical slices, `.NET 10` single-file
     `app.cs` quickstart,
-  - `KOAN001`–`KOAN009` compile-time diagnostics, self-explaining `Problem` /
+  - `KOAN001`–`KOAN015` compile-time diagnostics, self-explaining `Problem` /
     `/.well-known/Koan/facts` receipts,
-  - 1 ms `KoanTestHost` + `InMemoryAiAdapter` + `AssertAi` integration testing.
+  - 1 ms `KoanTestHost` + `KoanWebTestHost` + `InMemoryAiAdapter` + `AssertAi` integration testing.
 - **Day 2 Deliverable:**
   - Publish a reproducible open benchmark suite prompting frontier and fast coding models to build
     an identical multi-tenant, field-encrypted, semantically searchable, AI-playbook-backed

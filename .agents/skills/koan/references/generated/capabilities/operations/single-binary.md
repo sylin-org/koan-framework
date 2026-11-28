@@ -4,13 +4,13 @@ domain: operations
 title: "Runtime-self-contained publish"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-24
+  date_last_tested: 2026-11-28
   status: passed
   scope: docs/capabilities/operations/single-binary.md - win-x64 publish-and-run of a template web
-    application (trim roots + model-metadata pin): full Entity journey over HTTP, sqlite election in
+    application (EntityShapeRegistry + trim roots + model-metadata pin): full Entity journey over HTTP, sqlite election in
     banner and facts; console exemplar remains the certified cross-check
 ---
 
@@ -41,9 +41,10 @@ the result an offline self-contained bundle instead.
 > The web path is held open by a build-time pin: NativeAOT compiles ASP.NET Core's model-metadata
 > switch off, and in that mode every parameterized controller action throws on first request.
 > `Sylin.Koan.Core` build assets pin `MvcEnhancedModelMetadataSupport=true` and emit
-> `koan.modules.manifest` / `koan.trimroots.xml` for consuming apps, while `AiWorkRegistry` keeps
-> compiled `AiAgent` / `AiJudge` metadata trim-safe and `scripts/aot-lint.ps1` guards against
-> `MetadataToken` and `(dynamic)` regressions (see [ship a runtime-self-contained artifact](../../recipes/ship-a-single-binary.md)
+> `koan.modules.manifest` / `koan.trimroots.xml` for consuming apps, while `EntityShapeRegistry`
+> (`GeneratedEntityShapeSpec<T>`), `AiWorkRegistry`, and `KOAN001`–`KOAN015` keep Entity and AI
+> metadata compiled and trim-safe, and `scripts/aot-lint.ps1` guards against `MetadataToken` and
+> `(dynamic)` regressions (see [ship a runtime-self-contained artifact](../../recipes/ship-a-single-binary.md)
 > and the [NativeAOT how-to](../../guides/nativeaot-howto.md)). Each OS/architecture target still owes
 > its own published-and-run proof; win-x64 is the one continuously run in nightly CI (`scripts/aot-verify.ps1`).
 

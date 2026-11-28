@@ -21,6 +21,7 @@ Do not run restore, build, startup, tests, or generators to create missing evide
 - **Capability available:** project and resolved dependency evidence.
 - **Configuration intended:** configuration keys and application composition.
 - **Provider selected:** existing facts or lock evidence; configuration alone is insufficient.
+- **Search tier active:** `koan.data.search.mode` diagnostic fact (`hybrid`, `native-fts`, or `portable-filter` per DATA-0174 / DATA-0175).
 - **Behavior owned:** application source and focused tests.
 - **Runtime result or failure:** captured logs, facts, health, or response evidence.
 - **Framework mechanism:** source and tests matching the application's resolved version.
@@ -37,4 +38,4 @@ Never promote a likely inference to an observation.
 
 ## Sensitive evidence
 
-Do not reproduce connection strings, tokens, secrets, private keys, full sensitive claims, or classified Entity fields. Prefer file paths, setting names, provider IDs, and redacted topology.
+Do not reproduce connection strings, tokens, secrets, private keys, full sensitive claims, or `[Privileged]` / `[Secret]` (`WirePolicy.WriteOnly`) / `[Classified]` Entity fields (SEC-0041). Prefer file paths, setting names, provider IDs, and redacted topology.

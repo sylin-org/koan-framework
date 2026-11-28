@@ -4,10 +4,10 @@ domain: engineering
 title: "Testing Your App — Conformance Kits"
 audience: [developers, architects]
 status: current
-last_updated: 2026-07-19
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-19
+  date_last_tested: 2026-11-28
   status: verified
   scope: EntityConformanceSpecs batteries + KoanDataSpec host ownership guidance
 ---
@@ -46,6 +46,31 @@ AssertAi.WithinBudget(traced, maxSteps: 2, maxLatency: TimeSpan.FromSeconds(2));
 - `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) implements `IChatAdapter`, `IEmbedAdapter`, `IEvaluatorAdapter`, `IRerankAdapter`, `IImagineAdapter`, `IEditAdapter`, `ISpeakAdapter`, `ITranscribeAdapter`, and `IOcrAdapter` with deterministic typed stubs (`Stub<T>`, `StubChat`, `StubJudge`, `StubEmbed`, `StubImage`) — no API keys or local model servers required.
 - `AssertAi` (`Passed`, `Rejected`, `GroundedAsync`, `WithinBudget`) asserts judge verdicts, groundedness via `Verify`, and traced step/token/latency budgets.
 
+## Full HTTP + controllable clock (`KoanWebTestHost`)
+
+For Web, `[Access]` / `EntityAccess<T>`, `[Command]`, `Lifecycle.States`, `[Ttl]`, and `Schedule.Every` integration tests, boot an in-memory `TestServer`-backed host with `KoanWebTestHost.Start(...)` ([TEST-0003](../decisions/TEST-0003-koan-web-test-host-controllable-clock-and-multikey-conformance.md)):
+
+```csharp
+using Koan.Testing.Integration;
+
+await using var host = await KoanWebTestHost.Start();
+
+// Authenticated clients per persona (no custom auth handler boilerplate):
+var agentClient = host.AsUser("alice", roles: ["agent"], tenantId: "acme");
+var anonClient  = host.Client;
+
+var created = await agentClient.PostAsJsonAsync("/api/sessions", new { token = "abc" });
+created.EnsureSuccessStatusCode();
+
+// Advance the controllable FakeTimeProvider (wired to DI TimeProvider, EntityContext.Clock, and JobScheduler):
+host.AdvanceTime(TimeSpan.FromHours(25));
+
+var afterExpiry = await agentClient.GetFromJsonAsync<JsonArray>("/api/sessions");
+// Expired [Ttl] rows are hidden immediately; Schedule.Every cadences can be triggered deterministically via host.Time.
+```
+
+Use `host.CreateClientAs(ClaimsPrincipal)` when you need custom claim types beyond `subject`, `roles`, and `tenantId`.
+
 ## One class per entity
 
 ```csharp
@@ -54,6 +79,13 @@ using Koan.Testing;
 public class AnimeConformance : EntityConformanceSpecs<Anime>
 {
     protected override Anime NewValid() => new() { Title = "Cowboy Bebop" };
+}
+
+// Non-string keys (Guid, int, long) inherit EntityConformanceSpecs<TEntity, TKey>:
+public class ProductConformance : EntityConformanceSpecs<Product, int>
+{
+    private int _nextId = 1;
+    protected override Product NewValid() => new() { Id = _nextId++, Name = "Widget" };
 }
 ```
 
@@ -129,8 +161,8 @@ edit the generated manifest.`
 
 | Package | What it is |
 |---|---|
-| `Sylin.Koan.Testing` | the conformance kit — `EntityConformanceSpecs<T>` + the batteries (this is the one you reference) |
-| `Sylin.Koan.Testing.Hosting` | the xUnit-free reflective host `KoanIntegrationHost` (ARCH-0079); reference it directly to boot a Koan host in any test |
+| `Sylin.Koan.Testing` | the conformance kit — `EntityConformanceSpecs<T>` and `EntityConformanceSpecs<TEntity, TKey>` + the batteries (this is the one you reference) |
+| `Sylin.Koan.Testing.Hosting` | the xUnit-free reflective hosts `KoanIntegrationHost`, `KoanTestHost`, and `KoanWebTestHost` (ARCH-0079, TEST-0003); reference directly for integration tests |
 | `Sylin.Koan.Testing.Containers` | xUnit v3 Testcontainers fixtures (`KoanContainerFixture` / `KoanDataSpec`) for engine-backed specs |
 
 `KoanDataSpec.BootAsync()` starts a real generic host and delegates ambient ownership to Koan's host

@@ -4,10 +4,10 @@ domain: tenancy
 title: "Multi-Tenancy How-To"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-07-18
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-18
+  date_last_tested: 2026-11-28
   status: verified
   scope: Koan.Tenancy.Tests + Koan.Identity.Tests 85/85 + SnapVault 33/33
 related_guides:
@@ -200,8 +200,8 @@ identity, and Core-owned context carriage lets Jobs preserve the scope across a 
 | Plane | What happens | Reference |
 |---|---|---|
 | **Write** | The invisible `__koan_tenant` field is stamped at the data chokepoint; a cross-tenant upsert-by-id is rejected (no row takeover). | DATA-0105 |
-| **Read** | A `__koan_tenant == <ambient>` equality filter is pushed down on every read; get-by-id returns null across tenants (IDOR-safe). | DATA-0106 |
-| **Blob storage** | `StorageEntity`/`MediaEntity` blob keys gain a leading tenant particle (`acme/photo.jpg`); the chokepoint is the `IStorageService` decorator, so the media/presign/raw paths are covered too. | STOR-0011 |
+| **Read** | A `__koan_tenant == <ambient>` equality filter is pushed down on every read (including `[Ttl]` expiration filtering, `DATA-0176`); get-by-id returns null across tenants (IDOR-safe). | DATA-0106 |
+| **Blob storage** | `StorageEntity`/`MediaEntity` and owned `BlobRef`/`MediaRef` (`STOR-0012`) blob keys gain a leading tenant particle (`acme/photo.jpg`); the chokepoint is the `IStorageService` decorator, and post-commit `StorageBlobGcContributor` restores `StorageScope` before deleting replaced/removed blobs. | STOR-0011 · STOR-0012 |
 | **Cache** | A `[Cacheable]` entity's cache key gains a tenant segment, so one tenant's cached row is never served to another; `entity.Cache.Evict()` captures the same tenant context and consumes the repository's policy/key plan. | DATA-0106 §5 + the cache scope-key convergence |
 | **Async-hop** | The Core context carrier captures the tenant at job submit and Jobs restores it before loading the work item, so execution stays in the submitter's tenant. | R07-01 amendment to ARCH-0100 |
 
