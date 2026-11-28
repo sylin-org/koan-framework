@@ -80,7 +80,8 @@ public class AccountsController : EntityController<Account>
 {
     [HttpPost]
     [Writes(nameof(Account.Name), nameof(Account.ApiToken))]
-    public override Task<IActionResult> Create(CancellationToken ct) => base.Create(ct);
+    public override Task<IActionResult> Upsert([FromBody] Account model, CancellationToken ct)
+        => base.Upsert(model, ct);
 }
 ```
 

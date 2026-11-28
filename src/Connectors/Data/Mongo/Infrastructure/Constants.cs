@@ -66,6 +66,13 @@ internal static class Constants
         internal const string Collation = "collation";
         internal const string Expiry = "expireAfterSeconds";
         internal const string Options = "options";
+        internal const string Weights = "weights";
+        internal const string DefaultLanguage = "default_language";
+        internal const string LanguageOverride = "language_override";
+        internal const string FtsKey = "_fts";
+        internal const string FtsExtensionKey = "_ftsx";
+        internal const string TextType = "text";
+        internal const string KoanLanguageOverride = "__koan_language";
     }
 
     internal static class StorageStatus

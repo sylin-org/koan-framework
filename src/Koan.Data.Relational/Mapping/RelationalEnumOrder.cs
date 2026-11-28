@@ -14,6 +14,13 @@ public static class RelationalEnumOrder
         return type.IsEnum && binding.Descriptor.Codec is null ? Rank(expression, type) : expression;
     }
 
+    public static string Read(IRelationalMappingDialect dialect, Type entityType, MappingBindingPlan binding)
+    {
+        var expression = RelationalMappingReads.ReadWithAliases(dialect, entityType, binding);
+        var type = Nullable.GetUnderlyingType(binding.LogicalType) ?? binding.LogicalType;
+        return type.IsEnum && binding.Descriptor.Codec is null ? Rank(expression, type) : expression;
+    }
+
     public static string Rank(string expression, Type enumType)
     {
         var cases = EnumStorageEncoding.OrderedValues(enumType).Select(pair =>

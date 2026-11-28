@@ -1,4 +1,8 @@
+using System.Collections;
+using Koan.Core.Diagnostics;
+using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
@@ -117,6 +121,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     {
         using var partition = EntityContext.With(partition: query.Partition);
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
+        if (Lifecycle is { HasLoad: true } && query.HasSelect)
+            query = query.WithSelect(null);
         var support = DataCaps.Describe(_inner, _inner.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
         var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(query, support, typeof(TEntity));
         var result = await QueryCandidates(adapterQuery, ct);
@@ -129,6 +135,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             FilterHandled = true,
             SortHandled = query.Sort.ToHashSet(),
             PaginationHandled = query.HasPagination,
+            ProjectionHandled = result.ProjectionHandled,
             TotalCount = query.CountStrategy is null ? null : finalized.TotalCount,
             CountExecution = query.CountStrategy is null ? CountExecutionKind.None :
                 finalized.IsEstimate ? CountExecutionKind.Fast : CountExecutionKind.Exact,
@@ -146,6 +153,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity query", ct);
         var scope = operationScope.Scope;
         var context = TransformContextFor(scope);
+        if (Lifecycle is { HasLoad: true } && query.HasSelect)
+            query = query.WithSelect(null);
         if (Filter.HasCounterpart(query.Filter))
         {
             var counterpartResult = await ExecuteCounterpartRead(query, scope, async bound =>
@@ -158,14 +167,19 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             return Reverse(counterpartResult, in context);
         }
         var managed = ReadScopeFilter(scope);
+        var nonIsoResidual = _nonIsolationContributors.Length > 0 ? FoldNonIsolationScope() : null;
+        if (nonIsoResidual is not null && query.HasSelect &&
+            FilterSplitter.Split(nonIsoResidual, _filterCaps, typeof(TEntity)).Residual is { } nonIsoSplitResidual)
+        {
+            query = FilterPushdownCoordinator.EnsureProjectionFields(query, nonIsoSplitResidual, typeof(TEntity));
+        }
         var effectiveQuery = managed is null ? query : ApplyManaged(query, managed);
         var raw = await RequireQuery().Query(effectiveQuery, ct);
-        if (_nonIsolationContributors.Length > 0 && raw.Items.Count > 0)
+        if (nonIsoResidual is not null && raw.Items.Count > 0)
         {
-            var nonIso = FoldNonIsolationScope();
-            if (nonIso is not null && FilterSplitter.Split(nonIso, _filterCaps, typeof(TEntity)).Residual is not null)
+            if (FilterSplitter.Split(nonIsoResidual, _filterCaps, typeof(TEntity)).Residual is not null)
             {
-                var pred = InMemoryFilterEvaluator.Compile<TEntity>(nonIso);
+                var pred = InMemoryFilterEvaluator.Compile<TEntity>(nonIsoResidual);
                 raw = new RepositoryQueryResult<TEntity>
                 {
                     Items = raw.Items.Where(pred).ToArray(),
@@ -175,6 +189,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     CountExecution = raw.CountExecution,
                     SortHandled = raw.SortHandled,
                     PaginationHandled = raw.PaginationHandled,
+                    ProjectionHandled = raw.ProjectionHandled,
                     MaterializedAllCandidates = raw.MaterializedAllCandidates,
                     ReadEvidence = raw.ReadEvidence
                 };
@@ -225,6 +240,185 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             return CountResult.Exact(count);
         }
         return await RequireQuery().Count(managed is null ? query : ApplyManaged(query, managed), ct);
+    }
+
+    public async Task<object?> Aggregate(
+        QueryDefinition query,
+        ScalarAggregateKind kind,
+        FieldPath field,
+        Type resultType,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(resultType);
+
+        Querying.ProjectionExpressionAnalyzer.ValidateFieldPolicy(typeof(TEntity), field);
+        var resolved = FieldPathResolver.Resolve(typeof(TEntity), field);
+        var canonicalField = resolved.CanonicalPath ?? field;
+        foreach (var member in resolved.Members)
+        {
+            if (FieldPolicy.Resolve(member).Wire == WirePolicy.WriteOnly)
+            {
+                throw new InvalidOperationException(
+                    $"Property '{typeof(TEntity).Name}.{member.Name}' is marked write-only ([Secret]) and cannot be aggregated.");
+            }
+        }
+
+        using var partition = EntityContext.With(partition: query.Partition);
+        var snapshotFilter = Filter.Snapshot(query.Filter);
+
+        bool canPush;
+        Filter? effectiveFilter;
+        {
+            await using var operationScope = await Guard(DataOperationEffect.Read, "entity aggregate", ct);
+            var scope = operationScope.Scope;
+            var managed = ReadScopeFilter(scope);
+            effectiveFilter = Filter.And(snapshotFilter, managed);
+            canPush = _inner is IAggregateRepository<TEntity, TKey>
+                && !_fieldTransform.HasTransforms
+                && !Filter.HasCounterpart(effectiveFilter)
+                && (effectiveFilter is null || FilterSplitter.Split(effectiveFilter, _filterCaps, typeof(TEntity)).Residual is null);
+
+            if (canPush)
+            {
+                var pushQuery = query
+                    .Where(effectiveFilter)
+                    .WithSort(Array.Empty<Abstractions.Sorting.SortSpec>())
+                    .WithoutPagination()
+                    .WithCountStrategy(null)
+                    .WithSelect(null);
+                return await ((IAggregateRepository<TEntity, TKey>)_inner)
+                    .Aggregate(pushQuery, kind, canonicalField, resultType, ct)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        var fallbackQuery = query
+            .Where(snapshotFilter)
+            .WithSort(Array.Empty<Abstractions.Sorting.SortSpec>())
+            .WithoutPagination()
+            .WithCountStrategy(null);
+        fallbackQuery = !_fieldTransform.HasTransforms && Lifecycle is not { HasLoad: true }
+            ? fallbackQuery.WithSelect([FieldPath.Of(_idField), canonicalField])
+            : fallbackQuery.WithSelect(null);
+
+        var accumulator = new ScalarAccumulator(kind, resultType);
+        var innerCaps = DataCaps.Describe(_inner, _inner.GetType().Name);
+        if (innerCaps.Has(DataCaps.Query.ProviderBoundedPaging) &&
+            QueryStreamCoordinator.IsProviderStableIdentifierType(typeof(TKey)))
+        {
+            var facts = AppHost.Current?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
+            var provider = _sourcePlan.Adapter ?? _inner.GetType().Name;
+            await foreach (var entity in QueryStreamCoordinator.Execute<TEntity, TKey>(
+                               this,
+                               fallbackQuery,
+                               provider,
+                               requestedBatchSize: null,
+                               facts,
+                               enterContext: static () => AggregateNoOpDisposable.Instance,
+                               ct).WithCancellation(ct).ConfigureAwait(false))
+            {
+                accumulator.Add(resolved.GetValue(entity));
+            }
+        }
+        else
+        {
+            var result = await Query(fallbackQuery, ct).ConfigureAwait(false);
+            foreach (var entity in result.Items)
+            {
+                accumulator.Add(resolved.GetValue(entity));
+            }
+        }
+
+        QueryFallbackFacts.Record<TEntity>(filter: false, sort: false, pagination: false, materialized: true, aggregate: true);
+        return accumulator.Complete();
+    }
+
+    private sealed class AggregateNoOpDisposable : IDisposable
+    {
+        public static readonly AggregateNoOpDisposable Instance = new();
+        public void Dispose() { }
+    }
+
+    private struct ScalarAccumulator
+    {
+        private readonly ScalarAggregateKind _kind;
+        private readonly Type _baseResultType;
+        private long _count;
+        private long _intSum;
+        private double _doubleSum;
+        private decimal _decimalSum;
+        private object? _best;
+        private bool _hasValue;
+
+        public ScalarAccumulator(ScalarAggregateKind kind, Type resultType)
+        {
+            _kind = kind;
+            _baseResultType = Nullable.GetUnderlyingType(resultType) ?? resultType;
+        }
+
+        public void Add(object? value)
+        {
+            if (value is null) return;
+            _hasValue = true;
+            _count++;
+
+            switch (_kind)
+            {
+                case ScalarAggregateKind.Sum:
+                case ScalarAggregateKind.Average:
+                    if (_baseResultType == typeof(decimal))
+                    {
+                        _decimalSum += Convert.ToDecimal(value, System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    else if (_kind == ScalarAggregateKind.Sum && (_baseResultType == typeof(int) || _baseResultType == typeof(long)))
+                    {
+                        _intSum = checked(_intSum + Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        _doubleSum += Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    break;
+
+                case ScalarAggregateKind.Min:
+                    if (_best is null || Comparer.Default.Compare(value, _best) < 0)
+                        _best = value;
+                    break;
+
+                case ScalarAggregateKind.Max:
+                    if (_best is null || Comparer.Default.Compare(value, _best) > 0)
+                        _best = value;
+                    break;
+            }
+        }
+
+        public object? Complete()
+        {
+            if (!_hasValue)
+                return null;
+
+            return _kind switch
+            {
+                ScalarAggregateKind.Sum => _baseResultType == typeof(decimal)
+                    ? _decimalSum
+                    : _baseResultType == typeof(int)
+                        ? checked((int)_intSum)
+                        : _baseResultType == typeof(long)
+                            ? _intSum
+                            : _baseResultType == typeof(float)
+                                ? (float)_doubleSum
+                                : _doubleSum,
+                ScalarAggregateKind.Average => _baseResultType == typeof(decimal)
+                    ? _decimalSum / _count
+                    : _baseResultType == typeof(float)
+                        ? (float)(_doubleSum / _count)
+                        : _doubleSum / _count,
+                ScalarAggregateKind.Min or ScalarAggregateKind.Max => _best,
+                _ => null
+            };
+        }
     }
 
     public async Task<BoundedQueryResult<TEntity>> QueryBoundedCandidates(

@@ -22,6 +22,20 @@ internal static class AdminProvenanceItems
         DefaultValue: Defaults.PathPrefix,
         DefaultConsumers: Consumers);
 
+    internal static readonly ProvenanceItem StudioEnabled = new(
+        ConfigurationConstants.Admin.Section + ":" + ConfigurationConstants.Admin.Keys.StudioEnabled,
+        "Koan Studio Enabled",
+        "Enables the unified Development Studio UI and context endpoint.",
+        DefaultValue: Defaults.StudioEnabled ? "true" : "false",
+        DefaultConsumers: Consumers);
+
+    internal static readonly ProvenanceItem StudioRoute = new(
+        ConfigurationConstants.Admin.Section + ":" + ConfigurationConstants.Admin.Keys.StudioRoute,
+        "Koan Studio Route",
+        "Startup-owned root route segment for the unified Development Studio.",
+        DefaultValue: Defaults.StudioRoute,
+        DefaultConsumers: Consumers);
+
     internal static readonly ProvenanceItem AuthorizationPolicy = new(
         ConfigurationConstants.Admin.Authorization.Section + ":" + ConfigurationConstants.Admin.Authorization.Keys.Policy,
         "Authorization Policy",

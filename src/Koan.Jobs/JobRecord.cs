@@ -160,6 +160,9 @@ public sealed class JobRecord : Entity, IAmbientExempt
     public string? ProgressMessage { get; set; }
     public string? DeadReason { get; set; }
 
+    /// <summary>Crash-resumable checkpoints keyed by step name (AI-0046). Deep-copied by <see cref="Clone"/>.</summary>
+    public Dictionary<string, JobStepCheckpoint>? StepCheckpoints { get; set; }
+
     /// <summary>Append-only audit trail of status transitions.</summary>
     public List<JobTransition> Transitions { get; set; } = new();
 
@@ -178,6 +181,34 @@ public sealed class JobRecord : Entity, IAmbientExempt
         // Deep-copy the carrier bag: the in-memory ledger stores/returns clones, so a shared dictionary instance
         // would alias the captured context across jobs.
         c.AmbientCarrier = AmbientCarrier is null ? null : new Dictionary<string, string>(AmbientCarrier);
+        if (StepCheckpoints is not null)
+        {
+            c.StepCheckpoints = new Dictionary<string, JobStepCheckpoint>(StepCheckpoints.Count, StepCheckpoints.Comparer);
+            foreach (var kv in StepCheckpoints)
+            {
+                c.StepCheckpoints[kv.Key] = kv.Value.Clone();
+            }
+        }
         return c;
     }
+}
+
+/// <summary>
+/// Persisted output of a single completed <see cref="JobContext.Step{TStep}(string, Func{CancellationToken, Task{TStep}}, CancellationToken)"/> or bridged
+/// <c>AiPlaybook.Step</c> execution, replayed on retry or reclaim without re-running the step.
+/// </summary>
+public sealed class JobStepCheckpoint
+{
+    public string? ValueJson { get; set; }
+    public bool IsVoid { get; set; }
+    public DateTimeOffset CompletedAt { get; set; }
+    public long ElapsedTicks { get; set; }
+
+    internal JobStepCheckpoint Clone() => new()
+    {
+        ValueJson = ValueJson,
+        IsVoid = IsVoid,
+        CompletedAt = CompletedAt,
+        ElapsedTicks = ElapsedTicks,
+    };
 }

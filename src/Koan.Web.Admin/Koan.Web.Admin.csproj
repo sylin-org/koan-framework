@@ -10,6 +10,7 @@
     <ProjectReference Include="..\Koan.Web\Koan.Web.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="wwwroot\**\*.*" LogicalName="Koan.Web.Admin.wwwroot.%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="wwwroot\*.*" LogicalName="Koan.Web.Admin.wwwroot.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="wwwroot\studio\*.*" LogicalName="Koan.Web.Admin.wwwroot.studio.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

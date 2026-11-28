@@ -32,9 +32,11 @@ Declare an `Entity`'s valid states, named transition verbs, guards, access gates
 > **The constraint:** `Lifecycle.States(...)` enforces initial states on insert, `(from, to)`
 > transitions, `guard` predicates, and `access` gates across `Save()`, `Insert()`, `Patch()`,
 > `UpsertMany()`, `Batch()`, `Transition()`, REST, and MCP — rejecting illegal moves with `409` /
-> `422` `Refusal`s. `.Emits(...)`, `.EmitsOnRemove(...)`, and `.Enqueue<TJob>(...)` defer via
-> `AfterCommitWithContext` when an uncommitted transaction scope is active, but do not invent
-> distributed two-phase commit across external brokers or stores. `EntityModerationController` is
+> `422` `Refusal`s. Inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`), `.Emits(...)`,
+> `.EmitsOnRemove(...)`, and `.Enqueue<TJob>(...)` enlist `KoanOutboxEntry` rows into the same
+> transaction (`OutboxOptions` `Koan:Data:Outbox`) for crash-recoverable post-commit dispatch via
+> `IKoanOutboxProcessor.FlushPendingAsync` (falling back to `AfterCommitWithContext` on non-durable
+> stores), without inventing distributed two-phase commit across external brokers. `EntityModerationController` is
 > retired; use `EntityController<T>` + `Lifecycle.States(...)`.
 
 ## Declare a state machine, rules, and bridges
@@ -82,7 +84,7 @@ public class Ticket : Entity, IConfiguredEntity
 
     public static void Configure()
     {
-        Lifecycle
+        Ticket.Lifecycle
             .Rule(t => t.Title, t => t.Title.Trim().Length >= 3, "Title must be at least 3 characters.")
             .EmitsOnRemove(ctx => new TicketRemoved(ctx.Current.Id))
             .States(t => t.Status, s => s
@@ -100,7 +102,7 @@ public class Ticket : Entity, IConfiguredEntity
                     .Emits(ctx => new TicketResolved(ctx.Current.Id, ctx.Prior!.Status))
                 .On("close", from: TicketStatus.Resolved, to: TicketStatus.Closed));
 
-        Schedule.Every(
+        Ticket.Schedule.Every(
             "00:15:00",
             where: t => t.Status == TicketStatus.Open,
             action: (ticket, token) => ticket.Transition("triage", ct: token));

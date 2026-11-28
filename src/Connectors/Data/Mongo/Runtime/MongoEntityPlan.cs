@@ -312,6 +312,8 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
     }
 
     /// <summary>The field name the serializer writes for a CLR member name.</summary>
+    internal static string StoredName(string member) => Stored(member);
+
     private static string Stored(string member) => JsonNamingPolicy.CamelCase.ConvertName(member);
 
     /// <summary>The first-letter-only spelling index keys had before DATA-0145; kept to recognize them.</summary>

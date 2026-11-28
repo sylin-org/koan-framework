@@ -1,15 +1,19 @@
+using System.Text.Json;
 using Koan.Communication.Adapters;
+using Koan.Communication.Outbox;
 using Koan.Communication.Semantics;
 using Koan.Core.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
+using Koan.Data.Core.Outbox;
 using Koan.Data.Core.Transactions;
 
 namespace Koan.Communication.Runtime;
 
 internal sealed class EventCoordinator(
     CommunicationContextPlan contextPlan,
-    CommunicationRouter router)
+    CommunicationRouter router,
+    KoanOutboxWriter? outboxWriter = null)
 {
     public async Task<EventAcceptance> Raise<TEntity, TEvent>(
         IAsyncEnumerable<TEntity> source,
@@ -77,6 +81,55 @@ internal sealed class EventCoordinator(
             if (EntityContext.UncommittedScope is { } scope)
             {
                 var copies = await operation.AwaitCommit(source, ct).ConfigureAwait(false);
+                if (copies.Count == 0)
+                    return new EventAcceptance(operation.Snapshot());
+
+                if (outboxWriter?.ShouldUseOutbox(scope) == true)
+                {
+                    for (var i = 0; i < copies.Count; i++)
+                    {
+                        var occurrenceId = Guid.CreateVersion7();
+                        var publication = CommunicationWireCodec.Encode(new CommunicationWireEnvelope(
+                            CommunicationWireCodec.SchemaVersion,
+                            router.MeshId,
+                            CommunicationLane.Events,
+                            route.Channel,
+                            contract,
+                            operation.OperationId,
+                            i,
+                            copies[i],
+                            capturedContext,
+                            occurrenceId,
+                            DateTimeOffset.UtcNow,
+                            hasDetails,
+                            detailsPayload));
+                        if (route.MaxPayloadBytes is { } limit && publication.Length > limit)
+                        {
+                            operation.MarkRejected();
+                            operation.Seal(false);
+                            throw new EventException(
+                                EventException.FailureKind.PayloadTooLarge,
+                                $"Entity Event rejected '{typeof(TEntity).Name}/{typeof(TEvent).Name}' at ordinal {i} " +
+                                $"because its {publication.Length}-byte publication exceeds the {limit}-byte transport limit " +
+                                $"that provider '{route.AdapterId}' declares. Raise a smaller snapshot or details, or elect a " +
+                                "provider whose transport carries it.",
+                                new EventAcceptance(operation.Snapshot()));
+                        }
+
+                        var outboxPayload = JsonSerializer.Serialize(
+                            new CommunicationOutboxPayload(
+                                CommunicationLane.Events,
+                                route.Channel,
+                                contract,
+                                $"{occurrenceId:N}",
+                                Convert.ToBase64String(publication.Span)),
+                            KoanJson.WireOptions);
+                        await outboxWriter.EnqueueAsync(scope, CommunicationOutboxHandler.EventKind, outboxPayload, ct).ConfigureAwait(false);
+                    }
+
+                    return new EventAcceptance(operation.Snapshot());
+                }
+
                 EventCommitOutbox.For(scope).Enqueue(token => Publish<TEntity, TEvent>(
                     CommunicationOperation.Copies<TEntity>(copies), hasDetails, detailsPayload, route, contract, new CommunicationOperation(route), capturedContext, token));
                 return new EventAcceptance(operation.Snapshot());

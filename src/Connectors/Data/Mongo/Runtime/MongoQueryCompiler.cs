@@ -3,6 +3,8 @@ using System.Globalization;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sorting;
+using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -61,6 +63,7 @@ internal sealed class MongoQueryCompiler<TEntity, TKey>(MongoEntityPlan<TEntity,
             throw new NotSupportedException("MongoDB counterpart queries require a fully native sort before reading candidates.");
         var limit = hardLimit ?? (query.HasPagination && canPage ? query.EffectivePageSize() : (int?)null);
         var skip = hardLimit is null && query.HasPagination && canPage ? query.EffectiveOffset() : 0;
+        var projection = BuildProjection(query.Select);
         return new MongoQueryPlan(
             filter,
             sort,
@@ -73,7 +76,91 @@ internal sealed class MongoQueryCompiler<TEntity, TKey>(MongoEntityPlan<TEntity,
             filter,
             computed,
             sortDocument,
-            prefix);
+            prefix,
+            projection);
+    }
+
+    private BsonDocument? BuildProjection(IReadOnlyList<FieldPath>? select)
+    {
+        if (select is null || select.Count == 0)
+            return null;
+
+        var projection = new BsonDocument();
+        if (!entity.IsMapped)
+        {
+            projection[Infrastructure.Constants.Storage.Identity] = 1;
+            AddProjectedField(projection, EntityFamilyStorage.TypeField);
+        }
+        else
+        {
+            foreach (var part in entity.Mapping!.Identity.Parts)
+            {
+                var binding = entity.Mapping.Bindings.Single(candidate => candidate.Id == part.Id);
+                AddProjectedField(projection, MongoValues.Path(binding.PhysicalPath));
+            }
+        }
+
+        var shape = !entity.IsMapped && EntityShape.TryFor(typeof(TEntity), out var resolvedShape)
+            ? resolvedShape
+            : null;
+
+        foreach (var path in select)
+        {
+            if (path.Segments.Count == 0)
+                return null;
+
+            try
+            {
+                var resolved = FieldPathResolver.Resolve(typeof(TEntity), path);
+                var logicalPath = resolved.CanonicalPath ?? path;
+                var bsonField = entity.Field(logicalPath, resolved, MappingConsumer.Projection);
+                AddProjectedField(projection, bsonField);
+
+                if (shape is { HasRenamedMembers: true } && logicalPath.Segments.Count > 0)
+                {
+                    var priorNames = shape.GetPriorNames(logicalPath.Segments[0]);
+                    if (priorNames.Count > 0)
+                    {
+                        var suffix = logicalPath.Segments.Skip(1).ToArray();
+                        foreach (var prior in priorNames)
+                        {
+                            var priorBson = string.Join('.', suffix.Prepend(prior).Select(MongoEntityPlan<TEntity, TKey>.StoredName));
+                            AddProjectedField(projection, priorBson);
+                        }
+                    }
+                }
+            }
+            catch (MappingValueException)
+            {
+                return null;
+            }
+        }
+
+        return projection;
+    }
+
+    private static void AddProjectedField(BsonDocument projection, string field)
+    {
+        if (projection.Contains(field))
+            return;
+
+        var prefixDot = field + ".";
+        List<string>? toRemove = null;
+        foreach (var element in projection)
+        {
+            if (field.StartsWith(element.Name + ".", StringComparison.Ordinal))
+                return;
+            if (element.Name.StartsWith(prefixDot, StringComparison.Ordinal))
+                (toRemove ??= []).Add(element.Name);
+        }
+
+        if (toRemove is not null)
+        {
+            foreach (var child in toRemove)
+                projection.Remove(child);
+        }
+
+        projection[field] = 1;
     }
 
     public FilterDefinition<BsonDocument> Predicate(Filter filter)
@@ -320,4 +407,5 @@ internal sealed record MongoQueryPlan(
     BsonDocument FilterDocument,
     BsonDocument? Computed,
     BsonDocument? SortDocument,
-    IReadOnlyList<BsonDocument>? Prefix = null);
+    IReadOnlyList<BsonDocument>? Prefix = null,
+    BsonDocument? Projection = null);

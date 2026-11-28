@@ -62,7 +62,13 @@ public static class RelationalCollectionOrder
             root.PhysicalPath.Name,
             [.. root.PhysicalPath.Segments, .. path.Members.Take(boundary).Select(static member => member.Name)]);
         var collectionType = ValueTypeOf(path.Members[boundary - 1]);
-        var arraySql = dialect.Read(arrayPath, MappingValueShape.Object, collectionType);
+        var arraySql = RelationalMappingReads.ReadWithAliases(
+            dialect,
+            mapping.EntityType,
+            arrayPath,
+            MappingValueShape.Object,
+            collectionType,
+            path.Members[0].Name);
 
         return dialect.JsonArrayOrderTerm(
             arraySql,

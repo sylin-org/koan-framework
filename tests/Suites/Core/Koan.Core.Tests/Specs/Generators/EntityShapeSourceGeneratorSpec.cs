@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Koan.Core.Registry.Generators;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 
 namespace Koan.Core.Tests.Specs.Generators;
@@ -218,5 +219,182 @@ public sealed class EntityShapeSourceGeneratorSpec
         generatedText.Should().NotContain("ReservedFieldEntity");
         generatedText.Should().NotContain("AbstractEntity");
         generatedText.Should().NotContain("GenericEntity");
+    }
+
+    [Fact]
+    public void Generates_RenamedAliases_on_EntityShapeSpec_for_RenamedFrom_properties()
+    {
+        const string source = Preamble + """
+            namespace Koan.Data.Abstractions.Annotations
+            {
+                [AttributeUsage(AttributeTargets.Property, AllowMultiple = true, Inherited = true)]
+                public sealed class RenamedFromAttribute : Attribute
+                {
+                    public RenamedFromAttribute(string priorName) => PriorName = priorName;
+                    public string PriorName { get; }
+                }
+            }
+
+            namespace Koan.Data.Core.Model
+            {
+                public sealed record RenamedPropertyAlias(string PropertyName, System.Collections.Generic.IReadOnlyList<string> PriorNames);
+
+                public readonly record struct GeneratedEntityShapeSpecV2<TEntity>(
+                    Type KeyType,
+                    Type RootType,
+                    Type? VariantType,
+                    string IdPropertyName,
+                    Func<object, object?> GetIdBoxed,
+                    Action<object, object?>? SetIdBoxed,
+                    string? DeclaredDataSource,
+                    string? DeclaredAdapter,
+                    EntityStorageBinding? StorageBinding,
+                    Koan.Data.Abstractions.Annotations.EntityTraitKind Traits,
+                    Func<string, Func<object, object?>?>? PropertyGetterLookup)
+                    where TEntity : class, Koan.Data.Abstractions.IEntity
+                {
+                    public System.Collections.Generic.IReadOnlyList<RenamedPropertyAlias>? RenamedAliases { get; init; }
+                }
+            }
+            """;
+
+        // Use a dedicated compilation where GeneratedEntityShapeSpec has RenamedAliases { get; init; }.
+        var specSource = source.Replace("struct GeneratedEntityShapeSpec<", "struct UnusedSpec<")
+            .Replace("GeneratedEntityShapeSpecV2<", "GeneratedEntityShapeSpec<") + """
+            namespace Sample
+            {
+                public sealed class Customer : IEntity<string>
+                {
+                    public string Id { get; set; } = "";
+
+                    [RenamedFrom("FullName")]
+                    [RenamedFrom("CustomerName")]
+                    public string Name { get; set; } = "";
+                }
+            }
+            """;
+
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+        var tree = CSharpSyntaxTree.ParseText(specSource, parseOptions, "RenamedAliasGeneratorTest.cs");
+
+        var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path))
+            .ToArray();
+
+        var compilation = CSharpCompilation.Create(
+            "Koan.RenamedAliasGeneratorTest",
+            [tree],
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        var generator = new RegistrySourceGenerator();
+        var driver = CSharpGeneratorDriver.Create([generator.AsSourceGenerator()], parseOptions: parseOptions);
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+
+        diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).Should().BeEmpty();
+        var compileErrors = outputCompilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        compileErrors.Should().BeEmpty(string.Join(Environment.NewLine, compileErrors.Select(static e => e.ToString())));
+
+        var generatedText = string.Join(
+            Environment.NewLine,
+            outputCompilation.SyntaxTrees
+                .Where(t => t != tree)
+                .Select(static t => t.ToString()));
+
+        generatedText.Should().Contain("RenamedAliases = new global::Koan.Data.Core.Model.RenamedPropertyAlias[]");
+        generatedText.Should().Contain("new(\"Name\", new string[] { \"FullName\", \"CustomerName\" })");
+    }
+
+    [Fact]
+    public async Task KOAN016_fires_on_empty_conflicting_or_duplicate_RenamedFrom_aliases_and_stays_silent_when_valid()
+    {
+        const string source = """
+            using System;
+            using Koan.Data.Abstractions;
+            using Koan.Data.Abstractions.Annotations;
+
+            namespace Koan.Data.Abstractions
+            {
+                public interface IEntity { }
+            }
+
+            namespace Koan.Data.Abstractions.Annotations
+            {
+                [AttributeUsage(AttributeTargets.Property, AllowMultiple = true, Inherited = true)]
+                public sealed class RenamedFromAttribute : Attribute
+                {
+                    public RenamedFromAttribute(string priorName) => PriorName = priorName;
+                    public string PriorName { get; }
+                }
+            }
+
+            namespace Sample
+            {
+                public sealed class BadEmptyAlias : IEntity
+                {
+                    [RenamedFrom("   ")]
+                    public string Name { get; set; } = "";
+                }
+
+                public sealed class BadExistingPropertyCollision : IEntity
+                {
+                    [RenamedFrom("email")]
+                    public string Name { get; set; } = "";
+
+                    public string Email { get; set; } = "";
+                }
+
+                public sealed class BadDuplicateAlias : IEntity
+                {
+                    [RenamedFrom("LegacyTitle")]
+                    public string Title { get; set; } = "";
+
+                    [RenamedFrom("legacytitle")]
+                    public string Headline { get; set; } = "";
+                }
+
+                public sealed class ValidAliases : IEntity
+                {
+                    [RenamedFrom("FullName")]
+                    [RenamedFrom("CustomerName")]
+                    public string Name { get; set; } = "";
+
+                    [RenamedFrom("EmailAddr")]
+                    public string Email { get; set; } = "";
+                }
+            }
+            """;
+
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+        var tree = CSharpSyntaxTree.ParseText(source, parseOptions, "RenamedFromAnalyzerTest.cs");
+
+        var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path))
+            .ToArray();
+
+        var compilation = CSharpCompilation.Create(
+            "Koan.RenamedFromAnalyzerTest",
+            [tree],
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        var withAnalyzers = compilation.WithAnalyzers([new EntityAnnotationAnalyzer()]);
+        var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+        var koan016 = diagnostics.Where(static d => d.Id == "KOAN016").ToArray();
+
+        koan016.Should().HaveCount(3);
+        koan016.Should().OnlyContain(static d => d.Severity == DiagnosticSeverity.Error);
+        koan016.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("BadEmptyAlias.Name"));
+        koan016.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("BadExistingPropertyCollision.Name"));
+        koan016.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("BadDuplicateAlias"));
+        koan016.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("ValidAliases"));
     }
 }

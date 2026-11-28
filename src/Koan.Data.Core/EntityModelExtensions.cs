@@ -5,6 +5,7 @@ using System.Security.Claims;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
+using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Core.Commands;
 using Koan.Data.Core.Infrastructure;
 using Koan.Data.Core.Lifecycle;
@@ -117,6 +118,19 @@ public readonly struct EntityStateStatics<TEntity>
 }
 
 /// <summary>
+/// Type-scoped search index inspection and rebuild facade exposed via <c>TEntity.SearchIndex</c>.
+/// </summary>
+public readonly struct EntitySearchIndexAccessor<TEntity>
+    where TEntity : class, IEntity
+{
+    public Task<LexicalIndexStatus> Status(CancellationToken ct = default)
+        => EntityShape<TEntity>.Current.Ops.LexicalStatus(ct);
+
+    public Task<long> Rebuild(CancellationToken ct = default)
+        => EntityShape<TEntity>.Current.Ops.LexicalRebuild(ct);
+}
+
+/// <summary>
 /// C# 14 static and instance Entity operations delivered for every <see cref="IEntity"/> type.
 /// </summary>
 public static class EntityModelExtensions
@@ -128,6 +142,12 @@ public static class EntityModelExtensions
 
         /// <summary>Inspects the declarative state machine transitions declared on <typeparamref name="TEntity"/>.</summary>
         public static EntityStateStatics<TEntity> States => default;
+
+        /// <summary>Inspects and rebuilds the native full-text search index declared on <typeparamref name="TEntity"/>.</summary>
+        public static EntitySearchIndexAccessor<TEntity> SearchIndex => default;
+
+        /// <summary>Inspects and backfills schema migrations (such as <c>[RenamedFrom]</c>) declared on <typeparamref name="TEntity"/>.</summary>
+        public static EntitySchemaStatics<TEntity> Schema => default;
 
         public static Task<TEntity?> Get<TKey>(TKey id, CancellationToken ct = default)
             where TKey : notnull
@@ -198,6 +218,84 @@ public static class EntityModelExtensions
 
         public static EntityScope<TEntity> InPartition(string? partition)
             => new EntityScope<TEntity>().InPartition(partition);
+
+        public static EntityProjectionScope<TEntity, TResult> Select<TResult>(Expression<Func<TEntity, TResult>> selector)
+            => new EntityScope<TEntity>().Select(selector);
+
+        public static Task<bool> Exists(CancellationToken ct = default)
+            => new EntityScope<TEntity>().Exists(ct);
+
+        public static Task<bool> Exists(Expression<Func<TEntity, bool>> predicate, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Where(predicate).Exists(ct);
+
+        public static Task<bool> Exists(string filterJson, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Where(filterJson).Exists(ct);
+
+        public static Task<int> Sum(Expression<Func<TEntity, int>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Sum(selector, ct);
+
+        public static Task<int?> Sum(Expression<Func<TEntity, int?>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Sum(selector, ct);
+
+        public static Task<long> Sum(Expression<Func<TEntity, long>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Sum(selector, ct);
+
+        public static Task<long?> Sum(Expression<Func<TEntity, long?>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Sum(selector, ct);
+
+        public static Task<float> Sum(Expression<Func<TEntity, float>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Sum(selector, ct);
+
+        public static Task<float?> Sum(Expression<Func<TEntity, float?>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Sum(selector, ct);
+
+        public static Task<double> Sum(Expression<Func<TEntity, double>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Sum(selector, ct);
+
+        public static Task<double?> Sum(Expression<Func<TEntity, double?>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Sum(selector, ct);
+
+        public static Task<decimal> Sum(Expression<Func<TEntity, decimal>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Sum(selector, ct);
+
+        public static Task<decimal?> Sum(Expression<Func<TEntity, decimal?>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Sum(selector, ct);
+
+        public static Task<double> Avg(Expression<Func<TEntity, int>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Avg(selector, ct);
+
+        public static Task<double?> Avg(Expression<Func<TEntity, int?>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Avg(selector, ct);
+
+        public static Task<double> Avg(Expression<Func<TEntity, long>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Avg(selector, ct);
+
+        public static Task<double?> Avg(Expression<Func<TEntity, long?>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Avg(selector, ct);
+
+        public static Task<float> Avg(Expression<Func<TEntity, float>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Avg(selector, ct);
+
+        public static Task<float?> Avg(Expression<Func<TEntity, float?>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Avg(selector, ct);
+
+        public static Task<double> Avg(Expression<Func<TEntity, double>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Avg(selector, ct);
+
+        public static Task<double?> Avg(Expression<Func<TEntity, double?>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Avg(selector, ct);
+
+        public static Task<decimal> Avg(Expression<Func<TEntity, decimal>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Avg(selector, ct);
+
+        public static Task<decimal?> Avg(Expression<Func<TEntity, decimal?>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Avg(selector, ct);
+
+        public static Task<TValue?> Min<TValue>(Expression<Func<TEntity, TValue>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Min(selector, ct);
+
+        public static Task<TValue?> Max<TValue>(Expression<Func<TEntity, TValue>> selector, CancellationToken ct = default)
+            => new EntityScope<TEntity>().Max(selector, ct);
 
         public static Task<IReadOnlyList<TEntity>> Search(string query, int limit = 20, CancellationToken ct = default)
             => EntityShape<TEntity>.Current.Ops.Search(query, limit, scope: null, partition: null, minScore: null, ct);

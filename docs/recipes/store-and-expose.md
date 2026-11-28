@@ -50,7 +50,7 @@ Moving the store later is real work but a supported path, so an early choice is 
 
 ```powershell
 dotnet new install Sylin.Koan.Templates
-dotnet new koan-web -o TodoApi
+dotnet new koan-web -o TodoApi      # or koan-agent, koan-semsearch, koan-console
 ```
 
 The template is the whole host. Otherwise:
@@ -85,9 +85,13 @@ Or run the [.NET 10 single-file quickstart](../../samples/quickstart/README.md) 
 No `DbContext`, repository, schema script, or endpoint mapping. A server-backed store needs its
 endpoint and credentials configured under `Koan:Data:Sources` (and can be selected via `Koan:Providers:Data`); an embedded one needs nothing.
 Add `[Trim]`, `[Lowercase]`, or `[Unique]` directly on properties for built-in write hygiene and
-uniqueness, chain fluent queries with `EntityScope<T>` (`Todo.Where(t => !t.Done).Sort("-CreatedAt").FirstPage(20, ct)`),
-use `Todo.Mutate(id, m => m.Set(t => t.Done, true), ct)` for concurrency-safe partial updates, and
-add `Sylin.Koan.Web.OpenApi` whenever you want OpenAPI 3.1 schemas projected from the same model.
+uniqueness, `[RenamedFrom("OldName")]` + `Todo.Schema.Backfill(batchSize, ct)` for zero-ceremony
+schema evolution (checked by `KOAN016`), chain fluent queries with `EntityScope<T>`
+(`Todo.Where(t => !t.Done).Select(t => new { t.Id, t.Title })`, `.Exists()`, `.Sum(...)`/`.Avg(...)`/`.Min(...)`/`.Max(...)`, `.Sort("-CreatedAt").FirstPage(20, ct)`),
+use `Todo.Mutate(id, m => m.Set(t => t.Done, true), ct)` for concurrency-safe partial updates,
+import the zero-build live typed client from `GET /_koan/client.mjs` (or inspect everything at
+`GET /_koan` with `Sylin.Koan.Web.Admin`), and add `Sylin.Koan.Web.OpenApi` whenever you want
+OpenAPI 3.1 schemas projected from the same model.
 
 ## Prove it
 

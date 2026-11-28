@@ -27,9 +27,13 @@ without teaching persistence about either concern.
 ## The constraint box
 
 > **The constraint:** An Event carries business meaning; Transport carries current Entity state.
-> Transport acceptance is not remote-handler settlement. RabbitMQ confirms durable publication and
-> a receiver route, but does not promise exactly-once effects, inbox/outbox, replay, or remote
-> completion; intended broker failure never silently falls back to local reach.
+> Transport acceptance is not remote-handler settlement. When `Lifecycle.Emits(...)` or
+> `Lifecycle.EmitsOnRemove(...)` runs inside an active durable DB transaction (`EntityContext.Atomic` /
+> `Hold`), Koan enlists `KoanOutboxEntry` rows into the same transaction (`OutboxOptions`
+> `Koan:Data:Outbox`) for crash-recoverable post-commit dispatch (`IKoanOutboxProcessor.FlushPendingAsync`).
+> RabbitMQ confirms durable publication and a receiver route, but does not promise exactly-once
+> effects, remote inbox, replay, or remote completion; intended broker failure never silently falls
+> back to local reach.
 
 ## Choose the promise before the provider
 

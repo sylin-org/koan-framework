@@ -2,6 +2,18 @@
 
 Reference this package to mount Identity self-service, operator, and server-role APIs through `AddKoan()`.
 
+## Install
+
+```powershell
+dotnet add package Sylin.Koan.Identity.Web
+```
+
+## What it adds
+
+Referencing `Sylin.Koan.Identity.Web` projects authenticated HTTP self-service routes (`/api/identity/me/...`),
+operator lifecycle endpoints, server-role catalog and membership endpoints under `/api/identity/roles`, and
+per-resource overwrite routes under `/api/identity/overwrites` without manual controller registration.
+
 Role routes are under `/api/identity/roles`:
 
 - authenticated: `GET descriptor`, `GET me/bag`;
@@ -33,3 +45,16 @@ A malformed overwrite or cursor answers 400, an unknown role 404, and a vetoing 
 
 While the caller impersonates (an actor claim, SEC-0007 D8), every role write, every overwrite write and the access
 console's role revoke answer 403 with the guard's answer.
+
+## Guarantees and limits
+
+- Every HTTP role and overwrite mutation delegates through `RoleCollection` so lifecycle hooks, bounds (`MaxPageSize`,
+  `MaxRolesPerPerson`), and bag invalidation match headless callers.
+- Operator routes require `IdentityRoles.Operator`; self-service routes require an authenticated stable subject and
+  never project another person's bag.
+- Impersonation sessions are refused (`403`) on role, overwrite, and access-console revocation writes.
+- Routes carry no ETag/version binding or storage-specific row identifiers beyond the stable role key, subject,
+  resource id, and opaque page cursor.
+
+See [TECHNICAL.md](TECHNICAL.md) and the generated [product surface](../../docs/reference/product-surface.md) for
+current capability posture.

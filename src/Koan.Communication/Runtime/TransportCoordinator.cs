@@ -1,14 +1,18 @@
+using System.Text.Json;
 using Koan.Communication.Adapters;
+using Koan.Communication.Outbox;
 using Koan.Communication.Semantics;
 using Koan.Core.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
+using Koan.Data.Core.Outbox;
 
 namespace Koan.Communication.Runtime;
 
 internal sealed class TransportCoordinator(
     CommunicationContextPlan contextPlan,
-    CommunicationRouter router)
+    CommunicationRouter router,
+    KoanOutboxWriter? outboxWriter = null)
 {
     public async Task<TransportAcceptance> Send<TEntity>(
         IAsyncEnumerable<TEntity> source,
@@ -46,6 +50,50 @@ internal sealed class TransportCoordinator(
             if (EntityContext.UncommittedScope is { } scope)
             {
                 var copies = await operation.AwaitCommit(source, ct).ConfigureAwait(false);
+                if (copies.Count == 0)
+                    return new TransportAcceptance(operation.Snapshot());
+
+                if (outboxWriter?.ShouldUseOutbox(scope) == true)
+                {
+                    for (var i = 0; i < copies.Count; i++)
+                    {
+                        var publication = CommunicationWireCodec.Encode(new CommunicationWireEnvelope(
+                            CommunicationWireCodec.SchemaVersion,
+                            router.MeshId,
+                            CommunicationLane.Transport,
+                            route.Channel,
+                            contract,
+                            operation.OperationId,
+                            i,
+                            copies[i],
+                            capturedContext));
+                        if (route.MaxPayloadBytes is { } limit && publication.Length > limit)
+                        {
+                            operation.MarkRejected();
+                            operation.Seal(false);
+                            throw new TransportException(
+                                TransportException.FailureKind.PayloadTooLarge,
+                                $"Entity Transport rejected '{typeof(TEntity).Name}' at ordinal {i} because its " +
+                                $"{publication.Length}-byte publication exceeds the {limit}-byte transport limit that provider " +
+                                $"'{route.AdapterId}' declares. Send a smaller snapshot, or elect a provider whose transport " +
+                                "carries it.",
+                                new TransportAcceptance(operation.Snapshot()));
+                        }
+
+                        var outboxPayload = JsonSerializer.Serialize(
+                            new CommunicationOutboxPayload(
+                                CommunicationLane.Transport,
+                                route.Channel,
+                                contract,
+                                MessageId(operation.OperationId, i),
+                                Convert.ToBase64String(publication.Span)),
+                            KoanJson.WireOptions);
+                        await outboxWriter.EnqueueAsync(scope, CommunicationOutboxHandler.TransportKind, outboxPayload, ct).ConfigureAwait(false);
+                    }
+
+                    return new TransportAcceptance(operation.Snapshot());
+                }
+
                 scope.AfterCommit(token => Publish(CommunicationOperation.Copies<TEntity>(copies), route, contract, new CommunicationOperation(route), capturedContext, token));
                 return new TransportAcceptance(operation.Snapshot());
             }

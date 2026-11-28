@@ -26,7 +26,7 @@ constraints.
 - **Chat, structured extraction, evaluation, agents, playbooks, and media generation** - the `Ai`
   facade (`Ai.Chat`, `Ai.Stream`, `Ai.Embed`, `Ai.Understand<T>`, `Ai.Judge` / `.Verify(against:)`,
   `Ai.ImagineArtifact`), declarative `IAiWork` types (`AiJudge`, `AiImage<T>`, `AiSpeech<T>`,
-  `AiAgent`, `AiPlaybook<TIn, TOut>` with `AiPlaybook.Step(...)` trace and job progress forwarding),
+  `AiAgent`, `AiPlaybook<TIn, TOut>` with `AiPlaybook.Step(...)` and crash-resumable `AiPlaybook.RunDurable(runId, ...)` backed by `PlaybookRunRecord`),
   sandboxed `AiAttachment`, `Ai.Sources`, and `Koan:Providers:Ai`:
   [AI reference](../reference/ai/index.md)
 - **Vision** - read and reason over images:
@@ -39,9 +39,9 @@ Constraints that span steps live on the capability nodes - read them before writ
 - Local engines and authenticated subscription CLIs run without external API keys (CLIs are gated in
   Production unless `AllowCliInProduction = true`); hosted Cloud connectors activate when their API
   key is configured and stay inactive otherwise.
-- `Sylin.Koan.Data.AI` (**not assessed**) owns `[Embed]` / `[Embedding]`, `Entity.Ai`, and Tier 1
+- `Sylin.Koan.Data.AI` owns `[Embed]` / `[Embedding]`, `Entity.Ai`, `PlaybookRunRecord`, and Tier 1
   hybrid search (`EntityHybridSearchProvider`) - no other package brings it in transitively; reference
-  it explicitly whenever a save should produce a vector.
+  it explicitly whenever a save should produce a vector or durable playbook checkpoints should persist in the data store.
 - `[Privileged]` / `[Classified]` members are scrubbed from AI prompts, `Understand<T>`, and `[Embed]`
   by default (`KOAN006`, `KOAN012`); opt in explicitly with `[AllowClassifiedAi]`, while `[Secret]`
   (`WirePolicy.WriteOnly`) is forbidden unconditionally.

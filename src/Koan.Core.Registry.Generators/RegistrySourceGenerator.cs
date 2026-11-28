@@ -153,6 +153,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var softDeleteAttribute = compilation.GetTypeByMetadataName("Koan.Data.SoftDelete.SoftDeleteAttribute");
         var auditAttribute = compilation.GetTypeByMetadataName("Koan.Web.Authorization.AuditAttribute");
         var streamChangesAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StreamChangesAttribute");
+        var renamedFromAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.RenamedFromAttribute");
 
         var displayName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var contributionTargets = GetContributionTargets(symbol, contributionInterface);
@@ -232,7 +233,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             entityTraitAttribute,
             softDeleteAttribute,
             auditAttribute,
-            streamChangesAttribute);
+            streamChangesAttribute,
+            renamedFromAttribute);
 
         EquatableArray<string> discoveredContracts;
         if (discoverableAttribute is not null)
@@ -995,7 +997,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         INamedTypeSymbol? entityTraitAttribute,
         INamedTypeSymbol? softDeleteAttribute,
         INamedTypeSymbol? auditAttribute,
-        INamedTypeSymbol? streamChangesAttribute)
+        INamedTypeSymbol? streamChangesAttribute,
+        INamedTypeSymbol? renamedFromAttribute)
     {
         if (iEntity is null || iEntityOfT is null || !Implements(symbol, iEntity))
         {
@@ -1239,14 +1242,48 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
 
         var readableProps = ImmutableArray.CreateBuilder<string>();
         var seenPropNames = new HashSet<string>(StringComparer.Ordinal);
+        var renamedAliases = ImmutableArray.CreateBuilder<RenamedAliasInfo>();
+        var seenAliasProps = new HashSet<string>(StringComparer.Ordinal);
         for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
         {
             foreach (var member in current.GetMembers())
             {
                 if (member is not IPropertySymbol prop
                     || prop.IsStatic
-                    || prop.IsIndexer
-                    || !seenPropNames.Add(prop.Name))
+                    || prop.IsIndexer)
+                {
+                    continue;
+                }
+
+                if (renamedFromAttribute is not null
+                    && prop.DeclaredAccessibility == Accessibility.Public
+                    && seenAliasProps.Add(prop.Name))
+                {
+                    var priors = ImmutableArray.CreateBuilder<string>();
+                    var seenPriors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var attr in prop.GetAttributes())
+                    {
+                        if (attr.AttributeClass is null || !InheritsFrom(attr.AttributeClass, renamedFromAttribute))
+                        {
+                            continue;
+                        }
+
+                        if (attr.ConstructorArguments.Length >= 1
+                            && attr.ConstructorArguments[0].Value is string priorName
+                            && !string.IsNullOrWhiteSpace(priorName)
+                            && seenPriors.Add(priorName))
+                        {
+                            priors.Add(priorName);
+                        }
+                    }
+
+                    if (priors.Count > 0)
+                    {
+                        renamedAliases.Add(new RenamedAliasInfo(prop.Name, new EquatableArray<string>(priors.ToImmutable())));
+                    }
+                }
+
+                if (!seenPropNames.Add(prop.Name))
                 {
                     continue;
                 }
@@ -1285,7 +1322,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             hasStorageNamingStyle,
             storageNamingStyle,
             traits,
-            ToSortedDistinctEquatableArray(readableProps));
+            ToSortedDistinctEquatableArray(readableProps),
+            renamedAliases.Count == 0 ? EquatableArray<RenamedAliasInfo>.Empty : new EquatableArray<RenamedAliasInfo>(renamedAliases.ToImmutable()));
     }
 
     private static AttributeData? FindAttributeInHierarchy(INamedTypeSymbol symbol, INamedTypeSymbol? attributeSymbol)
@@ -1458,6 +1496,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string? EvaluatorSource,
         string? EvaluatorModel);
 
+    private readonly record struct RenamedAliasInfo(
+        string PropertyName,
+        EquatableArray<string> PriorNames);
+
     private readonly record struct EntityShapeInfo(
         string EntityType,
         string KeyType,
@@ -1473,7 +1515,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         bool HasStorageNamingStyle,
         int StorageNamingStyle,
         int Traits,
-        EquatableArray<string> ReadablePropertyNames);
+        EquatableArray<string> ReadablePropertyNames,
+        EquatableArray<RenamedAliasInfo> RenamedAliases);
 
     private readonly record struct CandidateInfo(
         string DisplayName,
@@ -1909,7 +1952,24 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     }
                     sb.Append("            (global::Koan.Data.Abstractions.Annotations.EntityTraitKind)")
                         .Append(shape.Traits.ToString(CultureInfo.InvariantCulture)).AppendLine(",");
-                    sb.Append("            GetProp_").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine("));");
+                    if (shape.RenamedAliases.IsEmpty)
+                    {
+                        sb.Append("            GetProp_").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine("));");
+                    }
+                    else
+                    {
+                        sb.Append("            GetProp_").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(")");
+                        sb.AppendLine("        {");
+                        sb.AppendLine("            RenamedAliases = new global::Koan.Data.Core.Model.RenamedPropertyAlias[]");
+                        sb.AppendLine("            {");
+                        foreach (var alias in shape.RenamedAliases)
+                        {
+                            sb.Append("                new(").Append(ToLiteral(alias.PropertyName)).Append(", ")
+                                .Append(ToStringArray(alias.PriorNames)).AppendLine("),");
+                        }
+                        sb.AppendLine("            }");
+                        sb.AppendLine("        });");
+                    }
                 }
             }
 

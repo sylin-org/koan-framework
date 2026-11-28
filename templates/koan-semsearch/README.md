@@ -1,8 +1,8 @@
 # KoanSemSearchApp
 
-Semantic search over your own Entities: `[Embedding]` makes every save produce a vector, SqliteVec
-stores it durably, and `EntityController<Article>` automatically projects `GET /api/articles/search?q=...`
-to compare meanings — no hand-rolled search controller required.
+Semantic search over your own Entities: `[Embed]` makes every save produce a vector, `[Searchable]` enables
+progressive keyword and hybrid ranking, SqliteVec stores vectors durably, and `EntityController<Article>`
+automatically projects `GET /api/articles/search?q=...` — no hand-rolled search controller required.
 
 ## Prerequisite
 
@@ -39,7 +39,7 @@ the same declaration automatically exposes an `article_semantic_search` MCP tool
 
 | File | Business meaning |
 |---|---|
-| `Article.cs` | the state the application owns; `[Required]` validates input and `[Embedding]` decides what "similar" means |
+| `Article.cs` | the state the application owns; `[Required]` validates input and `[Embed]` + `[Searchable]` power hybrid semantic and text search |
 | `ArticlesController.cs` | ordinary Entity CRUD plus auto-projected `GET /api/articles/search?q=...` — saves trigger embedding automatically |
 | `appsettings.json` | which Ollama endpoint and which embedding model to use |
 | `Program.cs` | compose referenced Koan capabilities |

@@ -7,5 +7,6 @@ public enum QueryReceiptAxis
     Sort,
     Pagination,
     Count,
-    Bound
+    Bound,
+    Projection
 }

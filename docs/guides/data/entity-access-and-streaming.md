@@ -43,6 +43,14 @@ var count     = await Product.Where(p => p.Ready).InPartition("catalog").Count.E
 var page      = await Product.Where(p => p.Ready).Sort("Name").Page(2, 50, ct);
 var withEdges = await Product.Where(p => p.Ready).Include(p => p.Category).Relatives(ct);
 
+// Field projection via EntityProjectionScope<T, TResult> (pushes columns to SQL/Mongo; enforces FieldAccess & refuses [Secret]):
+var summaries = await Product.Where(p => p.Ready).Select(p => new { p.Id, p.Name, p.Price }).ToList(ct);
+
+// Inline scalar aggregates (SQL/Mongo IAggregateRepository pushdown + O(1) streaming fallback):
+var anyReady  = await Product.Where(p => p.Ready).Exists(ct);
+var avgPrice  = await Product.Where(p => p.Ready).Avg(p => p.Price, ct);
+var maxPrice  = await Product.Where(p => p.Ready).Max(p => p.Price, ct);
+
 // Bounded semantic removal across string, Guid, int, and long keys:
 var deleted   = await Product.Where(p => p.Discontinued).InPartition("staging").Remove(ct);
 

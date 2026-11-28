@@ -13,6 +13,7 @@ internal static class MySqlFeatures
         DataCaps.Persistency,
         DataCaps.Query.Linq, DataCaps.Query.String,
         DataCaps.Query.ProviderBoundedPaging, DataCaps.Query.Filter, DataCaps.Query.FilterExecution,
+        DataCaps.Query.Lexical,
         DataCaps.Write.BulkUpsert, DataCaps.Write.BulkDelete, DataCaps.Write.AtomicBatch,
         DataCaps.Write.AtomicCommit, DataCaps.Write.HeldTransaction,
         DataCaps.Write.FastRemove, DataCaps.Write.ConditionalReplace,

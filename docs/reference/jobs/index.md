@@ -114,8 +114,10 @@ builder.Services.AddKoan(() =>
 
 `TEntity.Schedule.Every(...)` declares entity-scoped or host-scoped recurring work on a `TimeSpan`
 or cron expression at composition time. `Lifecycle.Enqueue<TJob>(...)` (available on both
-`EntityLifecycleBuilder<TEntity>` and `Lifecycle.States` transition rules) defers submission via
-`EntityContext.UncommittedScope` until an enclosing hold or transaction commits
+`EntityLifecycleBuilder<TEntity>` and `Lifecycle.States` transition rules) enlists `KoanOutboxEntry`
+rows inside an active durable DB transaction (`Koan:Data:Outbox` / `OutboxOptions`, dispatched via
+`IKoanOutboxProcessor.FlushPendingAsync`) or defers via `EntityContext.UncommittedScope` until an
+enclosing hold or transaction commits
 ([DATA-0178](../../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)).
 
 ## Submit one, many, or later
@@ -149,10 +151,11 @@ backs off keeps what it changed on its item, as a completed run does; one that t
 ```csharp
 await context.Step("fetch-balances", async token =>
 {
-    // Updates asymptotic durable Progress and forwards step events via AmbientStepBridge
+    // Persists a crash-resumable checkpoint onto JobRecord.StepCheckpoints (durable: true by default),
+    // updates asymptotic durable Progress, and forwards step events via AmbientStepBridge
     // to any enclosing AI trace scope; inner AiPlaybook.Step(...) calls update job progress.
-    await SyncBalances(job.AccountId, token);
-}, ct);
+    return await SyncBalances(job.AccountId, token);
+}, durable: true, ct);
 
 if (await IsRateLimited(job.AccountId, ct))
     context.Backoff(TimeSpan.FromMinutes(2), key: job.AccountId);
@@ -160,9 +163,10 @@ else
     await context.Progress(0.5, "halfway");
 ```
 
-`JobContext.Step(...)` connects bidirectionally with `AiPlaybook.Step(...)` via Core's
-`AmbientStepBridge`, keeping Jobs and AI decoupled while preserving unified step progress and live
-AI trace visibility.
+`JobContext.Step<TStep>(name, action, durable: true)` persists completed step outputs onto
+`JobRecord.StepCheckpoints` so a restarted or retried attempt skips already-completed durable steps,
+and connects bidirectionally with `AiPlaybook.Step(...)` via Core's `AmbientStepBridge` while keeping
+Jobs and AI decoupled.
 
 ## Observe the lifecycle
 

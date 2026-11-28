@@ -625,6 +625,7 @@ public abstract class EntityReadController<TEntity> : ControllerBase
 
         topK = Math.Clamp(topK, 1, 100);
         var context = CreateRequestContext(new QueryOptions(), ct);
+        using var requestScope = EntityRequestContext.Enter(context);
 
         if (context.AuthenticationRejected)
             return Answers.Denied(HttpContext, AuthorizeDecision.Challenged());

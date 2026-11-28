@@ -57,7 +57,9 @@ await order.Transport.Send(ct);
 ```
 
 When events belong to an Entity's lifecycle or state transitions, declare them directly on
-`Lifecycle` inside `IConfiguredEntity.Configure()` or `AddKoan(() => ...)` so they wait for commit:
+`Lifecycle` inside `IConfiguredEntity.Configure()` or `AddKoan(() => ...)` so they enlist into an
+active durable DB transaction via the transactional outbox (`KoanOutboxEntry`, `OutboxOptions`
+`Koan:Data:Outbox`, dispatched post-commit and recoverable via `IKoanOutboxProcessor.FlushPendingAsync`):
 
 ```csharp
 Order.Lifecycle

@@ -28,10 +28,10 @@ For Entity data conformance across custom or multi-key types, subclass `EntityCo
 
 Capability minimums:
 
-- **Data/provider:** write/read/query, selected adapter, unsupported operation or bad connection.
+- **Data/provider:** write/read/query, projections (`Select`) and scalar aggregates (`Exists`/`Sum`/`Avg`/`Min`/`Max`), `[RenamedFrom]` + `Schema.Backfill`, selected adapter, unsupported operation or bad connection.
 - **Data movement:** source inventory, resumable copy/verification, route switch, and recovery boundary.
 - **Auth/tenancy:** anonymous denial, allowed action, forbidden action, and cross-tenant denial on every doorway.
-- **Jobs:** durable receipt, retry/idempotency, progress/failure, cancellation, and restart where promised.
+- **Jobs:** durable receipt, retry/idempotency, crash-resumable `JobContext.Step(durable: true)` / `AiPlaybook.RunDurable` checkpoints, transactional-outbox `IKoanOutboxProcessor.FlushPendingAsync`, progress/failure, cancellation, and restart where promised.
 - **Communication:** acceptance versus settlement, duplicate/retry semantics, and transport outage.
 - **Cache:** hit/miss, invalidation, isolation, stale/degraded policy, and authoritative source behavior.
 - **Storage/media:** ownership, retrieval, bounds, unauthorized access, and processing failure.

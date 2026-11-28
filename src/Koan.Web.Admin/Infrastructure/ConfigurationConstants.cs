@@ -12,6 +12,8 @@ internal static class ConfigurationConstants
         {
             public const string Enabled = nameof(Enabled);
             public const string PathPrefix = nameof(PathPrefix);
+            public const string StudioEnabled = nameof(StudioEnabled);
+            public const string StudioRoute = nameof(StudioRoute);
         }
 
         public static class Authorization

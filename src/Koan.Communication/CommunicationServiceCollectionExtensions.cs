@@ -1,5 +1,6 @@
 using Koan.Communication.Infrastructure;
 using Koan.Communication.Adapters;
+using Koan.Communication.Outbox;
 using Koan.Communication.Runtime;
 using Koan.Communication.Signals;
 using Koan.Communication.Semantics;
@@ -7,6 +8,7 @@ using Koan.Core;
 using Koan.Core.Hosting.Registry;
 using Koan.Core.Modules;
 using Koan.Core.Scope;
+using Koan.Data.Core.Outbox;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -74,6 +76,10 @@ public static class CommunicationServiceCollectionExtensions
             services.TryAddSingleton<IFrameworkSignalPublisher, FrameworkSignalRuntime>();
             services.TryAddSingleton<EventCoordinator>();
             services.TryAddSingleton<TransportCoordinator>();
+            services.TryAddEnumerable(
+                ServiceDescriptor.Singleton<IKoanOutboxHandler, CommunicationEventOutboxHandler>());
+            services.TryAddEnumerable(
+                ServiceDescriptor.Singleton<IKoanOutboxHandler, CommunicationTransportOutboxHandler>());
             services.TryAddEnumerable(
                 ServiceDescriptor.Singleton<IHostedService, CommunicationHostedService>());
         }

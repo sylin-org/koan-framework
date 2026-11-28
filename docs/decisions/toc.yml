@@ -72,6 +72,8 @@
       href: AI-0044-dual-cloud-and-subscription-cli-adapters-with-sandboxed-attachments.md
     - name: AI-0045 Introduce Entity.Schedule.Every(...) recurring sweeps and composable Step(...) pipelines across AiPlaybook and JobContext
       href: AI-0045-entity-schedules-and-composable-playbook-and-job-step-pipelines.md
+    - name: AI-0046 Persist crash-resumable Step<TStep> checkpoints in JobRecord and introduce AiPlaybook.RunDurable backed by PlaybookRunRecord
+      href: AI-0046-crash-resumable-durable-step-checkpointing-and-run-durable.md
     - name: AI-0015 Canonical source member architecture
       href: AI-0015-canonical-source-member-architecture.md
     - name: AI-0016 LM Studio adapter for Koan AI
@@ -494,6 +496,14 @@
       href: DATA-0177-entity-context-atomic-portable-commands-auto-command-endpoints-and-mutate.md
     - name: DATA-0178 Introduce Lifecycle.States declarative state machines with auto-projected REST and MCP transition verbs, commit-safe .Emits and .Enqueue bridges, and retire EntityModerationController
       href: DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md
+    - name: DATA-0179 Centralize framework BM25 search and snippet enrichment in Koan.Data.Core, consolidate FTS dialects in Koan.Data.Relational, add MySQL and MongoDB full-text support, and replace Data.Lexical* with TEntity.SearchIndex
+      href: DATA-0179-framework-bm25-search-and-consolidated-fts-dialects.md
+    - name: DATA-0180 Introduce typed EntityScope<T>.Select<TResult> partial projections and inline scalar aggregates (Exists, Sum, Avg, Min, Max) with relational and MongoDB pushdown
+      href: DATA-0180-typed-entity-projections-and-inline-scalar-aggregates.md
+    - name: DATA-0181 Wire [RenamedFrom] into compile-time shapes, zero-overhead read aliasing, SQL COALESCE translation, and TEntity.Schema.Backfill with live drift facts
+      href: DATA-0181-renamedfrom-zero-ceremony-schema-evolution-and-backfill.md
+    - name: DATA-0182 Introduce an entity-backed transactional outbox for .Emits, .EmitsOnRemove, and .Enqueue<TJob> across held database transactions
+      href: DATA-0182-entity-backed-transactional-outbox-for-events-and-jobs.md
 - name: Web (WEB)
   items:
     - name: WEB-0010 Separate AI web surface
@@ -576,6 +586,8 @@
       href: WEB-0092-four-tier-single-generic-entity-controllers-and-governed-mcp-verbs.md
     - name: WEB-0093 Project exact OpenAPI 3.1 request, response, field-policy, state-transition, and Problem schemas across EntityController and [Command] endpoints
       href: WEB-0093-truthful-openapi-3-1-entity-and-command-schemas.md
+    - name: WEB-0094 Synthesize zero-build live typed Web/C# entity clients (/_koan/client.mjs, client.d.ts, KoanEntityClient<TEntity>) and unify Development Studio at /_koan
+      href: WEB-0094-live-typed-web-client-and-unified-koan-dev-studio.md
 - name: Flow (FLOW)
   items:
     - name: FLOW-0070 Flow commands bus

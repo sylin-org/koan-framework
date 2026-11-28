@@ -41,8 +41,8 @@ var open = await Todo.Where(item => !item.Done).ToList(ct);
 
 | Need | Hook on or around the Entity | Continue at |
 |---|---|---|
-| Save, get, filter, sort, page, stream, count, or remove | `Save`, `Get`, `Where` (`EntityScope<T>`), `Sort`, `Page`, `Stream`, `Count`, `Remove` | [choose an Entity store](entity-stores.md) |
-| Normalize string fields, enforce uniqueness, or ignore computed members | `[Trim]`, `[Lowercase]`, `[Uppercase]`, `[Unique]` (`409`), `[IgnoreStorage]` | [field hygiene](field-hygiene.md) |
+| Save, get, filter, project, aggregate, sort, page, stream, count, or remove | `Save`, `Get`, `Where` (`EntityScope<T>`), `Select` (`EntityProjectionScope<T, TResult>`), `Exists`, `Sum`, `Avg`, `Min`, `Max`, `Sort`, `Page`, `Stream`, `Count`, `Remove` | [choose an Entity store](entity-stores.md) |
+| Normalize string fields, evolve schemas, enforce uniqueness, or ignore computed members | `[Trim]`, `[Lowercase]`, `[Uppercase]`, `[RenamedFrom("OldName")]` (`TEntity.Schema.Backfill`), `[Unique]` (`409`), `[IgnoreStorage]` | [field hygiene](field-hygiene.md) |
 | Validate fields, expire rows, and enforce optimistic concurrency | DataAnnotations, `IValidatableObject`, `Lifecycle.Rule`, `[Ttl]`/`[ExpiresAfter]`, `[Version]` (`ETag` / `If-Match`) | [Entity HTTP API](../web/entity-api.md) |
 | Search by ranked keywords or hybrid vector+keyword | `[Searchable]`, `Search(...)`, `SearchScored(...)`, `Where(...).Search(...)` | [progressive search](search.md) |
 | Declare state machines, guards, and commit-safe events/jobs | `IConfiguredEntity`, `Lifecycle.States(...)`, `Transition(...)`, `.Emits`, `.Enqueue<TJob>` | [state machines](state-machines.md) |

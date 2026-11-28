@@ -7,6 +7,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Koan.Core;
+using Koan.Core.Diagnostics;
 using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Data.Abstractions;
@@ -113,6 +114,8 @@ public interface IEntityOperations<TEntity>
     Task<long> Count(QueryDefinition query, CancellationToken ct = default);
     Task<long> Count(string partition, CountStrategy strategy = CountStrategy.Exact, CancellationToken ct = default);
 
+    Task<TResult> Aggregate<TResult>(QueryDefinition query, ScalarAggregateKind kind, FieldPath field, CancellationToken ct = default);
+
     IBatchSet<TEntity> Batch();
     CopyTransferBuilder<TEntity> Copy(Expression<Func<TEntity, bool>>? predicate = null);
     MoveTransferBuilder<TEntity> Move(Expression<Func<TEntity, bool>>? predicate = null);
@@ -162,7 +165,6 @@ public interface IEntityOperations<TEntity>
     Task<IReadOnlyList<TEntity>> Search(string query, int limit = 20, Filter? scope = null, string? partition = null, double? minScore = null, CancellationToken ct = default);
     Task<IReadOnlyList<EntitySearchHit<TEntity>>> SearchScored(string query, int limit = 20, Filter? scope = null, string? partition = null, double? minScore = null, CancellationToken ct = default);
 
-    Task<IReadOnlyList<LexicalMatch<object>>> LexicalSearchBoxed(LexicalQuery query, Filter? scope = null, CancellationToken ct = default);
     Task<long> LexicalRebuild(CancellationToken ct = default);
     Task<LexicalIndexStatus> LexicalStatus(CancellationToken ct = default);
 }
@@ -171,6 +173,8 @@ internal interface IEntityTransitionOps<TEntity>
 {
     Transactions.TransactionHold? Hold(string name, CancellationToken ct);
     bool SupportsConditionalReplace { get; }
+    IAsyncEnumerable<TEntity> BulkRead(int? batchSize = null, CancellationToken ct = default);
+    string ResolveProviderName();
 }
 
 internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>, IEntityTransitionOps<TEntity>
@@ -318,6 +322,15 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
 
     public Task<long> Count(string partition, CountStrategy strategy = CountStrategy.Exact, CancellationToken ct = default)
         => Data<TEntity, TKey>.Count(partition, strategy, ct);
+
+    public Task<TResult> Aggregate<TResult>(QueryDefinition query, ScalarAggregateKind kind, FieldPath field, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Aggregate<TResult>(query, kind, field, ct);
+
+    public IAsyncEnumerable<TEntity> BulkRead(int? batchSize = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.BulkRead(predicate: null, batchSize, onMaterialized: null, ct);
+
+    public string ResolveProviderName()
+        => Data<TEntity, TKey>.ResolveProviderName();
 
     public IBatchSet<TEntity> Batch() => Data<TEntity, TKey>.Batch();
 
@@ -597,15 +610,6 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
         CancellationToken ct = default)
         => Data<TEntity, TKey>.SearchScored(query, limit, scope, partition, minScore, ct);
 
-    public async Task<IReadOnlyList<LexicalMatch<object>>> LexicalSearchBoxed(
-        LexicalQuery query,
-        Filter? scope = null,
-        CancellationToken ct = default)
-    {
-        var matches = await Data<TEntity, TKey>.LexicalSearch(query, scope, ct).ConfigureAwait(false);
-        return matches.Select(static match => new LexicalMatch<object>(match.Id, match.Score, match.Snippet)).ToArray();
-    }
-
     public Task<long> LexicalRebuild(CancellationToken ct = default)
         => Data<TEntity, TKey>.LexicalRebuild(ct);
 
@@ -679,9 +683,13 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
 public abstract class EntityShape
 {
     private static readonly ConditionalWeakTable<Type, EntityShape> Cache = new();
+    private static readonly AsyncLocal<LegacyReadTracker?> CurrentLegacyTracker = new();
+    private static readonly ConditionalWeakTable<IKoanRuntimeFactRecorder, ConcurrentDictionary<(Type, string, string), byte>> EmittedDriftFacts = new();
+    private static readonly ConditionalWeakTable<IKoanRuntimeFactRecorder, ConcurrentDictionary<Type, byte>> EmittedAliasFacts = new();
 
     private readonly ConcurrentDictionary<string, Func<object, object?>> _propertyGetters = new(StringComparer.Ordinal);
     private readonly Func<string, Func<object, object?>?>? _generatedGetterLookup;
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _priorNamesByProperty;
     private readonly Lazy<PropertyInfo> _idProperty;
     private readonly bool _hasSoftDeleteAttribute;
     private readonly Lazy<IReadOnlyList<IndexSpec>> _indexes;
@@ -743,6 +751,8 @@ public abstract class EntityShape
         _validationPlan = new Lazy<EntityValidationPlan>(() =>
             EntityValidationPlan.Compile(EntityType, IdPropertyName, CompileGetter));
         _versionToken = new Lazy<VersionTokenSpec?>(() => BuildVersionToken(EntityType));
+        RenamedAliases = BuildRenamedAliases(EntityType);
+        _priorNamesByProperty = BuildPriorNameLookup(RenamedAliases);
     }
 
     private protected EntityShape(Type entityType, in GeneratedEntityShapeFields fields)
@@ -782,6 +792,10 @@ public abstract class EntityShape
         _validationPlan = new Lazy<EntityValidationPlan>(() =>
             EntityValidationPlan.Compile(EntityType, IdPropertyName, CompileGetter));
         _versionToken = new Lazy<VersionTokenSpec?>(() => BuildVersionToken(EntityType));
+        RenamedAliases = fields.RenamedAliases is { Count: > 0 } aliases
+            ? aliases
+            : Array.Empty<RenamedPropertyAlias>();
+        _priorNamesByProperty = BuildPriorNameLookup(RenamedAliases);
     }
 
     private static EntityTraitKind ResolveTraits(Type entityType)
@@ -825,6 +839,139 @@ public abstract class EntityShape
     public bool HasOnDeletePolicies => ChildEdges.Any(static edge => edge.OnDelete != DeleteBehavior.None);
     internal EntityValidationPlan ValidationPlan => _validationPlan.Value;
     public VersionTokenSpec? VersionToken => _versionToken.Value;
+    public IReadOnlyList<RenamedPropertyAlias> RenamedAliases { get; }
+    public bool HasRenamedMembers => RenamedAliases.Count > 0;
+
+    public IReadOnlyList<string> GetPriorNames(string propertyName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(propertyName);
+        return _priorNamesByProperty.TryGetValue(propertyName, out var priors)
+            ? priors
+            : Array.Empty<string>();
+    }
+
+    public static void NotifyLegacyAliasRead(Type entityType, string canonicalPropertyName, string priorName)
+        => NotifyLegacyAliasReadCore(entityType, canonicalPropertyName, priorName, instance: null);
+
+    internal static void NotifyLegacyAliasRead(Type entityType, string canonicalPropertyName, string priorName, object? instance)
+        => NotifyLegacyAliasReadCore(entityType, canonicalPropertyName, priorName, instance);
+
+    internal static LegacyReadTracker EnterLegacyReadTracker()
+    {
+        var prior = CurrentLegacyTracker.Value;
+        var tracker = new LegacyReadTracker(prior);
+        CurrentLegacyTracker.Value = tracker;
+        return tracker;
+    }
+
+    internal static void PublishAliasesFact(EntityShape shape)
+    {
+        if (!shape.HasRenamedMembers) return;
+        var recorder = AppHost.Current?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
+        if (recorder is null) return;
+        PublishAliasesFactCore(recorder, shape);
+    }
+
+    private static void PublishAliasesFactCore(IKoanRuntimeFactRecorder recorder, EntityShape shape)
+    {
+        if (!EmittedAliasFacts.GetOrCreateValue(recorder).TryAdd(shape.EntityType, 0)) return;
+        var entityFullName = shape.EntityType.FullName ?? shape.EntityType.Name;
+        var aliasDesc = string.Join(", ", shape.RenamedAliases.Select(static a => $"{a.PropertyName}<-{string.Join('|', a.PriorNames)}"));
+        recorder.Record(new KoanFactDescriptor(
+            Infrastructure.Constants.Diagnostics.Codes.SchemaAliases,
+            KoanFactKind.Capability,
+            KoanFactState.Observed,
+            $"schema:{entityFullName}",
+            $"Entity {shape.EntityType.Name} declares {shape.RenamedAliases.Count} [RenamedFrom] alias mapping(s): {aliasDesc}.",
+            Infrastructure.Constants.Diagnostics.Reasons.RenamedFromAliases,
+            null,
+            "Koan.Data.Core.Model",
+            entityFullName));
+    }
+
+    private static void NotifyLegacyAliasReadCore(Type entityType, string canonicalPropertyName, string priorName, object? instance)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentException.ThrowIfNullOrEmpty(canonicalPropertyName);
+        ArgumentException.ThrowIfNullOrEmpty(priorName);
+
+        if (CurrentLegacyTracker.Value is { } tracker)
+        {
+            if (instance is not null)
+                tracker.MarkInstance(instance);
+            else
+                tracker.MarkUnattributedHit();
+        }
+
+        var recorder = AppHost.Current?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
+        if (recorder is null) return;
+
+        if (TryFor(entityType, out var shape) && shape.HasRenamedMembers)
+            PublishAliasesFactCore(recorder, shape);
+
+        var key = (entityType, canonicalPropertyName, priorName);
+        if (!EmittedDriftFacts.GetOrCreateValue(recorder).TryAdd(key, 0)) return;
+
+        var entityFullName = entityType.FullName ?? entityType.Name;
+        recorder.Record(new KoanFactDescriptor(
+            Infrastructure.Constants.Diagnostics.Codes.SchemaDrift,
+            KoanFactKind.Capability,
+            KoanFactState.Observed,
+            $"schema:{entityFullName}:{canonicalPropertyName}",
+            $"Entity {entityType.Name}.{canonicalPropertyName} read from legacy alias '{priorName}'.",
+            Infrastructure.Constants.Diagnostics.Reasons.LegacyAliasRead,
+            $"Run {entityType.Name}.Schema.Backfill() to rewrite legacy records to '{canonicalPropertyName}'.",
+            "Koan.Data.Core.Model",
+            $"{entityFullName}:{canonicalPropertyName}:{priorName}"));
+    }
+
+    internal sealed class LegacyReadTracker : IDisposable
+    {
+        private readonly LegacyReadTracker? _prior;
+        private readonly object _gate = new();
+        private HashSet<object>? _dirtyInstances;
+        private int _unattributedHits;
+        private int _disposed;
+
+        internal LegacyReadTracker(LegacyReadTracker? prior)
+            => _prior = prior;
+
+        public bool HasUnattributedHit => Volatile.Read(ref _unattributedHits) != 0;
+
+        public bool HasAnyHit
+        {
+            get
+            {
+                if (HasUnattributedHit) return true;
+                lock (_gate) return _dirtyInstances is { Count: > 0 };
+            }
+        }
+
+        public void MarkInstance(object instance)
+        {
+            lock (_gate)
+            {
+                _dirtyInstances ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                _dirtyInstances.Add(instance);
+            }
+        }
+
+        public void MarkUnattributedHit()
+            => Interlocked.Exchange(ref _unattributedHits, 1);
+
+        public bool IsInstanceMarked(object instance)
+        {
+            lock (_gate) return _dirtyInstances is not null && _dirtyInstances.Contains(instance);
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0 && ReferenceEquals(CurrentLegacyTracker.Value, this))
+            {
+                CurrentLegacyTracker.Value = _prior;
+            }
+        }
+    }
 
     public static EntityShape For(Type entityType)
     {
@@ -1253,6 +1400,43 @@ public abstract class EntityShape
             CompileGetter(entityType, tokenProp),
             setter);
     }
+
+    private static IReadOnlyList<RenamedPropertyAlias> BuildRenamedAliases(Type entityType)
+    {
+        var list = new List<RenamedPropertyAlias>();
+        foreach (var prop in entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (prop.GetIndexParameters().Length > 0) continue;
+            var attrs = prop.GetCustomAttributes<RenamedFromAttribute>(inherit: true);
+            List<string>? priors = null;
+            HashSet<string>? seen = null;
+            foreach (var attr in attrs)
+            {
+                if (string.IsNullOrWhiteSpace(attr.PriorName)) continue;
+                priors ??= new List<string>();
+                seen ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (seen.Add(attr.PriorName))
+                    priors.Add(attr.PriorName);
+            }
+            if (priors is { Count: > 0 })
+                list.Add(new RenamedPropertyAlias(prop.Name, priors.AsReadOnly()));
+        }
+        return list.Count == 0 ? Array.Empty<RenamedPropertyAlias>() : list.AsReadOnly();
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>> BuildPriorNameLookup(IReadOnlyList<RenamedPropertyAlias> aliases)
+    {
+        if (aliases.Count == 0)
+            return new Dictionary<string, IReadOnlyList<string>>(0, StringComparer.OrdinalIgnoreCase);
+
+        var map = new Dictionary<string, IReadOnlyList<string>>(aliases.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var alias in aliases)
+        {
+            if (alias.PriorNames.Count > 0)
+                map[alias.PropertyName] = alias.PriorNames;
+        }
+        return map;
+    }
 }
 
 /// <summary>Typed compiled shape for <typeparamref name="TEntity"/>.</summary>
@@ -1280,7 +1464,8 @@ public sealed class EntityShape<TEntity> : EntityShape
             spec.DeclaredAdapter,
             spec.StorageBinding,
             spec.Traits,
-            spec.PropertyGetterLookup))
+            spec.PropertyGetterLookup,
+            spec.RenamedAliases))
     {
         Ops = opsFactory(this);
     }

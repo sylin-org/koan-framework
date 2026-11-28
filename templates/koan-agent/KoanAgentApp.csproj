@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Sylin.Koan.App" Version="2.*" />
+    <PackageReference Include="Sylin.Koan.Data.Connector.Sqlite" Version="2.*" />
+    <PackageReference Include="Sylin.Koan.AI" Version="2.*" />
+    <PackageReference Include="Sylin.Koan.Mcp" Version="2.*" />
+  </ItemGroup>
+
+</Project>

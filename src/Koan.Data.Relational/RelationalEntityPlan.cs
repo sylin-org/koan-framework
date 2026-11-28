@@ -1,8 +1,14 @@
+using System.Collections;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
+using System.Globalization;
 using System.Linq.Expressions;
+using System.Reflection;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
+using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
 using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Mapping;
@@ -232,6 +238,335 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
         _generatedSetter(entity, _generatedBinding.Decode(value));
     }
 
+    public RelationalProjectionPlan<TEntity>? TryBuildProjection(
+        IReadOnlyList<FieldPath>? fields,
+        bool supportsJsonFunctions)
+    {
+        if (fields is null || fields.Count == 0)
+            return null;
+
+        if (EntityRootDescriptor.TryFor(typeof(TEntity), out var rootDesc) &&
+            (rootDesc.IsVariant || EntityTypeCatalog.HasVariants(rootDesc.RootType)))
+            return null;
+
+        var selectColumns = new List<string>(IdentityRoots.Count + fields.Count);
+        var selectedRoots = new HashSet<string>(IdentityRoots, StringComparer.Ordinal);
+        foreach (var idRoot in IdentityRoots)
+            selectColumns.Add(Project(idRoot));
+
+        var identityBindingIds = Mapping.Identity.Parts.Select(static p => p.Id).ToHashSet(StringComparer.Ordinal);
+        var canonicalPhysical = new List<MappingBindingPlan>(Mapping.Identity.Parts.Count + fields.Count);
+        foreach (var part in Mapping.Identity.Parts)
+            canonicalPhysical.Add(Mapping.Bindings.Single(b => b.Id == part.Id));
+
+        var objectBindingsByRoot = Mapping.Bindings
+            .Where(static b => b.Descriptor.Authority == MappingAuthority.Canonical && b.Shape == MappingValueShape.Object)
+            .ToDictionary(static b => b.PhysicalPath.Name, StringComparer.Ordinal);
+        var rootObjectBinding = Mapping.Bindings.SingleOrDefault(static b =>
+            b.Descriptor.Authority == MappingAuthority.Canonical &&
+            b.Shape == MappingValueShape.Object &&
+            b.LogicalPath.IsRoot);
+
+        var nestedSlots = new List<ProjectedNestedSlot>(fields.Count);
+        var selectedNested = new List<PhysicalPath>(fields.Count);
+
+        foreach (var field in fields)
+        {
+            if (field.ManagedClrType is not null || field.Segments.Count == 0)
+                return null;
+
+            IReadOnlyList<MappingBindingPlan> bindings;
+            try
+            {
+                bindings = Mapping.Use(MappingPath.Of(field.Segments.ToArray()), MappingConsumer.Projection).Bindings;
+            }
+            catch (MappingValueException)
+            {
+                bindings = [];
+            }
+
+            if (bindings.Count == 0 || (bindings.Count > 1 && supportsJsonFunctions && rootObjectBinding is not null))
+            {
+                if (!supportsJsonFunctions || rootObjectBinding is null)
+                    return null;
+
+                var clrType = ResolveClrPropertyType(typeof(TEntity), field.Segments);
+                if (clrType is null)
+                    return null;
+
+                var syntheticPath = new PhysicalPath(
+                    rootObjectBinding.PhysicalPath.Name,
+                    [.. rootObjectBinding.PhysicalPath.Segments, .. field.Segments]);
+
+                if (IsCoveredBySelectedNested(selectedNested, syntheticPath))
+                    continue;
+
+                if (!TryFormatAliasedRead(
+                        syntheticPath,
+                        MappingValueShape.Object,
+                        clrType,
+                        field.Segments[0],
+                        nestedSlots.Count,
+                        out var expr,
+                        out var alias))
+                    return null;
+
+                selectedNested.Add(syntheticPath);
+                selectColumns.Add(expr);
+                nestedSlots.Add(new ProjectedNestedSlot(
+                    alias,
+                    CanonicalBinding: null,
+                    ParentObjectBinding: rootObjectBinding,
+                    syntheticPath,
+                    MappingValueShape.Object,
+                    clrType));
+                continue;
+            }
+
+            foreach (var binding in bindings)
+            {
+                if (binding.LogicalPath.IsRoot || identityBindingIds.Contains(binding.Id))
+                    continue;
+
+                if (!binding.PhysicalPath.IsNested)
+                {
+                    if (selectedRoots.Add(binding.PhysicalPath.Name))
+                    {
+                        selectColumns.Add(Project(binding.PhysicalPath.Name));
+                        if (binding.Descriptor.Authority == MappingAuthority.Canonical)
+                            canonicalPhysical.Add(binding);
+                    }
+                    continue;
+                }
+
+                if (IsCoveredBySelectedNested(selectedNested, binding.PhysicalPath))
+                    continue;
+
+                MappingBindingPlan? canonicalBinding = null;
+                MappingBindingPlan? parentObjectBinding = null;
+                if (binding.Descriptor.Authority == MappingAuthority.Canonical)
+                {
+                    canonicalBinding = binding;
+                }
+                else if (!objectBindingsByRoot.TryGetValue(binding.PhysicalPath.Name, out parentObjectBinding))
+                {
+                    return null;
+                }
+
+                var topLogical = binding.LogicalPath.Segments.Count > 0 ? binding.LogicalPath.Segments[0] : null;
+                if (!TryFormatAliasedRead(
+                        binding.PhysicalPath,
+                        binding.Shape,
+                        binding.PhysicalType,
+                        topLogical,
+                        nestedSlots.Count,
+                        out var expr,
+                        out var alias))
+                    return null;
+
+                selectedNested.Add(binding.PhysicalPath);
+                selectColumns.Add(expr);
+                nestedSlots.Add(new ProjectedNestedSlot(
+                    alias,
+                    canonicalBinding,
+                    parentObjectBinding,
+                    binding.PhysicalPath,
+                    binding.Shape,
+                    binding.LogicalType));
+            }
+        }
+
+        var selectClause = string.Join(", ", selectColumns);
+        return new RelationalProjectionPlan<TEntity>(
+            selectClause,
+            reader => HydrateProjected(reader, canonicalPhysical, nestedSlots, rootObjectBinding));
+    }
+
+    private bool TryFormatAliasedRead(
+        PhysicalPath physicalPath,
+        MappingValueShape shape,
+        Type physicalType,
+        string? topLogicalProperty,
+        int ordinal,
+        out string expression,
+        out string alias)
+    {
+        alias = $"__koan_proj_{ordinal.ToString(CultureInfo.InvariantCulture)}";
+        try
+        {
+            var read = RelationalMappingReads.ReadWithAliases(
+                Dialect,
+                typeof(TEntity),
+                physicalPath,
+                shape,
+                physicalType,
+                topLogicalProperty);
+            expression = $"{read} AS {Dialect.QuoteIdent(alias)}";
+            return true;
+        }
+        catch (NotSupportedException)
+        {
+            expression = null!;
+            return false;
+        }
+    }
+
+    private TEntity HydrateProjected(
+        DbDataReader reader,
+        List<MappingBindingPlan> canonicalPhysical,
+        List<ProjectedNestedSlot> nestedSlots,
+        MappingBindingPlan? rootObjectBinding)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < reader.FieldCount; i++)
+            row[reader.GetName(i)] = reader.IsDBNull(i) ? null : ReadColumnValue(reader.GetValue(i));
+
+        var values = new List<MappedValue>(canonicalPhysical.Count + nestedSlots.Count + 1);
+        foreach (var binding in canonicalPhysical)
+        {
+            if (!row.TryGetValue(binding.PhysicalPath.Name, out var raw)) continue;
+            var value = binding.Shape == MappingValueShape.Object || _structuredRoots[binding.PhysicalPath.Name]
+                ? _structured.Deserialize(raw)
+                : raw;
+            values.Add(new MappedValue(binding.Id, binding.PhysicalPath, binding.Shape, value));
+        }
+
+        Dictionary<MappingBindingPlan, Node>? nestedTrees = null;
+        foreach (var slot in nestedSlots)
+        {
+            row.TryGetValue(slot.Alias, out var raw);
+            if (slot.CanonicalBinding is { } canonical)
+            {
+                var value = canonical.Shape == MappingValueShape.Object ? _structured.Deserialize(raw) : raw;
+                values.Add(new MappedValue(canonical.Id, canonical.PhysicalPath, canonical.Shape, value));
+                continue;
+            }
+
+            var parent = slot.ParentObjectBinding!;
+            var (include, normalized) = NormalizeProjectedValue(raw, slot.Shape, slot.LogicalType);
+            if (!include) continue;
+
+            nestedTrees ??= new Dictionary<MappingBindingPlan, Node>();
+            if (!nestedTrees.TryGetValue(parent, out var treeRoot))
+            {
+                treeRoot = new Node();
+                nestedTrees.Add(parent, treeRoot);
+            }
+
+            var relativeSegments = slot.PhysicalPath.Segments.Skip(parent.PhysicalPath.Segments.Count);
+            var current = treeRoot;
+            foreach (var segment in relativeSegments)
+            {
+                if (!current.Children.TryGetValue(segment, out var child))
+                {
+                    child = new Node();
+                    current.Children.Add(segment, child);
+                }
+                current = child;
+            }
+            current.Value = normalized;
+            current.HasValue = true;
+        }
+
+        var rootObjectAdded = false;
+        if (nestedTrees is not null)
+        {
+            foreach (var (parent, treeRoot) in nestedTrees)
+            {
+                if (ReferenceEquals(parent, rootObjectBinding)) rootObjectAdded = true;
+                values.Add(new MappedValue(parent.Id, parent.PhysicalPath, parent.Shape, ToObject(treeRoot)));
+            }
+        }
+
+        if (rootObjectBinding is not null && !rootObjectAdded)
+            values.Add(new MappedValue(rootObjectBinding.Id, rootObjectBinding.PhysicalPath, rootObjectBinding.Shape, new DataObject([])));
+
+        return Mapping.Hydrate<TEntity>(values);
+    }
+
+    private (bool Include, object? Value) NormalizeProjectedValue(object? raw, MappingValueShape shape, Type logicalType)
+    {
+        if (raw is null)
+        {
+            if (shape == MappingValueShape.Scalar &&
+                logicalType.IsValueType &&
+                Nullable.GetUnderlyingType(logicalType) is null)
+                return (false, null);
+            return (true, null);
+        }
+
+        if (shape == MappingValueShape.Object || IsCollectionType(logicalType) || !IsScalarType(logicalType))
+            return (true, _structured.Deserialize(raw));
+
+        var effective = Nullable.GetUnderlyingType(logicalType) ?? logicalType;
+        if (effective == typeof(bool) && raw is not bool)
+        {
+            var flag = raw switch
+            {
+                string s when bool.TryParse(s, out var parsed) => parsed,
+                string s when long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var num) => num != 0,
+                IConvertible c => c.ToInt64(CultureInfo.InvariantCulture) != 0,
+                _ => Convert.ToBoolean(raw, CultureInfo.InvariantCulture)
+            };
+            return (true, flag);
+        }
+
+        return (true, raw);
+    }
+
+    private static bool IsCoveredBySelectedNested(List<PhysicalPath> selected, PhysicalPath candidate)
+    {
+        for (var i = 0; i < selected.Count; i++)
+        {
+            var existing = selected[i];
+            if (existing.Equals(candidate) || existing.IsPrefixOf(candidate))
+                return true;
+        }
+        return false;
+    }
+
+    private static Type? ResolveClrPropertyType(Type rootType, IReadOnlyList<string> segments)
+    {
+        var current = rootType;
+        for (var i = 0; i < segments.Count; i++)
+        {
+            current = Nullable.GetUnderlyingType(current) ?? current;
+            var prop = current.GetProperty(segments[i], BindingFlags.Instance | BindingFlags.Public);
+            if (prop is null ||
+                prop.GetMethod is null ||
+                prop.GetIndexParameters().Length > 0 ||
+                prop.GetCustomAttribute<NotMappedAttribute>(inherit: true) is not null ||
+                prop.GetCustomAttribute<IgnoreStorageAttribute>(inherit: true) is not null)
+                return null;
+            current = prop.PropertyType;
+        }
+        return current;
+    }
+
+    private static bool IsScalarType(Type type)
+    {
+        var effective = Nullable.GetUnderlyingType(type) ?? type;
+        return effective.IsPrimitive || effective.IsEnum || effective == typeof(string) || effective == typeof(decimal) ||
+               effective == typeof(Guid) || effective == typeof(DateTime) || effective == typeof(DateTimeOffset) ||
+               effective == typeof(DateOnly) || effective == typeof(TimeOnly) || effective == typeof(TimeSpan) ||
+               effective == typeof(byte[]);
+    }
+
+    private static bool IsCollectionType(Type type)
+    {
+        var effective = Nullable.GetUnderlyingType(type) ?? type;
+        return effective != typeof(string) && effective != typeof(byte[]) && typeof(IEnumerable).IsAssignableFrom(effective);
+    }
+
+    private sealed record ProjectedNestedSlot(
+        string Alias,
+        MappingBindingPlan? CanonicalBinding,
+        MappingBindingPlan? ParentObjectBinding,
+        PhysicalPath PhysicalPath,
+        MappingValueShape Shape,
+        Type LogicalType);
+
     private static DataObject ToObject(Node node) => new(node.Children.Select(pair =>
         new DataProperty(pair.Key, pair.Value.HasValue ? pair.Value.Value : ToObject(pair.Value))));
 
@@ -242,6 +577,10 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
         public bool HasValue { get; set; }
     }
 }
+
+public sealed record RelationalProjectionPlan<TEntity>(
+    string SelectClause,
+    Func<DbDataReader, TEntity> Hydrate);
 
 /// <summary>
 /// Dialect-typed specialization of <see cref="RelationalEntityPlan{TEntity, TKey}"/> so an adapter reaches its

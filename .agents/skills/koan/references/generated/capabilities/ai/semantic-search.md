@@ -22,7 +22,7 @@ finds the right chores without a keyword in common. (For progressive keyword and
 
 | Piece | Package | Note |
 |---|---|---|
-| `[Embed]` (or `[Embedding]`) and save-time indexing | `Sylin.Koan.Data.AI` (**not assessed**) | nothing else brings it in; also activates Tier 1 `hybrid` for `Entity.Search` |
+| `[Embed]` (or `[Embedding]`) and save-time indexing | `Sylin.Koan.Data.AI` | nothing else brings it in; also activates Tier 1 `hybrid` for `Entity.Search` |
 | One embedding AI connector | `Sylin.Koan.AI.Connector.Onnx` (portable in-process), `Sylin.Koan.AI.Connector.Ollama` (local model server), `Sylin.Koan.AI.Connector.OpenAI`, or `Sylin.Koan.AI.Connector.Gemini` | produces embeddings; without it, first save throws "No source found with capability 'Embedding'" |
 | One vector store connector | `Sylin.Koan.Data.Vector.Connector.SqliteVec` (durable local), `Sylin.Koan.Data.Vector.Connector.InMemory` (ephemeral), or an external vector connector | stores vectors; without it, first save throws "No vector adapter is available" |
 

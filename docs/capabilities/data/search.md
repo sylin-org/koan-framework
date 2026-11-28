@@ -20,9 +20,9 @@ Declare `[Searchable]` on an `Entity` or its text properties and run ranked, sco
 
 | Piece | Package | Note |
 |---|---|---|
-| `[Searchable]`, `Entity.Search`, `Entity.SearchScored`, and `EntityScope<T>` | `Sylin.Koan.Data.Core` (built-in via `Sylin.Koan.App`) | owns `SearchableMetadata` and 3-tier progressive search election |
-| One Entity store | `Sylin.Koan.Data.Connector.Sqlite` (FTS5) or `Sylin.Koan.Data.Connector.Postgres` (`tsvector`), or any other Data connector | FTS5/`tsvector` run `native-fts`; MongoDB, SQL Server, JSON, and InMemory run `portable-filter` |
-| Hybrid semantic + keyword fusion (optional) | `Sylin.Koan.Data.AI` (**not assessed**) + embedding + vector connector | activates Tier 1 `hybrid` whenever `[Embed]` and `Vector<T>.IsAvailable` are active |
+| `[Searchable]`, `Entity.Search`, `Entity.SearchScored`, `TEntity.SearchIndex`, and `EntityScope<T>` | `Sylin.Koan.Data.Core` (built-in via `Sylin.Koan.App`) | owns `SearchableMetadata`, `SearchQueryParser`, `Bm25Scorer`, `SearchSnippetBuilder`, and 3-tier progressive search election |
+| One Entity store | `Sylin.Koan.Data.Connector.Sqlite` (`FTS5`), `Sylin.Koan.Data.Connector.Postgres` (`tsvector`), `Sylin.Koan.Data.Connector.MySql` (`FULLTEXT`), `Sylin.Koan.Data.Connector.Mongo` (`` `$text` ``), or any other Data connector | FTS5/`tsvector`/`FULLTEXT`/`` `$text` `` run `native-fts`; all other adapters run `portable-filter` with weighted BM25 |
+| Hybrid semantic + keyword fusion (optional) | `Sylin.Koan.Data.AI` + embedding + vector connector | activates Tier 1 `hybrid` whenever `[Embed]` and `Vector<T>.IsAvailable` are active |
 | HTTP search endpoint (optional) | `Sylin.Koan.Web` | exposes `GET /api/{entities}/search?q=...&topK=10&minScore=...` |
 | MCP search tool (optional) | `Sylin.Koan.Mcp` | projects `{entity}_search` on `[Mcp]` entities |
 
@@ -41,9 +41,11 @@ For any `Entity.Search(...)`, `Entity.SearchScored(...)`, or `Entity.Where(...).
 
 | Tier | Fact value | When it wins | Mechanics |
 |---|---|---|---|
-| Tier 1 | `hybrid` | `[Embed]` is declared, `Sylin.Koan.Data.AI` (**not assessed**) is referenced, and `Vector<T>.IsAvailable` is true | Embeds query, pushes `Where` filter into `VectorSearchRequest.Filter` before Top-K where supported, and fuses with weighted keyword score |
-| Tier 2 | `native-fts` | Entity has explicit `[Searchable]` and the elected Data connector advertises `DataCaps.Query.FullText` | Queries SQLite FTS5 (`BM25`) or PostgreSQL `tsvector` (`ts_rank_cd`) with filter pushdown and `<mark>` snippets |
-| Tier 3 | `portable-filter` | All other stores (`Mongo`, `SqlServer`, `InMemory`, `Json`, `Redis`, `Couchbase`) or entities without native FTS | Tokenizes terms into `Filter` predicates (`Contains`), scores by `Weight`, and sorts by descending score then key |
+| Tier 1 | `hybrid` | `[Embed]` is declared, `Sylin.Koan.Data.AI` is referenced, and `Vector<T>.IsAvailable` is true | Embeds query, pushes `Where` filter into `VectorSearchRequest.Filter` before Top-K where supported, and fuses with weighted keyword score |
+| Tier 2 | `native-fts` | Entity has explicit `[Searchable]` and the elected Data connector advertises `DataCaps.Query.Lexical` (`DataCaps.Query.FullText`) | Queries SQLite (`FTS5`), PostgreSQL (`tsvector`), MySQL/MariaDB (`FULLTEXT`), or MongoDB (`` `$text` ``) with filter pushdown, BM25 ranking, and 12-word `<mark>...</mark>` snippets |
+| Tier 3 | `portable-filter` | All other stores (`SqlServer`, `InMemory`, `Json`, `Redis`, `Couchbase`, `CouchDb`, `Cockroach`, `Firebird`, `DuckDb`) or entities without native FTS | Evaluates `SearchQueryParser` (`"exact phrase"`, `prefix*`, `-excluded`, diacritic folding, plural/prefix stem matching) and ranks via multi-field weighted BM25 (`k1=1.2, b=0.75`) with 12-word `<mark>...</mark>` `SearchSnippetBuilder` highlights across all 14 adapters |
+
+Inspect or rebuild a native full-text index at runtime with `await Article.SearchIndex.Status(ct)` and `await Article.SearchIndex.Rebuild(ct)`.
 
 ## Declare `[Searchable]` and run scoped queries
 

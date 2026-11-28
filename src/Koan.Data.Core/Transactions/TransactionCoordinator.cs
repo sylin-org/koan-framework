@@ -49,11 +49,23 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
     private HashSet<Sequence>? _unheaded;
     private readonly SemaphoreSlim _sequenceTurn = new(1, 1);
     private readonly SequenceHeads _heads;
+    private AtomicRoute? _activeAtomicRoute;
 
     public string Name { get; }
     public bool IsCompleted => _isCompleted;
     public TransactionGuarantee Guarantee { get; }
     public bool IsHeld { get; }
+
+    internal (string Adapter, string Source)? ActiveNativeRoute
+    {
+        get
+        {
+            if (_heldRoute is { } held) return (held.Adapter, held.Source);
+            if (ReferenceEquals(Dispatching.Value, this) && _activeAtomicRoute is { } atomic) return (atomic.Adapter, atomic.Source);
+            if (Guarantee == TransactionGuarantee.Atomic && _requiredRoute is { } required) return (required.Adapter, required.Source);
+            return null;
+        }
+    }
 
     public TransactionCoordinator(
         string name,
@@ -572,6 +584,7 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
                 // connection could not create it while the transaction holds the write lock.
                 foreach (var operation in _operations)
                     await operation.EnsureReady(ct).ConfigureAwait(false);
+                await EnsureOutboxReadyForAtomicRouteAsync(atomic, ct).ConfigureAwait(false);
                 // The provider establishes the native transaction in this flow before its first await, so every
                 // operation dispatched below — and every read a lifecycle hook makes on the way — runs inside it.
                 await using var scope = await atomic.Provider
@@ -786,11 +799,32 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
         }
     }
 
+    private async Task EnsureOutboxReadyForAtomicRouteAsync(AtomicRoute atomic, CancellationToken ct)
+    {
+        var outboxOptions = _services.GetService<Microsoft.Extensions.Options.IOptions<Outbox.OutboxOptions>>()?.Value;
+        if (outboxOptions?.Mode == Outbox.OutboxMode.Disabled) return;
+        if (outboxOptions?.Mode != Outbox.OutboxMode.Enabled && !Outbox.KoanOutboxProcessor.IsDurableAdapter(atomic.Adapter))
+            return;
+
+        var isDefault = string.Equals(atomic.Source, "Default", StringComparison.OrdinalIgnoreCase);
+        using var outboxScope = EntityContext.With(
+            source: isDefault ? "" : atomic.Source,
+            adapter: isDefault ? atomic.Adapter : "",
+            partition: "",
+            preserveTransaction: false);
+        await _services.GetRequiredService<IDataService>()
+            .GetRepository<Outbox.KoanOutboxEntry, string>()
+            .EnsureReady(ct)
+            .ConfigureAwait(false);
+    }
+
     private async Task ExecuteOperations(AtomicRoute? scope, CancellationToken ct)
     {
         // The scope's context is cleared below so an operation does not track itself, while UncommittedScope stays visible across both atomic and sequential commits.
         var previousDispatching = Dispatching.Value;
+        var previousAtomicRoute = _activeAtomicRoute;
         Dispatching.Value = this;
+        _activeAtomicRoute = scope;
         try
         {
             var executedAdapters = new List<string>();
@@ -869,6 +903,7 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
         }
         finally
         {
+            _activeAtomicRoute = previousAtomicRoute;
             Dispatching.Value = previousDispatching;
         }
     }

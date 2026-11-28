@@ -5,6 +5,7 @@ using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
+using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
 using Koan.Data.Core.Configuration;
@@ -17,7 +18,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Koan.Data.Connector.Mongo;
 
-internal sealed class MongoRepository<TEntity, TKey> :
+internal sealed partial class MongoRepository<TEntity, TKey> :
     IDataRepository<TEntity, TKey>,
     IQueryRepository<TEntity, TKey>,
     IBoundedQueryRepository<TEntity, TKey>,
@@ -28,7 +29,9 @@ internal sealed class MongoRepository<TEntity, TKey> :
     IInstructionExecutor<TEntity>,
     IDescribesCapabilities,
     IBulkUpsert<TKey>,
-    IBulkDelete<TKey>
+    IBulkDelete<TKey>,
+    ILexicalSearchRepository<TEntity, TKey>,
+    IAggregateRepository<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -239,7 +242,8 @@ internal sealed class MongoRepository<TEntity, TKey> :
             TotalCount = total,
             CountExecution = plan.CountExecution,
             SortHandled = plan.SortHandled,
-            PaginationHandled = plan.PaginationHandled
+            PaginationHandled = plan.PaginationHandled,
+            ProjectionHandled = plan.Projection is not null
         };
     }
 
@@ -429,6 +433,7 @@ internal sealed class MongoRepository<TEntity, TKey> :
             return await ReadPipeline(collection, plan, ct).ConfigureAwait(false);
 
         var find = collection.Find(plan.Filter);
+        if (plan.Projection is not null) find = find.Project<BsonDocument>(plan.Projection);
         if (plan.Sort is not null) find = find.Sort(plan.Sort);
         if (plan.Skip != 0) find = find.Skip(plan.Skip);
         if (plan.Limit is { } limit) find = find.Limit(limit);
@@ -456,7 +461,15 @@ internal sealed class MongoRepository<TEntity, TKey> :
         if (plan.Limit is { } limit) stages.Add(new BsonDocument("$limit", limit));
 
         if (plan.Prefix is not null)
+        {
             stages.Add(new BsonDocument("$replaceRoot", new BsonDocument("newRoot", "$" + MongoQueryCompiler<TEntity, TKey>.Envelope)));
+            if (plan.Projection is not null)
+                stages.Add(new BsonDocument("$project", plan.Projection));
+        }
+        else if (plan.Projection is not null)
+        {
+            stages.Add(new BsonDocument("$project", plan.Projection));
+        }
         else
         {
             var hide = new BsonDocument();

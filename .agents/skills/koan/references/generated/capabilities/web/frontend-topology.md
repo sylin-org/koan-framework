@@ -39,8 +39,9 @@ application's offline, build, origin, or deployment guarantees.
 | Self-serving executable | a non-developer should run one file and see the UI | embedded assets only; browser launch is ordinary hosting code |
 | Detached frontend | the UI has deep routing, its own team, cadence, or pipeline | proxy in development; deliberate CORS or same-origin proxy in production |
 
-Then choose vanilla files, vendored libraries, pinned CDN assets, or a local client build according
-to the topology. Do not let the asset choice silently reverse it.
+Then choose vanilla files (importing `koan` / `createKoanClient` from the zero-build live client at
+`/_koan/client.mjs`, with `/_koan/client.d.ts` for IDE types), vendored libraries, pinned CDN assets,
+or a local client build according to the topology. Do not let the asset choice silently reverse it.
 
 ## Leaves
 

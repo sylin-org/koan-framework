@@ -13,5 +13,5 @@ Console.WriteLine($"loaded: {loaded?.Title}");
 await new Todo { Title = "walk the dog", Done = true }.Save();
 
 Console.WriteLine("open todos:");
-foreach (var t in await Todo.Query(t => !t.Done))
+foreach (var t in await Todo.Where(t => !t.Done))
     Console.WriteLine($"  - {t.Title}");

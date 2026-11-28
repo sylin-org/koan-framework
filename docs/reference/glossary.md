@@ -168,12 +168,14 @@ per-call opt-in via an `AllowStaleFor` window; it does not claim background reva
 There is no global toggle, so staleness is never a surprise. Defined by `CacheReadOptions.Default` in
 [`CacheReadOptions`](../../src/Koan.Cache.Abstractions/Primitives/CacheReadOptions.cs).
 
-## Wave 9–14 primitives
+## Wave 9–18 primitives
 
 **EntityScope\<T\>** — A zero-allocation fluent query/command builder returned by `Entity.Where(...)`,
 `Entity.Sort(...)`, `Entity.InPartition(...)`, and `Entity.Include(...)`. Accumulates filters, sort
 order, partition, and relationship edges and executes on await, `.ToList()`, `.First()`, `.Page()`,
-`.Stream()`, `.Count`, `.Relatives()`, `.Search()`, `.SearchScored()`, or bounded `.Remove()`. Defined by
+`.Stream()`, `.Count`, `.Select<TResult>(...)` (`EntityProjectionScope<T, TResult>`), inline scalar
+aggregates (`.Exists()`, `.Sum(...)`, `.Avg(...)`, `.Min(...)`, `.Max(...)` via `IAggregateRepository`
+or O(1) streaming fallback), `.Relatives()`, `.Search()`, `.SearchScored()`, or bounded `.Remove()`. Defined by
 [`EntityScope<TEntity>`](../../src/Koan.Data.Core/Querying/EntityScope.cs).
 
 **EntityShape / EntityShapeRegistry** — The compiled per-entity metadata descriptor and compile-time
@@ -210,3 +212,23 @@ stores via `.SendPortable()`), returning `Outcome<TResult>` (`Done`, `Refused`, 
 projectable over HTTP and MCP via `[Command("POST /api/...")]`. Defined by
 [`IPortableCommand<TResult>`](../../src/Koan.Data.Core/Commands/ICommand.cs) and
 [`CommandAttribute`](../../src/Koan.Web/Attributes/CommandAttribute.cs).
+
+**KoanOutboxEntry / OutboxOptions** — Entity-backed transactional outbox record and configuration
+(`Koan:Data:Outbox`) enlisting `Lifecycle.Emits(...)`, `Lifecycle.EmitsOnRemove(...)`, and
+`Lifecycle.Enqueue<TJob>(...)` inside the active durable database transaction, dispatched post-commit
+and recovered via `IKoanOutboxProcessor.FlushPendingAsync`. Defined by
+[`KoanOutboxEntry`](../../src/Koan.Data.Core/Outbox/KoanOutboxEntry.cs) and
+[`OutboxOptions`](../../src/Koan.Data.Core/Outbox/OutboxOptions.cs).
+
+**RenamedFromAttribute / TEntity.Schema** — Zero-ceremony schema evolution attribute (`[RenamedFrom("OldName")]`,
+checked by `KOAN016`), batch backfill helper (`TEntity.Schema.Backfill(batchSize, ct)`), and runtime
+facts (`koan.data.schema.aliases`, `koan.data.schema.drift`, `koan.data.schema.backfill`). Defined by
+[`RenamedFromAttribute`](../../src/Koan.Data.Abstractions/Annotations/RenamedFromAttribute.cs) and
+[`EntitySchemaStatics<TEntity>`](../../src/Koan.Data.Core/Model/EntitySchemaStatics.cs).
+
+**KoanEntityClient\<TEntity\> / `/_koan/client.mjs`** — Zero-build live typed ES module (`GET /_koan/client.mjs`
+and `GET /_koan/client.d.ts`, exporting `createKoanClient`, `koan`, auto `ETag`/`If-Match`,
+`Idempotency-Key`, `KoanApiError` `Problem` errors, and `live()` SSE sync; `Koan:Web:ExposeTypedClient`)
+plus typed C# client `KoanEntityClient<TEntity>` (`AddKoanEntityClient<TEntity>`). Defined by
+[`KoanClientSurfaceBuilder`](../../src/Koan.Web/Client/KoanClientSurfaceBuilder.cs) and
+[`KoanEntityClient<TEntity>`](../../src/Koan.Web/Client/KoanEntityClient.cs).

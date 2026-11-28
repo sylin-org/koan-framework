@@ -30,6 +30,25 @@ internal static class KoanAdminPathUtility
         return PrefixPattern.IsMatch(normalized);
     }
 
+    public static string NormalizeStudioRoute(string? route)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(route)
+            ? KoanAdminDefaults.StudioRoute
+            : route.Trim().Trim('/');
+
+        return string.IsNullOrWhiteSpace(trimmed)
+            ? KoanAdminDefaults.StudioRoute
+            : trimmed;
+    }
+
+    public static bool IsValidStudioRoute(string? route)
+    {
+        if (string.IsNullOrWhiteSpace(route)) return false;
+        var normalized = route.Trim().Trim('/');
+        if (string.IsNullOrWhiteSpace(normalized)) return false;
+        return PrefixPattern.IsMatch(normalized);
+    }
+
     public static string BuildTemplate(string? prefix, string suffix)
     {
         var normalized = NormalizePrefix(prefix);

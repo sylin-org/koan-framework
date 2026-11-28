@@ -43,6 +43,9 @@ public sealed class RepositoryQueryResult<TEntity>
     /// <summary>True when the adapter applied pagination server-side.</summary>
     public bool PaginationHandled { get; init; }
 
+    /// <summary>True when the adapter applied the requested <see cref="QueryDefinition.Select"/> projection natively.</summary>
+    public bool ProjectionHandled { get; init; }
+
     /// <summary>
     /// True when the adapter reached this answer by holding the whole candidate set in memory.
     ///

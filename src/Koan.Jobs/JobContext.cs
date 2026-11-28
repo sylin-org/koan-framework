@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Json;
+using Koan.Core.Json;
 using Koan.Core.Observability;
 using Microsoft.Extensions.Logging;
 
@@ -17,6 +20,8 @@ public sealed class JobContext
 
     private readonly TimeProvider _clock;
     private readonly Func<string, double, string?, CancellationToken, Task>? _progressSink;
+    private readonly Func<string, JobStepCheckpoint, double, string?, CancellationToken, Task<bool>>? _checkpointSink;
+    private readonly ConcurrentDictionary<string, JobStepCheckpoint> _checkpoints = new(StringComparer.Ordinal);
     private int _stepCount;
 
     /// <summary>The active <see cref="JobContext"/> on the current async flow, if executing inside a job.</summary>
@@ -45,7 +50,9 @@ public sealed class JobContext
         JobState state,
         TimeProvider clock,
         CancellationToken cancellation,
-        Func<string, double, string?, CancellationToken, Task>? progressSink = null)
+        Func<string, double, string?, CancellationToken, Task>? progressSink = null,
+        IReadOnlyDictionary<string, JobStepCheckpoint>? initialCheckpoints = null,
+        Func<string, JobStepCheckpoint, double, string?, CancellationToken, Task<bool>>? checkpointSink = null)
     {
         Action = action;
         JobId = jobId;
@@ -55,6 +62,15 @@ public sealed class JobContext
         Cancellation = cancellation;
         _clock = clock;
         _progressSink = progressSink;
+        _checkpointSink = checkpointSink;
+
+        if (initialCheckpoints is not null)
+        {
+            foreach (var kv in initialCheckpoints)
+            {
+                _checkpoints[kv.Key] = kv.Value.Clone();
+            }
+        }
     }
 
     /// <summary>The stage being executed (empty for a single-action job).</summary>
@@ -86,18 +102,79 @@ public sealed class JobContext
         => _progressSink?.Invoke(JobId, fraction, message, Cancellation) ?? Task.CompletedTask;
 
     /// <summary>
-    /// Executes a named job step, updating asymptotic durable <see cref="Progress"/> and forwarding
-    /// <c>step.started</c> / <c>step.completed</c> notifications to any enclosing AI trace scope.
+    /// Executes a named job step, updating asymptotic durable <see cref="Progress"/>, persisting a step
+    /// checkpoint onto <see cref="JobRecord.StepCheckpoints"/>, and forwarding <c>step.started</c> /
+    /// <c>step.completed</c> notifications to any enclosing AI trace scope.
     /// </summary>
-    public async Task<TStep> Step<TStep>(
+    public Task<TStep> Step<TStep>(
         string name,
         Func<CancellationToken, Task<TStep>> action,
+        CancellationToken ct = default)
+        => Step(name, action, durable: true, ct);
+
+    /// <summary>
+    /// Executes a named job step with explicit durability control.
+    /// </summary>
+    public Task<TStep> Step<TStep>(
+        string name,
+        Func<CancellationToken, Task<TStep>> action,
+        bool durable,
+        CancellationToken ct = default)
+        => StepCore(name, action, durable, isVoid: false, ct);
+
+    /// <summary>
+    /// Executes a named void job step, updating asymptotic durable <see cref="Progress"/>, persisting a step
+    /// checkpoint onto <see cref="JobRecord.StepCheckpoints"/>, and forwarding step events to any enclosing AI
+    /// trace scope.
+    /// </summary>
+    public Task Step(
+        string name,
+        Func<CancellationToken, Task> action,
+        CancellationToken ct = default)
+        => Step(name, action, durable: true, ct);
+
+    /// <summary>
+    /// Executes a named void job step with explicit durability control.
+    /// </summary>
+    public async Task Step(
+        string name,
+        Func<CancellationToken, Task> action,
+        bool durable,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(action);
 
+        await StepCore<object?>(name, async token =>
+        {
+            await action(token).ConfigureAwait(false);
+            return null;
+        }, durable, isVoid: true, ct).ConfigureAwait(false);
+    }
+
+    private async Task<TStep> StepCore<TStep>(
+        string name,
+        Func<CancellationToken, Task<TStep>> action,
+        bool durable,
+        bool isVoid,
+        CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(action);
+
         var token = ct.CanBeCanceled ? ct : Cancellation;
+        if (durable && _checkpoints.TryGetValue(name, out var cp))
+        {
+            Interlocked.Increment(ref _stepCount);
+            var replayAiSink = AmbientStepBridge.CurrentAiTrace;
+            replayAiSink?.OnStepStarted(name, "Step");
+            replayAiSink?.OnStepCompleted(name, "Step", TimeSpan.Zero);
+
+            return cp.IsVoid || cp.ValueJson is null
+                ? default!
+                : JsonSerializer.Deserialize<TStep>(cp.ValueJson, KoanJson.WireOptions)!;
+        }
+
         var stepNumber = await ReportStepStartedAsync(name, token).ConfigureAwait(false);
 
         var aiSink = AmbientStepBridge.CurrentAiTrace;
@@ -110,7 +187,16 @@ public sealed class JobContext
             sw.Stop();
 
             aiSink?.OnStepCompleted(name, "Step", sw.Elapsed);
-            await ReportStepCompletedAsync(stepNumber, name, token).ConfigureAwait(false);
+            if (durable)
+            {
+                var valueJson = isVoid ? null : JsonSerializer.Serialize(result, KoanJson.WireOptions);
+                await SaveStepCheckpointAndProgressAsync(stepNumber, name, valueJson, isVoid, sw.Elapsed, token).ConfigureAwait(false);
+            }
+            else
+            {
+                await ReportStepCompletedAsync(stepNumber, name, token).ConfigureAwait(false);
+            }
+
             return result;
         }
         catch (Exception ex)
@@ -119,25 +205,6 @@ public sealed class JobContext
             aiSink?.OnStepFailed(name, "Step", sw.Elapsed, ex);
             throw;
         }
-    }
-
-    /// <summary>
-    /// Executes a named void job step, updating asymptotic durable <see cref="Progress"/> and forwarding
-    /// step events to any enclosing AI trace scope.
-    /// </summary>
-    public async Task Step(
-        string name,
-        Func<CancellationToken, Task> action,
-        CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(action);
-
-        await Step<bool>(name, async token =>
-        {
-            await action(token).ConfigureAwait(false);
-            return true;
-        }, ct).ConfigureAwait(false);
     }
 
     internal async Task<int> ReportStepStartedAsync(string name, CancellationToken ct)
@@ -154,6 +221,54 @@ public sealed class JobContext
         var fraction = Math.Min(0.95, 0.10 + 0.85 * (stepNumber / (double)(stepNumber + 2)));
         return _progressSink?.Invoke(JobId, fraction, $"Completed step {stepNumber}: {name}", ct)
             ?? Task.CompletedTask;
+    }
+
+    internal bool TryGetCheckpoint(string name, out string? valueJson, out bool isVoid)
+    {
+        if (_checkpoints.TryGetValue(name, out var cp))
+        {
+            valueJson = cp.ValueJson;
+            isVoid = cp.IsVoid;
+            return true;
+        }
+
+        valueJson = null;
+        isVoid = false;
+        return false;
+    }
+
+    internal async Task SaveStepCheckpointAndProgressAsync(
+        int stepNumber,
+        string name,
+        string? valueJson,
+        bool isVoid,
+        TimeSpan elapsed,
+        CancellationToken ct)
+    {
+        var fraction = Math.Min(0.95, 0.10 + 0.85 * (stepNumber / (double)(stepNumber + 2)));
+        var message = $"Completed step {stepNumber}: {name}";
+        var checkpoint = new JobStepCheckpoint
+        {
+            ValueJson = valueJson,
+            IsVoid = isVoid,
+            CompletedAt = _clock.GetUtcNow(),
+            ElapsedTicks = elapsed.Ticks,
+        };
+
+        if (_checkpointSink is not null)
+        {
+            var persisted = await _checkpointSink(name, checkpoint, fraction, message, ct).ConfigureAwait(false);
+            if (!persisted)
+            {
+                throw new OperationCanceledException("Job lease was lost while persisting step checkpoint.", ct);
+            }
+        }
+        else if (_progressSink is not null)
+        {
+            await _progressSink(JobId, fraction, message, ct).ConfigureAwait(false);
+        }
+
+        _checkpoints[name] = checkpoint;
     }
 
     /// <summary>Branch: override the next stage (replaces the declared <c>[JobChain]</c> default).</summary>
@@ -202,20 +317,41 @@ public sealed class JobContext
         Signal = signal;
     }
 
-    private sealed class WorkStepProgressSink(JobContext context) : IWorkStepProgressSink
+    private sealed class WorkStepProgressSink(JobContext context) : IWorkStepProgressSink, IDurableStepCheckpointSink
     {
         private readonly AsyncLocal<int> _currentStep = new();
 
         public async Task OnStepStartedAsync(string name, CancellationToken ct)
         {
-            _currentStep.Value = await context.ReportStepStartedAsync(name, ct).ConfigureAwait(false);
+            var token = ct.CanBeCanceled ? ct : context.Cancellation;
+            _currentStep.Value = await context.ReportStepStartedAsync(name, token).ConfigureAwait(false);
         }
 
         public Task OnStepCompletedAsync(string name, TimeSpan elapsed, CancellationToken ct)
         {
+            var token = ct.CanBeCanceled ? ct : context.Cancellation;
             var step = _currentStep.Value;
             if (step <= 0) step = Volatile.Read(ref context._stepCount);
-            return context.ReportStepCompletedAsync(Math.Max(1, step), name, ct);
+            return context.ReportStepCompletedAsync(Math.Max(1, step), name, token);
+        }
+
+        public bool TryGetCheckpoint(string name, out string? valueJson, out bool isVoid)
+        {
+            if (context.TryGetCheckpoint(name, out valueJson, out isVoid))
+            {
+                Interlocked.Increment(ref context._stepCount);
+                return true;
+            }
+
+            return false;
+        }
+
+        public Task SaveCheckpointAsync(string name, string? valueJson, bool isVoid, TimeSpan elapsed, CancellationToken ct)
+        {
+            var token = ct.CanBeCanceled ? ct : context.Cancellation;
+            var step = _currentStep.Value;
+            if (step <= 0) step = Volatile.Read(ref context._stepCount);
+            return context.SaveStepCheckpointAndProgressAsync(Math.Max(1, step), name, valueJson, isVoid, elapsed, token);
         }
     }
 

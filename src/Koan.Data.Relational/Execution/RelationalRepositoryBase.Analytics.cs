@@ -4,6 +4,7 @@ using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
 using Koan.Data.Relational.Linq;
+using Koan.Data.Relational.Mapping;
 
 namespace Koan.Data.Relational.Execution;
 
@@ -137,7 +138,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         try
         {
             var binding = plan.Mapping.Use(MappingPath.Of([member]), MappingConsumer.Projection).Bindings.Single();
-            expression = plan.Dialect.Read(binding.PhysicalPath, binding.Shape, binding.PhysicalType);
+            expression = RelationalMappingReads.ReadWithAliases(plan.Dialect, typeof(TEntity), binding);
             corrective = null;
             return true;
         }

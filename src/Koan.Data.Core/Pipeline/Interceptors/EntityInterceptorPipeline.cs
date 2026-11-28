@@ -40,6 +40,7 @@ namespace Koan.Data.Core;
 internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     IDataRepository<TEntity, TKey>,
     IQueryRepository<TEntity, TKey>,
+    IAggregateRepository<TEntity, TKey>,
     IBoundedQueryRepository<TEntity, TKey>,
     IRawQueryRepository<TEntity, TKey>,
     IDescribesCapabilities,

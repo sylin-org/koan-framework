@@ -5,6 +5,8 @@ using Koan.Data.Abstractions.Annotations;
 
 namespace Koan.Data.Core.Model;
 
+public sealed record RenamedPropertyAlias(string PropertyName, IReadOnlyList<string> PriorNames);
+
 /// <summary>
 /// Source-generated compile-time metadata and delegate bundle for a concrete <see cref="IEntity"/> type.
 /// </summary>
@@ -21,7 +23,10 @@ public readonly record struct GeneratedEntityShapeSpec<TEntity>(
     EntityStorageBinding? StorageBinding,
     EntityTraitKind Traits,
     Func<string, Func<object, object?>?>? PropertyGetterLookup)
-    where TEntity : class, IEntity;
+    where TEntity : class, IEntity
+{
+    public IReadOnlyList<RenamedPropertyAlias>? RenamedAliases { get; init; }
+}
 
 internal readonly record struct GeneratedEntityShapeFields(
     Type KeyType,
@@ -34,7 +39,8 @@ internal readonly record struct GeneratedEntityShapeFields(
     string? DeclaredAdapter,
     EntityStorageBinding? StorageBinding,
     EntityTraitKind Traits,
-    Func<string, Func<object, object?>?>? PropertyGetterLookup);
+    Func<string, Func<object, object?>?>? PropertyGetterLookup,
+    IReadOnlyList<RenamedPropertyAlias>? RenamedAliases);
 
 /// <summary>
 /// Registry of compile-time generated <see cref="EntityShape"/> factories populated by module initializers.

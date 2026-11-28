@@ -243,6 +243,8 @@ internal sealed class JobOrchestrator
         _running[rec.Id] = linked;
         if (rec.CancelRequestedAt is not null) { try { linked.Cancel(); } catch (ObjectDisposedException) { } }
 
+        var lostLease = 0;
+
         Task PersistProgress(string jobId, double fraction, string? message, CancellationToken ct)
             => run.Write(r =>
             {
@@ -250,10 +252,37 @@ internal sealed class JobOrchestrator
                 r.ProgressMessage = message;
             }, ct);
 
-        var ctx = new JobContext(rec.Action, rec.Id, scope.ServiceProvider, _logger, ToState(rec), _clock, linked.Token, PersistProgress);
+        async Task<bool> PersistCheckpoint(string stepName, JobStepCheckpoint checkpoint, double fraction, string? message, CancellationToken ct)
+        {
+            var written = await run.Write(r =>
+            {
+                r.StepCheckpoints ??= new Dictionary<string, JobStepCheckpoint>(StringComparer.Ordinal);
+                r.StepCheckpoints[stepName] = checkpoint.Clone();
+                r.ProgressFraction = fraction;
+                r.ProgressMessage = message;
+            }, ct).ConfigureAwait(false);
+            if (written is null)
+            {
+                Volatile.Write(ref lostLease, 1);
+                try { linked.Cancel(); } catch (ObjectDisposedException) { }
+                return false;
+            }
+            return true;
+        }
+
+        var ctx = new JobContext(
+            rec.Action,
+            rec.Id,
+            scope.ServiceProvider,
+            _logger,
+            ToState(rec),
+            _clock,
+            linked.Token,
+            PersistProgress,
+            rec.StepCheckpoints,
+            PersistCheckpoint);
         // JOBS-0009 lease heartbeat: hold the claim alive while the handler runs. Losing the lease means another
         // claimant owns the row — execution cancels and NOTHING settles (any write here would clobber that owner).
-        var lostLease = 0;
         try
         {
             using (_ = StartLeaseRenewal(rec, run, linked, () => Volatile.Write(ref lostLease, 1), workerCt))

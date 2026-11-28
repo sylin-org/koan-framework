@@ -3,7 +3,6 @@ using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
-using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
@@ -21,8 +20,7 @@ namespace Koan.Data.Relational.Npgsql;
 
 public sealed partial class NpgsqlRepository<TEntity, TKey> :
     RelationalRepositoryBase<TEntity, TKey>,
-    IMutationOutcomeRepository<TEntity, TKey>,
-    ILexicalSearchRepository<TEntity, TKey>
+    IMutationOutcomeRepository<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -77,6 +75,9 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
 
     protected override string ProviderName => _options.ProviderName;
     protected override IRelationalRepositoryDialect RepositoryDialect => _repositoryDialect;
+    protected override IRelationalStoreFeatures StoreFeatures => _features;
+    protected override IRelationalFullTextDialect? FullTextDialect =>
+        _options.SupportsLexicalIndex ? NpgsqlFullTextDialect.Instance : null;
 
     public override void Describe(ICapabilities capabilities) =>
         NpgsqlFeatures.Describe(capabilities, _features.SupportsLexicalIndex, _options.SupportsHeldTransaction);
@@ -338,6 +339,15 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             SchemaPolicy,
             ct).ConfigureAwait(false);
     }
+
+    protected override Task<bool> HasLexicalIndexCore(
+        RelationalSession session,
+        RelationalEntityPlan<TEntity, TKey> plan,
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        CancellationToken ct) =>
+        Ddl((NpgsqlConnection)session.Connection, (NpgsqlTransaction?)session.Transaction)
+            .HasLexicalIndex(table, lexical, ct);
 
     // An ambient partition names a different table of the same entity, so a declared index name is qualified for it.
     private NpgsqlDdlExecutor Ddl(NpgsqlConnection connection, NpgsqlTransaction? transaction = null) => new(

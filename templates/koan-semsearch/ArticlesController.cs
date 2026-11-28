@@ -4,4 +4,4 @@ using Microsoft.AspNetCore.Mvc;
 namespace KoanSemSearchApp;
 
 [Route("api/articles")]
-public sealed class ArticlesController : EntityController<Article>;
+public class ArticlesController : EntityController<Article>;

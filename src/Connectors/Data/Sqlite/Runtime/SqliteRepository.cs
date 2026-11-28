@@ -52,6 +52,10 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
 
     protected override IRelationalRepositoryDialect RepositoryDialect => SqliteRepositoryDialect.Instance;
 
+    protected override IRelationalStoreFeatures StoreFeatures => SqliteStoreFeatures.Instance;
+
+    protected override IRelationalFullTextDialect FullTextDialect => SqliteFullTextDialect.Instance;
+
     public override void Describe(ICapabilities capabilities) => SqliteFeatures.Describe(capabilities);
 
     public override async Task<MutationResult<TEntity, TKey>> Insert(TEntity model, CancellationToken ct = default)
@@ -197,6 +201,17 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
                     "The SQLite database is absent or cannot be opened without creating it.",
                     Corrective: true)]);
         if (!validation.IsServiceable) throw CreateSchemaMismatchException(validation.Plan.Table, validation.Corrective);
+    }
+
+    protected override async Task<bool> HasLexicalIndexCore(
+        RelationalSession session,
+        RelationalEntityPlan<TEntity, TKey> plan,
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        CancellationToken ct)
+    {
+        await using var ddl = Ddl(plan);
+        return await ddl.HasLexicalIndex(table, lexical, ct).ConfigureAwait(false);
     }
 
     protected override async Task UpsertCore(

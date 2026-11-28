@@ -89,7 +89,7 @@ var scoped = await Post.Where(p => p.Published).Search("copper", limit: 20, ct: 
 ```
 
 Every word is optional and a row holding more of them ranks higher (`SearchScored` returns `EntitySearchHit<Post>` with score and snippet). Rows that
-existed before the declaration are indexed by `Data<Post, string>.LexicalRebuild(ct)`, and `Data<Post, string>.LexicalStatus(ct)` says whether
+existed before the declaration are indexed by `Post.SearchIndex.Rebuild(ct)`, and `Post.SearchIndex.Status(ct)` says whether
 the index covers every row. See [DATA-0159](../../../../docs/decisions/DATA-0159-lexical-search-over-declared-entity-text.md) and DATA-0175.
 
 ## Inspect and name useful reads

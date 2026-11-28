@@ -19,6 +19,7 @@ KOAN012 | Koan.Classification | Warning | [Embedding]/[Embed] Template and Prope
 KOAN013 | Koan.Classification | Warning | Properties cannot combine [Privileged] directly with [Classified], or [Classified] with [IgnoreStorage]/[NotMapped].
 KOAN014 | Koan.Data | Warning | [Ttl] requires a property of type DateTimeOffset, DateTimeOffset?, DateTime, or DateTime?.
 KOAN015 | Koan.Data | Warning | [Parent] with OnDelete = DeleteBehavior.SetNull requires a nullable foreign key property.
+KOAN016 | Koan.Data | Error | [RenamedFrom] prior name cannot be empty, match an existing property, or duplicate another property's alias.
 KOAN0002 | Koan.Semantics | Error | Semantic contributions require a concrete KoanModule.
 KOAN0003 | Koan.Semantics | Error | A Koan assembly has exactly one concrete activation module.
 KOAN0004 | Koan.Data | Error | Entity family variants close the generated root companion over themselves.

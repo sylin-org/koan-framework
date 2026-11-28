@@ -3,7 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Description>S3-compatible Remote provider for Koan Storage.</Description>
+    <Description>S3-compatible object storage connector for Koan.Storage, supporting MinIO and S3 buckets via AddKoan().</Description>
     <PackageTags>$(CommonPackageTags);storage;s3;minio</PackageTags>
   </PropertyGroup>
   <ItemGroup>

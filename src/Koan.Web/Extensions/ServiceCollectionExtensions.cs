@@ -100,9 +100,26 @@ public static class ServiceCollectionExtensions
         WrapValidateNeverObjectValidator(services);
         services.AddKoanOptions<WebPipelineOptions>(ConfigurationConstants.Web.Section + ":Pipeline");
         services.TryAddSingleton<IEntityEndpointDescriptorProvider, DefaultEntityEndpointDescriptorProvider>();
+        services.TryAddSingleton<Client.KoanClientSurfaceBuilder>();
         services.TryAddScoped(typeof(IEntityHookPipeline<>), typeof(DefaultEntityHookPipeline<>));
         services.TryAddScoped(typeof(IEntityEndpointService<>), typeof(EntityEndpointService<>));
 
+        return services;
+    }
+
+    /// <summary>
+    /// WEB-0094: registers a typed <see cref="Client.KoanEntityClient{TEntity}"/> backed by <see cref="IHttpClientFactory"/>.
+    /// </summary>
+    public static IServiceCollection AddKoanEntityClient<TEntity>(
+        this IServiceCollection services,
+        string? route = null,
+        Action<HttpClient>? configure = null)
+        where TEntity : class
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var clientName = typeof(Client.KoanEntityClient<TEntity>).FullName ?? typeof(Client.KoanEntityClient<TEntity>).Name;
+        var builder = services.AddHttpClient(clientName, client => configure?.Invoke(client));
+        builder.AddTypedClient((httpClient, _) => new Client.KoanEntityClient<TEntity>(httpClient, route));
         return services;
     }
 

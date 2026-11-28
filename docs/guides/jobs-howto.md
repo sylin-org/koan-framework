@@ -328,7 +328,7 @@ builder.Services.AddKoan(() =>
 });
 ```
 
-**Commit-safe lifecycle enqueue (`Lifecycle...Enqueue<TJob>`).** Trigger a background job directly from an entity write or `Lifecycle.States` transition; if an uncommitted transaction scope is active, Koan defers submission until commit (`AfterCommitWithContext`) with ambient context restored ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
+**Commit-safe lifecycle enqueue and transactional Outbox (`Lifecycle...Enqueue<TJob>`).** Trigger a background job directly from an entity write or `Lifecycle.States` transition. Inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`), Koan enlists a `KoanOutboxEntry` in the same transaction (`OutboxOptions` at `Koan:Data:Outbox`, recoverable via `IKoanOutboxProcessor.FlushPendingAsync`); on non-durable stores it defers via `AfterCommitWithContext` ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
 
 ```csharp
 Ticket.Lifecycle.States(t => t.Status, s => s
@@ -538,11 +538,7 @@ using (EntityContext.Transaction("publish"))
 }
 ```
 
-No configuration is required whenever a transaction is in scope. This coordination is not atomic: a
-failure after the Entity save but before the job ledger write can leave the Entity durable without the
-job, while the reverse order can leave a job without a later Entity write. A business invariant that
-requires a durable outbox must model the intent in one atomic aggregate or add application-owned,
-idempotent recovery; the ambient coordinator alone does not provide that guarantee.
+No configuration is required whenever a transaction is in scope. Raw `Submit` coordination is not atomic across separate ledger stores; when transactional atomicity is required between an Entity write and follow-up job/event work, use `Lifecycle.Enqueue<TJob>(...)` / `Lifecycle.Emits(...)` inside `EntityContext.Atomic(...)` or `Hold(...)`, which enlists `KoanOutboxEntry` records directly into the active DB transaction (`Koan:Data:Outbox`).
 
 **Retention.** A sweep keeps the active ledger lean three ways, all configurable in `JobsOptions` and all running every `ArchiveInterval` (default 1 h), each a page of rows at a time so a backlog never loads at once. The same sweep removes resource gates (§6) once they have released:
 
@@ -720,7 +716,7 @@ Everything a handler needs arrives on `ctx`:
 | `ctx.Logger` | a logger for this job |
 | `ctx.State` | read-only history: `Attempt`, `Reschedules`, `FirstSubmittedAt`, `LastError`, … |
 | `ctx.Progress(0.5, "…")` | report durable progress (surfaced to dashboards) |
-| `ctx.Step("fetch", async ct => ...)` | execute a named step with asymptotic durable `Progress` updates and AI trace forwarding |
+| `ctx.Step("fetch", async ct => ..., durable: true)` | execute a crash-resumable named step (`JobRecord.StepCheckpoints`, `durable: true` default), update asymptotic durable `Progress`, and forward AI trace spans |
 | `ctx.ContinueWith(action)` / `ctx.StopChain()` | steer a chain |
 | `ctx.Reschedule(after \| until)` / `ctx.Backoff(after, key?)` | cooperative backoff |
 

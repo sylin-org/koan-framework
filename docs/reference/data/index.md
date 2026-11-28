@@ -68,7 +68,7 @@ candidate settings without changing the active source.
 | Need | Use | Cost signal |
 |---|---|---|
 | One known Entity | `Todo.Get(id, ct)` | Keyed lookup |
-| A filtered, sorted, or partitioned scope | `Todo.Where(...).Sort("-dueAt").InPartition("inbox")` (`EntityScope<T>`) | Composes `Where`, `InPartition`, `Sort`, `Include`, `Relatives`, `Page`, `FirstPage`, `Stream`, `First`, `Count`, `Search`, `SearchScored`, and `Remove` without allocating until awaited |
+| A filtered, sorted, or partitioned scope | `Todo.Where(...).Sort("-dueAt").InPartition("inbox")` (`EntityScope<T>`) | Composes `Where`, `InPartition`, `Sort`, `Include`, `Select` (`EntityProjectionScope<T, TResult>`), `Exists`, `Sum`/`Avg`/`Min`/`Max`, `Relatives`, `Page`, `FirstPage`, `Stream`, `First`, `Count`, `Search`, `SearchScored`, and `Remove` without allocating until awaited |
 | One UI or API page | `Todo.FirstPage(size, ct)` or `Todo.Page(number, size, ct)` | Caller supplies the bound |
 | A list a reader continues, page after page | `Todo.Page(Keyset<Todo>.By(o => o.OrderByDescending(t => t.DueAt)), after, size, ct)` → `Items`, `Next` | One range of the order per page; nothing counted; refused where the store cannot compare it ([DATA-0170](../../decisions/DATA-0170-a-list-continues-from-one-sealed-keyset-cursor.md)) |
 | A large sequential workload | `Todo.AllStream(...)`, `Todo.QueryStream(...)`, or `Todo.Where(...).Stream(...)` | Only on a provider that proves bounded paging |
@@ -92,7 +92,11 @@ value-type `EntityScope<T>` builder that accumulates predicates (LINQ expression
 or `Filter`), sort specifications (`.Sort("-createdAt,id")` or `.Sort(s => s.Descending(x => x.CreatedAt))`),
 partition scope, and relationship edges before terminating in `.ToList(ct)`, `.WithCount(...)`,
 `.First(ct)`, `.Page(...)`, `.FirstPage(size, ct)`, `.Stream(batchSize?, ct)`, `.Count` (`.Exact`, `.Fast`,
-`.Optimized`), `.Relatives(...)`, `.Search(...)`, `.SearchScored(...)`, or bounded `.Remove(ct)`
+`.Optimized`), `.Select<TResult>(expr)` (`EntityProjectionScope<T, TResult>`: awaitable, `.ToList`, `.First`,
+`.Page`, `.FirstPage`, `.Stream`; refuses `[Secret]` & enforces `FieldAccess`; pushes column projections to
+SQL/Mongo), inline scalar aggregates `.Exists(ct)` / `.Sum(...)` / `.Avg(...)` / `.Min(...)` / `.Max(...)`
+(SQL/Mongo `IAggregateRepository` pushdown + O(1) streaming fallback), `.Relatives(...)`, `.Search(...)`,
+`.SearchScored(...)`, or bounded `.Remove(ct)`
 ([DATA-0174](../../decisions/DATA-0174-composable-entity-scope-where-and-multi-key-bounded-remove.md)).
 
 ### Hygiene, uniqueness, validation, and storage exclusions
@@ -148,8 +152,10 @@ var scoped = await Post.Where(p => tangents.Contains(p.TangentId)).Search("coppe
 and records the chosen tier in the `koan.data.search.mode` diagnostic fact:
 
 1. **`hybrid`** — when `Sylin.Koan.Data.AI` and an `IEntityHybridSearchProvider` are active for the Entity, fuses semantic and full-text ranking.
-2. **`native-fts`** — when explicit `[Searchable]` properties sit on a store advertising `DataCaps.Query.Lexical` (`"query.lexical"`, alias `DataCaps.Query.FullText`; SQLite FTS5 or PostgreSQL `tsvector` with a GIN index), pushes supported filters to the store before ranking and paging.
-3. **`portable-filter`** — across every other queryable store (or Entities without explicit `[Searchable]` markers, scanning public string properties), lowers terms into portable `FilterOperator.Contains` queries so `Search` works everywhere without failing writes.
+2. **`native-fts`** — when explicit `[Searchable]` properties sit on a store advertising `DataCaps.Query.Lexical` (`"query.lexical"`, alias `DataCaps.Query.FullText`: SQLite `FTS5`, PostgreSQL `tsvector` with a GIN index, MySQL/MariaDB `FULLTEXT`, or MongoDB `` `$text` ``), pushes supported filters to the store before ranking and paging.
+3. **`portable-filter`** — across every other queryable store (or Entities without explicit `[Searchable]` markers, scanning public string properties), evaluates `SearchQueryParser` (`"exact phrase"`, `prefix*`, `-excluded`, diacritic folding, plural/prefix stem matching) and ranks via multi-field weighted BM25 (`k1=1.2, b=0.75`) with 12-word `<mark>...</mark>` `SearchSnippetBuilder` highlights across all 14 adapters without failing writes.
+
+Inspect index readiness or rebuild existing rows with `await Post.SearchIndex.Status(ct)` and `await Post.SearchIndex.Rebuild(ct)`.
 
 Unlike store-coupled index assertions, writes are never blocked on connectors without native FTS, and `EntityScope<T>` (`Post.Where(...)`, `.Sort(...)`, `.InPartition(...)`, `.Include(...)`) composes filtering, paging, counting, streaming, and search from one fluent expression. When `Sylin.Koan.Web` is active, `EntityController<T>` exposes `GET /api/.../search?q=...` and `Sylin.Koan.Mcp` projects `{entity}_search` automatically. For pure meaning-based retrieval, see [semantic search](../../capabilities/ai/semantic-search.md).
 
@@ -384,11 +390,15 @@ public class InviteToken : Entity
 - `KOAN014` warns at compile time if `[Ttl]` is applied to a property whose type is not `DateTimeOffset`,
   `DateTimeOffset?`, `DateTime`, or `DateTime?`.
 
-## Compile-time entity shapes and analyzers
+## Compile-time entity shapes, schema evolution, and analyzers
 
 `RegistrySourceGenerator` emits `EntityShapeRegistry` registrations (`GeneratedEntityShapeSpec<T>`) for
 discovered `IEntity` types so `EntityShape<T>` initializes without runtime reflection under NativeAOT,
-paired with Roslyn analyzers `KOAN001`–`KOAN015` (plus module/contribution diagnostics `KOAN0002`–`KOAN0005`).
+paired with Roslyn analyzers `KOAN001`–`KOAN016` (plus module/contribution diagnostics `KOAN0002`–`KOAN0005`).
+When renaming a persisted property, decorate the new property with `[RenamedFrom("OldName")]` so reads
+automatically fall back to legacy names (checked at compile time by `KOAN016`), migrate stored rows in
+batches with `await Todo.Schema.Backfill(batchSize: 500, ct)`, and inspect `koan.data.schema.aliases`,
+`koan.data.schema.drift`, and `koan.data.schema.backfill` in runtime facts.
 See [NativeAOT deployment boundary](../operations/native-aot.md) for the complete diagnostic table.
 
 ## Add write policy only when the business needs it

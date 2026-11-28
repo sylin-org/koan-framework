@@ -291,10 +291,10 @@ foreach ($path in $trackedPaths) {
     }
 }
 
-foreach ($path in $trackedPaths | Where-Object { $_ -match '^templates/(koan-console|koan-web)/' }) {
+foreach ($path in $trackedPaths | Where-Object { $_ -match '^templates/(koan-console|koan-web|koan-semsearch|koan-agent)/' }) {
     Add-PublicAsset -Path $path -Origin 'template' -Purpose 'start'
 }
-foreach ($path in $trackedPaths | Where-Object { $_ -match '^\.claude/skills/' }) {
+foreach ($path in $trackedPaths | Where-Object { $_ -match '^\.agents/skills/' -and $_ -notmatch '^\.agents/skills/koan/references/generated/' }) {
     Add-PublicAsset -Path $path -Origin 'agent-skill' -Purpose 'agent-apply'
 }
 foreach ($path in $trackedPaths | Where-Object { $_ -match '^\.claude/agents/' }) {
@@ -394,7 +394,7 @@ foreach ($entry in $currentTextEntries) {
         $content -match '(?i)(?<![\w.])v?0\.(17|18|19)(?:\.\d+|\.x)?(?![\w.])') {
         $issues.Add("$($entry.Path) presents an older release line as current narrative; write from the stable 2.0 boundary or move the evidence to history.")
     }
-    if ($entry.Path -match '^\.claude/skills/') {
+    if ($entry.Path -match '^\.agents/skills/') {
         foreach ($term in $retiredAgentTerms.Keys) {
             if ($content.Contains($term, [StringComparison]::OrdinalIgnoreCase)) {
                 $issues.Add("$($entry.Path) teaches stale agent term '$term'. $($retiredAgentTerms[$term])")

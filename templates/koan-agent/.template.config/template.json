@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Sylin Labs",
+  "classifications": [ "Koan", "Web", "WebAPI", "AI", "MCP", "Agents" ],
+  "identity": "Sylin.Koan.Agent.CSharp",
+  "name": "Koan Agentic Web App",
+  "description": "An agent-ready Koan web app: a searchable Ticket Entity with Lifecycle.States, REST + MCP projection, and a stepped AiPlaybook over Sqlite. Ready to run.",
+  "shortName": "koan-agent",
+  "defaultName": "KoanAgentApp",
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "sourceName": "KoanAgentApp",
+  "preferNameDirectory": true,
+  "primaryOutputs": [
+    { "path": "KoanAgentApp.csproj" }
+  ],
+  "postActions": [
+    {
+      "id": "nextSteps",
+      "description": "Next steps",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true,
+      "manualInstructions": [
+        {
+          "text": "Run it:\n  dotnet run\n\nThen POST/GET /api/tickets, search /api/tickets/search?q=..., transition via POST /api/tickets/{id}/resolve, or connect an MCP client to /mcp.\n\nWorking with a coding agent:\n  AGENTS.md orients any agent to this application and to Koan's capability map.\n  Claude Code also gains the koan, koan-explain, and koan-upgrade skills once you trust this folder."
+        }
+      ]
+    }
+  ]
+}

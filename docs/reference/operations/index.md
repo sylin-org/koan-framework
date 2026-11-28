@@ -58,7 +58,7 @@ provider does not declare that behavior; a skip is not certification.
 |---|---|
 | Is the process alive? | `/health/live` |
 | Are selected dependencies ready? | `/health/ready` |
-| What modules and providers were resolved? | startup report and `/.well-known/Koan/facts` |
+| What modules, providers, and schema aliases resolved? | startup report, `/.well-known/Koan/facts` (`koan.data.search.mode`, `koan.data.schema.{aliases,drift,backfill}`), and Unified Development Studio (`GET /_koan` via `Sylin.Koan.Web.Admin`: `StudioEnabled`, `StudioRoute`) |
 | What can an MCP client see? | `koan://facts`, `koan://entities`, `koan://self` |
 | Did referenced composition drift? | `koan.lock.json` |
 

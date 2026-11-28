@@ -133,8 +133,9 @@ var embedding = await Ai.Embed(
 
 - `Vector<T>.Save()` stores embeddings with entity IDs and optional metadata
 - Metadata enables hybrid search and filtering (titles, tags, categories)
-- Provider-transparent across the shipped Weaviate, Qdrant, Milvus, SQLite-vec, Elasticsearch,
-  OpenSearch, and InMemory connectors, subject to each connector's advertised capabilities
+- Provider-transparent across the shipped SQLite-vec, PgVector, RedisVector, MongoAtlasVector,
+  Weaviate, Qdrant, Milvus, Chroma, Elasticsearch, OpenSearch, and InMemory connectors, subject to
+  each connector's advertised capabilities
 - Supports bulk operations for efficient batch indexing
 
 **Recipe**
@@ -281,7 +282,7 @@ automatically, so queries and indexing stay on the same model by construction. C
 `Search` works even without the attribute.
 
 For progressive keyword and hybrid search alongside semantic vectors, add `[Searchable]` on string
-properties and query `Media.Search("...", limit: 20, ct: ct)`, `Media.SearchScored("...", limit: 20, ct: ct)`, or `Media.Where(m => m.Published).Search("...", limit: 20, ct: ct)` (`DATA-0175`).
+properties and query `Media.Search("\"slice of life\" anime* -filler", limit: 20, ct: ct)`, `Media.SearchScored("...", limit: 20, ct: ct)`, or `Media.Where(m => m.Published).Search("...", limit: 20, ct: ct)` (`DATA-0175`), with `Media.SearchIndex.Status(ct)` / `Rebuild(ct)` for index lifecycle, `SearchQueryParser` + weighted BM25 + 12-word `<mark>` snippets across all 14 adapters, and native FTS across SQLite `FTS5`, PostgreSQL `tsvector`, MySQL/MariaDB `FULLTEXT`, and MongoDB `` `$text` ``. For crash-resumable multi-step workflows, wrap `AiPlaybook.Step(...)` calls inside `AiPlaybook.RunDurable(runId, ...)` (`PlaybookRunRecord`).
 
 Two security rules govern vector and AI search automatically:
 - **Pre-TopK `EntityAccess<T>` filtering ([SEC-0042](../decisions/SEC-0042-cross-surface-entity-access-parity-across-mcp-analytics-vector-and-sse.md)):** pushable `EntityAccess<T>` row filters are pushed into `VectorSearchRequest.Filter` *before* Top-K ranking (with safe over-fetching for residual predicates), so another owner's top vector hits never starve your caller's matches.

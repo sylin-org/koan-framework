@@ -192,13 +192,15 @@ AiTraced<string> traced = await GardenSteward.InSession(sessionId).AskTraced(pro
 
 Agents execute tools through the same `[Access]` and tenant gates as external MCP clients.
 
-### Playbooks and live tracing (`AiPlaybook<TIn, TOut>`, `Ai.Traced`, `StreamAiTrace`)
+### Playbooks, durable checkpoints, and live tracing (`AiPlaybook<TIn, TOut>`, `RunDurable`, `Ai.Traced`, `StreamAiTrace`)
 
 Compose multi-step workflows in `AiPlaybook<TIn, TOut>` with `AiPlaybook.Step(...)` and capture
 step-level provider, model, token, and latency receipts (`AiReceipt`), or stream live progress over
 SSE via `Sylin.Koan.AI.Web`. Through `AmbientStepBridge`, `AiPlaybook.Step(...)` emits `step.started`
-and `step.completed` trace events while automatically updating durable progress on any enclosing
-`JobContext.Step(...)` execution:
+and `step.completed` trace events, automatically updates durable progress and checkpoints on any
+enclosing `JobContext.Step(...)` execution, and participates in crash-resumable `AiPlaybook.RunDurable(runId, ...)`
+(persisting `PlaybookRunRecord` step checkpoints when `Sylin.Koan.Data.AI` is referenced so restarted
+runs resume from completed steps):
 
 ```csharp
 [Mcp("Prepare a harvest listing, grounding check, and poster")]
@@ -217,6 +219,10 @@ public class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
 }
 
 AiTraced<HarvestPackage> traced = await AiPlaybook.RunTraced(
+    token => HarvestListingStudio.Run(produce, token), ct);
+
+// Or run crash-resumably with PlaybookRunRecord checkpoints:
+var durable = await AiPlaybook.RunDurable($"harvest-{produce.Id}",
     token => HarvestListingStudio.Run(produce, token), ct);
 
 // In an ASP.NET Core controller (Sylin.Koan.AI.Web):

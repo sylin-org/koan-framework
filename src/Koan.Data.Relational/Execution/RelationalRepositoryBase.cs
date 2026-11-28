@@ -5,6 +5,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
+using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
@@ -39,7 +40,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     IDescribesCapabilities,
     IBulkUpsert<TKey>,
     IBulkDelete<TKey>,
-    IAnalyticsQueryComposer<TEntity>
+    IAnalyticsQueryComposer<TEntity>,
+    ILexicalSearchRepository<TEntity, TKey>,
+    IAggregateRepository<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -667,12 +670,20 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         string sql,
         SqlParameters? parameters,
         CancellationToken ct) =>
+        QueryEntities(session, plan.Hydrate, sql, parameters, ct);
+
+    protected Task<List<TEntity>> QueryEntities(
+        RelationalSession session,
+        Func<DbDataReader, TEntity> hydrate,
+        string sql,
+        SqlParameters? parameters,
+        CancellationToken ct) =>
         AdoCommands.QueryEntitiesAsync(
             session.Connection,
             sql,
             parameters,
             session.Transaction,
-            plan.Hydrate,
+            hydrate,
             ct,
             maxRows: null,
             cancelAtBound: false,

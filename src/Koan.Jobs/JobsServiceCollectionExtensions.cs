@@ -2,6 +2,8 @@ using Koan.Core;
 using Koan.Communication;
 using Koan.Communication.Signals;
 using Koan.Data.Abstractions;
+using Koan.Data.Core.Outbox;
+using Koan.Jobs.Outbox;
 using Koan.Jobs.Semantics;
 using Koan.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +52,7 @@ public static class JobsServiceCollectionExtensions
         services.TryAddSingleton<JobOrchestrator>();
         services.TryAddSingleton<JobScheduler>();
         services.TryAddSingleton<IJobCoordinator, JobCoordinator>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IKoanOutboxHandler, JobsOutboxHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, JobWorkerService>());
         // Self-reporting (JOBS-0008): per-lane queue depth / oldest-queued-age / reclaim backlog → /health, so a stalled
         // or starved lane is a first-class signal instead of an inference. Mirrors how the data connectors register theirs.

@@ -133,7 +133,7 @@ public static class FieldPathResolver
     }
 
     /// <summary>Element type when <paramref name="t"/> is a generic enumerable (excluding string), else null.</summary>
-    internal static Type? TryGetElementType(Type t)
+    public static Type? TryGetElementType(Type t)
     {
         if (t == typeof(string)) return null;
         if (t.IsArray) return t.GetElementType();

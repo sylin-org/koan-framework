@@ -14,6 +14,28 @@ namespace Koan.Web.Endpoints;
 /// </summary>
 public sealed class EntityRequestContext
 {
+    private static readonly AsyncLocal<EntityRequestContext?> CurrentContext = new();
+
+    public static EntityRequestContext? Current => CurrentContext.Value;
+
+    internal static IDisposable Enter(EntityRequestContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var prior = CurrentContext.Value;
+        CurrentContext.Value = context;
+        return new ContextScopeLease(prior);
+    }
+
+    private sealed class ContextScopeLease(EntityRequestContext? prior) : IDisposable
+    {
+        private int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                CurrentContext.Value = prior;
+        }
+    }
+
     public EntityRequestContext(
         IServiceProvider services,
         QueryOptions options,
