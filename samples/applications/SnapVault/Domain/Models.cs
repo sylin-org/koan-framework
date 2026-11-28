@@ -163,10 +163,7 @@ public class PhotoAsset : MediaEntity, IConfiguredEntity
 
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
     public DateTime? CapturedAt { get; set; }
-
-    [Lexical]
     public string OriginalFileName { get; set; } = "";
-
     public int Width { get; set; }
     public int Height { get; set; }
     public string? CameraModel { get; set; }
@@ -177,15 +174,9 @@ public class PhotoAsset : MediaEntity, IConfiguredEntity
     public int? ISO { get; set; }
     public GpsCoordinates? Location { get; set; }
     public List<string> DetectedObjects { get; set; } = new();
-
-    [Lexical]
     public string MoodDescription { get; set; } = "";
-
     public List<string> AutoTags { get; set; } = new();
-
-    [Lexical]
     public string SearchKeywords { get; set; } = "";
-
     public AiAnalysis? AiAnalysis { get; set; }
 
     [Parent(typeof(AnalysisStyle))]
@@ -213,14 +204,15 @@ public class PhotoAsset : MediaEntity, IConfiguredEntity
     public void SyncSearchKeywords()
         => SearchKeywords = string.Join(
             ", ",
-            AutoTags
+            new[] { OriginalFileName, MoodDescription }
+                .Concat(AutoTags)
                 .Concat(DetectedObjects)
                 .Concat(AiAnalysis?.Tags ?? [])
                 .Concat(AiAnalysis?.Facts.Values ?? Enumerable.Empty<string>())
                 .Append(AiAnalysis?.Summary ?? "")
                 .Where(static s => !string.IsNullOrWhiteSpace(s))
-                .Select(static s => s.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase));
+                .Select(static s => s.Trim().ToLowerInvariant())
+                .Distinct(StringComparer.Ordinal));
 
     public static void Configure() => PhotoAsset.Lifecycle.AfterRemove(async ctx =>
     {

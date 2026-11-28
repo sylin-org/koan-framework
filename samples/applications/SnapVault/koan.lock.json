@@ -59,6 +59,10 @@
       "version": "2.0"
     },
     {
+      "id": "Koan.Data.Connector.Mongo",
+      "version": "2.0"
+    },
+    {
       "id": "Koan.Data.Connector.Sqlite",
       "version": "2.0"
     },
@@ -195,6 +199,10 @@
     {
       "kind": "project",
       "id": "Koan.Data.AI"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Connector.Mongo"
     },
     {
       "kind": "project",

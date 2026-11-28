@@ -172,24 +172,26 @@ public static class PhotoWorkloads
             Logger?.LogDebug(ex, "Vector search skipped in HybridSearch");
         }
 
-        try
+        var q = normalized.ToLowerInvariant();
+        if (alpha < 1.0)
         {
-            var lexHits = await PhotoAsset.Lexical.Search<string>(
-                normalized,
-                s =>
-                {
-                    s.Top(limit);
-                    if (!string.IsNullOrEmpty(eventId)) s.Within(p => p.EventId == eventId);
-                },
-                ct);
-            for (var i = 0; i < lexHits.Count; i++)
+            try
             {
-                scores[lexHits[i].Id] = scores.GetValueOrDefault(lexHits[i].Id) + (1.0 - alpha) * (1.0 / (60.0 + i));
+                var exactHits = (await PhotoAsset.Query(
+                    p => (string.IsNullOrEmpty(eventId) || p.EventId == eventId)
+                        && p.SearchKeywords != null
+                        && p.SearchKeywords.Contains(q),
+                    ct)).Take(limit).ToList();
+                for (var i = 0; i < exactHits.Count; i++)
+                {
+                    loaded[exactHits[i].Id] = exactHits[i];
+                    scores[exactHits[i].Id] = scores.GetValueOrDefault(exactHits[i].Id) + (1.0 - alpha) * (1.0 / (60.0 + i));
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            Logger?.LogDebug(ex, "Lexical search skipped in HybridSearch");
+            catch (Exception ex)
+            {
+                Logger?.LogDebug(ex, "Keyword query leg skipped in HybridSearch");
+            }
         }
 
         var rankedIds = scores.OrderByDescending(static kv => kv.Value).Take(topK).Select(static kv => kv.Key).ToList();
@@ -222,12 +224,10 @@ public static class PhotoWorkloads
 
         if (photos.Count > 0) return photos;
 
-        var q = normalized.ToLowerInvariant();
         return (await PhotoAsset.Query(
             p => (string.IsNullOrEmpty(eventId) || p.EventId == eventId)
-                && ((p.OriginalFileName != null && p.OriginalFileName.ToLower().Contains(q))
-                    || (p.MoodDescription != null && p.MoodDescription.ToLower().Contains(q))
-                    || (p.SearchKeywords != null && p.SearchKeywords.ToLower().Contains(q))),
+                && p.SearchKeywords != null
+                && p.SearchKeywords.Contains(q),
             ct)).Take(topK).ToList();
     }
 
