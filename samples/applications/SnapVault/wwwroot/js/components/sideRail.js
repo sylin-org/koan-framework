@@ -293,23 +293,28 @@ export class SideRail {
     const facts = (this.koanFacts && this.koanFacts.facts) || [];
     const targetSubjects = kind === 'data'
       ? ['data:default']
-      : kind === 'storage'
-        ? ['storage', 'storage:default', 'storage:cold']
-        : ['media', 'media:default'];
+      : kind === 'vector'
+        ? ['vector:default', 'vector']
+        : kind === 'storage'
+          ? ['storage', 'storage:default', 'storage:cold']
+          : ['media', 'media:default'];
 
     const match = facts.find((f) => {
       const sub = String(f.subject || '').toLowerCase();
       const code = String(f.code || '').toLowerCase();
       return targetSubjects.includes(sub) ||
+        (kind === 'vector' && (code.includes('vector') || sub.includes('sqlitevec'))) ||
         (kind === 'storage' && code.includes('storage')) ||
         (kind === 'media' && code.includes('media'));
     });
 
     if (match && match.summary) {
-      const m = match.summary.match(/\b(sqlite-vec|sqlitevec|sqlite|duckdb|postgres|postgresql|mongo|redis|local|inmemory|in-process|skiasharp|sixlabors|imagesharp)\b/i);
+      const m = match.summary.match(/\b(sqlite-vec|sqlitevec|sqlite|duckdb|postgres|postgresql|mongodb|mongo|redis|local|inmemory|in-process|skiasharp|sixlabors|imagesharp)\b/i);
       if (m) {
         const token = m[1].toLowerCase();
-        return token === 'sqlitevec' ? 'sqlite-vec' : token;
+        if (token === 'sqlitevec') return 'sqlite-vec';
+        if (token === 'mongodb') return 'mongo';
+        return token;
       }
     }
     return fallback;

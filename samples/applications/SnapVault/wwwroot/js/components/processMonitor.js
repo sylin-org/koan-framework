@@ -126,9 +126,15 @@ export class ProcessMonitor {
     this.batchTotals = { successCount: 0, failureCount: 0 };
     this.show();
 
-    // Update UI
-    this.container.querySelector('.total-count').textContent = totalFiles;
-    this.container.querySelector('.completed-count').textContent = '0';
+    // Reset status markup in case a previous job finished and replaced .summary-status
+    const summaryStatus = this.container.querySelector('.summary-status');
+    if (summaryStatus) {
+      summaryStatus.innerHTML = `Processing <span class="completed-count">0</span> of <span class="total-count">${totalFiles}</span> photos...`;
+    }
+    const barFill = this.container.querySelector('.progress-bar-fill');
+    if (barFill) barFill.style.width = '0%';
+    const pct = this.container.querySelector('.progress-percentage');
+    if (pct) pct.textContent = '0%';
     this.container.querySelector('.badge-count').textContent = totalFiles;
 
     // Open an SSE progress stream for each batch chunk.

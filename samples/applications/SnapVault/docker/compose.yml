@@ -1,0 +1,40 @@
+name: koan-snapvault
+
+services:
+  mongo:
+    image: mongo:8.3.4
+    ports:
+      - "5087:27017"
+    environment:
+      MONGO_INITDB_DATABASE: SnapVault
+    volumes:
+      - ../.koan/mongo-8.3:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/SnapVault --quiet
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  snapvault:
+    profiles: ["app"]
+    build:
+      context: ../../../..
+      dockerfile: samples/applications/SnapVault/Dockerfile
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "5086:5086"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:5086
+      Koan__Providers__Data: mongo
+      Koan__Data__Mongo__ConnectionString: mongodb://mongo:27017
+      Koan__Data__Mongo__Database: SnapVault
+      Koan__Data__Sqlite__ConnectionString: Data Source=.koan/snapvault-vectors.db
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      Koan__Ai__Ollama__BaseUrl: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    volumes:
+      - ../.koan/container-data:/app/.koan
