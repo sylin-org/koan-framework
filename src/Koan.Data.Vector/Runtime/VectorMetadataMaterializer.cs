@@ -112,7 +112,7 @@ internal sealed class VectorMetadataMaterializer
     }
 
     private static bool IsExcludedFromMetadata(PropertyInfo property) =>
-        property.IsDefined(typeof(ClassifiedAttribute), inherit: true) ||
+        property.IsDefined(typeof(PrivilegedAttribute), inherit: true) ||
         property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
         property.IsDefined(typeof(NotMappedAttribute), inherit: true);
 

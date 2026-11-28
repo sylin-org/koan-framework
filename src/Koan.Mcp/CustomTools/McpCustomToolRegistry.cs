@@ -252,9 +252,12 @@ public sealed class McpCustomToolRegistry
     {
         var t = Nullable.GetUnderlyingType(type) ?? type;
 
-        if (t == typeof(string)) return new JsonObject { ["type"] = "string" };
+        if (t == typeof(string) || t == typeof(char) || t == typeof(Guid) || t == typeof(DateTime) || t == typeof(DateTimeOffset)
+            || t == typeof(DateOnly) || t == typeof(TimeOnly) || t == typeof(TimeSpan) || t == typeof(Uri))
+            return new JsonObject { ["type"] = "string" };
         if (t == typeof(bool)) return new JsonObject { ["type"] = "boolean" };
-        if (t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte))
+        if (t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte)
+            || t == typeof(sbyte) || t == typeof(ushort) || t == typeof(uint) || t == typeof(ulong))
             return new JsonObject { ["type"] = "integer" };
         if (t == typeof(float) || t == typeof(double) || t == typeof(decimal))
             return new JsonObject { ["type"] = "number" };

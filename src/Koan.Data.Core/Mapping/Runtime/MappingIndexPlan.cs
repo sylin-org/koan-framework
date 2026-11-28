@@ -44,5 +44,8 @@ public sealed class MappingIndexPlan
     /// </summary>
     public bool NameDeclared { get; }
 
+    /// <summary>Whether non-TTL relational stores should materialize this TTL index as a plain index.</summary>
+    public bool FallbackPlainIndex { get; init; }
+
     public MappingReceipt Receipt { get; }
 }

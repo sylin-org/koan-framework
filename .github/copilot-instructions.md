@@ -63,7 +63,7 @@ await todo.Remove();
 ## Public capability language
 
 - Data: `Entity` (and `Entity<TKey>` for custom keys) with `Save`, `Get`, `Query`, paging, streams,
-  `[Embed]` / `Ai.Search`, `[Lexical]` / `Lexical.Search`, and `Remove`, backed by `EntityShape<T>`.
+  `[Embed]` / `Ai.Search`, `[Searchable]` / `Entity.Search` (`Where(...).Search`), and `Remove`, backed by `EntityShape<T>`.
 - Web: `EntityController<T>` and contributor-owned request context/policy.
 - Jobs: an Entity implements `IKoanJob<T>` and owns its business execution.
 - Communication: `entity.Events.Raise<TEvent>()` says something happened;

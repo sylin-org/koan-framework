@@ -1,4 +1,7 @@
 using System.Linq.Expressions;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Koan.Core.Composition;
 using Koan.Data.Core.Commands;
 using Koan.Data.Core.Infrastructure;
@@ -10,7 +13,14 @@ namespace Koan.Data.Core.Lifecycle;
 public sealed class EntityLifecycleBuilder<TEntity>
     where TEntity : class
 {
+    private readonly EntityLifecyclePlan<TEntity>? _plan;
+
     internal EntityLifecycleBuilder() { }
+
+    internal EntityLifecycleBuilder(EntityLifecyclePlan<TEntity> plan)
+    {
+        _plan = plan ?? throw new ArgumentNullException(nameof(plan));
+    }
 
     public EntityLifecycleBuilder<TEntity> BeforeLoad(
         Func<EntityLifecycleContext<TEntity>, ValueTask<EntityLifecycleResult>> handler)
@@ -90,6 +100,30 @@ public sealed class EntityLifecycleBuilder<TEntity>
         });
     }
 
+    /// <summary>
+    /// Declares a declarative state machine over <paramref name="member"/>, enforcing allowed initial states,
+    /// transition rules, guards, stamps, and per-transition post-commit hooks.
+    /// </summary>
+    public EntityStateMachineBuilder<TEntity, TState> States<TState>(Expression<Func<TEntity, TState>> member)
+    {
+        var (propertyName, getter, setter) = EntityStateMachineMetadata<TEntity, TState>.CompileAccessors(member);
+        var plan = Plan();
+        var metadata = plan.GetOrAddStateMachine(propertyName, getter, setter);
+        return new EntityStateMachineBuilder<TEntity, TState>(plan, metadata);
+    }
+
+    /// <summary>
+    /// Declares a declarative state machine over <paramref name="member"/> via a configuration callback.
+    /// </summary>
+    public EntityLifecycleBuilder<TEntity> States<TState>(
+        Expression<Func<TEntity, TState>> member,
+        Action<EntityStateMachineBuilder<TEntity, TState>> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        configure(States(member));
+        return this;
+    }
+
     public EntityLifecycleBuilder<TEntity> AfterUpsert(Func<EntityLifecycleContext<TEntity>, ValueTask> handler)
     {
         Plan().AddAfterUpsert(handler ?? throw new ArgumentNullException(nameof(handler)));
@@ -128,8 +162,57 @@ public sealed class EntityLifecycleBuilder<TEntity>
         return AfterRemove(ctx => { handler(ctx); return ValueTask.CompletedTask; });
     }
 
-    private static EntityLifecyclePlan<TEntity> Plan()
+    /// <summary>Declares an entity-level validation rule evaluated during persistence without triggering a prior read.</summary>
+    public EntityLifecycleBuilder<TEntity> Rule(Func<TEntity, bool> predicate, string message)
     {
+        ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        Plan().AddRule(new EntityLifecycleRule(null, entity => predicate((TEntity)entity), message));
+        return this;
+    }
+
+    /// <summary>Declares a field-targeted validation rule evaluated during persistence without triggering a prior read.</summary>
+    public EntityLifecycleBuilder<TEntity> Rule(string field, Func<TEntity, bool> predicate, string message)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(field);
+        ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        Plan().AddRule(new EntityLifecycleRule(CamelPath(field), entity => predicate((TEntity)entity), message));
+        return this;
+    }
+
+    /// <summary>Declares a member-targeted validation rule evaluated during persistence without triggering a prior read.</summary>
+    public EntityLifecycleBuilder<TEntity> Rule<TValue>(
+        Expression<Func<TEntity, TValue>> member,
+        Func<TEntity, bool> predicate,
+        string message)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        var body = member.Body is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked, Operand: var operand }
+            ? operand
+            : member.Body;
+        if (body is not MemberExpression { Member: var info })
+            throw new ArgumentException($"Name the member of {typeof(TEntity).Name} that this rule validates, as entity => entity.Property.", nameof(member));
+        var wireField = info.GetCustomAttribute<JsonPropertyNameAttribute>(inherit: true)?.Name
+            ?? JsonNamingPolicy.CamelCase.ConvertName(info.Name);
+        Plan().AddRule(new EntityLifecycleRule(wireField, entity => predicate((TEntity)entity), message));
+        return this;
+    }
+
+    private static string CamelPath(string key)
+    {
+        if (!key.Contains('.', StringComparison.Ordinal))
+            return JsonNamingPolicy.CamelCase.ConvertName(key);
+        return string.Join('.', key.Split('.').Select(static segment =>
+            segment.Length == 0 ? segment : JsonNamingPolicy.CamelCase.ConvertName(segment)));
+    }
+
+    private EntityLifecyclePlan<TEntity> Plan()
+    {
+        if (_plan is not null) return _plan;
+
         var services = KoanCompositionScope.RequireServices($"{typeof(TEntity).Name}.Lifecycle");
         var existing = services
             .Where(d => d.ServiceType == typeof(EntityLifecyclePlan<TEntity>))
@@ -141,6 +224,7 @@ public sealed class EntityLifecycleBuilder<TEntity>
         var plan = new EntityLifecyclePlan<TEntity>();
         services.AddSingleton(plan);
         services.AddSingleton<IEntityLifecyclePlan>(plan);
+        services.AddSingleton<IEntityStateMachineCatalog>(plan);
         return plan;
     }
 }

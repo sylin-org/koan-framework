@@ -141,7 +141,9 @@ public sealed class Sequence
     /// collides with a row nobody can see. An equality scope such as a tenant is a domain of its own, and leaves this alone.</summary>
     private static void RefuseAReadThatHidesRows(Type entity)
     {
-        var hiding = AppHost.Current?.GetServices<IReadFilterContributor>().Where(contributor => contributor is not ManagedEqualityReadContributor).ToArray();
+        var hiding = AppHost.Current?.GetServices<IReadFilterContributor>()
+            .Where(contributor => contributor is not ManagedEqualityReadContributor && contributor.IsIsolationScope)
+            .ToArray();
         if (hiding is not null && ReadScopeFold.Fold(hiding, entity) is not null)
             throw new InvalidOperationException(
                 $"A read scope hides rows of {entity.Name}, so a sequence over it would take a number a hidden row already holds. " +

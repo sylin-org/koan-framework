@@ -56,12 +56,19 @@ internal sealed class LexicalIndexHealthContributor(
         var now = _time.GetUtcNow();
         var data = new Dictionary<string, object?>(StringComparer.Ordinal);
         var stale = new List<string>();
-        var unkept = new List<string>();
         var segmented = new List<string>();
+        var checkedEntities = new List<string>();
         foreach (var type in entities)
         {
             var name = type.Name;
             var observation = await Observe(type, now, interval, ct).ConfigureAwait(false);
+            if (!observation.KeepsNativeIndex && observation.Error is null && !observation.Segmented)
+            {
+                // Stores without DataCaps.Query.Lexical (Mongo, InMemory, Json, SqlServer) use portable filter search
+                // and do not keep a native FTS index; never report them as degraded/unkept.
+                continue;
+            }
+            checkedEntities.Add(name);
             if (observation.Segmented)
             {
                 data[name] = "unmeasured:segmented";
@@ -76,8 +83,6 @@ internal sealed class LexicalIndexHealthContributor(
             }
             if (observation.Status is not { } index)
             {
-                data[name] = "unkept";
-                unkept.Add(name);
                 continue;
             }
             data[name] = !index.Exists
@@ -85,21 +90,21 @@ internal sealed class LexicalIndexHealthContributor(
                 : $"{index.Provider}:{(index.Current ? "current" : "stale")}:{index.Indexed}/{index.Rows}";
             if (!index.Current) stale.Add(name);
         }
-        data["entities"] = string.Join(",", entities.Select(static type => type.Name));
+        if (checkedEntities.Count == 0)
+            return new HealthReport(Name, HealthState.Unknown, "No searchable entity is routed to a store with a native full-text index", null, null);
+        data["entities"] = string.Join(",", checkedEntities);
         data["interval"] = interval.ToString();
         data["observedAt"] = _observations.Values.Select(static observation => observation.At).DefaultIfEmpty(now).Min().ToString("O");
-        var state = stale.Count != 0 || unkept.Count != 0
+        var state = stale.Count != 0
             ? HealthState.Degraded
             : segmented.Count != 0 ? HealthState.Unknown : HealthState.Healthy;
         var description = state switch
         {
-            HealthState.Healthy => "Every declared lexical index is current",
+            HealthState.Healthy => "Every native full-text index is current",
             HealthState.Unknown =>
-                $"The lexical index of {string.Join(", ", segmented)} is measured on demand inside a segment " +
-                "(Entity.Lexical.Status()); every other declared index is current",
-            _ => unkept.Count != 0
-                ? $"A route cannot keep the lexical index of {string.Join(", ", unkept)}"
-                : $"The lexical index of {string.Join(", ", stale)} is not current; run Rebuild"
+                $"The full-text index of {string.Join(", ", segmented)} is measured on demand inside a segment; " +
+                "every other native full-text index is current",
+            _ => $"The full-text index of {string.Join(", ", stale)} is not current; run Rebuild"
         };
         return new HealthReport(Name, state, description, null, data);
     }
@@ -111,11 +116,12 @@ internal sealed class LexicalIndexHealthContributor(
         Observation fresh;
         try
         {
-            fresh = new Observation(now, await LexicalRoutes.Status(type, services, ct).ConfigureAwait(false), null);
+            var probe = await LexicalRoutes.Probe(type, services, ct).ConfigureAwait(false);
+            fresh = new Observation(now, probe.KeepsNativeIndex, probe.Status, null);
         }
         catch (ScopeRequiredException)
         {
-            fresh = new Observation(now, null, null, Segmented: true);
+            fresh = new Observation(now, KeepsNativeIndex: true, null, null, Segmented: true);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -123,12 +129,12 @@ internal sealed class LexicalIndexHealthContributor(
         }
         catch (Exception error)
         {
-            fresh = new Observation(now, null, error.GetType().Name);
+            fresh = new Observation(now, KeepsNativeIndex: true, null, error.GetType().Name);
         }
         Interlocked.Increment(ref _measurements);
         _observations[type] = fresh;
         return fresh;
     }
 
-    private sealed record Observation(DateTimeOffset At, LexicalIndexStatus? Status, string? Error, bool Segmented = false);
+    private sealed record Observation(DateTimeOffset At, bool KeepsNativeIndex, LexicalIndexStatus? Status, string? Error, bool Segmented = false);
 }

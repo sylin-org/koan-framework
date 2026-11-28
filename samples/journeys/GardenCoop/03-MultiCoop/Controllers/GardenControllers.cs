@@ -44,7 +44,16 @@ public class ProduceController : EntityReadController<Produce>
         if (string.IsNullOrWhiteSpace(q))
             return BadRequest("Search query 'q' is required.");
 
-        var matches = await Produce.Lexical.Search<string>(q, s => s.Top(Math.Clamp(topK, 1, 100)).Snippet(), ct);
+        var lexical = Data<Produce, string>.As<Koan.Data.Abstractions.Lexical.ILexicalSearchRepository<Produce, string>>()
+            ?? throw new NotSupportedException("Produce lexical search requires a full-text capable store.");
+        var matches = await lexical.Search(
+            new Koan.Data.Abstractions.Lexical.LexicalQuery(
+                q,
+                page: 1,
+                size: Math.Clamp(topK, 1, 100),
+                snippet: new Koan.Data.Abstractions.Lexical.LexicalSnippet()),
+            scope: null,
+            ct);
         if (matches.Count == 0)
             return Ok(Array.Empty<LexicalSearchHit>());
 

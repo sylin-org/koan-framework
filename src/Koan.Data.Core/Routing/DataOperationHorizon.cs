@@ -222,6 +222,8 @@ public sealed class DataOperationHorizon
 
     internal static string? CurrentNamespace => Ambient.Value?.Binding.Namespace;
 
+    internal static bool IsInMutationHorizon => Ambient.Value is { Mutation: true };
+
     internal void Activate(ScopeNode node)
     {
         var current = Ambient.Value;

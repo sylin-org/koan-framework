@@ -17,7 +17,7 @@ Todo[] checklist =
 await checklist.Save();
 await checklist[0].Complete();
 
-var open = await Todo.Query(todo => !todo.Done);
+var open = await Todo.Where(todo => !todo.Done);
 
 Console.WriteLine($"Checklist ready: {checklist.Length} total, {checklist.Length - open.Count} complete, {open.Count} open.");
 foreach (var todo in open)

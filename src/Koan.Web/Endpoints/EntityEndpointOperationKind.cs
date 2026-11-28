@@ -13,5 +13,6 @@ public enum EntityEndpointOperationKind
     DeleteMany,
     DeleteByQuery,
     DeleteAll,
-    Patch
+    Patch,
+    Transition
 }

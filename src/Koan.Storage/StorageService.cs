@@ -221,6 +221,22 @@ internal sealed class StorageService : IStorageService
         return ((IPresignOperations)provider).PresignRead(resolvedContainer, key, expiry, ct);
     }
 
+    public async Task<Uri?> TryPresignRead(string profile, string container, string key, TimeSpan expiry, CancellationToken ct = default)
+    {
+        var (provider, capabilities, resolvedContainer) = Resolve(profile, container);
+        if (!capabilities.Has(StorageCaps.PresignedRead) || provider is not IPresignOperations presign)
+            return null;
+
+        try
+        {
+            return await presign.PresignRead(resolvedContainer, key, expiry, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or Koan.Core.Capabilities.CapabilityNotSupportedException)
+        {
+            return null;
+        }
+    }
+
     public Task<Uri> PresignWrite(string profile, string container, string key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
     {
         var (provider, capabilities, resolvedContainer) = Resolve(profile, container);

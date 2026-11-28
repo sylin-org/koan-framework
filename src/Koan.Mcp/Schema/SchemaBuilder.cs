@@ -110,6 +110,28 @@ public sealed class SchemaBuilder
         return schema;
     }
 
+    public JsonObject BuildSearchSchema()
+    {
+        var schema = CreateObjectSchema();
+        var props = (JsonObject)schema["properties"]!;
+        props["query"] = CreateStringProperty("Search query across searchable fields.");
+        props["topK"] = new JsonObject
+        {
+            ["type"] = "integer",
+            ["minimum"] = 1,
+            ["maximum"] = 100,
+            ["description"] = "Maximum number of matching records to return (default 10, max 100)."
+        };
+        props["minScore"] = new JsonObject
+        {
+            ["type"] = "number",
+            ["description"] = "Optional minimum relevance score threshold."
+        };
+        props["set"] = CreateStringProperty("Dataset key when routing to a specific tenant or dataset.");
+        schema["required"] = new JsonArray { "query" };
+        return schema;
+    }
+
     public JsonObject BuildDomainVerbSchema(Type entityType, Type keyType, MethodInfo method)
     {
         if (entityType is null) throw new ArgumentNullException(nameof(entityType));
@@ -118,6 +140,85 @@ public sealed class SchemaBuilder
 
         var bagKey = $"mcp:schema:verb:{method.DeclaringType?.FullName}:{Koan.Core.Reflection.DeclarationOrder.Of(method)}:{method}";
         return GetOrBuild(entityType, keyType, bagKey, () => BuildDomainVerbSchemaInternal(entityType, keyType, method));
+    }
+
+    public JsonObject BuildTransitionSchema(
+        Type entityType,
+        Type keyType,
+        string verb,
+        EntityEndpointDescriptor descriptor,
+        McpEntityAttribute attribute,
+        McpEntityOverride? entityOverride)
+    {
+        if (entityType is null) throw new ArgumentNullException(nameof(entityType));
+        if (keyType is null) throw new ArgumentNullException(nameof(keyType));
+        if (string.IsNullOrWhiteSpace(verb)) throw new ArgumentException("Verb is required.", nameof(verb));
+        if (descriptor is null) throw new ArgumentNullException(nameof(descriptor));
+        if (attribute is null) throw new ArgumentNullException(nameof(attribute));
+
+        var overrideJson = entityOverride?.SchemaOverride ?? attribute.SchemaOverride;
+        if (!string.IsNullOrWhiteSpace(overrideJson))
+        {
+            try
+            {
+                if (JsonNode.Parse(overrideJson) is JsonObject obj)
+                {
+                    return obj;
+                }
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        var bagKey = $"mcp:schema:transition:{verb}";
+        return GetOrBuild(entityType, keyType, bagKey, () => BuildTransitionSchemaInternal(entityType, keyType));
+    }
+
+    private JsonObject BuildTransitionSchemaInternal(Type entityType, Type keyType)
+    {
+        var schema = CreateObjectSchema();
+        var props = (JsonObject)schema["properties"]!;
+
+        props["id"] = CreateSimpleTypeSchema(keyType, "Entity identifier targeted for state transition.");
+        props["set"] = CreateStringProperty("Dataset key when routing to a specific tenant or dataset.");
+
+        var versionType = "string";
+        if (EntityShape.TryFor(entityType, out var shape) && shape.VersionToken is { } versionToken)
+        {
+            versionType = versionToken.PropertyType == typeof(string) ? "string" : "integer";
+        }
+        props["expectedVersion"] = new JsonObject
+        {
+            ["type"] = versionType,
+            ["description"] = "Optional expected version for optimistic concurrency."
+        };
+        props[Koan.Mcp.Execution.McpDryRun.ArgumentName] = DryRunProperty();
+
+        foreach (var property in entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (property.GetGetMethod() is null || property.GetSetMethod(nonPublic: false) is null) continue;
+            if (property.GetIndexParameters().Length > 0) continue;
+            if (string.Equals(property.Name, "Id", StringComparison.OrdinalIgnoreCase)) continue;
+            if (McpFieldPolicy.IsExcludedFromInput(property)) continue;
+
+            var wireName = McpFieldPolicy.ResolveWireName(property);
+            if (string.Equals(wireName, "id", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(wireName, "set", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(wireName, "expectedVersion", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(wireName, Koan.Mcp.Execution.McpDryRun.ArgumentName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(wireName, "dryRun", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var propSchema = CreateSchemaForProperty(property, EntityEndpointOperationKind.Transition);
+            if (propSchema is null) continue;
+            props[wireName] = propSchema;
+        }
+
+        schema["required"] = new JsonArray { "id" };
+        return schema;
     }
 
     private JsonObject BuildDomainVerbSchemaInternal(Type entityType, Type keyType, MethodInfo method)
@@ -282,7 +383,7 @@ public sealed class SchemaBuilder
 
         if (operation.SupportsRelationships)
         {
-            props["with"] = CreateStringProperty("Relationship expansion hints (e.g. with=all).");
+            props["with"] = CreateStringProperty("Relationship expansion hints: \"all\" or comma-separated relationship names (e.g. \"customer,orders\").");
         }
 
         return schema;
@@ -321,7 +422,7 @@ public sealed class SchemaBuilder
         }
         if (operation.SupportsRelationships)
         {
-            props["with"] = CreateStringProperty("Relationship expansion hints (e.g. with=all).");
+            props["with"] = CreateStringProperty("Relationship expansion hints: \"all\" or comma-separated relationship names (e.g. \"customer,orders\").");
         }
         props["accept"] = CreateStringProperty("Optional Accept header override (view negotiation).");
         schema["required"] = new JsonArray { "id" };

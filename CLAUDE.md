@@ -32,7 +32,7 @@ public class TodosController : EntityController<Todo>;
 
 - `Entity` is the first-class application language and IntelliSense discovery surface.
 - References make capabilities available; `AddKoan()` compiles generated semantic modules once.
-- Capability accessors (`.Job`, `.Ai`, `.Lexical`) follow one anatomy (ARCH-0135): C# 14 extension members
+- Capability accessors (`.Job`, `.Ai`, `.Events`, `.Lifecycle`) follow one anatomy (ARCH-0135): C# 14 extension members
   delivering a stateless verb struct; verbs are short inside the facade, qualified in the flat
   namespace; an operation whose subject is the instance reads as the entity's own verb.
 - `EntityShape<T>`, `AiWorkRegistry`, and `RegistrySourceGenerator` compile structural discovery,

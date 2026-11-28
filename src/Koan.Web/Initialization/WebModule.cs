@@ -125,10 +125,18 @@ public sealed class WebModule : KoanModule
 
         // SEC-0004: fail fast at boot — compile every [Access] declaration now and aggregate all malformed ones
         // into one exception, so a typo can never reach production as a silently-open or silently-denied gate.
+        Koan.Data.Core.Model.EntityMetadataProvider.TransitionAccessEvaluator = new EntityTransitionAccessEvaluator();
         Authorization.AccessGateRegistrar.Validate();
 
-        // Ensure MVC discovers controllers from this assembly
+        // Ensure MVC discovers controllers from this assembly and projects [Command] endpoints
         services.AddKoanControllersFrom<Controllers.HealthController>();
+        services.TryAddSingleton<Controllers.ICommandIdempotencyStore, Controllers.DefaultCommandIdempotencyStore>();
+        var mvc = services.AddControllers();
+        if (!mvc.PartManager.FeatureProviders.OfType<Controllers.CommandEndpointFeatureProvider>().Any())
+        {
+            mvc.PartManager.FeatureProviders.Add(new Controllers.CommandEndpointFeatureProvider());
+        }
+        services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<Microsoft.AspNetCore.Mvc.MvcOptions>, Controllers.CommandEndpointConvention>());
         Transformers.Initialization.WebTransformersBootstrap.Register(services);
     }
 

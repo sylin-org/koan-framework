@@ -94,14 +94,22 @@ public sealed class RelationshipPointwiseSpec : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Relatives_rejects_cross_key_edges_with_a_corrective_contract_error()
+    public async Task Relatives_resolves_cross_key_edges_across_parent_and_child()
     {
         _fixture.BindHost();
 
-        var action = () => new CrossKeyParent().Relatives();
+        var parent = await new CrossKeyParent().Save();
+        var child = await new CrossKeyChild { Id = 17, ParentId = parent.Id }.Save();
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(action);
-        failure.Message.Should().Contain("same key type on both sides");
+        var parentGraph = await parent.Relatives();
+        parentGraph.Children[nameof(CrossKeyChild)][nameof(CrossKeyChild.ParentId)]
+            .Cast<CrossKeyChild>()
+            .Should().ContainSingle().Which.Id.Should().Be(17);
+
+        var childGraph = await child.Relatives();
+        childGraph.Parents[nameof(CrossKeyChild.ParentId)]
+            .Should().BeOfType<CrossKeyParent>()
+            .Which.Id.Should().Be(parent.Id);
     }
 
     private IKoanRuntimeFacts Facts

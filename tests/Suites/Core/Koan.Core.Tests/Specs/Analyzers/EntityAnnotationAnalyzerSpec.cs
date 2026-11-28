@@ -360,6 +360,544 @@ public sealed class EntityAnnotationAnalyzerSpec
         koan009.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("GoodEmbedEntity"));
     }
 
+    private const string Wave9Preamble = """
+        using System;
+        using System.ComponentModel.DataAnnotations;
+        using System.ComponentModel.DataAnnotations.Schema;
+        using Koan.AI;
+        using Koan.Data.Abstractions;
+        using Koan.Data.Abstractions.Annotations;
+        using Koan.Data.AI.Attributes;
+        using Koan.Data.Core.Relationships;
+
+        namespace Koan.Data.Abstractions
+        {
+            public interface IEntity { }
+        }
+
+        namespace Koan.Data.Abstractions.Annotations
+        {
+            public enum WirePolicy { Authorized = 0, WriteOnly = 1, Redact = 2 }
+
+            [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+            public class PrivilegedAttribute : Attribute
+            {
+                public virtual bool EncryptAtRest => false;
+                public WirePolicy Wire { get; init; } = WirePolicy.Authorized;
+            }
+
+            [AttributeUsage(AttributeTargets.Property, AllowMultiple = false)]
+            public class ClassifiedAttribute : PrivilegedAttribute
+            {
+                public ClassifiedAttribute(string category = "pii") { }
+                public override bool EncryptAtRest => true;
+            }
+
+            public sealed class PiiAttribute : ClassifiedAttribute { }
+            public sealed class SecretAttribute : ClassifiedAttribute
+            {
+                public SecretAttribute() : base("secret") { Wire = WirePolicy.WriteOnly; }
+            }
+
+            [AttributeUsage(AttributeTargets.Class | AttributeTargets.Property, AllowMultiple = true)]
+            public sealed class IndexAttribute : Attribute
+            {
+                public string[]? Fields { get; init; }
+            }
+
+            [AttributeUsage(AttributeTargets.Property)]
+            public sealed class UniqueAttribute : Attribute { }
+
+            [AttributeUsage(AttributeTargets.Property)]
+            public sealed class TimestampAttribute : Attribute { }
+
+            [AttributeUsage(AttributeTargets.Property)]
+            public sealed class IgnoreStorageAttribute : Attribute { }
+
+            [AttributeUsage(AttributeTargets.Property)]
+            public sealed class VersionAttribute : Attribute { }
+
+            [AttributeUsage(AttributeTargets.Property)]
+            public sealed class ConcurrencyTokenAttribute : Attribute { }
+        }
+
+        namespace Koan.Data.Core.Relationships
+        {
+            [AttributeUsage(AttributeTargets.Property)]
+            public sealed class ParentAttribute : Attribute
+            {
+                public ParentAttribute(Type parentType) { }
+            }
+        }
+
+        namespace Koan.Data.AI.Attributes
+        {
+            [AttributeUsage(AttributeTargets.Class)]
+            public class EmbeddingAttribute : Attribute
+            {
+                public string? Template { get; set; }
+                public string[]? Properties { get; set; }
+            }
+
+            [AttributeUsage(AttributeTargets.Class)]
+            public sealed class EmbedAttribute : EmbeddingAttribute
+            {
+                public EmbedAttribute(string? template = null) { Template = template; }
+            }
+        }
+
+        namespace Koan.AI
+        {
+            [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
+            public sealed class PromptAttribute : Attribute
+            {
+                public PromptAttribute(string template) { Template = template; }
+                public string Template { get; }
+            }
+
+            [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Method | AttributeTargets.Property)]
+            public sealed class AllowClassifiedAiAttribute : Attribute { }
+
+            public abstract class AiPlaybook<TIn, TOut> { }
+        }
+        """;
+
+    [Fact]
+    public async Task KOAN001_fires_on_Unique_with_Classified_and_stays_silent_on_non_encrypted_Privileged()
+    {
+        const string source = Wave9Preamble + """
+            namespace Sample
+            {
+                public sealed class ParentEntity : IEntity { }
+
+                public sealed class BadUniqueEntity : IEntity
+                {
+                    [Unique]
+                    [Pii]
+                    public string Email { get; set; } = "";
+                }
+
+                public sealed class GoodPrivilegedEntity : IEntity
+                {
+                    [Unique]
+                    [Privileged]
+                    public int Score { get; set; }
+
+                    [Index]
+                    [Privileged]
+                    public string Tag { get; set; } = "";
+
+                    [Koan.Data.Abstractions.Annotations.Timestamp]
+                    [Privileged]
+                    public DateTimeOffset SeenAt { get; set; }
+
+                    [Parent(typeof(ParentEntity))]
+                    [Privileged]
+                    public string ParentId { get; set; } = "";
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        diagnostics.Where(static d => d.Id == "KOAN001").Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("BadUniqueEntity.Email").And.Contain("Unique");
+        diagnostics.Where(static d => d.Id is "KOAN002" or "KOAN004").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task KOAN006_recognizes_Privileged_in_prompts_and_playbooks_unless_AllowClassifiedAi()
+    {
+        const string source = Wave9Preamble + """
+            namespace Sample
+            {
+                public sealed class RecordInput
+                {
+                    [Privileged]
+                    public string Phone { get; set; } = "";
+                }
+
+                [Prompt("Call {Phone}")]
+                public sealed class UnsafePrivilegedPrompt
+                {
+                    [Privileged]
+                    public string Phone { get; set; } = "";
+                }
+
+                [AllowClassifiedAi]
+                [Prompt("Call {Phone}")]
+                public sealed class AllowedPrivilegedPrompt
+                {
+                    [Privileged]
+                    public string Phone { get; set; } = "";
+                }
+
+                public sealed class PrivilegedPlaybook : AiPlaybook<RecordInput, string>
+                {
+                    public static string Build(RecordInput input) => $"Call {input.Phone}";
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        var koan006 = diagnostics.Where(static d => d.Id == "KOAN006").ToArray();
+        koan006.Should().HaveCount(2);
+        koan006.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("UnsafePrivilegedPrompt.Phone"));
+        koan006.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("RecordInput.Phone"));
+        koan006.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("AllowedPrivilegedPrompt"));
+    }
+
+    [Fact]
+    public async Task KOAN010_fires_on_duplicate_or_invalid_concurrency_tokens_and_stays_silent_when_valid()
+    {
+        const string source = Wave9Preamble + """
+            namespace Sample
+            {
+                public sealed class DuplicateTokens : IEntity
+                {
+                    [Version]
+                    public long Ver1 { get; set; }
+
+                    [ConcurrencyCheck]
+                    public long Ver2 { get; set; }
+                }
+
+                public sealed class InvalidTypeToken : IEntity
+                {
+                    [ConcurrencyToken]
+                    public Guid Version { get; set; }
+                }
+
+                public sealed class ReadOnlyToken : IEntity
+                {
+                    [Version]
+                    public long Version { get; }
+                }
+
+                public sealed class ValidLongToken : IEntity
+                {
+                    [Version]
+                    public long Version { get; set; }
+                }
+
+                public sealed class ValidStringToken : IEntity
+                {
+                    [ConcurrencyCheck]
+                    public string ETag { get; set; } = "";
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        var koan010 = diagnostics.Where(static d => d.Id == "KOAN010").ToArray();
+        koan010.Should().HaveCount(3);
+        koan010.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("DuplicateTokens"));
+        koan010.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("InvalidTypeToken.Version"));
+        koan010.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("ReadOnlyToken.Version"));
+        koan010.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("ValidLongToken"));
+        koan010.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("ValidStringToken"));
+    }
+
+    [Fact]
+    public async Task KOAN011_fires_on_koan_type_or_case_insensitive_property_collision()
+    {
+        const string source = Wave9Preamble + """
+            namespace Sample
+            {
+                public sealed class ReservedTypeFieldEntity : IEntity
+                {
+                    public string Id { get; set; } = "";
+                    public string __koan_type { get; set; } = "";
+                }
+
+                public sealed class CaseCollisionEntity : IEntity
+                {
+                    public string Id { get; set; } = "";
+                    public string id { get; set; } = "";
+                }
+
+                public sealed class CleanEntity : IEntity
+                {
+                    public string Id { get; set; } = "";
+                    public string Name { get; set; } = "";
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        var koan011 = diagnostics.Where(static d => d.Id == "KOAN011").ToArray();
+        koan011.Should().HaveCount(2);
+        koan011.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("ReservedTypeFieldEntity"));
+        koan011.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("CaseCollisionEntity"));
+        koan011.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("CleanEntity"));
+    }
+
+    [Fact]
+    public async Task KOAN012_fires_on_Embedding_referencing_Privileged_or_Classified_unless_AllowClassifiedAi_and_always_on_Secret()
+    {
+        const string source = Wave9Preamble + """
+            namespace Sample
+            {
+                [Embed("{Title} {Phone}")]
+                public sealed class DisallowedTemplateEntity : IEntity
+                {
+                    public string Title { get; set; } = "";
+                    [Privileged]
+                    public string Phone { get; set; } = "";
+                }
+
+                [Embedding(Properties = new[] { nameof(Title), nameof(Email) })]
+                public sealed class DisallowedPropertiesEntity : IEntity
+                {
+                    public string Title { get; set; } = "";
+                    [Pii]
+                    public string Email { get; set; } = "";
+                }
+
+                [AllowClassifiedAi]
+                [Embed("{Title} {Phone} {Email}")]
+                public sealed class AllowedEntity : IEntity
+                {
+                    public string Title { get; set; } = "";
+                    [Privileged]
+                    public string Phone { get; set; } = "";
+                    [Pii]
+                    public string Email { get; set; } = "";
+                }
+
+                [AllowClassifiedAi]
+                [Embedding(Properties = new[] { nameof(Title), nameof(ApiKey) })]
+                public sealed class SecretAlwaysForbiddenEntity : IEntity
+                {
+                    public string Title { get; set; } = "";
+                    [Secret]
+                    public string ApiKey { get; set; } = "";
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        var koan012 = diagnostics.Where(static d => d.Id == "KOAN012").ToArray();
+        koan012.Should().HaveCount(3);
+        koan012.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("DisallowedTemplateEntity") && m.Contains("Phone"));
+        koan012.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("DisallowedPropertiesEntity") && m.Contains("Email"));
+        koan012.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("SecretAlwaysForbiddenEntity") && m.Contains("ApiKey"));
+        koan012.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("AllowedEntity"));
+    }
+
+    [Fact]
+    public async Task KOAN013_fires_on_Privileged_plus_Classified_and_Classified_on_unpersisted_properties()
+    {
+        const string source = Wave9Preamble + """
+            namespace Sample
+            {
+                public sealed class ConflictingEntity : IEntity
+                {
+                    [Privileged]
+                    [Pii]
+                    public string Redundant { get; set; } = "";
+
+                    [Pii]
+                    [IgnoreStorage]
+                    public string Ignored { get; set; } = "";
+
+                    [Pii]
+                    [NotMapped]
+                    public string Transient { get; set; } = "";
+
+                    [Privileged]
+                    [NotMapped]
+                    public string PrivilegedTransient { get; set; } = "";
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        var koan013 = diagnostics.Where(static d => d.Id == "KOAN013").ToArray();
+        koan013.Should().HaveCount(3);
+        koan013.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("ConflictingEntity.Redundant"));
+        koan013.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("ConflictingEntity.Ignored"));
+        koan013.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("ConflictingEntity.Transient"));
+        koan013.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("PrivilegedTransient"));
+    }
+
+    private const string Wave10Preamble = Wave9Preamble + """
+
+        namespace Koan.Data.Abstractions.Annotations
+        {
+            public enum DeleteBehavior { None = 0, Restrict = 1, Cascade = 2, SetNull = 3 }
+
+            [AttributeUsage(AttributeTargets.Class | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+            public sealed class SearchableAttribute : Attribute
+            {
+                public double Weight { get; init; } = 1.0;
+                public bool CaseSensitive { get; init; } = false;
+                public string? Language { get; init; }
+            }
+
+            [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+            public sealed class TtlAttribute : Attribute
+            {
+                public string? Name { get; init; }
+            }
+        }
+
+        namespace Koan.Data.Core.Relationships
+        {
+            [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+            public class ParentAttributeV2 : Attribute
+            {
+                public Type ParentType { get; }
+                public DeleteBehavior OnDelete { get; init; } = DeleteBehavior.None;
+                public ParentAttributeV2(Type parentType) { ParentType = parentType; }
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task KOAN001_fires_on_Searchable_combined_with_Classified_IgnoreStorage_or_NotMapped()
+    {
+        const string source = Wave10Preamble + """
+            namespace Sample
+            {
+                public sealed class SearchableConflictEntity : IEntity
+                {
+                    [Searchable]
+                    [Pii]
+                    public string SecretNotes { get; set; } = "";
+
+                    [Searchable]
+                    [IgnoreStorage]
+                    public string IgnoredNotes { get; set; } = "";
+
+                    [Searchable]
+                    [NotMapped]
+                    public string TransientNotes { get; set; } = "";
+
+                    [Searchable]
+                    public string ValidTitle { get; set; } = "";
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        var koan001 = diagnostics.Where(static d => d.Id == "KOAN001").ToArray();
+        koan001.Should().HaveCount(3);
+        koan001.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("SearchableConflictEntity.SecretNotes") && m.Contains("Searchable"));
+        koan001.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("SearchableConflictEntity.IgnoredNotes") && m.Contains("Searchable"));
+        koan001.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("SearchableConflictEntity.TransientNotes") && m.Contains("Searchable"));
+        koan001.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("ValidTitle"));
+    }
+
+    [Fact]
+    public async Task KOAN014_fires_on_Ttl_with_non_temporal_type_and_stays_silent_on_DateTime_and_DateTimeOffset()
+    {
+        const string source = Wave10Preamble + """
+            namespace Sample
+            {
+                public sealed class TtlEntity : IEntity
+                {
+                    [Ttl]
+                    public string InvalidString { get; set; } = "";
+
+                    [Ttl]
+                    public int InvalidInt { get; set; }
+
+                    [Ttl]
+                    public DateTimeOffset ValidDto { get; set; }
+
+                    [Ttl]
+                    public DateTimeOffset? ValidNullableDto { get; set; }
+
+                    [Ttl]
+                    public DateTime ValidDt { get; set; }
+
+                    [Ttl]
+                    public DateTime? ValidNullableDt { get; set; }
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        var koan014 = diagnostics.Where(static d => d.Id == "KOAN014").ToArray();
+        koan014.Should().HaveCount(2);
+        koan014.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("TtlEntity.InvalidString"));
+        koan014.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("TtlEntity.InvalidInt"));
+        koan014.Select(static d => d.GetMessage()).Should().NotContain(m => m.Contains("Valid"));
+    }
+
+    [Fact]
+    public async Task KOAN004_and_KOAN015_fire_on_generic_Parent_with_excluded_property_or_non_nullable_value_type_SetNull()
+    {
+        const string source = """
+            using System;
+            using System.ComponentModel.DataAnnotations.Schema;
+            using Koan.Data.Abstractions;
+            using Koan.Data.Abstractions.Annotations;
+            using Koan.Data.Core.Relationships;
+
+            namespace Koan.Data.Abstractions
+            {
+                public interface IEntity { }
+            }
+
+            namespace Koan.Data.Abstractions.Annotations
+            {
+                public enum DeleteBehavior { None = 0, Restrict = 1, Cascade = 2, SetNull = 3 }
+
+                [AttributeUsage(AttributeTargets.Property, AllowMultiple = false)]
+                public class ClassifiedAttribute : Attribute { }
+
+                [AttributeUsage(AttributeTargets.Property)]
+                public sealed class IgnoreStorageAttribute : Attribute { }
+            }
+
+            namespace Koan.Data.Core.Relationships
+            {
+                [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+                public class ParentAttribute : Attribute
+                {
+                    public Type ParentType { get; }
+                    public DeleteBehavior OnDelete { get; init; } = DeleteBehavior.None;
+                    public ParentAttribute(Type parentType) { ParentType = parentType; }
+                }
+
+                [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+                public sealed class ParentAttribute<TParent>() : ParentAttribute(typeof(TParent))
+                    where TParent : class, IEntity;
+            }
+
+            namespace Sample
+            {
+                public sealed class TargetParent : IEntity { }
+
+                public sealed class ChildWithBadParents : IEntity
+                {
+                    [Parent<TargetParent>]
+                    [NotMapped]
+                    public string TransientParentId { get; set; } = "";
+
+                    [Parent<TargetParent>(OnDelete = DeleteBehavior.SetNull)]
+                    public int NonNullableIntFk { get; set; }
+
+                    [Parent<TargetParent>(OnDelete = DeleteBehavior.SetNull)]
+                    public int? NullableIntFk { get; set; }
+
+                    [Parent<TargetParent>(OnDelete = DeleteBehavior.SetNull)]
+                    public string? NullableStringFk { get; set; }
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzeAsync(source);
+        diagnostics.Where(static d => d.Id == "KOAN004").Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("ChildWithBadParents.TransientParentId");
+        var koan015 = diagnostics.Where(static d => d.Id == "KOAN015").ToArray();
+        koan015.Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("ChildWithBadParents.NonNullableIntFk");
+        koan015.Select(static d => d.GetMessage())
+            .Should().NotContain(m => m.Contains(".NullableIntFk") || m.Contains(".NullableStringFk"));
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
     {
         var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);

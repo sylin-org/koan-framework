@@ -1,9 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Koan.Web.Authorization;
+using Koan.Web.Controllers;
 using Koan.Web.Endpoints;
 using Koan.Web.Hooks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -43,8 +46,25 @@ internal sealed class FieldAccessMvcOptions(IOptions<JsonOptions> json, ILoggerF
 
             try
             {
-                // A typed body is a complete value, including constructor-bound and omitted properties.
-                access.DemandReplacement();
+                var descriptor = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
+                var controllerType = descriptor?.ControllerTypeInfo.AsType();
+                var operation = descriptor is not null && controllerType is not null
+                    ? EntityOperation.Of(descriptor.MethodInfo, controllerType)
+                    : null;
+
+                if (operation is { Declared: true, Writes: { } declaredWrites }
+                    && EntityOperation.EntityOf(controllerType!) == context.ModelType)
+                {
+                    foreach (var member in declaredWrites)
+                    {
+                        access.DemandWritePath(member.Name);
+                    }
+                }
+                else
+                {
+                    // A typed body is a complete value, including constructor-bound and omitted properties.
+                    access.DemandReplacement();
+                }
             }
             catch (UnauthorizedAccessException ex)
             {

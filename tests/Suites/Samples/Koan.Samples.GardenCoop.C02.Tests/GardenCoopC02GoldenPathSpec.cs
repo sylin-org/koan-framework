@@ -68,7 +68,7 @@ public sealed class GardenCoopC02GoldenPathSpec(GardenCoopC02Fixture fixture)
         hits[0].Item.Name.Should().Be("Heirloom Tomatoes");
         hits[0].Score.Should().BeGreaterThan(0.7);
 
-        // Side-by-side [Lexical] FTS5 vs [Embed] semantic proof:
+        // Side-by-side [Searchable] FTS5 vs [Embed] semantic proof:
         // Exact words "beefsteak tomatoes" match lexically; indirect concept "pasta sauce" matches semantically only.
         var lexicalDirect = await client.GetFromJsonAsync<LexicalSearchHit[]>(
             "/api/garden/produce/lexical?q=beefsteak%20tomatoes&topK=3",

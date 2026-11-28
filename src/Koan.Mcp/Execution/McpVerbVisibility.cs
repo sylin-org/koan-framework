@@ -82,7 +82,18 @@ internal sealed class McpVerbVisibility : IDisposable
         if (!await Allows(registration.EntityType, tool.Operation, ct).ConfigureAwait(false)) return false;
         if (tool.ControllerAction is { } actionMethod && ControllerSurface.IsControllerGateJudged(actionMethod, registration.Realization))
         {
-            return await Allows(actionMethod, McpEntityGate.ActionFor(tool.Operation), ct).ConfigureAwait(false);
+            if (!await Allows(actionMethod, McpEntityGate.ActionFor(tool.Operation), ct).ConfigureAwait(false)) return false;
+        }
+        if (tool.TransitionVerb is not null && !string.IsNullOrWhiteSpace(tool.TransitionAccess) && _user is not null)
+        {
+            var actionGate = AccessGateParser.ParseValue(tool.TransitionAccess, registration.EntityType.Name, tool.TransitionVerb);
+            var grants = _scope?.ServiceProvider.GetService<IAgentGrantStore>();
+            var decision = await EntityFloorAuthorizationProvider.EvaluateGate(
+                actionGate, registration.EntityType, _user, grants, ct).ConfigureAwait(false);
+            if (decision is not AuthorizeDecision.Allow)
+            {
+                return false;
+            }
         }
         return true;
     }

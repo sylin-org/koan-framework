@@ -35,17 +35,17 @@ Keep it honest:
 
 Distinguish a new named source, a new empty default, and replacement of populated storage. Adding an adapter never moves data. Preserve connection and database naming treated as operational contracts. Require explicit authorization and a resumable, verifiable plan before cutover.
 
-Keep Entity operations provider-neutral. Pin important routes rather than relying on discovery order. Check the adapter for the actual filter, paging, stream, transaction, count, isolation, or vector behavior the app needs.
+Keep Entity operations provider-neutral. Pin important routes rather than relying on discovery order. Use `EntityContext.Atomic` when multi-step writes need held or coordinated transaction scope, `[Unique]` / `[Parent<T>(OnDelete = ...)]` / `[Ttl, ExpiresAfter(...)]` / `[Trim]`/`[Lowercase]`/`[Uppercase]` for built-in schema and hygiene rules, `Lifecycle.States(...)` for workflow state machines (with auto-projected REST `POST {id}/{verb}` and MCP `{entity}_{verb}`), `Entity.Schedule.Every(...)` for recurring jobs, `[Command("...")]` for HTTP/MCP command endpoints, and `BlobRef`/`MediaRef` for Entity-owned blobs and media. Check the adapter for the actual filter, paging, stream, transaction, count, isolation, or vector behavior the app needs.
 
 ## Identity and tenancy
 
-Protect the Entity or operation, not merely the middleware pipeline. Choose a trust boundary and prove anonymous denial, allowed action, forbidden action, and deterministic tests. When tenancy participates, prove cross-tenant denial through HTTP, MCP, Jobs, events, storage, media, AI, and vectors that expose the same work.
+Protect the Entity or operation, not merely the middleware pipeline. Use `[Privileged]` / `[Secret]` (`WirePolicy.WriteOnly`) alongside `[Access]` when sensitive fields must be write-only on the wire and excluded from AI prompts. Choose a trust boundary and prove anonymous denial, allowed action, forbidden action, and deterministic tests. When tenancy participates, prove cross-tenant denial through HTTP, MCP, Jobs, events, storage, media, AI, and vectors that expose the same work.
 
 Never invent a production identity or weaken policy to keep a demonstration working.
 
 ## AI and vectors
 
-Turn “use AI” into a named operation with inputs, output contract, sensitivity, latency, cancellation, and failure semantics. Use the five `Ai` primitives (`Ai.Understand<T>`, `Verify` System-1/2 cascade, `AiImage`, `AiAgent` + `InSession`, `AiPlaybook`), `[Embed("...")]` for semantic indexing, and `[Lexical]` for store-maintained term search. Route providers explicitly via `Koan:Providers` (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`) across Cloud API connectors (OpenAI, Anthropic, Gemini, Ollama, LMStudio, LlamaCpp, Onnx, ComfyUi) and zero-key local subscription CLIs (`claude`, `codex`, `agy`/`gemini`).
+Turn “use AI” into a named operation with inputs, output contract, sensitivity, latency, cancellation, and failure semantics. Use the five `Ai` primitives (`Ai.Understand<T>`, `Verify` System-1/2 cascade, `AiImage`, `AiAgent` + `InSession`, `AiPlaybook`), `[Embed("...")]` for semantic indexing, and `[Searchable]` for progressive full-text and hybrid search (`Entity.Search(...)`, `Entity.Where(...).Search(...)`). Route providers explicitly via `Koan:Providers` (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`) across Cloud API connectors (OpenAI, Anthropic, Gemini, Ollama, LMStudio, LlamaCpp, Onnx, ComfyUi) and zero-key local subscription CLIs (`claude`, `codex`, `agy`/`gemini`).
 
 Treat inference, embeddings, vector storage, and re-embedding as separate pieces. Inspect filter, paging, dimension, and durability capabilities. Do not assume Koan acquires a model artifact or creates an index. A fallback is policy only when the requested outcome explicitly allows it.
 

@@ -1,4 +1,8 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using Koan.Core.Scope;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
@@ -6,9 +10,13 @@ using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Execution;
 using Koan.Data.Core.Lifecycle;
+using Koan.Data.Core.Metadata;
+using Koan.Data.Core.Model;
 using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Querying;
+using Koan.Data.Core.Relationships;
+using Koan.Data.Core.Routing;
 using Koan.Data.Core.Scope;
 using Koan.Data.Core.Sorting;
 
@@ -177,63 +185,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     {
         var (isInitial, expected, next) = AdvanceVersionToken(token, model);
         if (!isInitial)
-        {
-            var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
-            if (!capabilities.Has(DataCaps.Write.ConditionalReplace) ||
-                _inner is not IConditionalWriteRepository<TEntity, TKey> cas)
-            {
-                throw new NotSupportedException(
-                    $"Entity '{typeof(TEntity).Name}' uses [Version] optimistic concurrency, " +
-                    $"but adapter '{_inner.GetType().Name}' does not announce '{DataCaps.Write.ConditionalReplace.Id}'.");
-            }
-
-            token.SetBoxed(model, next);
-            var transformContext = TransformContextFor(scope);
-            var payload = WritePayload(model, in transformContext);
-
-            var versionGuard = Filter.Eq(token.PropertyName, expected);
-            var readScope = ReadScopeFilter(scope);
-            var guard = readScope is not null && !Filter.HasCounterpart(readScope)
-                ? Filter.All(versionGuard, readScope)
-                : versionGuard;
-
-            var values = CurrentManagedValues(scope);
-            bool replaced;
-            try
-            {
-                if (values is null)
-                {
-                    replaced = await cas.ConditionalReplaceAsync(payload, guard, ct);
-                }
-                else
-                {
-                    using (ManagedFieldWriteScope.Enter(values))
-                        replaced = await cas.ConditionalReplaceAsync(payload, guard, ct);
-                }
-            }
-            catch (Exception error) when (UniqueConflict(error, out var conflict))
-            {
-                token.SetBoxed(model, expected);
-                throw conflict;
-            }
-            catch
-            {
-                token.SetBoxed(model, expected);
-                throw;
-            }
-
-            if (!replaced)
-            {
-                token.SetBoxed(model, expected);
-                throw new Commands.Refusal(Commands.Reason.Conflict(
-                    "concurrency",
-                    $"Concurrency conflict on '{typeof(TEntity).Name}' ({token.PropertyName}={expected})."));
-            }
-
-            if (!ReferenceEquals(payload, model))
-                PropagateGeneratedIdentity(model, payload);
-            return model;
-        }
+            return await ExecuteVersionedConditionalReplaceAsync(model, token, expected, next, scope, ct).ConfigureAwait(false);
 
         token.SetBoxed(model, next);
         try
@@ -252,19 +204,174 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
     }
 
+    internal IConditionalWriteRepository<TEntity, TKey> RequireVersionedCasRepository()
+    {
+        var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
+        if (!capabilities.Has(DataCaps.Write.ConditionalReplace) ||
+            _inner is not IConditionalWriteRepository<TEntity, TKey> cas)
+        {
+            throw new NotSupportedException(
+                $"Entity '{typeof(TEntity).Name}' uses [Version] optimistic concurrency, " +
+                $"but adapter '{_inner.GetType().Name}' does not announce '{DataCaps.Write.ConditionalReplace.Id}'.");
+        }
+        return cas;
+    }
+
+    internal async Task<TEntity> ExecuteVersionedConditionalReplaceAsync(
+        TEntity model,
+        Model.VersionTokenSpec token,
+        object? expected,
+        object next,
+        DataScopeBinding scope,
+        CancellationToken ct,
+        bool tokenAlreadySet = false)
+    {
+        var cas = RequireVersionedCasRepository();
+        if (!tokenAlreadySet) token.SetBoxed(model, next);
+        var transformContext = TransformContextFor(scope);
+        var payload = WritePayload(model, in transformContext);
+
+        var versionGuard = Filter.Eq(token.PropertyName, expected);
+        var readScope = ReadScopeFilter(scope);
+        var guard = readScope is not null && !Filter.HasCounterpart(readScope)
+            ? Filter.All(versionGuard, readScope)
+            : versionGuard;
+
+        var values = CurrentManagedValues(scope);
+        bool replaced;
+        try
+        {
+            if (values is null)
+            {
+                replaced = await cas.ConditionalReplaceAsync(payload, guard, ct);
+            }
+            else
+            {
+                using (ManagedFieldWriteScope.Enter(values))
+                    replaced = await cas.ConditionalReplaceAsync(payload, guard, ct);
+            }
+        }
+        catch (Exception error) when (UniqueConflict(error, out var conflict))
+        {
+            token.SetBoxed(model, expected);
+            throw conflict;
+        }
+        catch
+        {
+            token.SetBoxed(model, expected);
+            throw;
+        }
+
+        if (!replaced)
+        {
+            token.SetBoxed(model, expected);
+            throw new Commands.Refusal(Commands.Reason.Conflict(
+                "concurrency",
+                $"Concurrency conflict on '{typeof(TEntity).Name}' ({token.PropertyName}={expected})."));
+        }
+
+        if (!ReferenceEquals(payload, model))
+            PropagateGeneratedIdentity(model, payload);
+        return model;
+    }
+
     private async Task<int> PersistPreparedMany(
         IList<TEntity> models,
         DataScopeBinding scope,
         CancellationToken ct)
     {
         if (models.Count == 0) return 0;
+        var versionStates = new List<(TEntity Model, Model.VersionTokenSpec Token, object? Expected, object Next, bool IsInitial)>();
+        var anyNonInitialVersion = false;
         foreach (var model in models)
         {
             ct.ThrowIfCancellationRequested();
             WritePlanFor(model).ApplyAll(model);
             ValidateModel(model);
+            var token = VersionTokenFor(model);
+            if (token is not null)
+            {
+                var (isInitial, expected, next) = AdvanceVersionToken(token, model);
+                if (!isInitial) anyNonInitialVersion = true;
+                versionStates.Add((model, token, expected, next, isInitial));
+            }
         }
 
+        if (anyNonInitialVersion)
+        {
+            _ = RequireVersionedCasRepository();
+            var initialBatch = new List<TEntity>();
+            var pendingRestores = new List<(TEntity Model, Model.VersionTokenSpec Token, object? Expected)>();
+            var versionIndex = 0;
+
+            try
+            {
+                foreach (var model in models)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var token = VersionTokenFor(model);
+                    if (token is null)
+                    {
+                        initialBatch.Add(model);
+                        continue;
+                    }
+
+                    var state = versionStates[versionIndex++];
+                    if (state.IsInitial)
+                    {
+                        state.Token.SetBoxed(model, state.Next);
+                        pendingRestores.Add((model, state.Token, state.Expected));
+                        initialBatch.Add(model);
+                    }
+                    else
+                    {
+                        if (initialBatch.Count > 0)
+                        {
+                            await PersistManyChunkAsync(initialBatch, scope, ct).ConfigureAwait(false);
+                            initialBatch.Clear();
+                            pendingRestores.Clear();
+                        }
+                        await ExecuteVersionedConditionalReplaceAsync(
+                            model, state.Token, state.Expected, state.Next, scope, ct).ConfigureAwait(false);
+                    }
+                }
+
+                if (initialBatch.Count > 0)
+                {
+                    await PersistManyChunkAsync(initialBatch, scope, ct).ConfigureAwait(false);
+                    pendingRestores.Clear();
+                }
+
+                return models.Count;
+            }
+            catch
+            {
+                foreach (var item in pendingRestores)
+                    item.Token.SetBoxed(item.Model, item.Expected);
+                throw;
+            }
+        }
+
+        foreach (var state in versionStates)
+            state.Token.SetBoxed(state.Model, state.Next);
+
+        try
+        {
+            return await PersistManyChunkAsync(models, scope, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            foreach (var state in versionStates)
+                state.Token.SetBoxed(state.Model, state.Expected);
+            throw;
+        }
+    }
+
+    private async Task<int> PersistManyChunkAsync(
+        IList<TEntity> models,
+        DataScopeBinding scope,
+        CancellationToken ct)
+    {
         var transformContext = TransformContextFor(scope);
         IList<TEntity> payloads;
         if (AnyFieldTransforms(models))
@@ -469,6 +576,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         TKey id,
         CancellationToken ct)
     {
+        await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity delete with outcome", ct);
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete with outcome", ct);
         var scope = operationScope.Scope;
         var entity = await ReadOne(id, scope, ct);
@@ -480,6 +588,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (Lifecycle is { HasRemove: true })
             context = await Lifecycle.BeginRemove(entity, ct);
         var current = context?.Current ?? entity;
+        await EnforceOnDeletePolicies([current.Id], scope, ct);
         var deleted = await DeleteWithoutLifecycle(current.Id, scope, ct);
         if (!deleted)
             return new MutationResult<TEntity, TKey>(
@@ -522,18 +631,31 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     public async Task<bool> Delete(TKey id, CancellationToken ct = default)
     {
+        await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity delete", ct);
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete", ct);
         var scope = operationScope.Scope;
         if (Lifecycle is not { HasRemove: true })
         {
+            TEntity? prior = null;
+            if (EntityShape<TEntity>.Current.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+            {
+                prior = await ReadOne(id, scope, ct);
+                if (prior is null) return false;
+                await EnforceOnDeletePolicies([id], scope, ct);
+            }
+            else if (_changeSinks.Length > 0 && !Transfers.TransferFidelityScope.IsExact && StreamsChangesFor(null))
+            {
+                prior = await ReadOne(id, scope, ct);
+            }
             var deleted = await DeleteWithoutLifecycle(id, scope, ct);
-            if (deleted) await NotifyChanged(EntityChangeKind.Deleted, id, null, scope, ct);
+            if (deleted) await NotifyChanged(EntityChangeKind.Deleted, id, prior, scope, ct);
             return deleted;
         }
 
         var entity = await ReadOne(id, scope, ct);
         if (entity is null) return false;
         var context = await Lifecycle.BeginRemove(entity, ct);
+        await EnforceOnDeletePolicies([context.Current.Id], scope, ct);
         var removed = await DeleteWithoutLifecycle(context.Current.Id, scope, ct);
         if (removed)
         {
@@ -571,6 +693,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     public async Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default)
     {
+        await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity batch delete", ct);
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity batch delete", ct);
         var scope = operationScope.Scope;
         var idList = ids as IReadOnlyList<TKey> ?? ids.ToList();
@@ -592,9 +715,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             contexts.Add(await Lifecycle!.BeginRemove(entity, ct));
         }
 
+        if (contexts.Count > 0)
+            await EnforceOnDeletePolicies(contexts.Select(static c => c.Current.Id).ToArray(), scope, ct);
+
         var completed = new List<EntityLifecycleContext<TEntity>>(contexts.Count);
         var deleted = await DeleteManyWithoutLifecycle(
-            contexts.Select(context => context.Current.Id).ToArray(), scope, ct, notifyChanges: false);
+            contexts.Select(context => context.Current.Id).ToArray(), scope, ct, notifyChanges: false, enforceOnDelete: false);
         if (deleted != contexts.Count)
             throw new BulkMutationReceiptRejectedException(
                 typeof(TEntity).FullName ?? typeof(TEntity).Name,
@@ -614,9 +740,19 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         IReadOnlyList<TKey> idList,
         DataScopeBinding scope,
         CancellationToken ct,
-        bool notifyChanges = true)
+        bool notifyChanges = true,
+        bool enforceOnDelete = true)
     {
         var managed = ReadScopeFilter(scope);
+        if (enforceOnDelete && idList.Count > 0 && EntityShape<TEntity>.Current.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+        {
+            var visible = managed is null
+                ? (await ReadMany(idList, scope, ct)).Where(static e => e is not null).Select(static e => e!.Id).ToArray()
+                : await VisibleIds(idList, managed, ct);
+            if (visible.Count == 0) return 0;
+            await EnforceOnDeletePolicies(visible, scope, ct);
+        }
+
         var ov = _deleteOverride;   // mass delete: no batch hard-delete exists, so the override always applies
         if (ov is not null)
         {
@@ -629,11 +765,29 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             }
             return softDeleted;
         }
+        IReadOnlyList<TEntity?>? priors = null;
+        if (notifyChanges && idList.Count > 0 && _changeSinks.Length > 0 && !Transfers.TransferFidelityScope.IsExact && StreamsChangesFor(null))
+        {
+            priors = await ReadMany(idList, scope, ct);
+        }
+
         var deleted = await PhysicalDeleteMany(idList, managed, ct);
         if (notifyChanges && deleted > 0)
         {
-            foreach (var id in idList)
-                await NotifyChanged(EntityChangeKind.Deleted, id, null, scope, ct);
+            if (priors is not null)
+            {
+                for (var i = 0; i < idList.Count; i++)
+                {
+                    var prior = i < priors.Count ? priors[i] : null;
+                    if (prior is not null)
+                        await NotifyChanged(EntityChangeKind.Deleted, prior.Id, prior, scope, ct);
+                }
+            }
+            else
+            {
+                foreach (var id in idList)
+                    await NotifyChanged(EntityChangeKind.Deleted, id, null, scope, ct);
+            }
         }
         return deleted;
     }
@@ -649,33 +803,77 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         return owned.Count == 0 ? 0 : await _inner.DeleteMany(owned, ct);
     }
 
+    internal async Task<long> DeleteWhere(Filter? filter, CancellationToken ct = default)
+    {
+        await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity delete where", ct);
+        await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete where", ct);
+        var scope = operationScope.Scope;
+        var snapshot = Filter.Snapshot(filter);
+        return await DeleteVisibleInBoundedPages(scope, ct, snapshot);
+    }
+
     private async Task<long> DeleteVisibleInBoundedPages(
         DataScopeBinding scope,
-        CancellationToken ct)
+        CancellationToken ct,
+        Filter? callerFilter = null)
     {
-        if (typeof(TKey) != typeof(string))
+        if (!QueryStreamCoordinator.IsProviderStableIdentifierType(typeof(TKey)))
             throw new NotSupportedException(
-                $"Semantic mass deletion for '{typeof(TEntity).Name}' requires a provider-stable string Entity identity. " +
+                $"Semantic mass deletion for '{typeof(TEntity).Name}' requires a provider-stable Entity identity (string, Guid, int, or long). " +
                 "Delete explicit identities or use a provider-native safe removal contract for this key type.");
 
         var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
-        if (!capabilities.Has(DataCaps.Query.ProviderBoundedPaging))
-            throw new NotSupportedException(
-                $"The adapter backing {typeof(TEntity).Name} cannot execute semantic mass deletion with bounded provider pages. " +
-                "Delete explicit identities or route to a provider that advertises provider-bounded paging.");
-
         var queryRepository = RequireQuery();
+        var filterSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
         var pageSize = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
+
+        var initialEffective = Filter.And(callerFilter, Filter.And(ReadScopeFilter(scope), _notYetDeleted));
+        var probeQuery = QueryDefinition.All
+            .WithSort<TEntity>(sort => sort.OrderBy(entity => entity.Id))
+            .WithPagination(1, pageSize)
+            .WithCountStrategy(null);
+        if (initialEffective is not null) probeQuery = probeQuery.Where(initialEffective);
+        var (_, initialResidual) = FilterPushdownCoordinator.Plan(probeQuery, filterSupport, typeof(TEntity));
+
+        if (!capabilities.Has(DataCaps.Query.ProviderBoundedPaging) || initialResidual is not null)
+        {
+            var baseQuery = QueryDefinition.All.WithCountStrategy(null);
+            if (initialEffective is not null) baseQuery = baseQuery.Where(initialEffective);
+            var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(baseQuery, filterSupport, typeof(TEntity));
+            var candidateResult = await queryRepository.Query(adapterQuery, ct);
+            var finalized = FilterPushdownCoordinator.Finalize(baseQuery, adapterQuery, residual, candidateResult);
+            var matchingIds = finalized.Page.Select(static entity => entity.Id).ToArray();
+            if (matchingIds.Length == 0) return 0;
+
+            long fallbackTotal = 0;
+            var slice = Math.Min(pageSize, _identitySlice.Value);
+            foreach (var chunk in matchingIds.Chunk(slice))
+            {
+                ct.ThrowIfCancellationRequested();
+                var deleted = Lifecycle is { HasRemove: true }
+                    ? await DeleteManyWithLifecycle(chunk, scope, ct)
+                    : await DeleteManyWithoutLifecycle(chunk, scope, ct);
+                if (deleted <= 0)
+                    throw new BulkMutationReceiptRejectedException(
+                        typeof(TEntity).FullName ?? typeof(TEntity).Name,
+                        chunk.Length,
+                        deleted,
+                        DataCommitOutcome.Unknown);
+                fallbackTotal = checked(fallbackTotal + deleted);
+            }
+            return fallbackTotal;
+        }
+
         long total = 0;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var managed = Filter.And(ReadScopeFilter(scope), _notYetDeleted);
+            var effective = Filter.And(callerFilter, Filter.And(ReadScopeFilter(scope), _notYetDeleted));
             var query = QueryDefinition.All
                 .WithSort<TEntity>(sort => sort.OrderBy(entity => entity.Id))
                 .WithPagination(1, pageSize)
                 .WithCountStrategy(null);
-            if (managed is not null) query = query.Where(managed);
+            if (effective is not null) query = query.Where(effective);
 
             var page = await queryRepository.Query(query, ct);
             QueryReceiptValidator.Validate(query, page);
@@ -702,11 +900,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     public async Task<int> DeleteAll(CancellationToken ct = default)
     {
+        await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity delete all", ct);
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete all", ct);
         var scope = operationScope.Scope;
         var managed = ReadScopeFilter(scope);
         if (Lifecycle is { HasRemove: true } || _deleteOverride is not null || managed is not null ||
-            _sourcePlan.StorageLifecycle == StorageLifecycle.External)
+            _sourcePlan.StorageLifecycle == StorageLifecycle.External ||
+            EntityShape<TEntity>.Current.HasOnDeletePolicies)
             return checked((int)await DeleteVisibleInBoundedPages(scope, ct));
         return await _inner.DeleteAll(ct);
     }
@@ -720,13 +920,17 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var effect = strategy == RemoveStrategy.Fast
             ? DataOperationEffect.SchemaOrAdmin
             : DataOperationEffect.Write;
+        await using var onDeleteHorizon = strategy == RemoveStrategy.Fast
+            ? DataMultiOperationLease.Empty
+            : await EnterOnDeleteHorizonIfNeeded("entity remove all", ct);
         await using var operationScope = await Guard(effect, "entity remove all", ct);
         var scope = operationScope.Scope;
         if (_sourcePlan.StorageLifecycle == StorageLifecycle.External && strategy == RemoveStrategy.Optimized)
             strategy = RemoveStrategy.Safe;
         var managed = ReadScopeFilter(scope);
         if (strategy != RemoveStrategy.Fast &&
-            (Lifecycle is { HasRemove: true } || _deleteOverride is not null || managed is not null))
+            (Lifecycle is { HasRemove: true } || _deleteOverride is not null || managed is not null ||
+             EntityShape<TEntity>.Current.HasOnDeletePolicies))
             return await DeleteVisibleInBoundedPages(scope, ct);
         if (managed is null) return await _inner.RemoveAll(strategy, ct);
         // Fast removal cannot preserve a managed scope; Guard already rejected External and this branch refuses
@@ -808,9 +1012,23 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var frozen = Filter.Snapshot(guard, requireImmutableValues: true)!;
         Filter.RequireRowOnly(frozen, "Conditional deletion");
         var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
-        if (!capabilities.Has(DataCaps.Write.ConditionalDelete) ||
-            _inner is not IConditionalDeleteRepository<TEntity, TKey> conditional)
-            throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support conditional deletion. Select a supporting connector; ordinary Delete cannot preserve the guard.");
+        var ov = DeleteOverrideFor(id);
+        IConditionalWriteRepository<TEntity, TKey>? cas = null;
+        IConditionalDeleteRepository<TEntity, TKey>? conditional = null;
+        if (ov is not null)
+        {
+            if (!capabilities.Has(DataCaps.Write.ConditionalReplace) ||
+                _inner is not IConditionalWriteRepository<TEntity, TKey> writeRepo)
+                throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support conditional replacement required for soft conditional deletion. Select a supporting connector; ordinary Delete cannot preserve the guard.");
+            cas = writeRepo;
+        }
+        else
+        {
+            if (!capabilities.Has(DataCaps.Write.ConditionalDelete) ||
+                _inner is not IConditionalDeleteRepository<TEntity, TKey> deleteRepo)
+                throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support conditional deletion. Select a supporting connector; ordinary Delete cannot preserve the guard.");
+            conditional = deleteRepo;
+        }
         var guardSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
         if (FilterSplitter.Split(frozen, guardSupport, typeof(TEntity)).Residual is not null)
             throw new NotSupportedException("Conditional deletion requires a complete native row predicate. CLR or residual guards are not supported.");
@@ -818,6 +1036,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (routing?.Deferring is not null)
             throw new NotSupportedException("Conditional deletion cannot run in a deferred coordination scope.");
 
+        await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity conditional delete", ct);
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity conditional delete", ct, ensureReadiness: false);
         // DATA-0156: the active read scope joins the caller's guard in the same statement, so a conditional delete under
         // a scope stays atomic instead of being refused. A scope with a counterpart predicate cannot travel and refuses.
@@ -825,18 +1044,56 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (_sourcePlan.UsesLegacyProvisioningReadiness) await _inner.EnsureReady(ct);
         var entity = await ReadOne(id, operationScope.Scope, ct);
         if (entity is null) return false;
+        var hasOnDelete = EntityShape<TEntity>.Current.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact;
+        if (hasOnDelete)
+        {
+            if (!InMemoryFilterEvaluator.Compile<TEntity>(frozen)(entity)) return false;
+            await EnforceOnDeletePolicies([id], operationScope.Scope, ct, onlyRestrict: true);
+        }
         EntityLifecycleContext<TEntity>? context = null;
         if (Lifecycle is { HasRemove: true }) context = await Lifecycle.BeginRemove(entity, ct);
-        if (context is not null && !EqualityComparer<TKey>.Default.Equals(context.Current.Id, id))
+        var current = context?.Current ?? entity;
+        if (context is not null && !EqualityComparer<TKey>.Default.Equals(current.Id, id))
             throw new InvalidOperationException("Conditional deletion lifecycle preparation cannot change the submitted identity.");
         if (!Equals(routing, EntityContext.Current) ||
             (_resolveRoute is not null && _resolveRoute()?.RepositoryIdentity != _routeBinding?.RepositoryIdentity))
             throw new InvalidOperationException("Conditional deletion routing changed during preparation. Start a new operation in the intended scope.");
         var scope = DemandRowScope(ReadScopeFilter(_scope.Bind("entity conditional delete")));
         ct.ThrowIfCancellationRequested();
-        var deleted = await conditional.ConditionalDeleteAsync(id, scope is null ? frozen : Filter.All(frozen, scope), ct);
+        bool deleted;
+        if (ov is not null)
+        {
+            var transformContext = TransformContextFor(operationScope.Scope);
+            Reverse(current, in transformContext);
+            WritePlanFor(current).ApplyAll(current);
+            var payload = WritePayload(current, in transformContext);
+            var softGuard = Filter.And(frozen, _notYetDeleted)!;
+            if (scope is not null) softGuard = Filter.All(softGuard, scope);
+            var overrides = new Dictionary<string, object?>(StringComparer.Ordinal) { [ov.Field] = ov.OnDeleteValue };
+            var values = CurrentManagedValues(operationScope.Scope);
+            try
+            {
+                if (values is null)
+                {
+                    using (ManagedFieldWriteScope.EnterOverrides(overrides))
+                        deleted = await cas!.ConditionalReplaceAsync(payload, softGuard, ct);
+                }
+                else
+                {
+                    using (ManagedFieldWriteScope.Enter(values, overrides))
+                        deleted = await cas!.ConditionalReplaceAsync(payload, softGuard, ct);
+                }
+            }
+            catch (Exception error) when (UniqueConflict(error, out var conflict)) { throw conflict; }
+        }
+        else
+        {
+            deleted = await conditional!.ConditionalDeleteAsync(id, scope is null ? frozen : Filter.All(frozen, scope), ct);
+        }
+        if (deleted && hasOnDelete)
+            await EnforceOnDeletePolicies([id], operationScope.Scope, ct, skipRestrict: true);
         if (deleted && context is not null) await Lifecycle!.CompleteRemove(context);
-        if (deleted) await NotifyChanged(EntityChangeKind.Deleted, entity.Id, entity, operationScope.Scope, ct);
+        if (deleted) await NotifyChanged(EntityChangeKind.Deleted, current.Id, current, operationScope.Scope, ct);
         return deleted;
     }
 
@@ -876,5 +1133,328 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     throw new NotSupportedException("Conditional guards cannot compare managed or classified fields. Use an ordinary persisted revision field.");
                 break;
         }
+    }
+
+    // --- [Parent] OnDelete cascades & [Ttl] purge ---
+
+    private readonly record struct CascadeNode(Type EntityType, object Id);
+    private static readonly AsyncLocal<HashSet<CascadeNode>?> ActiveCascadeVisited = new();
+
+    private static readonly ConcurrentDictionary<Type, Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task<bool>>> RestrictCheckers = new();
+    private static readonly ConcurrentDictionary<Type, Func<IReadOnlyList<TKey>, CompiledChildEdge, HashSet<CascadeNode>, CancellationToken, Task>> CascadeDeleters = new();
+    private static readonly ConcurrentDictionary<Type, Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task>> SetNullUpdaters = new();
+
+    private static readonly MethodInfo HasAnyChildMethod = typeof(EntityInterceptorPipeline<TEntity, TKey>)
+        .GetMethod(nameof(HasAnyChildCoreAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo CascadeChildrenMethod = typeof(EntityInterceptorPipeline<TEntity, TKey>)
+        .GetMethod(nameof(CascadeChildrenCoreAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo SetNullChildrenMethod = typeof(EntityInterceptorPipeline<TEntity, TKey>)
+        .GetMethod(nameof(SetNullChildrenCoreAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    internal async ValueTask<DataMultiOperationLease> EnterOnDeleteHorizonIfNeeded(string operation, CancellationToken ct)
+    {
+        if (_operationHorizon is null ||
+            DataOperationHorizon.IsInMutationHorizon ||
+            Transfers.TransferFidelityScope.IsExact ||
+            !EntityShape<TEntity>.Current.HasOnDeletePolicies)
+        {
+            return DataMultiOperationLease.Empty;
+        }
+
+        var services = Koan.Core.Hosting.App.AppHost.Current;
+        if (services is null) return DataMultiOperationLease.Empty;
+        if (services.GetService(typeof(DataSourceRegistry)) is not DataSourceRegistry registry)
+            return DataMultiOperationLease.Empty;
+
+        var admissions = new List<DataRouteAdmission>();
+        if (_routeBinding is not null)
+            admissions.Add(new DataRouteAdmission(_routeBinding, Writes: true));
+
+        var visitedTypes = new HashSet<Type> { typeof(TEntity) };
+        CollectOnDeleteRouteAdmissions(typeof(TEntity), services, registry, visitedTypes, admissions);
+        if (admissions.Count <= 1) return DataMultiOperationLease.Empty;
+
+        return await _operationHorizon.EnterMany(admissions, operation, ct).ConfigureAwait(false);
+    }
+
+    private static void CollectOnDeleteRouteAdmissions(
+        Type parentType,
+        IServiceProvider services,
+        DataSourceRegistry registry,
+        HashSet<Type> visitedTypes,
+        List<DataRouteAdmission> admissions)
+    {
+        var shape = EntityShape.For(parentType);
+        foreach (var edge in shape.ChildEdges)
+        {
+            if (edge.OnDelete == DeleteBehavior.None) continue;
+            try
+            {
+                var decision = AdapterResolver.ResolveDecisionForEntity(edge.ChildType, services, registry);
+                if (decision.Binding is not null)
+                {
+                    var writes = edge.OnDelete is DeleteBehavior.Cascade or DeleteBehavior.SetNull;
+                    admissions.Add(new DataRouteAdmission(decision.Binding, Writes: writes));
+                }
+            }
+            catch
+            {
+                // Defer any routing failure to the child's own guarded execution.
+            }
+
+            if (edge.OnDelete == DeleteBehavior.Cascade && visitedTypes.Add(edge.ChildType))
+            {
+                CollectOnDeleteRouteAdmissions(edge.ChildType, services, registry, visitedTypes, admissions);
+            }
+        }
+    }
+
+    internal async Task EnforceOnDeletePolicies(
+        IReadOnlyList<TKey> parentIds,
+        DataScopeBinding scope,
+        CancellationToken ct,
+        bool skipRestrict = false,
+        bool onlyRestrict = false)
+    {
+        if (parentIds.Count == 0 || Transfers.TransferFidelityScope.IsExact) return;
+        var shape = EntityShape<TEntity>.Current;
+        if (!shape.HasOnDeletePolicies) return;
+
+        var edges = shape.ChildEdges;
+
+        // 1. Check Restrict edges FIRST before any cascade/set-null or parent deletion runs.
+        if (!skipRestrict)
+        {
+            foreach (var edge in edges)
+            {
+                if (edge.OnDelete != DeleteBehavior.Restrict) continue;
+                ct.ThrowIfCancellationRequested();
+                var checker = RestrictCheckers.GetOrAdd(edge.ChildType, static childType =>
+                {
+                    var childKeyType = EntityShape.For(childType).KeyType;
+                    var method = HasAnyChildMethod.MakeGenericMethod(childType, childKeyType);
+                    return (Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task<bool>>)
+                        Delegate.CreateDelegate(typeof(Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task<bool>>), method);
+                });
+
+                if (await checker(parentIds, edge, ct).ConfigureAwait(false))
+                {
+                    throw new Commands.Refusal(Commands.Reason.Conflict(
+                        "has-children",
+                        $"Cannot delete '{typeof(TEntity).Name}' because dependent '{edge.ChildType.Name}' records exist."));
+                }
+            }
+        }
+
+        if (onlyRestrict) return;
+
+        var ownsVisited = ActiveCascadeVisited.Value is null;
+        var visited = ActiveCascadeVisited.Value ??= new HashSet<CascadeNode>();
+        try
+        {
+            foreach (var id in parentIds)
+                visited.Add(new CascadeNode(typeof(TEntity), id));
+
+            // 2. Cascade children (bounded pages, cycle-guarded).
+            foreach (var edge in edges)
+            {
+                if (edge.OnDelete != DeleteBehavior.Cascade) continue;
+                ct.ThrowIfCancellationRequested();
+                var deleter = CascadeDeleters.GetOrAdd(edge.ChildType, static childType =>
+                {
+                    var childKeyType = EntityShape.For(childType).KeyType;
+                    var method = CascadeChildrenMethod.MakeGenericMethod(childType, childKeyType);
+                    return (Func<IReadOnlyList<TKey>, CompiledChildEdge, HashSet<CascadeNode>, CancellationToken, Task>)
+                        Delegate.CreateDelegate(typeof(Func<IReadOnlyList<TKey>, CompiledChildEdge, HashSet<CascadeNode>, CancellationToken, Task>), method);
+                });
+                await deleter(parentIds, edge, visited, ct).ConfigureAwait(false);
+            }
+
+            // 3. SetNull on nullable FK children (bounded pages).
+            foreach (var edge in edges)
+            {
+                if (edge.OnDelete != DeleteBehavior.SetNull) continue;
+                ct.ThrowIfCancellationRequested();
+                var updater = SetNullUpdaters.GetOrAdd(edge.ChildType, static childType =>
+                {
+                    var childKeyType = EntityShape.For(childType).KeyType;
+                    var method = SetNullChildrenMethod.MakeGenericMethod(childType, childKeyType);
+                    return (Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task>)
+                        Delegate.CreateDelegate(typeof(Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task>), method);
+                });
+                await updater(parentIds, edge, ct).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            if (ownsVisited) ActiveCascadeVisited.Value = null;
+        }
+    }
+
+    private static Filter BuildChildForeignKeyFilter(IReadOnlyList<TKey> parentIds, CompiledChildEdge edge)
+    {
+        var parentShape = EntityShape<TEntity>.Current;
+        var prop = edge.ChildType.GetProperty(edge.ReferenceProperty, BindingFlags.Public | BindingFlags.Instance)
+            ?? throw new InvalidOperationException($"Property '{edge.ChildType.Name}.{edge.ReferenceProperty}' was not found.");
+        var fkEffectiveType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+        var fkValues = new object?[parentIds.Count];
+        for (var i = 0; i < parentIds.Count; i++)
+            fkValues[i] = RelationshipQueryExecutor.CoerceForForeignKey(parentIds[i], fkEffectiveType, parentShape);
+
+        return fkValues.Length == 1
+            ? Filter.Eq(edge.ReferenceProperty, fkValues[0])
+            : Filter.In(edge.ReferenceProperty, fkValues);
+    }
+
+    private static async Task<bool> HasAnyChildCoreAsync<TChild, TChildKey>(
+        IReadOnlyList<TKey> parentIds,
+        CompiledChildEdge edge,
+        CancellationToken ct)
+        where TChild : class, IEntity<TChildKey>
+        where TChildKey : notnull
+    {
+        var filter = BuildChildForeignKeyFilter(parentIds, edge);
+        var hit = await Data<TChild, TChildKey>.First(QueryDefinition.All.Where(filter), ct).ConfigureAwait(false);
+        return hit is not null;
+    }
+
+    private static async Task CascadeChildrenCoreAsync<TChild, TChildKey>(
+        IReadOnlyList<TKey> parentIds,
+        CompiledChildEdge edge,
+        HashSet<CascadeNode> visited,
+        CancellationToken ct)
+        where TChild : class, IEntity<TChildKey>
+        where TChildKey : notnull
+    {
+        var filter = BuildChildForeignKeyFilter(parentIds, edge);
+        var batchSize = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var query = QueryDefinition.All
+                .Where(filter)
+                .WithPagination(1, batchSize)
+                .WithCountStrategy(null);
+            var rows = await Data<TChild, TChildKey>.All(query, ct).ConfigureAwait(false);
+            if (rows.Count == 0) break;
+
+            var toDelete = new List<TChildKey>(rows.Count);
+            foreach (var row in rows)
+            {
+                if (visited.Add(new CascadeNode(typeof(TChild), row.Id)))
+                    toDelete.Add(row.Id);
+            }
+
+            if (toDelete.Count == 0) break;
+            await Data<TChild, TChildKey>.DeleteMany(toDelete, ct).ConfigureAwait(false);
+            if (rows.Count < batchSize) break;
+        }
+    }
+
+    private static async Task SetNullChildrenCoreAsync<TChild, TChildKey>(
+        IReadOnlyList<TKey> parentIds,
+        CompiledChildEdge edge,
+        CancellationToken ct)
+        where TChild : class, IEntity<TChildKey>
+        where TChildKey : notnull
+    {
+        if (edge.SetForeignKeyBoxed is null)
+            throw new InvalidOperationException(
+                $"Child property '{edge.ChildType.Name}.{edge.ReferenceProperty}' is not writable for DeleteBehavior.SetNull.");
+
+        var filter = BuildChildForeignKeyFilter(parentIds, edge);
+        var batchSize = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var query = QueryDefinition.All
+                .Where(filter)
+                .WithPagination(1, batchSize)
+                .WithCountStrategy(null);
+            var rows = await Data<TChild, TChildKey>.All(query, ct).ConfigureAwait(false);
+            if (rows.Count == 0) break;
+
+            foreach (var row in rows)
+                edge.SetForeignKeyBoxed(row, null);
+
+            await Data<TChild, TChildKey>.UpsertMany(rows, ct).ConfigureAwait(false);
+            if (rows.Count < batchSize) break;
+        }
+    }
+
+    async Task<long> ITtlPurgeableRepository.PurgeExpiredAsync(DateTimeOffset now, int batchSize, CancellationToken ct)
+    {
+        var bag = TtlPropertyBag.For(typeof(TEntity));
+        if (!bag.HasTtl || bag.PropertyName is null) return 0;
+        if (_inner is not IQueryRepository<TEntity, TKey> queryRepo) return 0;
+        if (!_scopeAdapterOk) return 0;
+
+        try
+        {
+            _sourcePlan.Demand(DataOperationEffect.Write, "entity ttl purge");
+        }
+        catch
+        {
+            return 0;
+        }
+
+        // Skip ambient-tenant-gated entities when no ambient scope is present.
+        foreach (var d in _managed)
+        {
+            if (d.RequiredCapability is not null && d.ValueProvider() is null)
+                return 0;
+        }
+
+        DataScopeBinding scope;
+        try
+        {
+            scope = _scope.Bind("entity ttl purge");
+            for (var i = 0; i < _guards.Length; i++) _guards[i].Guard(typeof(TEntity));
+        }
+        catch (ScopeRequiredException)
+        {
+            return 0;
+        }
+        catch (InvalidOperationException)
+        {
+            return 0;
+        }
+
+        if (!scope.ContainerParticles.IsEmpty || scope.PhysicalSource is not null)
+        {
+            // Explicit container/physical scope active; proceed under bound scope.
+        }
+
+        object boundary = bag.IsDateTimeOffset ? (object)now : now.UtcDateTime;
+        var expiredFilter = Filter.On(FieldPath.Of(bag.PropertyName), FilterOperator.Lte, FilterValue.Of(boundary));
+        var isolation = FoldIsolationScope(scope);
+        var fullFilter = isolation is null ? expiredFilter : Filter.All(expiredFilter, isolation);
+        var filterSupport = DataCaps.Describe(_inner, _inner.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+
+        long purged = 0;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var baseQuery = QueryDefinition.All
+                .Where(fullFilter)
+                .WithSort<TEntity>(sort => sort.OrderBy(entity => entity.Id))
+                .WithPagination(1, batchSize)
+                .WithCountStrategy(null);
+            var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(baseQuery, filterSupport, typeof(TEntity));
+            var result = await queryRepo.Query(adapterQuery, ct).ConfigureAwait(false);
+            var finalized = FilterPushdownCoordinator.Finalize(baseQuery, adapterQuery, residual, result);
+            if (finalized.Page.Count == 0) break;
+
+            var ids = finalized.Page.Select(static e => e.Id).ToArray();
+            if (EntityShape<TEntity>.Current.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+                await EnforceOnDeletePolicies(ids, scope, ct).ConfigureAwait(false);
+
+            var deleted = await PhysicalDeleteMany(ids, isolation, ct).ConfigureAwait(false);
+            if (deleted <= 0) break;
+            purged += deleted;
+            if (finalized.Page.Count < batchSize) break;
+        }
+
+        return purged;
     }
 }

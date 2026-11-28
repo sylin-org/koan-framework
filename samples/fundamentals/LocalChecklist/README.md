@@ -50,7 +50,7 @@ Application code uses the same Entity language for a collection and a query:
 ```csharp
 await checklist.Save();
 await checklist[0].Complete();
-var open = await Todo.Query(todo => !todo.Done);
+var open = await Todo.Where(todo => !todo.Done);
 ```
 
 No repository, service layer, provider selector, host adapter, or manual discovery is required.

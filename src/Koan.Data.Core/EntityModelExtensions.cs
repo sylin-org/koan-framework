@@ -1,11 +1,16 @@
 using System.ComponentModel.DataAnnotations;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
+using System.Security.Claims;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
+using Koan.Data.Core.Commands;
+using Koan.Data.Core.Infrastructure;
 using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Querying;
 using Koan.Data.Core.Relationships;
+using Koan.Data.Core.Routing;
 using Koan.Data.Core.Sorting;
 using Koan.Data.Core.Transfers;
 
@@ -20,6 +25,98 @@ internal static class EntityLifecycleHolder<TEntity>
 }
 
 /// <summary>
+/// Type-scoped state-machine inspection facade exposed via <c>TEntity.States</c>.
+/// </summary>
+public readonly struct EntityStateStatics<TEntity>
+    where TEntity : class, IEntity
+{
+    public bool IsDeclared
+        => EntityStateMachineLookup.TryGetCatalog<TEntity>() is { StateMachines.Count: > 0 };
+
+    public IReadOnlyList<EntityTransitionInfo> All
+    {
+        get
+        {
+            var catalog = EntityStateMachineLookup.TryGetCatalog<TEntity>();
+            if (catalog is null || catalog.StateMachines.Count == 0) return [];
+            return catalog.StateMachines.SelectMany(static sm => sm.Transitions).ToArray();
+        }
+    }
+
+    public IReadOnlyList<EntityTransitionInfo> AllowedFrom<TState>(TState state)
+    {
+        var catalog = EntityStateMachineLookup.TryGetCatalog<TEntity>();
+        if (catalog is null || catalog.StateMachines.Count == 0) return [];
+
+        var result = new List<EntityTransitionInfo>();
+        foreach (var machine in catalog.StateMachines)
+        {
+            var underlying = Nullable.GetUnderlyingType(machine.StateType);
+            if (machine.StateType != typeof(TState) && underlying != typeof(TState))
+                continue;
+
+            foreach (var info in machine.Transitions)
+            {
+                if (info.FromStates.Any(f => Equals(f, state)))
+                    result.Add(info);
+            }
+        }
+
+        return result;
+    }
+
+    public IReadOnlyList<EntityTransitionInfo> AllowedFor(TEntity instance, ClaimsPrincipal? user = null)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        var catalog = EntityStateMachineLookup.TryGetCatalog<TEntity>();
+        if (catalog is null || catalog.StateMachines.Count == 0) return [];
+
+        var result = new List<EntityTransitionInfo>();
+        var evaluator = EntityMetadataProvider.TransitionAccessEvaluator;
+
+        foreach (var machine in catalog.StateMachines)
+        {
+            var currentState = machine.ReadStateBoxed(instance);
+            foreach (var info in machine.Transitions)
+            {
+                if (!info.FromStates.Any(f => Equals(f, currentState)))
+                    continue;
+
+                if (user is not null && !string.IsNullOrWhiteSpace(info.Access) && evaluator is not null
+                    && !evaluator.Allows(typeof(TEntity), info.Verb, info.Access, user))
+                    continue;
+
+                if (info.HasGuard && !machine.EvaluateGuardBoxed(info.Verb, currentState, instance, out _))
+                    continue;
+
+                result.Add(info);
+            }
+        }
+
+        return result;
+    }
+
+    public EntityTransitionInfo? Find(string verb)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(verb);
+        var catalog = EntityStateMachineLookup.TryGetCatalog<TEntity>();
+        if (catalog is null || catalog.StateMachines.Count == 0) return null;
+
+        var trimmed = verb.Trim();
+        foreach (var machine in catalog.StateMachines)
+        {
+            foreach (var info in machine.Transitions)
+            {
+                if (string.Equals(info.Verb, trimmed, StringComparison.OrdinalIgnoreCase))
+                    return info;
+            }
+        }
+
+        return null;
+    }
+}
+
+/// <summary>
 /// C# 14 static and instance Entity operations delivered for every <see cref="IEntity"/> type.
 /// </summary>
 public static class EntityModelExtensions
@@ -28,6 +125,9 @@ public static class EntityModelExtensions
     {
         /// <summary>Declares host-owned behavior around this entity's persistence lifecycle.</summary>
         public static EntityLifecycleBuilder<TEntity> Lifecycle => EntityLifecycleHolder<TEntity>.Instance;
+
+        /// <summary>Inspects the declarative state machine transitions declared on <typeparamref name="TEntity"/>.</summary>
+        public static EntityStateStatics<TEntity> States => default;
 
         public static Task<TEntity?> Get<TKey>(TKey id, CancellationToken ct = default)
             where TKey : notnull
@@ -86,6 +186,33 @@ public static class EntityModelExtensions
 
         public static Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
             => EntityShape<TEntity>.Current.Ops.Query(predicate, sort, ct);
+
+        public static EntityScope<TEntity> Where(Expression<Func<TEntity, bool>> predicate)
+            => new EntityScope<TEntity>().Where(predicate);
+
+        public static EntityScope<TEntity> Where(string filterJson)
+            => new EntityScope<TEntity>().Where(filterJson);
+
+        public static EntityScope<TEntity> Where(Filter? filter)
+            => new EntityScope<TEntity>().Where(filter);
+
+        public static EntityScope<TEntity> InPartition(string? partition)
+            => new EntityScope<TEntity>().InPartition(partition);
+
+        public static Task<IReadOnlyList<TEntity>> Search(string query, int limit = 20, CancellationToken ct = default)
+            => EntityShape<TEntity>.Current.Ops.Search(query, limit, scope: null, partition: null, minScore: null, ct);
+
+        public static Task<IReadOnlyList<TEntity>> Search(string query, int limit, double minScore, CancellationToken ct = default)
+            => EntityShape<TEntity>.Current.Ops.Search(query, limit, scope: null, partition: null, minScore, ct);
+
+        public static Task<IReadOnlyList<EntitySearchHit<TEntity>>> SearchScored(string query, int limit = 20, CancellationToken ct = default)
+            => EntityShape<TEntity>.Current.Ops.SearchScored(query, limit, scope: null, partition: null, minScore: null, ct);
+
+        public static Task<IReadOnlyList<EntitySearchHit<TEntity>>> SearchScored(string query, int limit, double minScore, CancellationToken ct = default)
+            => EntityShape<TEntity>.Current.Ops.SearchScored(query, limit, scope: null, partition: null, minScore, ct);
+
+        public static Task<TEntity?> First(CancellationToken ct = default)
+            => EntityShape<TEntity>.Current.Ops.First(QueryDefinition.All, ct);
 
         public static IAsyncEnumerable<TEntity> AllStream(int? batchSize = null, CancellationToken ct = default)
             => EntityShape<TEntity>.Current.Ops.AllStream(batchSize, ct);
@@ -291,6 +418,31 @@ public static class EntityModelExtensions
             where TKey : notnull
             => EntityShape<TEntity>.Current.Ops.PatchMergeBoxed(id, delta, nulls, ct);
 
+        /// <summary>Mutates an existing entity through a typed <see cref="Mutation.EntityMutator{TEntity}"/>.</summary>
+        public static Task<TEntity?> Mutate<TKey>(TKey id, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+            where TKey : notnull
+            => EntityShape<TEntity>.Current.Ops.MutateBoxed(id, configure, ct);
+
+        /// <summary>Executes a declared state-machine transition on an existing <typeparamref name="TEntity"/>.</summary>
+        public static Task<TEntity> Transition<TKey>(TKey id, string verb, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            where TKey : notnull
+            => EntityStateTransitionExecutor.TransitionById<TEntity>(id, verb, partition: null, user: null, mutate, ct);
+
+        /// <summary>Executes a declared state-machine transition on an existing <typeparamref name="TEntity"/> in a partition.</summary>
+        public static Task<TEntity> Transition<TKey>(TKey id, string verb, string partition, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            where TKey : notnull
+            => EntityStateTransitionExecutor.TransitionById<TEntity>(id, verb, partition, user: null, mutate, ct);
+
+        /// <summary>Executes a declared state-machine transition on an existing <typeparamref name="TEntity"/> checking transition access for <paramref name="user"/>.</summary>
+        public static Task<TEntity> Transition<TKey>(TKey id, string verb, ClaimsPrincipal user, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            where TKey : notnull
+            => EntityStateTransitionExecutor.TransitionById<TEntity>(id, verb, partition: null, user ?? throw new ArgumentNullException(nameof(user)), mutate, ct);
+
+        /// <summary>Executes a declared state-machine transition on an existing <typeparamref name="TEntity"/> in a partition checking transition access for <paramref name="user"/>.</summary>
+        public static Task<TEntity> Transition<TKey>(TKey id, string verb, string partition, ClaimsPrincipal user, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            where TKey : notnull
+            => EntityStateTransitionExecutor.TransitionById<TEntity>(id, verb, partition, user ?? throw new ArgumentNullException(nameof(user)), mutate, ct);
+
         /// <summary>Indicates whether the current provider supports fast removal (TRUNCATE/DROP).</summary>
         public static bool SupportsFastRemove => EntityShape<TEntity>.Current.Ops.SupportsFastRemove;
 
@@ -300,6 +452,18 @@ public static class EntityModelExtensions
 
         public Task<TEntity> Save(string partition, CancellationToken ct = default)
             => EntityShape<TEntity>.Current.Ops.Upsert(entity, partition, ct);
+
+        public Task<TEntity> Transition(string verb, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            => EntityStateTransitionExecutor.TransitionInstance(entity, verb, partition: null, user: null, mutate, ct);
+
+        public Task<TEntity> Transition(string verb, string partition, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            => EntityStateTransitionExecutor.TransitionInstance(entity, verb, partition, user: null, mutate, ct);
+
+        public Task<TEntity> Transition(string verb, ClaimsPrincipal user, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            => EntityStateTransitionExecutor.TransitionInstance(entity, verb, partition: null, user ?? throw new ArgumentNullException(nameof(user)), mutate, ct);
+
+        public Task<TEntity> Transition(string verb, string partition, ClaimsPrincipal user, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            => EntityStateTransitionExecutor.TransitionInstance(entity, verb, partition, user ?? throw new ArgumentNullException(nameof(user)), mutate, ct);
 
         public Task<MutationResult<TEntity>> SaveWithOutcome(CancellationToken ct = default)
             => EntityShape<TEntity>.Current.Ops.UpsertWithOutcome(entity, ct);
@@ -492,6 +656,26 @@ public static class EntityModelExtensions
                 nulls ?? MergePatchNullPolicy.SetDefault);
             return Data<TEntity, string>.PatchCopy(id, applicator.ApplyToCopy, ct);
         }
+
+        [OverloadResolutionPriority(1)]
+        public static Task<TEntity?> Mutate(string id, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+            => Data<TEntity, string>.Mutate(id, configure, ct);
+
+        [OverloadResolutionPriority(1)]
+        public static Task<TEntity> Transition(string id, string verb, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            => EntityStateTransitionExecutor.TransitionById<TEntity>(id, verb, partition: null, user: null, mutate, ct);
+
+        [OverloadResolutionPriority(1)]
+        public static Task<TEntity> Transition(string id, string verb, string partition, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            => EntityStateTransitionExecutor.TransitionById<TEntity>(id, verb, partition, user: null, mutate, ct);
+
+        [OverloadResolutionPriority(1)]
+        public static Task<TEntity> Transition(string id, string verb, ClaimsPrincipal user, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            => EntityStateTransitionExecutor.TransitionById<TEntity>(id, verb, partition: null, user ?? throw new ArgumentNullException(nameof(user)), mutate, ct);
+
+        [OverloadResolutionPriority(1)]
+        public static Task<TEntity> Transition(string id, string verb, string partition, ClaimsPrincipal user, Action<TEntity>? mutate = null, CancellationToken ct = default)
+            => EntityStateTransitionExecutor.TransitionById<TEntity>(id, verb, partition, user ?? throw new ArgumentNullException(nameof(user)), mutate, ct);
     }
 
     internal static IRelationshipMetadata ResolveRelationshipService(IEntity entity)
@@ -781,5 +965,208 @@ public static class EntityInstanceModelExtensions
 
         public Task<bool> ReplaceIf(Expression<Func<TEntity, bool>> guard, string? partition = null, CancellationToken ct = default)
             => EntityShape<TEntity>.Current.Ops.ReplaceIf(entity, guard, partition, ct);
+    }
+}
+
+internal static class EntityStateTransitionExecutor
+{
+    private const int MaxCasAttempts = 16;
+
+    public static async Task<TEntity> TransitionInstance<TEntity>(
+        TEntity entity,
+        string verb,
+        string? partition,
+        ClaimsPrincipal? user,
+        Action<TEntity>? mutate,
+        CancellationToken ct)
+        where TEntity : class, IEntity
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(verb);
+
+        using var partitionScope = string.IsNullOrWhiteSpace(partition) ? null : EntityContext.Partition(partition);
+        var catalog = EntityStateMachineLookup.RequireCatalog<TEntity>();
+        var shape = EntityShape<TEntity>.Current;
+        var id = shape.GetIdBoxed(entity)
+            ?? throw new InvalidOperationException($"Entity '{typeof(TEntity).Name}' must have an identity before transitioning.");
+
+        var (sm, info, fromState) = PrepareTransition(catalog, entity, verb, user, mutate);
+
+        if (!EntityContext.InTransaction && !DataOperationHorizon.IsInMutationHorizon
+            && shape.Ops is IEntityTransitionOps<TEntity> tOps
+            && tOps.Hold("entity-transition", ct) is { } hold)
+        {
+            using (await hold)
+            using (sm.EnterTransitionDispatch(info.Verb))
+            {
+                var saved = await shape.Ops.Upsert(entity, ct).ConfigureAwait(false);
+                await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
+                return saved;
+            }
+        }
+
+        if (EntityContext.Current?.Deferring is null
+            && shape.Ops is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
+        {
+            var guardExpr = BuildCasGuard<TEntity>(shape, id, sm.StatePropertyName, fromState);
+            try
+            {
+                bool replaced;
+                using (sm.EnterTransitionDispatch(info.Verb))
+                {
+                    replaced = await shape.Ops.ReplaceIf(entity, guardExpr, partition: null, ct).ConfigureAwait(false);
+                }
+
+                if (replaced)
+                    return entity;
+
+                throw new Refusal(Reason.Conflict(
+                    Constants.Lifecycle.Transition,
+                    $"Transition '{info.Verb}' on {typeof(TEntity).Name} '{id}' conflicted with the stored state."));
+            }
+            catch (NotSupportedException)
+            {
+                // Scoped reads or adapter constraints fall back to Upsert below.
+            }
+        }
+
+        using (sm.EnterTransitionDispatch(info.Verb))
+        {
+            return await shape.Ops.Upsert(entity, ct).ConfigureAwait(false);
+        }
+    }
+
+    public static async Task<TEntity> TransitionById<TEntity>(
+        object id,
+        string verb,
+        string? partition,
+        ClaimsPrincipal? user,
+        Action<TEntity>? mutate,
+        CancellationToken ct)
+        where TEntity : class, IEntity
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(verb);
+
+        using var partitionScope = string.IsNullOrWhiteSpace(partition) ? null : EntityContext.Partition(partition);
+        var catalog = EntityStateMachineLookup.RequireCatalog<TEntity>();
+        var shape = EntityShape<TEntity>.Current;
+
+        if (!EntityContext.InTransaction && !DataOperationHorizon.IsInMutationHorizon
+            && shape.Ops is IEntityTransitionOps<TEntity> tOps
+            && tOps.Hold("entity-transition", ct) is { } hold)
+        {
+            using (await hold)
+            {
+                var current = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
+                    ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
+                var (sm, info, _) = PrepareTransition(catalog, current, verb, user, mutate);
+                using (sm.EnterTransitionDispatch(info.Verb))
+                {
+                    var saved = await shape.Ops.Upsert(current, ct).ConfigureAwait(false);
+                    await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
+                    return saved;
+                }
+            }
+        }
+
+        if (EntityContext.Current?.Deferring is null
+            && shape.Ops is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
+        {
+            var casSupported = true;
+            for (var attempt = 0; attempt < MaxCasAttempts; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var current = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
+                    ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
+                var (sm, info, fromState) = PrepareTransition(catalog, current, verb, user, mutate);
+                var guardExpr = BuildCasGuard<TEntity>(shape, id, sm.StatePropertyName, fromState);
+
+                try
+                {
+                    bool replaced;
+                    using (sm.EnterTransitionDispatch(info.Verb))
+                    {
+                        replaced = await shape.Ops.ReplaceIf(current, guardExpr, partition: null, ct).ConfigureAwait(false);
+                    }
+
+                    if (replaced)
+                        return current;
+                }
+                catch (NotSupportedException)
+                {
+                    casSupported = false;
+                    break;
+                }
+            }
+
+            if (casSupported)
+            {
+                throw new Refusal(Reason.Conflict(
+                    Constants.Lifecycle.Transition,
+                    $"Transition '{verb}' on {typeof(TEntity).Name} '{id}' conflicted with a concurrent update."));
+            }
+        }
+
+        {
+            var current = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
+                ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
+            var (sm, info, _) = PrepareTransition(catalog, current, verb, user, mutate);
+            using (sm.EnterTransitionDispatch(info.Verb))
+            {
+                return await shape.Ops.Upsert(current, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static (IEntityStateMachineMetadata Machine, EntityTransitionInfo Info, object? FromState) PrepareTransition<TEntity>(
+        IEntityStateMachineCatalog catalog,
+        TEntity entity,
+        string verb,
+        ClaimsPrincipal? user,
+        Action<TEntity>? mutate)
+        where TEntity : class
+    {
+        var (sm, info, fromState) = EntityStateMachineLookup.ResolveTransition(catalog, verb, entity);
+        EntityStateMachineLookup.CheckAccess(typeof(TEntity), info, user);
+
+        mutate?.Invoke(entity);
+        sm.ApplyStampBoxed(info.Verb, fromState, entity);
+        sm.WriteStateBoxed(entity, info.ToState);
+
+        if (!sm.EvaluateGuardBoxed(info.Verb, fromState, entity, out var guardMessage))
+        {
+            throw new Refusal(Reason.Conflict(
+                Constants.Lifecycle.Transition,
+                guardMessage ?? $"Transition '{info.Verb}' on {typeof(TEntity).Name} was refused by its guard."));
+        }
+
+        return (sm, info, fromState);
+    }
+
+    private static Expression<Func<TEntity, bool>> BuildCasGuard<TEntity>(
+        EntityShape shape,
+        object id,
+        string statePropertyName,
+        object? fromState)
+    {
+        var param = Expression.Parameter(typeof(TEntity), "e");
+        var idProp = Expression.Property(param, shape.IdProperty);
+        var coercedId = shape.CoerceKeyObject(id);
+        var idEq = Expression.Equal(idProp, Expression.Constant(coercedId, shape.KeyType));
+
+        var stateProp = typeof(TEntity).GetProperty(
+            statePropertyName,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException($"State property '{typeof(TEntity).Name}.{statePropertyName}' was not found.");
+
+        Expression stateConst = fromState is null
+            ? Expression.Constant(null, stateProp.PropertyType)
+            : Nullable.GetUnderlyingType(stateProp.PropertyType) is { } underlying
+                ? Expression.Convert(Expression.Constant(fromState, underlying), stateProp.PropertyType)
+                : Expression.Constant(fromState, stateProp.PropertyType);
+
+        var stateEq = Expression.Equal(Expression.Property(param, stateProp), stateConst);
+        return Expression.Lambda<Func<TEntity, bool>>(Expression.AndAlso(idEq, stateEq), param);
     }
 }

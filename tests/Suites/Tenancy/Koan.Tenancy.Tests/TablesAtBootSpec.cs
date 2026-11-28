@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
-using Koan.Data.Core.Lexical;
 using Koan.Data.Core.Model;
 using Koan.Tenancy.Tests.Support;
 using Microsoft.Data.Sqlite;
@@ -18,7 +17,7 @@ public sealed class TablesAtBootSpec
 {
     public sealed class TenantBootNote : Entity
     {
-        [Lexical] public string Title { get; set; } = "";
+        [Searchable] public string Title { get; set; } = "";
     }
 
     [Fact]

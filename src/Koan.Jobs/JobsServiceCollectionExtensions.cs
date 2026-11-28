@@ -24,6 +24,7 @@ public static class JobsServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         JobScheduleRegistry.EnsureAttached(services);
+        EntityScheduleRegistry.EnsureAttached(services);
         JobEventRegistry.EnsureAttached(services);
         services.TryAddSingleton<JobCompletions>();
         // Capability election. No durable adapter → in-memory only (Local tier). Durable adapter present →

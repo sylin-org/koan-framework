@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "source": "evaluated-msbuild-package-graph",
   "summary": {
-    "packages": 100,
+    "packages": 99,
     "repairRequired": 0,
     "reviewRequired": 4,
-    "structurallyReady": 96,
-    "ownedReadmes": 100,
-    "technicalCompanions": 100,
+    "structurallyReady": 95,
+    "ownedReadmes": 99,
+    "technicalCompanions": 99,
     "findings": 8
   },
   "findingDefinitions": [
@@ -885,26 +885,6 @@
       ],
       "readme": "src/Koan.Data.Cutover/README.md",
       "technicalDocumentation": "src/Koan.Data.Cutover/TECHNICAL.md",
-      "packageIcon": "icon.png",
-      "findings": []
-    },
-    {
-      "packageId": "Sylin.Koan.Data.Hygiene",
-      "projectPath": "src/Koan.Data.Hygiene/Koan.Data.Hygiene.csproj",
-      "shape": "library",
-      "role": "capability",
-      "status": "structurally-ready",
-      "description": "Declarative field hygiene for Koan Entities - [Trim], [Lowercase] and [Uppercase] normalize annotated string properties on the persisted clone across every write path.",
-      "targetFrameworks": [
-        "net10.0"
-      ],
-      "dependencies": [
-        "Sylin.Koan.Core",
-        "Sylin.Koan.Data.Abstractions",
-        "Sylin.Koan.Data.Core"
-      ],
-      "readme": "src/Koan.Data.Hygiene/README.md",
-      "technicalDocumentation": "src/Koan.Data.Hygiene/TECHNICAL.md",
       "packageIcon": "icon.png",
       "findings": []
     },
@@ -1949,7 +1929,7 @@
       "shape": "library",
       "role": "capability",
       "status": "structurally-ready",
-      "description": "Entity-first REST exposure plus optional moderation, audit, and capability-policy controllers for Koan web applications.",
+      "description": "Entity-first REST exposure plus optional audit and capability-policy controllers for Koan web applications.",
       "targetFrameworks": [
         "net10.0"
       ],

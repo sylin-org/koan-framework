@@ -180,7 +180,7 @@ public static class EntityUnderstandingExtensions
                     continue;
                 }
 
-                if (prop.AttributeProvider is MemberInfo member && IsExcludedFromAi(member))
+                if (prop.AttributeProvider is MemberInfo member && IsExcludedFromAi(member, typeInfo.Type))
                 {
                     prop.ShouldSerialize = static (_, _) => false;
                 }
@@ -190,8 +190,27 @@ public static class EntityUnderstandingExtensions
         return options;
     }
 
-    private static bool IsExcludedFromAi(MemberInfo member)
-        => member.IsDefined(typeof(ClassifiedAttribute), inherit: true)
-           || member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
-           || member.IsDefined(typeof(NotMappedAttribute), inherit: true);
+    private static bool IsExcludedFromAi(MemberInfo member, Type? ownerType)
+    {
+        if (member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
+            || member.IsDefined(typeof(NotMappedAttribute), inherit: true))
+        {
+            return true;
+        }
+
+        var policy = FieldPolicy.Resolve(member);
+        if (!policy.IsPrivileged)
+        {
+            return false;
+        }
+
+        if (policy.IsNeverForAi)
+        {
+            return true;
+        }
+
+        var allowed = member.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true)
+            || (ownerType ?? member.DeclaringType)?.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true) == true;
+        return !allowed;
+    }
 }

@@ -1,6 +1,5 @@
 using Koan.Core;
 using Koan.Data.Abstractions.Annotations;
-using Koan.Data.Core.Lexical;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +15,7 @@ public sealed class SqliteBootProvisioningSpec
 {
     public sealed class UntouchedNote : Entity
     {
-        [Lexical] public string Title { get; set; } = "";
+        [Searchable] public string Title { get; set; } = "";
     }
 
     public sealed class UntouchedCount : Entity<int>
@@ -73,7 +72,7 @@ public sealed class SqliteBootProvisioningSpec
             Holds(file, "%UntouchedCount").Should().BeTrue("a key that is not a string is a key");
             // The first use of the index is a search, on a connection of its own, and answers.
             SqliteConnection.ClearAllPools();
-            (await UntouchedNote.Lexical.Search("anything", query => query.Top(5))).Should().BeEmpty();
+            (await UntouchedNote.Search("anything", 5)).Should().BeEmpty();
         }
         finally
         {

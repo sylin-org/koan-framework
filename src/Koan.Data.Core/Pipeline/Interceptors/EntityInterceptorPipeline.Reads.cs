@@ -158,7 +158,29 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             return Reverse(counterpartResult, in context);
         }
         var managed = ReadScopeFilter(scope);
-        return Reverse(await RequireQuery().Query(managed is null ? query : ApplyManaged(query, managed), ct), in context);
+        var effectiveQuery = managed is null ? query : ApplyManaged(query, managed);
+        var raw = await RequireQuery().Query(effectiveQuery, ct);
+        if (_nonIsolationContributors.Length > 0 && raw.Items.Count > 0)
+        {
+            var nonIso = FoldNonIsolationScope();
+            if (nonIso is not null && FilterSplitter.Split(nonIso, _filterCaps, typeof(TEntity)).Residual is not null)
+            {
+                var pred = InMemoryFilterEvaluator.Compile<TEntity>(nonIso);
+                raw = new RepositoryQueryResult<TEntity>
+                {
+                    Items = raw.Items.Where(pred).ToArray(),
+                    FilterHandled = raw.FilterHandled,
+                    TotalCount = raw.TotalCount,
+                    IsEstimate = raw.IsEstimate,
+                    CountExecution = raw.CountExecution,
+                    SortHandled = raw.SortHandled,
+                    PaginationHandled = raw.PaginationHandled,
+                    MaterializedAllCandidates = raw.MaterializedAllCandidates,
+                    ReadEvidence = raw.ReadEvidence
+                };
+            }
+        }
+        return Reverse(raw, in context);
     }
 
     Task<RepositoryQueryResult<TEntity>> IDataQueryBoundary<TEntity, TKey>.QueryCandidates(
@@ -193,6 +215,15 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
         var scope = operationScope.Scope;
         var managed = ReadScopeFilter(scope);
+        var nonIso = _nonIsolationContributors.Length > 0 ? FoldNonIsolationScope() : null;
+        if (nonIso is not null && FilterSplitter.Split(nonIso, _filterCaps, typeof(TEntity)).Residual is not null)
+        {
+            var effective = managed is null ? query : ApplyManaged(query, managed);
+            var candidates = await RequireQuery().Query(effective.WithoutPagination().WithCountStrategy(null), ct);
+            var pred = InMemoryFilterEvaluator.Compile<TEntity>(nonIso);
+            var count = candidates.Items.LongCount(pred);
+            return CountResult.Exact(count);
+        }
         return await RequireQuery().Count(managed is null ? query : ApplyManaged(query, managed), ct);
     }
 
@@ -352,7 +383,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (scope.Values is not null)
             foreach (var pair in scope.Values) values.Add("scope:" + pair.Key, pair.Value);
         Filter? result = scope.ReadFilter;
-        foreach (var contributor in _readContributors)
+        foreach (var contributor in _isolationContributors)
         {
             if (contributor is not ManagedEqualityReadContributor)
             {

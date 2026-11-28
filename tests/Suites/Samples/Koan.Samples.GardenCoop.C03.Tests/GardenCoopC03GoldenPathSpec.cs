@@ -76,7 +76,7 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         hilltopMcpSearch.Should().Contain("Hilltop Sweet Corn");
         hilltopMcpSearch.Should().NotContain("Heirloom Tomatoes");
 
-        // 4. Member directory + [Lexical] index + governed MCP tools are strictly tenant-isolated across REST and MCP.
+        // 4. Member directory + [Searchable] index + governed MCP tools are strictly tenant-isolated across REST and MCP.
         var riversideMembers = await riversideClient.GetFromJsonAsync<Member[]>("/api/garden/members", Json);
         riversideMembers!.Select(m => m.DisplayName).Should().BeEquivalentTo(["Riley", "Mara", "Sage"]);
 

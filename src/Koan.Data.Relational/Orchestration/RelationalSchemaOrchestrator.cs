@@ -62,7 +62,7 @@ internal sealed class RelationalSchemaOrchestrator(
             if (derived && !rewriteFree) shortfalls.Add($"RewriteFree:{name}");
             if (nested && !features.SupportsRewriteFreeExpressionIndexes)
                 shortfalls.Add($"ExpressionIndex:{name}");
-            if (index.Ttl && !features.SupportsNativeTtl) shortfalls.Add($"TTL:{name}");
+            if (index.Ttl && !index.FallbackPlainIndex && !features.SupportsNativeTtl) shortfalls.Add($"TTL:{name}");
             if (!index.Primary && !keysSupported) shortfalls.Add($"IndexKey:{name}");
             unproved.AddRange(shortfalls);
             // Declared as depended upon, and this store cannot build it. Reporting that as unproved would leave
@@ -83,7 +83,10 @@ internal sealed class RelationalSchemaOrchestrator(
                 rewriteFree,
                 keysSupported,
                 index.Required,
-                index.NameDeclared);
+                index.NameDeclared)
+            {
+                FallbackPlainIndex = index.FallbackPlainIndex
+            };
             return !scoped ? definition : definition with
             {
                 Unscoped = new RelationalIndexDefinition(
@@ -96,6 +99,9 @@ internal sealed class RelationalSchemaOrchestrator(
                     index.Bindings.All(binding => features.CanIndexKey(binding.PhysicalType)),
                     index.Required,
                     index.NameDeclared)
+                {
+                    FallbackPlainIndex = index.FallbackPlainIndex
+                }
             };
         }).ToArray();
 
@@ -278,7 +284,7 @@ internal sealed class RelationalSchemaOrchestrator(
         {
             foreach (var index in plan.Indexes.Where(static index => !index.Primary))
             {
-                if (index.Ttl && !features.SupportsNativeTtl) continue;
+                if (index.Ttl && !index.FallbackPlainIndex && !features.SupportsNativeTtl) continue;
                 if (!index.RewriteFree && index.IsExpression) continue;
                 // Declared, and this store cannot key it. Plan already recorded the claim as unproved, so the
                 // application is told rather than quietly served an index that would break its writes.

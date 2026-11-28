@@ -28,8 +28,12 @@ internal sealed class StorageWritePlan
     {
         var identity = new IdentityWriteStamp(entityType);
         var stamps = new List<IWriteStamp> { identity };
+        var hygiene = new HygienePropertyBag(entityType);
+        if (hygiene.HasHygiene) stamps.Add(new HygieneWriteStamp(hygiene));
         var bag = new TimestampPropertyBag(entityType);
         if (bag.HasTimestamp) stamps.Add(new TimestampWriteStamp(bag));
+        var ttl = TtlPropertyBag.For(entityType);
+        if (ttl.HasTtl) stamps.Add(new TtlWriteStamp(ttl));
         foreach (var contributor in StorageWriteContributorRegistry.All)
         {
             var stamp = contributor.Build(entityType);

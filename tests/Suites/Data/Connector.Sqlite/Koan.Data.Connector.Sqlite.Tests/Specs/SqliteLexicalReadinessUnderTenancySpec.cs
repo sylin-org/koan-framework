@@ -3,7 +3,7 @@ using Koan.Core.Observability.Health;
 using Koan.Core.Scope;
 using Koan.Core.Semantics.Contributions;
 using Koan.Data.Abstractions.Annotations;
-using Koan.Data.Core.Lexical;
+using Koan.Data.Abstractions.Lexical;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
@@ -27,7 +27,8 @@ public sealed class SqliteLexicalReadinessUnderTenancySpec(SqliteFixture fixture
             using (LexicalTenancy.Use("acme"))
             {
                 await new TenantNote { Title = "scoped" }.Save();
-                (await TenantNote.Lexical.Status()).Current.Should().BeTrue("inside the tenant the index is measured");
+                (await Data<TenantNote, string>.As<ILexicalSearchRepository<TenantNote, string>>()!.Status()).Current
+                    .Should().BeTrue("inside the tenant the index is measured");
             }
 
             var contributor = host.Services.GetServices<IHealthContributor>().Single(candidate => candidate.Name == "data:lexical");
@@ -45,7 +46,7 @@ public sealed class SqliteLexicalReadinessUnderTenancySpec(SqliteFixture fixture
 
     public sealed class TenantNote : Entity
     {
-        [Lexical] public string Title { get; set; } = "";
+        [Searchable] public string Title { get; set; } = "";
     }
 }
 

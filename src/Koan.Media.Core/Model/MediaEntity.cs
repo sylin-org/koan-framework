@@ -20,9 +20,13 @@ namespace Koan.Media
         // Common convenience pointers (optional for derived types)
         public string? ThumbnailMediaId { get; protected internal set; }
 
-        /// <summary>Presigned read URL for this media object.</summary>
+        /// <summary>Presigned read URL or routed media URL for this media object.</summary>
         public Task<Uri> Url(TimeSpan? ttl = null, CancellationToken ct = default)
             => MediaEntityExtensions.Url(this, ttl, ct);
+
+        /// <summary>Routed media URL for this media object with an optional transform recipe.</summary>
+        public Task<Uri> Url(string? recipe, TimeSpan? ttl = null, CancellationToken ct = default)
+            => MediaEntityExtensions.Url(this, recipe, ttl, ct);
 
         internal static async Task<TEntity> UploadCore<TEntity>(Stream content, string name, string? contentType = null, IReadOnlyDictionary<string, string>? tags = null, CancellationToken ct = default)
             where TEntity : MediaEntity, new()
@@ -108,12 +112,13 @@ namespace Koan.Data.Core.Model
                 return await MediaEntity.StoreCore<TEntity>(bytes, name, contentType, tags, ct);
             }
 
-            /// <summary>Presigned read URL for the media object identified by <paramref name="key"/>.</summary>
+            /// <summary>Presigned read URL or routed media URL for the media object identified by <paramref name="key"/>.</summary>
             public static async Task<Uri> Url(string key, TimeSpan? ttl = null, CancellationToken ct = default)
-            {
-                var inst = MediaEntity.MediaRefCore<TEntity>(key);
-                return await inst.Url(ttl, ct);
-            }
+                => await MediaEntityExtensions.Url<TEntity>(key, ttl, ct);
+
+            /// <summary>Routed media URL for the media object identified by <paramref name="key"/> with an optional transform recipe.</summary>
+            public static async Task<Uri> Url(string key, string? recipe, TimeSpan? ttl = null, CancellationToken ct = default)
+                => await MediaEntityExtensions.Url<TEntity>(key, recipe, ttl, ct);
         }
     }
 }

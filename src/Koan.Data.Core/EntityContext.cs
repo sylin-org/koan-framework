@@ -127,9 +127,63 @@ public static class EntityContext
     /// one accessor wherever it runs: <c>EntityContext.Clock.GetUtcNow()</c>. The <c>[Timestamp]</c> stamp does not read it.
     /// </summary>
     public static TimeProvider Clock =>
-        CurrentTransaction is Transactions.TransactionCoordinator { IsHeld: true } hold
-            ? hold.Clock
+        CurrentTransaction is Transactions.TransactionCoordinator coordinator
+            ? coordinator.Clock
             : AppHost.Current?.GetService<TimeProvider>() ?? TimeProvider.System;
+
+    /// <summary>
+    /// Returns <c>true</c> when the ambient route's provider declares <c>write.heldTransaction</c>
+    /// (<see cref="Koan.Data.Abstractions.Transactions.IHeldTransactionProvider"/>), so <see cref="Hold"/> can hold a native transaction.
+    /// </summary>
+    public static bool SupportsHeldTransaction()
+    {
+        var services = AppHost.Current;
+        if (services is null) return false;
+        var registry = services.GetService<DataSourceRegistry>();
+        var providers = services.GetService<Routing.DataProviderCatalog>();
+        if (registry is null || providers is null) return false;
+        var binding = AdapterResolver.ResolveDecisionForContext(services, registry).Binding;
+        return binding is not null && providers.Find(binding.Plan.Adapter) is Koan.Data.Abstractions.Transactions.IHeldTransactionProvider;
+    }
+
+    /// <summary>
+    /// Executes <paramref name="work"/> inside a native held transaction when the ambient route supports one, or inside a
+    /// deferred <see cref="TransactionGuarantee.Coordinated"/> scope otherwise, committing on completion and rolling back on failure.
+    /// </summary>
+    public static async Task Atomic(Func<CancellationToken, Task> work, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        _ = await Atomic<bool>(async token =>
+        {
+            await work(token).ConfigureAwait(false);
+            return true;
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Executes <paramref name="work"/> inside a native held transaction when the ambient route supports one, or inside a
+    /// deferred <see cref="TransactionGuarantee.Coordinated"/> scope otherwise, committing on completion and rolling back on failure.
+    /// </summary>
+    public static async Task<TResult> Atomic<TResult>(Func<CancellationToken, Task<TResult>> work, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        if (SupportsHeldTransaction())
+        {
+            using (await Hold("atomic", ct))
+            {
+                var result = await work(ct).ConfigureAwait(false);
+                await Commit(CancellationToken.None).ConfigureAwait(false);
+                return result;
+            }
+        }
+
+        using (Transaction("atomic", TransactionGuarantee.Coordinated))
+        {
+            var result = await work(ct).ConfigureAwait(false);
+            await Commit(ct).ConfigureAwait(false);
+            return result;
+        }
+    }
 
     /// <summary>
     /// Push a routing context for the lifetime of the returned scope. The new context is built

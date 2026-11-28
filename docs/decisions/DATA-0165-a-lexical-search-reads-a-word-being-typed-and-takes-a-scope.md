@@ -2,7 +2,8 @@
 id: DATA-0165
 slug: a-lexical-search-reads-a-word-being-typed-and-takes-a-scope
 domain: Data
-status: Accepted
+status: Superseded
+superseded_by: DATA-0175
 date: 2026-10-30
 title: A lexical search reads a word being typed and takes a scope the store applies
 related:
@@ -11,6 +12,8 @@ related:
 ---
 
 # DATA-0165: A lexical search reads a word being typed and takes a scope the store applies
+
+> **Superseded by [DATA-0175](DATA-0175-searchable-attribute-and-progressive-composable-entity-search.md):** `Entity.Lexical` is replaced by `[Searchable]` and progressive composable `Entity.Search(...)` / `Entity.Where(...).Search(...)`.
 
 Amends [DATA-0159](DATA-0159-lexical-search-over-declared-entity-text.md): the accessor's declaration gains two knobs.
 

@@ -73,7 +73,9 @@ public static class DataAxisPreflight
         // Gate: nothing to check unless SOME isolation axis is registered — a managed field (tenancy / classification /
         // soft-delete discriminator, incl. a constant-value equality axis) OR a non-default read contributor (a
         // moderation predicate). No axis ⇒ byte-identical no-op (the data-core off-proof). Cheap volatile + LINQ.
-        var contributors = services.GetServices<IReadFilterContributor>().ToArray();
+        var contributors = services.GetServices<IReadFilterContributor>()
+            .Where(static c => c.IsIsolationScope)
+            .ToArray();
         if (ManagedFieldRegistry.IsEmpty && !contributors.Any(c => c is not ManagedEqualityReadContributor))
             return Array.Empty<DataAxisLeak>();
         if (services.GetService(typeof(IDataService)) is not IDataService dataService) return Array.Empty<DataAxisLeak>();

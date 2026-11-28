@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Koan.Core;
 using Koan.Core.Hosting.App;
@@ -18,7 +19,7 @@ using Xunit;
 namespace Koan.Testing;
 
 /// <summary>
-/// Inherit a test suite for your entity (P2.1). Subclass once per entity, implement <see cref="NewValid"/>,
+/// Inherit a test suite for your entity (P2.1, TEST-0003). Subclass once per entity, implement <see cref="NewValid"/>,
 /// and a battery of conformance specs runs through a real reflective <c>AddKoan()</c> host (ARCH-0079):
 /// <list type="bullet">
 /// <item><b>RoundTrip</b> — a saved entity reads back by id.</item>
@@ -40,8 +41,9 @@ namespace Koan.Testing;
 /// scheduling. Tests that deliberately share external infrastructure must still coordinate that
 /// infrastructure themselves.
 /// </remarks>
-public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
-    where TEntity : Entity
+public abstract class EntityConformanceSpecs<TEntity, TKey> : IAsyncLifetime
+    where TEntity : Entity<TKey>
+    where TKey : notnull
 {
     // No new() constraint: instances come only from NewValid(), so entities with `required` members
     // (which cannot satisfy new()) are supported. (Delta from the card's illustrative signature.)
@@ -131,9 +133,9 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
         using var _ = EntityContext.Partition(_partition);
 
         var saved = await NewValid().Save();
-        Assert.False(string.IsNullOrEmpty(saved.Id), "Save() must assign an id.");
+        AssertAssignedId(saved.Id);
 
-        var fetched = await Data<TEntity, string>.Get(saved.Id);
+        var fetched = await Data<TEntity, TKey>.Get(saved.Id);
         Assert.True(fetched is not null, $"a saved {typeof(TEntity).Name} must read back by id.");
     });
 
@@ -143,12 +145,12 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
         using var _ = EntityContext.Partition(_partition);
 
         const int total = 23, size = 10;
-        await Data<TEntity, string>.UpsertMany(Enumerable.Range(0, total).Select(_ => NewValid()));
+        await Data<TEntity, TKey>.UpsertMany(Enumerable.Range(0, total).Select(_ => NewValid()));
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<TKey>();
         for (var page = 1; ; page++)
         {
-            var batch = await Data<TEntity, string>.Page(page, size);
+            var batch = await Data<TEntity, TKey>.Page(page, size);
             foreach (var e in batch) seen.Add(e.Id);
             if (batch.Count < size) break;
         }
@@ -159,7 +161,7 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
     [Fact]
     public Task QueryPushdown_agrees_with_reference_evaluator() => RunInHost(async () =>
     {
-        if (!Data<TEntity, string>.Capabilities.Has(DataCaps.Query.Filter))
+        if (!Data<TEntity, TKey>.Capabilities.Has(DataCaps.Query.Filter))
         {
             Assert.Skip($"{typeof(TEntity).Name}'s adapter declares no query.filter pushdown.");
             return;
@@ -173,24 +175,28 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
 
         // Universal cases on the Id field (present on every entity) — the residual evaluator handles any
         // operator the adapter can't push, so a divergence can only mean the adapter pushed Id wrong.
+        var id0 = JsonSerializer.Serialize(ids[0]);
+        var id2 = JsonSerializer.Serialize(ids[2]);
+        var id3 = JsonSerializer.Serialize(ids[3]);
         var cases = new (string Name, string Json)[]
         {
-            ("id-eq", $"{{ \"Id\": \"{ids[2]}\" }}"),
-            ("id-in", $"{{ \"Id\": {{ \"$in\": [\"{ids[0]}\", \"{ids[3]}\"] }} }}"),
-            ("id-ne", $"{{ \"Id\": {{ \"$ne\": \"{ids[2]}\" }} }}"),
+            ("id-eq", $"{{ \"Id\": {id2} }}"),
+            ("id-in", $"{{ \"Id\": {{ \"$in\": [{id0}, {id3}] }} }}"),
+            ("id-ne", $"{{ \"Id\": {{ \"$ne\": {id2} }} }}"),
             ("empty-matches-all", "{}"),
         };
 
+        var keyComparer = Comparer<TKey>.Default;
         var failures = new List<string>();
         foreach (var (name, json) in cases)
         {
             var filter = JsonFilterParser.Parse<TEntity>(json);
             var oracle = seeded.Where(InMemoryFilterEvaluator.Compile<TEntity>(filter))
-                               .Select(e => e.Id).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-            string[] actual;
+                               .Select(e => e.Id).OrderBy(x => x, keyComparer).ToArray();
+            TKey[] actual;
             try
             {
-                actual = (await Data<TEntity, string>.Query(json)).Select(e => e.Id).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+                actual = (await Data<TEntity, TKey>.Query(json)).Select(e => e.Id).OrderBy(x => x, keyComparer).ToArray();
             }
             catch (Exception ex)
             {
@@ -211,11 +217,11 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
         var a = _partition + "-a";
         var b = _partition + "-b";
 
-        string id;
+        TKey id;
         using (EntityContext.Partition(a)) id = (await NewValid().Save()).Id;
-        using (EntityContext.Partition(b)) Assert.True(await Data<TEntity, string>.Get(id) is null,
+        using (EntityContext.Partition(b)) Assert.True(await Data<TEntity, TKey>.Get(id) is null,
             "a write in partition A must not be visible in partition B.");
-        using (EntityContext.Partition(a)) Assert.True(await Data<TEntity, string>.Get(id) is not null,
+        using (EntityContext.Partition(a)) Assert.True(await Data<TEntity, TKey>.Get(id) is not null,
             "the write must still be present in its own partition A.");
     });
 
@@ -231,9 +237,9 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
         using var _ = EntityContext.Partition(_partition);
 
         var saved = await NewValid().Save();
-        Assert.True(await Data<TEntity, string>.Get(saved.Id) is not null, "warm the cache.");
+        Assert.True(await Data<TEntity, TKey>.Get(saved.Id) is not null, "warm the cache.");
         await saved.Remove();
-        Assert.True(await Data<TEntity, string>.Get(saved.Id) is null,
+        Assert.True(await Data<TEntity, TKey>.Get(saved.Id) is null,
             "[Cacheable] must invalidate the cache on delete, not serve a stale hit.");
     });
 
@@ -251,7 +257,7 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
         // The embedding pipeline runs asynchronously in the background; declaring [Embedding] must never
         // block or fail the write itself (vector-store sync is verified where vector infra is present).
         var saved = await NewValid().Save();
-        Assert.True(await Data<TEntity, string>.Get(saved.Id) is not null,
+        Assert.True(await Data<TEntity, TKey>.Get(saved.Id) is not null,
             "a saved [Embedding] entity must still persist and read back.");
     });
 
@@ -265,6 +271,17 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
 
         using var scope = AppHost.PushScope(_host.Services);
         await operation().ConfigureAwait(false);
+    }
+
+    private static void AssertAssignedId(TKey id)
+    {
+        if (id is string s)
+        {
+            Assert.False(string.IsNullOrEmpty(s), "Save() must assign an id.");
+            return;
+        }
+
+        Assert.False(EqualityComparer<TKey>.Default.Equals(id, default!), "Save() must assign an id.");
     }
 
     private static bool IsCacheable => HasClassAttribute("Koan.Cache.Abstractions.Policies.CacheableAttribute");
@@ -283,4 +300,12 @@ public abstract class EntityConformanceSpecs<TEntity> : IAsyncLifetime
         Directory.Delete(_root, recursive: true);
         _root = null;
     }
+}
+
+/// <summary>
+/// String-keyed shorthand for <see cref="EntityConformanceSpecs{TEntity, TKey}"/>.
+/// </summary>
+public abstract class EntityConformanceSpecs<TEntity> : EntityConformanceSpecs<TEntity, string>
+    where TEntity : Entity
+{
 }

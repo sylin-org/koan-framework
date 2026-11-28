@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using Koan.Core.Observability;
 
 namespace Koan.AI;
 
@@ -35,6 +36,7 @@ internal static class AiTraceScope
         var parent = CurrentCollector.Value;
         var collector = new TraceCollector();
         CurrentCollector.Value = collector;
+        using var bridgeScope = AmbientStepBridge.BeginAiTraceScope(AiStepTraceSink.Instance);
         var sw = Stopwatch.StartNew();
 
         try
@@ -103,6 +105,7 @@ internal static class AiTraceScope
         var prevListener = CurrentListener.Value;
         CurrentCollector.Value = collector;
         CurrentListener.Value = writer;
+        using var bridgeScope = AmbientStepBridge.BeginAiTraceScope(AiStepTraceSink.Instance);
 
         try
         {
@@ -196,5 +199,16 @@ internal static class AiTraceScope
                 return _steps.ToArray();
             }
         }
+    }
+
+    private sealed class AiStepTraceSink : IAiStepTraceSink
+    {
+        public static readonly AiStepTraceSink Instance = new();
+
+        public void OnStepStarted(string name, string kind)
+            => RecordStepStarted(new AiStepReceipt(name, kind, null, null, null, null, TimeSpan.Zero));
+
+        public void OnStepCompleted(string name, string kind, TimeSpan elapsed, string? note = null)
+            => Record(new AiStepReceipt(name, kind, null, null, null, null, elapsed, note));
     }
 }

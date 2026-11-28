@@ -60,8 +60,8 @@ allowed to see and do—and `KOAN006` prevents `[Classified]` properties from le
 
 ## Teach it to understand meaning—and act
 
-Declare semantic (`[Embed]`) and ranked keyword (`[Lexical]`) indexes directly on Entities (`Todo.Ai.Search`,
-`Todo.Lexical.Search`), or compose typed AI workflows:
+Declare semantic (`[Embed]`) and full-text (`[Searchable]`) search directly on Entities (`Todo.Ai.Search`,
+`Todo.Search`, `Todo.Where(...).Search(...)`), or compose typed AI workflows:
 
 - **Structured extraction & grounding:** `await item.Understand<MarketListing>()` and
   `await story.Verify(against: item.Description)` (fast local System-1 `ONNX` evaluation cascading

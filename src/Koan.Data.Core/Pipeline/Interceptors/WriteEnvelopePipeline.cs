@@ -26,7 +26,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var shape = _isEntityFamily && entity.GetType() != typeof(TEntity)
             ? EntityShape.For(entity.GetType())
             : EntityShape<TEntity>.Current;
-        shape.ValidationPlan.Validate(entity, skipIdRules: _isProviderGeneratedId);
+        shape.ValidationPlan.Validate(entity, skipIdRules: _isProviderGeneratedId, Lifecycle?.Rules);
     }
 
     private VersionTokenSpec? VersionTokenFor(TEntity entity)

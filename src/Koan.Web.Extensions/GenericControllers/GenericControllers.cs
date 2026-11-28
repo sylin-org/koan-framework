@@ -19,15 +19,6 @@ public static class GenericControllers
         return services;
     }
 
-    public static IServiceCollection AddEntityModerationController<TEntity, TKey>(this IServiceCollection services, string routePrefix)
-        where TEntity : class
-        where TKey : notnull
-    {
-        var genericDef = typeof(Controllers.EntityModerationController<,>);
-        GenericControllerRegistry.GetOrAdd(services).Register(genericDef, typeof(TEntity), typeof(TKey), routePrefix);
-        return services;
-    }
-
     /// <summary>
     /// Register any generic controller definition with a single entity type argument and a route prefix.
     /// </summary>

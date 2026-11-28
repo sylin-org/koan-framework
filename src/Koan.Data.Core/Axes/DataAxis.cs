@@ -61,7 +61,9 @@ public static partial class DataAxis
                 "stored value differs from materialized value; distributed cache excluded"));
 
         // Read-filter contributor plane (non-equality predicates; the built-in equality is folded via the managed fields).
-        var contributors = services.GetServices<IReadFilterContributor>().ToArray();
+        var contributors = services.GetServices<IReadFilterContributor>()
+            .Where(static c => c.IsIsolationScope)
+            .ToArray();
         // The cache-exclusion mirrors CachedRepository EXACTLY (the diagnostic must not drift): a field transform
         // ([Classified]/encrypted), a non-equality managed field (AutoReadFilter==false), OR a contributor that excludes.
         var cacheExcluded = (fieldTransforms?.HasTransformsFor(entityType) ?? false)

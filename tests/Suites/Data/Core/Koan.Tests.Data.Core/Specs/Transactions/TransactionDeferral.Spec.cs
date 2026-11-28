@@ -56,10 +56,55 @@ public sealed class TransactionDeferralSpec
         order.Should().Equal(["1", "2", "3"], "commit dispatches in the order the application issued");
     }
 
+    [Fact]
+    public async Task Patch_and_PatchMerge_defer_until_Commit_and_discard_on_Rollback()
+    {
+        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        using var route = EntityContext.Partition($"tx-patch-defer-{Guid.CreateVersion7():n}");
+        var first = await new TodoEntity { Title = "initial-1" }.Save();
+        var second = await new TodoEntity { Title = "initial-2" }.Save();
+
+        using (EntityContext.Transaction("patch-rollback"))
+        {
+            await TodoEntity.Patch(first.Id, new { Title = "patched-1" });
+            await TodoEntity.PatchMerge(second.Id, new { Title = "merged-2" });
+            (await TodoEntity.Get(first.Id))!.Title.Should().Be("initial-1", "patch must not execute before Commit");
+            (await TodoEntity.Get(second.Id))!.Title.Should().Be("initial-2");
+            await EntityContext.Rollback();
+        }
+
+        (await TodoEntity.Get(first.Id))!.Title.Should().Be("initial-1");
+        (await TodoEntity.Get(second.Id))!.Title.Should().Be("initial-2");
+
+        var order = new List<string>();
+        await using var orderedRuntime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+            OrderedTodo.Lifecycle.AfterUpsert(context => { lock (order) order.Add(context.Current.Title); }));
+        using var orderedRoute = EntityContext.Partition($"tx-patch-order-{Guid.CreateVersion7():n}");
+        var target = await new OrderedTodo { Title = "seed" }.Save();
+        order.Clear();
+
+        using (EntityContext.Transaction("patch-commit"))
+        {
+            await new OrderedTodo { Title = "first" }.Save();
+            await OrderedTodo.Patch(target.Id, new { Title = "patched-second" });
+            await Data<OrderedTodo, string>.Patch(new PatchPayload<string>(
+                target.Id,
+                Set: null,
+                ETag: null,
+                KindHint: null,
+                Ops: [new PatchOp("replace", "/Title", Value: System.Text.Json.Nodes.JsonValue.Create("rfc-third"))],
+                Options: null));
+            order.Should().BeEmpty("deferred writes and patches must wait until Commit");
+            await EntityContext.Commit();
+        }
+
+        order.Should().Equal("first", "patched-second", "rfc-third");
+        (await OrderedTodo.Get(target.Id))!.Title.Should().Be("rfc-third");
+    }
+
     [Theory]
     [InlineData("DeleteAll")]
     [InlineData("RemoveAll")]
-    [InlineData("Patch")]
     [InlineData("Batch")]
     [InlineData("Execute")]
     [InlineData("Copy")]
@@ -76,7 +121,6 @@ public sealed class TransactionDeferralSpec
             {
                 "DeleteAll" => () => Data<TodoEntity, string>.DeleteAll(),
                 "RemoveAll" => () => Data<TodoEntity, string>.RemoveAll(RemoveStrategy.Safe),
-                "Patch" => () => TodoEntity.Patch(existing.Id, new { Title = "patched" }),
                 "Batch" => () => TodoEntity.Batch().Delete(existing.Id).Save(),
                 "Execute" => () => Data<TodoEntity, string>.Execute<int>(new Instruction(DataInstructions.Clear)),
                 "Copy" => () => TodoEntity.Copy().To(partition: "copy-target").Run(),

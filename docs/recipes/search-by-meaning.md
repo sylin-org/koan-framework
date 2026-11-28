@@ -66,26 +66,25 @@ dotnet add package Sylin.Koan.Data.Vector.Connector.SqliteVec
 **not assessed**.
 
 ```csharp
-using Koan.Data.Abstractions.Annotations; // [Lexical] lives here
+using Koan.Data.Abstractions.Annotations; // [Searchable] lives here
 using Koan.Data.AI.Attributes;            // [Embed] lives here
 using Koan.Data.Core.Model;
 
 [Embed("{Title}. {Body}")]
 public class Article : Entity
 {
-    [Lexical]
+    [Searchable]
     public string Title { get; set; } = "";
-    [Lexical]
+    [Searchable]
     public string Body { get; set; } = "";
 }
 ```
 
 To exercise the flow over HTTP, expose the Entity controller with one line — saves trigger
 embedding automatically, and `EntityController<Article>` automatically exposes
-`GET /api/articles/search?q=...&topK=10` (plus `article_semantic_search` in MCP when `Sylin.Koan.Mcp`
-and `[Mcp]` are active) with `[Access]` read rules enforced on every hit. Adding `[Lexical]` on
-`Title` and `Body` maintains an FTS5/tsvector index alongside the vectors for `Article.Lexical.Search(...)`
-and `Article.Lexical.Find(...)`:
+`GET /api/articles/search?q=...&topK=10` (plus `article_semantic_search` / `article_search` in MCP when `Sylin.Koan.Mcp`
+and `[Mcp]` are active) with `[Access]` read rules enforced on every hit. Adding `[Searchable]` on
+`Title` and `Body` enables `Article.Search(...)`, `Article.SearchScored(...)`, and `Article.Where(...).Search(...)` across progressive `hybrid`, `native-fts`, and `portable-filter` tiers:
 
 ```csharp
 [Route("api/articles")]

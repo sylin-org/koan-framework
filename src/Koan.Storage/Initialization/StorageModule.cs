@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Koan.Core;
 using Koan.Core.Modules;
+using Koan.Data.Core.Lifecycle;
 using Koan.Storage;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Composition;
@@ -65,6 +66,8 @@ public sealed class StorageModule : KoanModule
             // still composes the segmentation particles onto every key it receives.
             WrapSuppliedStorageServices(services);
         }
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityLifecycleContributor, StorageBlobGcContributor>());
     }
 
     private static void WrapSuppliedStorageServices(IServiceCollection services)

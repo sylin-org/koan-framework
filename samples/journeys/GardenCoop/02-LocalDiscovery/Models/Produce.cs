@@ -7,15 +7,15 @@ namespace GardenCoop.Models;
 
 /// <summary>
 /// A produce listing in the co-op. <c>[Embed]</c> indexes its description for semantic discovery,
-/// <c>[Lexical]</c> maintains an FTS5 keyword index, and <c>[Mcp]</c> projects governed tools.
+/// <c>[Searchable]</c> maintains an FTS5 keyword index, and <c>[Mcp]</c> projects governed tools.
 /// </summary>
 [Embed("{Name}. {Description}")]
 [Mcp("Seasonal garden harvest catalog", Name = "produce")]
 public class Produce : Entity
 {
-    [Lexical]
+    [Searchable]
     public string Name { get; set; } = "";
     public string Category { get; set; } = "";
-    [Lexical]
+    [Searchable]
     public string Description { get; set; } = "";
 }

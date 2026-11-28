@@ -36,6 +36,12 @@ public interface IReadFilterContributor
     /// </summary>
     Capability? RequiredCapability { get; }
 
+    /// <summary>Whether this contributor represents an isolation/security scope (default true).</summary>
+    bool IsIsolationScope => true;
+
+    /// <summary>Whether this contributor applies to <paramref name="entityType"/> (default true).</summary>
+    bool AppliesTo(System.Type entityType) => true;
+
     /// <summary>
     /// Does this contributor impose a read scope on <paramref name="entityType"/> that CANNOT be expressed as an
     /// equality cache-key segment — a viewer-context / NON-equality predicate (DATA-0106 §5)? An id-keyed cache namespace

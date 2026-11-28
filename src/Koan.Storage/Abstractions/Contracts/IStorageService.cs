@@ -16,6 +16,17 @@ public interface IStorageService
 
     // Presigned URLs when provider supports it
     Task<Uri> PresignRead(string profile, string container, string key, TimeSpan expiry, CancellationToken ct = default);
+    async Task<Uri?> TryPresignRead(string profile, string container, string key, TimeSpan expiry, CancellationToken ct = default)
+    {
+        try
+        {
+            return await PresignRead(profile, container, key, expiry, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or Koan.Core.Capabilities.CapabilityNotSupportedException)
+        {
+            return null;
+        }
+    }
     Task<Uri> PresignWrite(string profile, string container, string key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default);
 
     // Container listing when provider supports it

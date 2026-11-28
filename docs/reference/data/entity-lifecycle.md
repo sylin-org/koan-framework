@@ -90,6 +90,33 @@ declare it after any rule that sets the member. Outside a hold a save is judged 
 exact transfer skips the lifecycle and is not judged; under a deferred transaction a save is judged at `Commit`, against the instance
 as it stands then, and the refusal is the inner exception of the `TransactionException` it throws.
 
+## Declarative state machines (`Lifecycle.States`) and rules (`Lifecycle.Rule`)
+
+When an entity has named workflow verbs with access gates, guards, stamps, and post-commit actions, declare a typed state machine with `Lifecycle.States(...)` (DATA-0178) alongside stateless validation via `Lifecycle.Rule(...)`:
+
+```csharp
+builder.Services.AddKoan(() =>
+{
+    CaseTicket.Lifecycle.Rule(t => !string.IsNullOrWhiteSpace(t.Title), "Title is required.");
+
+    CaseTicket.Lifecycle.States(t => t.Stage, sm => sm
+        .Initial(WorkStage.Open)
+        .On("resolve", WorkStage.Open, WorkStage.Resolved,
+            access: "is:steward",
+            guard: t => !string.IsNullOrWhiteSpace(t.Resolution),
+            guardMessage: "Provide a resolution before resolving.",
+            stamp: t => t.ResolvedAt = DateTimeOffset.UtcNow)
+            .Emits(ctx => new CaseTransitioned(ctx.Current.Id, ctx.Prior!.Stage, ctx.Current.Stage))
+            .Enqueue(ctx => new NotifyJob { TicketId = ctx.Current.Id })
+        .On("archive", WorkStage.Resolved, WorkStage.Archived));
+});
+```
+
+- `Initial(...)` restricts allowed states on initial insert; `On(verb, from, to, access, guard, stamp)` declares named transitions (from one or multiple source states), per-verb access tokens, predicate guards, and automatic stamps.
+- `.AfterTransition(...)`, `.Emits(...)` (when `Sylin.Koan.Communication` is referenced), and `.Enqueue(...)` (when `Sylin.Koan.Jobs` is referenced) run only after the transition commits, rolling back cleanly when an enclosing hold or transaction aborts.
+- Invoke transitions directly in code with `await ticket.Transition("resolve", t => t.Resolution = "Fixed", ct)` or `await CaseTicket.Transition(id, "resolve", ct)`.
+- When `Sylin.Koan.Web` is referenced, non-`[Declared]` / non-`[ExplicitEndpoints]` write controllers (`EntityController<T>` / `EntityWriteController<T>`) automatically project `POST {id}/{verb}` endpoints (honoring `access` and `If-Match`), and `Sylin.Koan.Mcp` projects governed `{entity}_{verb}` tools with the same gate.
+
 ## Bulk and transaction semantics
 
 `UpsertMany` evaluates every `BeforeUpsert` handler before the first write. A rejection therefore does

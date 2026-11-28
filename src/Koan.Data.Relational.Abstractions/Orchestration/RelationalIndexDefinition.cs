@@ -52,6 +52,9 @@ public sealed record RelationalIndexDefinition
     /// </summary>
     public RelationalIndexDefinition? Unscoped { get; init; }
 
+    /// <summary>Whether stores without native TTL index support should create a plain non-TTL index instead of skipping.</summary>
+    public bool FallbackPlainIndex { get; init; }
+
     /// <summary>Whether any part reads inside a structured value, which is what makes this an expression index.</summary>
     public bool IsExpression => Parts.Any(static part => part.Path.IsNested);
 }

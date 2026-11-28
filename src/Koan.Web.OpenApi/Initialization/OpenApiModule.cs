@@ -37,6 +37,8 @@ public sealed class OpenApiModule : KoanModule
             var included = options.ShouldInclude;
             options.ShouldInclude = description => !Microsoft.AspNetCore.Http.HttpMethods.IsHead(description.HttpMethod ?? "") && included(description);
             options.AddDocumentTransformer<ApplicationIdentityDocumentTransformer>();
+            options.AddSchemaTransformer<EntitySchemaTransformer>();
+            options.AddOperationTransformer<EntityOperationOpenApiTransformer>();
             options.AddOperationTransformer<PaginationOperationTransformer>();
             options.AddOperationTransformer<KoanHeadersOperationTransformer>();
             options.AddOperationTransformer<TransformerMediaTypesOperationTransformer>();

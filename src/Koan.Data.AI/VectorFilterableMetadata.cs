@@ -2,6 +2,7 @@ using System.Collections;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.AI.Attributes;
 
 namespace Koan.Data.AI;
@@ -36,7 +37,7 @@ public static class VectorFilterableMetadata
             if (!prop.CanRead || prop.GetIndexParameters().Length > 0) continue;
             if (Excluded.Contains(prop.Name)) continue;
             if (prop.GetCustomAttribute<EmbeddingIgnoreAttribute>() is not null) continue;
-            if (prop.IsDefined(typeof(ClassifiedAttribute), inherit: true) ||
+            if (prop.IsDefined(typeof(PrivilegedAttribute), inherit: true) ||
                 prop.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
                 prop.IsDefined(typeof(NotMappedAttribute), inherit: true))
                 continue;
@@ -88,5 +89,101 @@ public static class VectorFilterableMetadata
             default:
                 return false; // complex/nested object -> not a filterable facet
         }
+    }
+
+    internal static FilterSplit SplitForVector(Filter filter, FilterSupport caps, Type entityType)
+    {
+        var split = FilterSplitter.Split(filter, caps);
+        if (split.Pushable is null)
+            return split;
+
+        var safe = PartitionVectorMetadataFilter(split.Pushable, entityType);
+        return safe.Residual is null
+            ? split
+            : new FilterSplit(safe.Pushable, Filter.And(safe.Residual, split.Residual));
+    }
+
+    private static FilterSplit PartitionVectorMetadataFilter(Filter filter, Type entityType)
+    {
+        switch (filter)
+        {
+            case AllOf all:
+            {
+                var push = new List<Filter>();
+                var res = new List<Filter>();
+                foreach (var child in all.Operands)
+                {
+                    var s = PartitionVectorMetadataFilter(child, entityType);
+                    if (s.Pushable is not null) push.Add(s.Pushable);
+                    if (s.Residual is not null) res.Add(s.Residual);
+                }
+                return new FilterSplit(
+                    push.Count == 0 ? null : (push.Count == 1 ? push[0] : new AllOf(push)),
+                    res.Count == 0 ? null : (res.Count == 1 ? res[0] : new AllOf(res)));
+            }
+            case AnyOf any:
+            {
+                var allPushable = any.Operands.All(child => PartitionVectorMetadataFilter(child, entityType).Residual is null);
+                return allPushable ? new FilterSplit(filter, null) : new FilterSplit(null, filter);
+            }
+            case Not not:
+            {
+                var inner = PartitionVectorMetadataFilter(not.Operand, entityType);
+                return inner.Residual is null ? new FilterSplit(filter, null) : new FilterSplit(null, filter);
+            }
+            case FieldFilter ff:
+                return IsVectorMetadataFacet(entityType, ff.Field)
+                    ? new FilterSplit(filter, null)
+                    : new FilterSplit(null, filter);
+            default:
+                return new FilterSplit(null, filter);
+        }
+    }
+
+    internal static bool IsVectorMetadataFacet(Type entityType, FieldPath path)
+    {
+        if (path.Segments.Count != 1) return false;
+        var name = path.Segments[0];
+        if (Excluded.Contains(name)) return false;
+
+        var prop = entityType.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+        if (prop is null || !prop.CanRead || prop.GetIndexParameters().Length > 0) return false;
+
+        if (prop.GetCustomAttribute<EmbeddingIgnoreAttribute>() is not null
+            || prop.IsDefined(typeof(PrivilegedAttribute), inherit: true)
+            || prop.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
+            || prop.IsDefined(typeof(NotMappedAttribute), inherit: true))
+            return false;
+
+        return IsFacetablePropertyType(prop.PropertyType);
+    }
+
+    private static bool IsFacetablePropertyType(Type type)
+    {
+        if (IsFacetableScalar(type)) return true;
+        if (type == typeof(string)) return true;
+        if (type.IsArray)
+            return IsFacetableScalar(type.GetElementType()!);
+        foreach (var iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+                return IsFacetableScalar(iface.GetGenericArguments()[0]);
+        }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            return IsFacetableScalar(type.GetGenericArguments()[0]);
+        return false;
+    }
+
+    private static bool IsFacetableScalar(Type type)
+    {
+        var t = Nullable.GetUnderlyingType(type) ?? type;
+        return t == typeof(string)
+            || t == typeof(bool) || t == typeof(sbyte) || t == typeof(byte)
+            || t == typeof(short) || t == typeof(ushort) || t == typeof(int) || t == typeof(uint)
+            || t == typeof(long) || t == typeof(ulong) || t == typeof(float)
+            || t == typeof(double) || t == typeof(decimal)
+            || t.IsEnum
+            || t == typeof(DateTime) || t == typeof(DateTimeOffset)
+            || t == typeof(DateOnly) || t == typeof(TimeOnly) || t == typeof(Guid);
     }
 }

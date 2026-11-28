@@ -7,12 +7,12 @@ status: current
 last_updated: 2026-11-27
 framework_version: v1.0.0
 validation:
-  date_last_tested: 2026-08-26
-  status: passed
-  scope: docs/capabilities/data/field-hygiene.md - feed-validated by an independent external agent
-    (Sylin.Koan.Data.Hygiene 1.0.249 / App 1.0.8 / Sqlite 1.0.14): dirty values persisted normalized
-    and reloaded clean ([Trim], [Lowercase], [Uppercase] incl. [Uppercase]-alone), null/empty
-    passthrough, caller instance retained dirty values (clone discipline). PASS 2m40s.
+  date_last_tested: 2026-11-27
+  status: reviewed
+  scope: docs/capabilities/data/field-hygiene.md - built-in HygieneWriteStamp in Koan.Data.Core
+    (DATA-0173): normalizes [Trim], [Lowercase], and [Uppercase] string properties in place on the
+    entity before validation ([Trim, Required] rejects whitespace-only strings) and encryption, while
+    keeping L2 cache and online cutover active.
 ---
 
 # Field hygiene
@@ -24,40 +24,45 @@ without touching job code, controllers, or setters.
 
 | Piece | Package | Note |
 |---|---|---|
-| Hygiene attributes and engine | `Sylin.Koan.Data.Hygiene` | Reference = Intent — referencing the package is the whole step |
+| Hygiene attributes and write-stamp engine | `Sylin.Koan.Data.Core` (built-in via `Sylin.Koan` / `Sylin.Koan.App`, DATA-0173) | No extra package needed — `HygieneWriteStamp` runs automatically whenever an Entity declares hygiene attributes |
 | Attribute declarations | `Koan.Data.Abstractions` (already referenced by every Entity app) | `[Trim]`, `[Lowercase]`, `[Uppercase]` on string properties |
 
 ## The constraint box
 
-> **The constraint:** Hygiene normalizes the **persisted clone** on every write path — the caller's
-> in-memory instance is never modified (ARCH-0098 clone discipline). Normalization is applied
-> verbatim, so a value that *becomes* clean only after an application-level change must be cleaned
-> by the application: hygiene is mechanical, not validation. `null` stays `null`; empty strings stay
-> empty. `ApplyOnRead` is an identity no-op — trimming is irreversible by design, so the stored
+> **The constraint:** `HygieneWriteStamp` (priority 50, compiled per Entity type in
+> `StorageWritePlan`) normalizes annotated string properties **in place on the entity** before model
+> validation and before field encryption — so `[Trim, Required]` trims `"   "` to `""` and rejects
+> it at validation, encrypted fields normalize before encryption, and both L2 cache and online
+> cutover remain active. Normalization is applied verbatim (`null` stays `null`; empty strings stay
+> empty). `ApplyOnRead` is an identity no-op — trimming is irreversible by design, so the normalized
 > value IS the value.
 
 ## Use it
 
 ```csharp
 // Usings required for everything below:
+using System.ComponentModel.DataAnnotations;
 using Koan.Core;                          // AddKoan()
-using Koan.Data.Core;                    // Save/Query extensions
-using Koan.Data.Core.Model;              // Entity
+using Koan.Data.Core;                     // Save/Query extensions
+using Koan.Data.Core.Model;               // Entity
 using Koan.Data.Abstractions.Annotations; // [Trim] / [Lowercase] / [Uppercase]
 
 public class Contact : Entity
 {
     [Trim, Lowercase] public string Email { get; set; } = "";
-    [Trim] public string DisplayName { get; set; } = "";
+    [Trim, Required] public string DisplayName { get; set; } = "";
     [Trim, Uppercase] public string Region { get; set; } = "";
 }
 
-await new Contact { Email = "  Ada@Example.COM ", DisplayName = "  Ada  ", Region = " eu " }.Save(ct);
-// persisted: "ada@example.com", "Ada", "EU" — the in-memory instance still holds the original text
+var contact = new Contact { Email = "  Ada@Example.COM ", DisplayName = "  Ada  ", Region = " eu " };
+await contact.Save(ct);
+// HygieneWriteStamp normalized Email, DisplayName, and Region in place before validation and encryption:
+// contact.Email == "ada@example.com", contact.DisplayName == "Ada", contact.Region == "EU"
+// Saving DisplayName = "   " trims to "" in place first, so [Required] rejects it during validation.
 
 // Reload fresh by Id (static Get on the Entity):
-var stored = await Contact.Get("p1", ct);
-// stored.Email == "ada@example.com" — the STORED value is normalized; the in-memory original is not.
+var stored = await Contact.Get(contact.Id, ct);
+// stored.Email == "ada@example.com" — both the in-memory instance and persisted record hold the normalized text.
 ```
 
 ## Route by need
@@ -68,15 +73,13 @@ var stored = await Contact.Get("p1", ct);
 | Enforce invariant lowercase (emails, slugs, keys) | `[Lowercase]` |
 | Enforce invariant uppercase (region codes, country codes) | `[Uppercase]` |
 | Combine (trim then case) | stack attributes: `[Trim, Lowercase]` — trim applies first |
-| Ask what the engine did | composition facts name the module; L2-cache is automatically excluded for transformed types |
+| Reject whitespace-only input | stack `[Trim, Required]` — `HygieneWriteStamp` trims in place before validation |
+| Ask about cache or cutover compatibility | `HygieneWriteStamp` is a write-stamp, not a stored-field transform, so L2 cache and online cutover stay active |
 
 ## Do not, at this level
 
-- Do not use hygiene as validation — it never rejects; it normalizes. Business rejection belongs to
-  application rules (or a future validation seam).
-- Do not expect the in-memory instance to change after `Save()` — read the persisted value back if
-  you need the normalized form.
-- Do not annotate non-`string` properties — they are skipped silently at scan time.
+- Do not assume the caller's instance stays unnormalized — `HygieneWriteStamp` normalizes annotated properties in place before validation and persistence.
+- Do not annotate non-`string` properties — non-writable, indexer, or non-string properties are skipped silently at scan time.
 
 ## Read next
 

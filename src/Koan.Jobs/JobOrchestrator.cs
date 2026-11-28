@@ -257,6 +257,7 @@ internal sealed class JobOrchestrator
         try
         {
             using (_ = StartLeaseRenewal(rec, run, linked, () => Volatile.Write(ref lostLease, 1), workerCt))
+            using (_ = JobContext.Enter(ctx))
             {
                 await binding.Execute(workItem, ctx, linked.Token);
             }

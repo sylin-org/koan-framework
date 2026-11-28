@@ -96,6 +96,9 @@ public sealed class RequestTranslator
             EntityEndpointOperationKind.Patch => new RequestTranslation(
                 nameof(IEntityEndpointService<object>.Patch),
                 BuildPatchRequest(registration, tool, context, args, fields)),
+            EntityEndpointOperationKind.Transition => new RequestTranslation(
+                nameof(IEntityEndpointService<object>.Transition),
+                BuildTransitionRequest(registration, tool, context, args)),
             _ => throw new JsonException($"Operation '{tool.Operation}' is not supported.")
         };
     }
@@ -302,6 +305,59 @@ public sealed class RequestTranslator
         SetProperty(request, nameof(EntityPatchRequest<object>.Writes), writes);
         return request;
     }
+
+    private static object BuildTransitionRequest(
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        EntityRequestContext context,
+        JsonObject args)
+    {
+        var verb = tool.TransitionVerb
+            ?? throw new InvalidOperationException($"Tool '{tool.Name}' is missing TransitionVerb.");
+
+        var idNode = TryGet(args, "id") ?? throw new JsonException("Missing required 'id' parameter.");
+        var id = ConvertValue(idNode, registration.KeyType);
+
+        object? expectedVersion = null;
+        if (TryGet(args, "expectedVersion") is { } versionNode && versionNode.GetValueKind() != JsonValueKind.Null)
+        {
+            var versionType = Koan.Data.Core.Model.EntityShape.TryFor(registration.EntityType, out var shape)
+                && shape.VersionToken is { } vt
+                ? vt.PropertyType
+                : typeof(string);
+            expectedVersion = ConvertValue(versionNode, versionType);
+        }
+
+        JsonObject? body = null;
+        foreach (var kv in args)
+        {
+            if (IsReservedTransitionArgument(kv.Key)) continue;
+            body ??= new JsonObject();
+            body[kv.Key] = kv.Value?.DeepClone();
+        }
+
+        var requestType = typeof(EntityTransitionRequest<>).MakeGenericType(registration.EntityType);
+        var request = Activator.CreateInstance(requestType)!;
+        SetProperty(request, nameof(EntityTransitionRequest<object>.Context), context);
+        SetProperty(request, nameof(EntityTransitionRequest<object>.Id), id);
+        SetProperty(request, nameof(EntityTransitionRequest<object>.Verb), verb);
+        SetProperty(request, nameof(EntityTransitionRequest<object>.Body), body);
+        SetProperty(request, nameof(EntityTransitionRequest<object>.Set), Partition(args));
+        SetProperty(request, nameof(EntityTransitionRequest<object>.Accept), ReadString(args, "accept"));
+        SetProperty(request, nameof(EntityTransitionRequest<object>.DryRun),
+            ReadBool(args, McpDryRun.ArgumentName) ?? ReadBool(args, "dryRun") ?? false);
+        SetProperty(request, nameof(EntityTransitionRequest<object>.ExpectedVersion), expectedVersion);
+        return request;
+    }
+
+    private static bool IsReservedTransitionArgument(string key)
+        => string.Equals(key, "id", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(key, KoanWebConstants.Query.Set, StringComparison.OrdinalIgnoreCase)
+           || string.Equals(key, "expectedVersion", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(key, McpDryRun.ArgumentName, StringComparison.OrdinalIgnoreCase)
+           || string.Equals(key, "dryRun", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(key, "accept", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(key, McpCorrelation.ArgumentName, StringComparison.OrdinalIgnoreCase);
 
     private static IReadOnlyCollection<string> ValidateWrittenMembers(
         EntityOperation operation,

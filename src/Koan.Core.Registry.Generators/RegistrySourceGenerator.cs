@@ -50,6 +50,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 compilation.AssemblyName,
                 compilation.GetTypeByMetadataName("Koan.Core.Hosting.Registry.KoanRegistry") is not null,
                 compilation.GetTypeByMetadataName("Koan.Data.AI.EmbeddingRegistry") is not null,
+                compilation.GetTypeByMetadataName("Koan.Data.Core.Model.EntityShapeRegistry") is not null,
                 ResolveAiWorkRegistryBinding(compilation)));
 
         var projectSettings = context.AnalyzerConfigOptionsProvider
@@ -76,6 +77,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 identity,
                 emitSemanticModules: !settings.IsTestProject,
                 compilation.HasEmbeddingRegistry,
+                compilation.HasEntityShapeRegistry,
                 compilation.AiWorkRegistry,
                 rawCandidates);
 
@@ -138,6 +140,19 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var providesAttribute = compilation.GetTypeByMetadataName("Koan.Core.ProvidesCapabilityAttribute");
         var requiresAttribute = compilation.GetTypeByMetadataName("Koan.Core.RequiresCapabilityAttribute");
         var activatesWhenAttribute = compilation.GetTypeByMetadataName("Koan.Core.ActivatesWhenAttribute");
+        var iEntity = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IEntity");
+        var iEntityOfT = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IEntity`1");
+        var identifierAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IdentifierAttribute");
+        var dataSourceAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.DataSourceAttribute");
+        var dataAdapterAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.DataAdapterAttribute");
+        var sourceAdapterAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.SourceAdapterAttribute");
+        var storageAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StorageAttribute");
+        var storageNameAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StorageNameAttribute");
+        var storageNamingAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StorageNamingAttribute");
+        var entityTraitAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IEntityTraitAttribute");
+        var softDeleteAttribute = compilation.GetTypeByMetadataName("Koan.Data.SoftDelete.SoftDeleteAttribute");
+        var auditAttribute = compilation.GetTypeByMetadataName("Koan.Web.Authorization.AuditAttribute");
+        var streamChangesAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StreamChangesAttribute");
 
         var displayName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var contributionTargets = GetContributionTargets(symbol, contributionInterface);
@@ -175,6 +190,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     IsConfiguredAi: false,
                     Playbook: null,
                     AiWork: null,
+                    EntityShape: null,
                     EquatableArray<string>.Empty,
                     location)
                 : null;
@@ -200,6 +216,23 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             && Implements(symbol, configuredAiInterface);
         var playbookInfo = ResolvePlaybookInfo(context, symbol, displayName, aiPlaybookBase, iAiWork, cancellationToken);
         var aiWorkInfo = ResolveAiWorkInfo(symbol, displayName, aiAgentBase, aiJudgeBase, promptAttribute, toolsAttribute, aiEvaluatorAttribute);
+        var entityShapeInfo = ResolveEntityShapeInfo(
+            compilation,
+            symbol,
+            displayName,
+            iEntity,
+            iEntityOfT,
+            identifierAttribute,
+            dataSourceAttribute,
+            dataAdapterAttribute,
+            sourceAdapterAttribute,
+            storageAttribute,
+            storageNameAttribute,
+            storageNamingAttribute,
+            entityTraitAttribute,
+            softDeleteAttribute,
+            auditAttribute,
+            streamChangesAttribute);
 
         EquatableArray<string> discoveredContracts;
         if (discoverableAttribute is not null)
@@ -230,6 +263,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             && !isConfiguredAi
             && !playbookInfo.HasValue
             && !aiWorkInfo.HasValue
+            && !entityShapeInfo.HasValue
             && discoveredContracts.IsEmpty)
         {
             return null;
@@ -249,6 +283,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             isConfiguredAi,
             playbookInfo,
             aiWorkInfo,
+            entityShapeInfo,
             discoveredContracts,
             location);
     }
@@ -944,6 +979,339 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         return false;
     }
 
+    private static EntityShapeInfo? ResolveEntityShapeInfo(
+        Compilation compilation,
+        INamedTypeSymbol symbol,
+        string displayName,
+        INamedTypeSymbol? iEntity,
+        INamedTypeSymbol? iEntityOfT,
+        INamedTypeSymbol? identifierAttribute,
+        INamedTypeSymbol? dataSourceAttribute,
+        INamedTypeSymbol? dataAdapterAttribute,
+        INamedTypeSymbol? sourceAdapterAttribute,
+        INamedTypeSymbol? storageAttribute,
+        INamedTypeSymbol? storageNameAttribute,
+        INamedTypeSymbol? storageNamingAttribute,
+        INamedTypeSymbol? entityTraitAttribute,
+        INamedTypeSymbol? softDeleteAttribute,
+        INamedTypeSymbol? auditAttribute,
+        INamedTypeSymbol? streamChangesAttribute)
+    {
+        if (iEntity is null || iEntityOfT is null || !Implements(symbol, iEntity))
+        {
+            return null;
+        }
+
+        if (!compilation.IsSymbolAccessibleWithin(symbol, compilation.Assembly))
+        {
+            return null;
+        }
+
+        ITypeSymbol? keyType = null;
+        var multipleKeys = false;
+        foreach (var iface in symbol.AllInterfaces)
+        {
+            if (!iface.IsGenericType
+                || !SymbolEqualityComparer.Default.Equals(iface.OriginalDefinition, iEntityOfT)
+                || iface.TypeArguments.Length != 1)
+            {
+                continue;
+            }
+
+            var candidateKey = iface.TypeArguments[0];
+            if (keyType is null)
+            {
+                keyType = candidateKey;
+            }
+            else if (!SymbolEqualityComparer.Default.Equals(keyType, candidateKey))
+            {
+                multipleKeys = true;
+                break;
+            }
+        }
+
+        if (keyType is null || multipleKeys)
+        {
+            return null;
+        }
+
+        if (ContainsErrorType(keyType)
+            || ContainsTypeParameter(keyType)
+            || !IsTypeAccessibleFromGeneratedCode(keyType)
+            || (keyType.IsReferenceType && keyType.NullableAnnotation == NullableAnnotation.Annotated)
+            || (keyType is INamedTypeSymbol { IsGenericType: true } nullableKey
+                && nullableKey.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
+        {
+            return null;
+        }
+
+        // Mirror EntityRootDescriptor.ValidateProperties: bail out if collisions or __koan_type exist so runtime throws identically.
+        var publicNames = new HashSet<string>(StringComparer.Ordinal);
+        var caseInsensitiveNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is not IPropertySymbol prop
+                    || prop.IsStatic
+                    || prop.DeclaredAccessibility != Accessibility.Public)
+                {
+                    continue;
+                }
+
+                if (string.Equals(prop.Name, "__koan_type", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+
+                if (publicNames.Add(prop.Name) && !caseInsensitiveNames.Add(prop.Name))
+                {
+                    return null;
+                }
+            }
+        }
+
+        // Mirror AggregateMetadata.Compute: [Identifier] first, then "Id".
+        IPropertySymbol? idProp = null;
+        if (identifierAttribute is not null)
+        {
+            for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object && idProp is null; current = current.BaseType)
+            {
+                foreach (var member in current.GetMembers())
+                {
+                    if (member is IPropertySymbol prop
+                        && !prop.IsStatic
+                        && !prop.IsIndexer
+                        && prop.DeclaredAccessibility == Accessibility.Public
+                        && FindAttribute(prop, identifierAttribute) is not null)
+                    {
+                        idProp = prop;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (idProp is null)
+        {
+            for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object && idProp is null; current = current.BaseType)
+            {
+                foreach (var member in current.GetMembers("Id"))
+                {
+                    if (member is IPropertySymbol prop
+                        && !prop.IsStatic
+                        && !prop.IsIndexer
+                        && prop.DeclaredAccessibility == Accessibility.Public)
+                    {
+                        idProp = prop;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (idProp is null
+            || idProp.GetMethod is null
+            || !compilation.IsSymbolAccessibleWithin(idProp, compilation.Assembly)
+            || !compilation.IsSymbolAccessibleWithin(idProp.GetMethod, compilation.Assembly)
+            || ContainsErrorType(idProp.Type)
+            || ContainsTypeParameter(idProp.Type)
+            || !IsTypeAccessibleFromGeneratedCode(idProp.Type)
+            || idProp.Type.IsRefLikeType)
+        {
+            return null;
+        }
+
+        string? idPropertyTypeName = null;
+        if (idProp.SetMethod is not null)
+        {
+            if (idProp.SetMethod.IsInitOnly
+                || !compilation.IsSymbolAccessibleWithin(idProp.SetMethod, compilation.Assembly))
+            {
+                return null;
+            }
+
+            idPropertyTypeName = ToTypeOfName(idProp.Type);
+        }
+
+        INamedTypeSymbol? highestConcrete = null;
+        for (var current = symbol; current is not null && Implements(current, iEntity); current = current.BaseType)
+        {
+            if (!current.IsAbstract)
+            {
+                highestConcrete = current;
+            }
+        }
+
+        if (highestConcrete is null
+            || highestConcrete.IsGenericType
+            || HasOpenGenericContainingType(highestConcrete)
+            || !IsAccessibleFromGeneratedCode(highestConcrete))
+        {
+            return null;
+        }
+
+        var rootTypeName = ToTypeOfName(highestConcrete);
+        var variantTypeName = !SymbolEqualityComparer.Default.Equals(symbol, highestConcrete)
+            ? displayName
+            : null;
+
+        string? declaredDataSource = null;
+        if (dataSourceAttribute is not null)
+        {
+            var dsAttr = FindAttribute(symbol, dataSourceAttribute);
+            if (dsAttr is { ConstructorArguments.Length: >= 1 } && dsAttr.ConstructorArguments[0].Value is string dsName)
+            {
+                declaredDataSource = dsName;
+            }
+        }
+
+        var declaredAdapter = FindStringArgInHierarchy(symbol, dataAdapterAttribute)
+            ?? FindStringArgInHierarchy(symbol, sourceAdapterAttribute);
+
+        var storageAttr = FindAttributeInHierarchy(symbol, storageAttribute);
+        var storageNameAttr = FindAttributeInHierarchy(symbol, storageNameAttribute);
+        var storageNamingAttr = FindAttribute(symbol, storageNamingAttribute);
+
+        string? storageAttrName = null;
+        string? storageAttrNamespace = null;
+        if (storageAttr is not null)
+        {
+            foreach (var named in storageAttr.NamedArguments)
+            {
+                if (string.Equals(named.Key, "Name", StringComparison.Ordinal) && named.Value.Value is string sName)
+                {
+                    storageAttrName = sName;
+                }
+                else if (string.Equals(named.Key, "Namespace", StringComparison.Ordinal) && named.Value.Value is string sNs)
+                {
+                    storageAttrNamespace = sNs;
+                }
+            }
+        }
+
+        string? storageNameAttrValue = null;
+        if (storageNameAttr is { ConstructorArguments.Length: >= 1 } && storageNameAttr.ConstructorArguments[0].Value is string snName)
+        {
+            storageNameAttrValue = snName;
+        }
+
+        var hasStorageNamingStyle = false;
+        var storageNamingStyle = 0;
+        if (storageNamingAttr is { ConstructorArguments.Length: >= 1 } && storageNamingAttr.ConstructorArguments[0].Value is int styleInt)
+        {
+            hasStorageNamingStyle = true;
+            storageNamingStyle = styleInt;
+        }
+
+        var hasStorageBinding = storageAttr is not null || storageNameAttr is not null || storageNamingAttr is not null;
+        var resolvedStorageName = storageNameAttrValue ?? storageAttrName;
+
+        var traits = 0;
+        for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var attr in current.GetAttributes())
+            {
+                if (attr.AttributeClass is null)
+                {
+                    continue;
+                }
+
+                if (softDeleteAttribute is not null && InheritsFrom(attr.AttributeClass, softDeleteAttribute))
+                {
+                    traits |= 1;
+                }
+                else if (auditAttribute is not null && InheritsFrom(attr.AttributeClass, auditAttribute))
+                {
+                    traits |= 2;
+                }
+                else if (streamChangesAttribute is not null && InheritsFrom(attr.AttributeClass, streamChangesAttribute))
+                {
+                    traits |= 4;
+                }
+                else if (entityTraitAttribute is not null && Implements(attr.AttributeClass, entityTraitAttribute))
+                {
+                    // Unknown custom IEntityTraitAttribute: let runtime EntityShape inspect the live attribute.
+                    return null;
+                }
+            }
+        }
+
+        var readableProps = ImmutableArray.CreateBuilder<string>();
+        var seenPropNames = new HashSet<string>(StringComparer.Ordinal);
+        for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is not IPropertySymbol prop
+                    || prop.IsStatic
+                    || prop.IsIndexer
+                    || !seenPropNames.Add(prop.Name))
+                {
+                    continue;
+                }
+
+                if (prop.GetMethod is null
+                    || !compilation.IsSymbolAccessibleWithin(prop, compilation.Assembly)
+                    || !compilation.IsSymbolAccessibleWithin(prop.GetMethod, compilation.Assembly))
+                {
+                    continue;
+                }
+
+                if (ContainsErrorType(prop.Type)
+                    || ContainsTypeParameter(prop.Type)
+                    || prop.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer
+                    || prop.Type.IsRefLikeType)
+                {
+                    continue;
+                }
+
+                readableProps.Add(prop.Name);
+            }
+        }
+
+        return new EntityShapeInfo(
+            displayName,
+            ToTypeOfName(keyType),
+            rootTypeName,
+            variantTypeName,
+            idProp.Name,
+            idPropertyTypeName,
+            declaredDataSource,
+            declaredAdapter,
+            hasStorageBinding,
+            resolvedStorageName,
+            storageAttrNamespace,
+            hasStorageNamingStyle,
+            storageNamingStyle,
+            traits,
+            ToSortedDistinctEquatableArray(readableProps));
+    }
+
+    private static AttributeData? FindAttributeInHierarchy(INamedTypeSymbol symbol, INamedTypeSymbol? attributeSymbol)
+    {
+        if (attributeSymbol is null) return null;
+
+        for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            var found = FindAttribute(current, attributeSymbol);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FindStringArgInHierarchy(INamedTypeSymbol symbol, INamedTypeSymbol? attributeSymbol)
+    {
+        var attr = FindAttributeInHierarchy(symbol, attributeSymbol);
+        return attr is { ConstructorArguments.Length: >= 1 } && attr.ConstructorArguments[0].Value is string text
+            ? text
+            : null;
+    }
+
     private static bool IsAccessibleFromGeneratedCode(INamedTypeSymbol type)
     {
         for (var current = type; current is not null; current = current.ContainingType)
@@ -1056,6 +1424,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string? AssemblyName,
         bool HasRegistryInfrastructure,
         bool HasEmbeddingRegistry,
+        bool HasEntityShapeRegistry,
         AiWorkRegistryBinding? AiWorkRegistry);
 
     private readonly record struct ProjectSettings(string? Identity, bool IsTestProject);
@@ -1089,6 +1458,23 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string? EvaluatorSource,
         string? EvaluatorModel);
 
+    private readonly record struct EntityShapeInfo(
+        string EntityType,
+        string KeyType,
+        string RootType,
+        string? VariantType,
+        string IdPropertyName,
+        string? IdPropertySetterType,
+        string? DeclaredDataSource,
+        string? DeclaredAdapter,
+        bool HasStorageBinding,
+        string? StorageName,
+        string? StorageNamespace,
+        bool HasStorageNamingStyle,
+        int StorageNamingStyle,
+        int Traits,
+        EquatableArray<string> ReadablePropertyNames);
+
     private readonly record struct CandidateInfo(
         string DisplayName,
         bool IsConcreteModule,
@@ -1103,6 +1489,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         bool IsConfiguredAi,
         PlaybookInfo? Playbook,
         AiWorkInfo? AiWork,
+        EntityShapeInfo? EntityShape,
         EquatableArray<string> DiscoveredContracts,
         DiagnosticLocationInfo Location);
 
@@ -1171,9 +1558,11 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         ImmutableArray<string> ConfiguredAiTypes,
         ImmutableArray<PlaybookInfo> AiPlaybooks,
         ImmutableArray<AiWorkInfo> AiWorks,
+        ImmutableArray<EntityShapeInfo> EntityShapes,
         ImmutableArray<DiscoverableInfo> DiscoveredImplementors,
         ImmutableArray<InvalidContributionOwnerInfo> InvalidContributionOwners,
         bool HasEmbeddingRegistry,
+        bool HasEntityShapeRegistry,
         AiWorkRegistryBinding? AiWorkRegistryBinding)
     {
         public bool HasEntries =>
@@ -1184,12 +1573,14 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             ConfiguredAiTypes.Length > 0 ||
             AiPlaybooks.Length > 0 ||
             (AiWorks.Length > 0 && AiWorkRegistryBinding.HasValue) ||
+            (EntityShapes.Length > 0 && HasEntityShapeRegistry) ||
             DiscoveredImplementors.Length > 0;
 
         internal static RegistryModel Create(
             string moduleIdentity,
             bool emitSemanticModules,
             bool hasEmbeddingRegistry,
+            bool hasEntityShapeRegistry,
             AiWorkRegistryBinding? aiWorkRegistryBinding,
             ImmutableArray<CandidateInfo> candidates)
         {
@@ -1200,6 +1591,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             var configuredAiTypes = ImmutableArray.CreateBuilder<string>();
             var playbooksByType = new Dictionary<string, (PlaybookInfo Base, ImmutableArray<string>.Builder Works, ImmutableArray<string>.Builder Understands)>(StringComparer.Ordinal);
             var aiWorks = ImmutableArray.CreateBuilder<AiWorkInfo>();
+            var entityShapes = ImmutableArray.CreateBuilder<EntityShapeInfo>();
             var discoveredImplementors = ImmutableArray.CreateBuilder<DiscoverableInfo>();
             var invalidContributionOwners = ImmutableArray.CreateBuilder<InvalidContributionOwnerInfo>();
 
@@ -1268,6 +1660,11 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     aiWorks.Add(aiWork);
                 }
 
+                if (candidate.EntityShape is { } entityShape)
+                {
+                    entityShapes.Add(entityShape);
+                }
+
                 foreach (var contract in candidate.DiscoveredContracts)
                 {
                     discoveredImplementors.Add(new DiscoverableInfo(contract, candidate.DisplayName));
@@ -1302,12 +1699,16 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 aiWorks
                     .OrderBy(static w => w.WorkType, StringComparer.Ordinal)
                     .ToImmutableArray(),
+                entityShapes
+                    .OrderBy(static e => e.EntityType, StringComparer.Ordinal)
+                    .ToImmutableArray(),
                 discoveredImplementors
                     .OrderBy(static d => d.Contract, StringComparer.Ordinal)
                     .ThenBy(static d => d.Implementer, StringComparer.Ordinal)
                     .ToImmutableArray(),
                 invalidContributionOwners.ToImmutable(),
                 hasEmbeddingRegistry,
+                hasEntityShapeRegistry,
                 aiWorkRegistryBinding);
         }
     }
@@ -1333,6 +1734,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             var sanitizedAssemblyName = Sanitize(assemblyName);
             sb.AppendLine("// <auto-generated />");
             sb.AppendLine("#nullable enable");
+            sb.AppendLine("#pragma warning disable CS0612, CS0618");
             sb.AppendLine("namespace Koan.Core.Hosting.Registry;");
             sb.AppendLine();
             sb.Append("file static class KoanRegistryModule_").Append(sanitizedAssemblyName).AppendLine();
@@ -1462,7 +1864,76 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 }
             }
 
+            if (model.EntityShapes.Length > 0 && model.HasEntityShapeRegistry)
+            {
+                for (var i = 0; i < model.EntityShapes.Length; i++)
+                {
+                    var shape = model.EntityShapes[i];
+                    sb.Append("        global::Koan.Data.Core.Model.EntityShapeRegistry.Register<")
+                        .Append(shape.EntityType)
+                        .Append(", ")
+                        .Append(shape.KeyType)
+                        .Append(">(static () => new global::Koan.Data.Core.Model.GeneratedEntityShapeSpec<")
+                        .Append(shape.EntityType)
+                        .AppendLine(">(");
+                    sb.Append("            typeof(").Append(shape.KeyType).AppendLine("),");
+                    sb.Append("            typeof(").Append(shape.RootType).AppendLine("),");
+                    sb.Append("            ").Append(shape.VariantType is null ? "null" : "typeof(" + shape.VariantType + ")").AppendLine(",");
+                    sb.Append("            ").Append(ToLiteral(shape.IdPropertyName)).AppendLine(",");
+                    sb.Append("            static e => ((").Append(shape.EntityType).Append(")e).").Append(shape.IdPropertyName).AppendLine(",");
+                    if (shape.IdPropertySetterType is not null)
+                    {
+                        sb.Append("            static (e, v) => ((").Append(shape.EntityType).Append(")e).").Append(shape.IdPropertyName)
+                            .Append(" = (").Append(shape.IdPropertySetterType).AppendLine(")v!,");
+                    }
+                    else
+                    {
+                        sb.AppendLine("            null,");
+                    }
+                    sb.Append("            ").Append(ToLiteral(shape.DeclaredDataSource)).AppendLine(",");
+                    sb.Append("            ").Append(ToLiteral(shape.DeclaredAdapter)).AppendLine(",");
+                    if (shape.HasStorageBinding)
+                    {
+                        var styleExpr = shape.HasStorageNamingStyle
+                            ? $"(global::Koan.Data.Abstractions.Naming.StorageNamingStyle){shape.StorageNamingStyle.ToString(CultureInfo.InvariantCulture)}"
+                            : "null";
+                        sb.Append("            new global::Koan.Data.Core.Model.EntityStorageBinding(")
+                            .Append(ToLiteral(shape.StorageName)).Append(", ")
+                            .Append(ToLiteral(shape.StorageNamespace)).Append(", ")
+                            .Append(styleExpr)
+                            .AppendLine("),");
+                    }
+                    else
+                    {
+                        sb.AppendLine("            null,");
+                    }
+                    sb.Append("            (global::Koan.Data.Abstractions.Annotations.EntityTraitKind)")
+                        .Append(shape.Traits.ToString(CultureInfo.InvariantCulture)).AppendLine(",");
+                    sb.Append("            GetProp_").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine("));");
+                }
+            }
+
             sb.AppendLine("    }");
+
+            if (model.EntityShapes.Length > 0 && model.HasEntityShapeRegistry)
+            {
+                for (var i = 0; i < model.EntityShapes.Length; i++)
+                {
+                    var shape = model.EntityShapes[i];
+                    sb.AppendLine();
+                    sb.Append("    private static global::System.Func<object, object?>? GetProp_")
+                        .Append(i.ToString(CultureInfo.InvariantCulture))
+                        .AppendLine("(string name) => name switch");
+                    sb.AppendLine("    {");
+                    foreach (var propName in shape.ReadablePropertyNames)
+                    {
+                        sb.Append("        ").Append(ToLiteral(propName))
+                            .Append(" => static e => ((").Append(shape.EntityType).Append(")e).").Append(propName).AppendLine(",");
+                    }
+                    sb.AppendLine("        _ => null");
+                    sb.AppendLine("    };");
+                }
+            }
 
             if (model.ConfiguredEntities.Length > 0)
             {

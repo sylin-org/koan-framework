@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
+using Koan.Data.Abstractions.Instructions;
 
 namespace Koan.Data.Core.Transactions;
 
@@ -57,6 +58,20 @@ public interface ITransactionCoordinator
     /// Track an entity delete operation for deferred execution.
     /// </summary>
     void TrackDelete<TEntity, TKey>(TKey id, EntityContext.ContextState context)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull;
+
+    /// <summary>
+    /// Track an RFC 6902 entity patch operation for deferred execution.
+    /// </summary>
+    void TrackPatch<TEntity, TKey>(PatchPayload<TKey> payload, EntityContext.ContextState context)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull;
+
+    /// <summary>
+    /// Track a copy-based entity patch or typed mutation operation for deferred execution.
+    /// </summary>
+    void TrackPatchCopy<TEntity, TKey>(TKey id, Func<TEntity, TEntity> patch, EntityContext.ContextState context)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull;
 

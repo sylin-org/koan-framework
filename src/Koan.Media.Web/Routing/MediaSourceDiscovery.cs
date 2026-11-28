@@ -1,21 +1,13 @@
 using System.Reflection;
 using Koan.Core.Hosting.Bootstrap;
-using Koan.Media;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Koan.Media.Web.Routing;
 
-/// <summary>Compiles the default media source choice from the application's concrete media Entities.</summary>
+/// <summary>Compiles media source registrations from the application's concrete <see cref="MediaEntity"/> types.</summary>
 internal static class MediaSourceDiscovery
 {
-    /// <param name="CandidateCount">How many concrete media Entities the application declares.</param>
-    /// <param name="Summary">One line for startup reporting, naming the choice or why there was none.</param>
-    /// <param name="SourceRegistered">
-    /// False when the application declares no media Entity at all. Media Web then composes inertly:
-    /// referencing a projection is the intent to expose media once there is some, not an assertion that
-    /// some already exists, so a bare reference must not stop the host from starting.
-    /// </param>
     internal sealed record Selection(int CandidateCount, string Summary, bool SourceRegistered);
 
     public static Selection RegisterDefault(IServiceCollection services)
@@ -36,42 +28,78 @@ internal static class MediaSourceDiscovery
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(candidates);
 
-        if (services.Any(static descriptor => descriptor.ServiceType == typeof(IMediaSource)))
+        services.TryAddSingleton<MediaRefSource>();
+        services.TryAddSingleton<IMediaSourceResolver, MediaSourceResolver>();
+        services.TryAddSingleton<IMediaUrlFormatter, MediaWebUrlFormatter>();
+
+        var hasExplicitMediaSource = services.Any(static d =>
+            d.ServiceType == typeof(IMediaSource)
+            && d.ImplementationType != typeof(CompositeMediaSource));
+
+        var hasExplicitRegistrations = services.Any(static d => d.ServiceType == typeof(MediaSourceRegistration));
+
+        if (hasExplicitMediaSource && !hasExplicitRegistrations)
         {
-            return new Selection(candidates.Count,
-                $"Explicit IMediaSource; {candidates.Count} concrete MediaEntity candidate(s) discovered.", true);
+            return new Selection(
+                candidates.Count,
+                $"Explicit IMediaSource; {candidates.Count} concrete MediaEntity candidate(s) discovered.",
+                true);
         }
 
-        if (candidates.Count == 1)
+        // Accumulate registrations for every concrete MediaEntity not yet explicitly registered.
+        foreach (var candidate in candidates)
         {
-            var implementation = typeof(MediaEntitySource<>).MakeGenericType(candidates[0]);
-            services.TryAdd(ServiceDescriptor.Singleton(typeof(IMediaSource), implementation));
-            return new Selection(1, $"Automatic Entity source: {candidates[0].FullName}.", true);
+            if (!IsConcreteMediaEntity(candidate)) continue;
+
+            var alreadyRegistered = services.Any(d =>
+                d.ServiceType == typeof(MediaSourceRegistration)
+                && d.ImplementationInstance is MediaSourceRegistration reg
+                && reg.EntityType == candidate);
+
+            if (alreadyRegistered) continue;
+
+            var sourceType = typeof(MediaEntitySource<>).MakeGenericType(candidate);
+            services.TryAddSingleton(sourceType);
+            services.AddSingleton(new MediaSourceRegistration(
+                candidate.Name,
+                candidate,
+                sp => (IMediaSource)sp.GetRequiredService(sourceType),
+                isExplicit: false));
         }
 
-        // Nothing to serve is not a misconfiguration. An application that references Media Web before it
-        // declares a MediaEntity — or that carries the reference through a bundle — composes and starts;
-        // the media routes simply have no source until one exists. Refusing to boot here made a
-        // projection's own precondition fatal to the whole host, which no other Koan projection does.
-        if (candidates.Count == 0)
+        var registrations = services
+            .Where(static d => d.ServiceType == typeof(MediaSourceRegistration))
+            .Select(static d => d.ImplementationInstance)
+            .OfType<MediaSourceRegistration>()
+            .ToArray();
+
+        if (registrations.Length == 0)
         {
-            return new Selection(0,
-                "Inert: no concrete MediaEntity discovered, so Media Web exposes no default source. " +
-                "Define a MediaEntity or register an IMediaSource to serve media.", false);
+            return new Selection(
+                0,
+                "Inert: no concrete MediaEntity discovered, so Media Web exposes no default IMediaSource. " +
+                "Define a MediaEntity, use MediaRef (/media/ref/{key}), or register an IMediaSource.",
+                false);
         }
 
-        // More than one candidate is genuine ambiguity in an application that does have media Entities.
-        // Koan will not guess which one the routes mean, so this stays a host-start correction.
-        var candidateNames = string.Join(", ", candidates.Select(static type => type.FullName ?? type.Name));
-        var message = $"Koan Media Web cannot select a default media source: discovered {candidates.Count} " +
-                      $"concrete MediaEntity candidate(s) ({candidateNames}). " +
-                      "Select the source explicitly with services.AddMediaSource<T>() or register a custom IMediaSource.";
+        if (registrations.Length == 1 && !hasExplicitRegistrations && !hasExplicitMediaSource)
+        {
+            var single = registrations[0];
+            var singleSourceType = typeof(MediaEntitySource<>).MakeGenericType(single.EntityType!);
+            services.TryAddSingleton(singleSourceType);
+            services.TryAddSingleton<IMediaSource>(sp => (IMediaSource)sp.GetRequiredService(singleSourceType));
+            return new Selection(
+                candidates.Count,
+                $"Automatic Entity source: {single.EntityType!.FullName}.",
+                true);
+        }
 
-        // This fallback is deliberately lazy so an application module that runs later can replace it with an
-        // explicit source. MediaWebModule.Start resolves the final registration and turns an unresolved choice into
-        // a host-start correction rather than a generic controller-activation failure on the first request.
-        services.TryAddSingleton<IMediaSource>(_ => throw new InvalidOperationException(message));
-        return new Selection(candidates.Count, message, true);
+        MediaSourceServiceCollectionExtensions.EnsureMultiSourceInfrastructure(services);
+        var names = string.Join(", ", registrations.Select(static r => r.Name));
+        return new Selection(
+            candidates.Count,
+            $"Multi-source Media routing active ({registrations.Length} source(s): {names}).",
+            true);
     }
 
     private static bool IsConcreteMediaEntity(Type type)

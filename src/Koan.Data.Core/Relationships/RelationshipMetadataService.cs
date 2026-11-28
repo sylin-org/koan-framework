@@ -120,9 +120,10 @@ namespace Koan.Data.Core.Relationships
         {
             var childRelationships = new List<(string, Type)>();
 
-            // Find all types in cached assemblies that have ParentAttribute pointing to parentType
-            // Use cached assemblies instead of bespoke AppDomain scanning
+            // Find all types in cached assemblies (plus parentType's assembly) that have ParentAttribute pointing to parentType.
             var assemblies = AssemblyCache.Instance.GetAllAssemblies();
+            if (!assemblies.Contains(parentType.Assembly))
+                assemblies = [.. assemblies, parentType.Assembly];
 
             foreach (var assembly in assemblies)
             {

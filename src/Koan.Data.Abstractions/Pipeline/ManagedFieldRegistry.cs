@@ -67,7 +67,7 @@ public static class ManagedFieldRegistry
     /// <summary>Clears only the current composition, active host, or standalone test fallback; never changes another host.</summary>
     public static void ResetForTesting()
     {
-        if (AppHost.Current?.GetService(typeof(ManagedFieldCatalog)) is ManagedFieldCatalog hostCatalog)
+        if (TryGetHostCatalog(out var hostCatalog))
         {
             hostCatalog.Reset();
             return;
@@ -100,11 +100,29 @@ public static class ManagedFieldRegistry
 
     private static ManagedFieldCatalog? Current()
     {
-        if (AppHost.Current?.GetService(typeof(ManagedFieldCatalog)) is ManagedFieldCatalog hostCatalog)
+        if (TryGetHostCatalog(out var hostCatalog))
             return hostCatalog;
         if (KoanCompositionScope.TryGetServices(out var services))
             return FindAttached(services);
         return FallbackCatalog;
+    }
+
+    private static bool TryGetHostCatalog(out ManagedFieldCatalog hostCatalog)
+    {
+        try
+        {
+            if (AppHost.Current?.GetService(typeof(ManagedFieldCatalog)) is ManagedFieldCatalog catalog)
+            {
+                hostCatalog = catalog;
+                return true;
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // A previous test or stopped host may still sit in AppHost.Current after disposal.
+        }
+        hostCatalog = null!;
+        return false;
     }
 
     internal sealed class ManagedFieldCatalog

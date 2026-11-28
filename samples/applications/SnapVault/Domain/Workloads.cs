@@ -555,7 +555,7 @@ public static class PhotoWorkloads
         {
             if (await Event.Get(eventId, ct) is { } evt)
             {
-                evt.PhotoCount = (int)await PhotoAsset.Count.Where(p => p.EventId == eventId, ct: ct);
+                evt.PhotoCount = (int)await PhotoAsset.Where(p => p.EventId == eventId).Count.Optimized(ct);
                 evt.ProcessingStatus = ProcessingStatus.Completed;
                 await evt.Save(ct);
             }
@@ -633,13 +633,13 @@ public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
         }
         else if (ctx.Action == Reanalyze && !string.IsNullOrEmpty(job.PhotoId))
         {
-            await PhotoWorkloads.RegenerateCritique(job.PhotoId, job.AnalysisStyleId, ct);
+            await ctx.Step("reanalyze", token => PhotoWorkloads.RegenerateCritique(job.PhotoId, job.AnalysisStyleId, token), ct);
         }
     }
 
     public static async Task<Snapshot> GetBatchProgressAsync(string batchId, CancellationToken ct = default)
     {
-        var items = await PhotoProcessingJob.Query(j => j.BatchJobId == batchId, ct);
+        var items = await PhotoProcessingJob.Where(j => j.BatchJobId == batchId).ToList(ct);
         if (items.Count == 0)
         {
             return new([], IsComplete: true, new JobCompletionEvent { JobId = batchId, Status = "completed" });

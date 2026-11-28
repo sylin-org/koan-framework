@@ -1,8 +1,10 @@
 using AwesomeAssertions;
+using Koan.Core;
 using Koan.Core.Composition;
+using Koan.Core.Diagnostics;
+using Koan.Core.Observability.Health;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
-using Koan.Data.Core.Lexical;
 using Koan.Data.Core.Model;
 using Koan.Tests.Data.Core.Support;
 using Microsoft.Extensions.Configuration;
@@ -11,43 +13,50 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Tests.Data.Core.Specs.Lexical;
 
 /// <summary>
-/// DATA-0159: an entity that declares <c>[Lexical]</c> properties is refused, before any write, on a route whose
-/// provider does not declare <c>query.lexical</c>, with the provider and the corrections named; and the composition
-/// facts say which entities declare a lexical index, over which fields and language, and which provider keeps it.
+/// DATA-0175: an entity that declares <c>[Searchable]</c> writes freely on every provider and searches via portable
+/// filter fallback when the store does not advertise <c>query.lexical</c>, while the composition facts report the
+/// <c>Searchable</c> trait and native FTS capability when kept by SQLite/PostgreSQL.
 /// </summary>
+[Collection(nameof(LexicalDeclarationSpec))]
+[CollectionDefinition(nameof(LexicalDeclarationSpec), DisableParallelization = true)]
 public sealed class LexicalDeclarationSpec
 {
     public sealed class Article : Koan.Data.Core.Model.Entity
     {
-        [Lexical] public string Title { get; set; } = "";
+        [Searchable] public string Title { get; set; } = "";
     }
 
     [DataAdapter("sqlite")]
     public sealed class Memo : Koan.Data.Core.Model.Entity
     {
-        [Lexical] public string Title { get; set; } = "";
-        [Lexical] public string Body { get; set; } = "";
+        [Searchable] public string Title { get; set; } = "";
+        [Searchable] public string Body { get; set; } = "";
     }
 
     [Theory]
     [InlineData("json")]
     [InlineData("inmemory")]
-    public async Task A_provider_without_the_capability_refuses_the_first_write_naming_it(string adapter)
+    public async Task A_provider_without_native_fts_writes_and_searches_via_portable_filter(string adapter)
     {
         await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
-        using var route = EntityContext.With(adapter: adapter, partition: $"lexical-{Guid.CreateVersion7():n}");
-        var article = new Article { Title = "refused" };
+        using var route = EntityContext.With(adapter: adapter, partition: $"searchable-{Guid.CreateVersion7():n}");
 
-        var save = () => article.Save();
-        var refusal = (await save.Should().ThrowAsync<NotSupportedException>()).Which;
-        refusal.Message.Should().Contain("query.lexical")
-            .And.Contain(adapter)
-            .And.Contain("[Lexical]")
-            .And.Contain("SQLite and PostgreSQL");
-        (await Article.Get(article.Id)).Should().BeNull("the refusal precedes any write");
+        var match = await new Article { Title = "Portable Searchable Note" }.Save();
+        await new Article { Title = "Unrelated Document" }.Save();
 
-        var search = () => Article.Lexical.Search("refused", s => s.Top(5));
-        (await search.Should().ThrowAsync<NotSupportedException>()).Which.Message.Should().Contain("query.lexical");
+        (await Article.Get(match.Id)).Should().NotBeNull("writes on non-FTS stores must not be blocked");
+
+        var results = await Article.Search("searchable", 5);
+        results.Should().ContainSingle().Which.Id.Should().Be(match.Id);
+
+        var facts = runtime.Services.GetRequiredService<IKoanRuntimeFacts>();
+        facts.Current.Facts.Should().Contain(fact =>
+            fact.Code == Koan.Data.Core.Infrastructure.Constants.Diagnostics.Codes.SearchMode
+            && fact.ReasonCode == "portable-filter");
+
+        var lexicalHealth = runtime.Services.GetServices<IHealthContributor>().Single(c => c.Name == "data:lexical");
+        var report = await lexicalHealth.Check();
+        report.State.Should().NotBe(HealthState.Degraded);
     }
 
     [Fact]
@@ -60,6 +69,6 @@ public sealed class LexicalDeclarationSpec
 
         lockfile.Capabilities.Should().ContainKey("data:lexical:memo")
             .WhoseValue.Should().Contain("provider:sqlite").And.Contain("fields:Title,Body").And.Contain("language:english");
-        lockfile.Entities.Should().Contain(entity => entity.Type == nameof(Memo) && entity.Traits.Contains("Lexical"));
+        lockfile.Entities.Should().Contain(entity => entity.Type == nameof(Memo) && entity.Traits.Contains("Searchable"));
     }
 }

@@ -10,10 +10,15 @@ namespace Koan.Data.Core.Commands;
 /// </summary>
 public sealed record Reason
 {
-    private Reason(ReasonKind kind, string text, string? word = null, string? field = null)
+    private Reason(
+        ReasonKind kind,
+        string text,
+        string? word = null,
+        string? field = null,
+        IReadOnlyDictionary<string, string[]>? errors = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        (Kind, Text, Word, Field) = (kind, text, word ?? WordOf(kind), field);
+        (Kind, Text, Word, Field, Errors) = (kind, text, word ?? WordOf(kind), field, errors);
     }
 
     public ReasonKind Kind { get; }
@@ -27,6 +32,9 @@ public sealed record Reason
     /// <summary>The wire field an invalid reason concerns, as a client sends it; null where it concerns what was sent as a whole.</summary>
     public string? Field { get; }
 
+    /// <summary>Structured per-field errors when multiple fields or multiple messages failed validation; null for single-field or unkeyed reasons.</summary>
+    public IReadOnlyDictionary<string, string[]>? Errors { get; }
+
     public static Reason Invalid(string text) => new(ReasonKind.Invalid, text);
 
     /// <summary>A value the sender gave in <paramref name="field"/>, the name it travels under, cannot be taken.</summary>
@@ -34,6 +42,30 @@ public sealed record Reason
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(field);
         return new(ReasonKind.Invalid, text, field: field);
+    }
+
+    /// <summary>Multiple field errors (or multiple messages on a field), keyed by wire field name.</summary>
+    public static Reason Invalid(IReadOnlyDictionary<string, string[]> errors, string? text = null)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        var snapshot = new Dictionary<string, string[]>(errors.Count, StringComparer.Ordinal);
+        var parts = new List<string>(errors.Count);
+        foreach (var (field, messages) in errors)
+        {
+            ArgumentNullException.ThrowIfNull(field);
+            if (messages is null || messages.Length == 0) continue;
+            var copy = messages.ToArray();
+            snapshot[field] = copy;
+            var joined = string.Join(" ", copy);
+            parts.Add(string.IsNullOrEmpty(field) ? joined : $"{field}: {joined}");
+        }
+        if (snapshot.Count == 0)
+            throw new ArgumentException("At least one field error is required.", nameof(errors));
+
+        var detail = text ?? (snapshot.Count == 1 && snapshot.Values.First().Length == 1
+            ? snapshot.Values.First()[0]
+            : string.Join("; ", parts));
+        return new(ReasonKind.Invalid, detail, errors: snapshot.AsReadOnly());
     }
 
     public static Reason Absent(string text) => new(ReasonKind.Absent, text);

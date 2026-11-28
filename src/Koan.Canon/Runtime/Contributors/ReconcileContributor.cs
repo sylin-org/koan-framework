@@ -62,7 +62,7 @@ internal sealed class ReconcileContributor<TModel> : ICanonPipelineContributor<T
             // (get-only, private setter surfaced publicly) must be skipped, not crashed on.
             if (!property.CanWrite || property.GetSetMethod(nonPublic: true) is null) continue;
 
-            var isClassified = property.IsDefined(typeof(ClassifiedAttribute), inherit: true);
+            var isClassified = property.IsDefined(typeof(PrivilegedAttribute), inherit: true);
             var incomingValue = property.GetValue(context.Entity);
             var existingValue = existingEntity is not null ? property.GetValue(existingEntity) : null;
             var existingFootprint = existingMetadata?.PropertyFootprints.GetValueOrDefault(property.Name);

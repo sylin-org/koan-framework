@@ -72,7 +72,7 @@ public sealed class ClassifiedCrossPillarGuardSpec
     {
         public string Id { get; set; } = "";
 
-        [Lexical]
+        [Searchable]
         [Pii]
         public string Notes { get; set; } = "";
     }
@@ -81,7 +81,7 @@ public sealed class ClassifiedCrossPillarGuardSpec
     {
         public string Id { get; set; } = "";
 
-        [Lexical]
+        [Searchable]
         [IgnoreStorage]
         public string Notes { get; set; } = "";
     }
@@ -90,7 +90,7 @@ public sealed class ClassifiedCrossPillarGuardSpec
     {
         public string Id { get; set; } = "";
 
-        [Lexical]
+        [Searchable]
         [NotMapped]
         public string Notes { get; set; } = "";
     }
@@ -126,6 +126,7 @@ public sealed class ClassifiedCrossPillarGuardSpec
         public string Transient { get; set; } = "NotMappedValue";
     }
 
+#pragma warning disable KOAN012 // Intentional fixtures proving runtime [Embedding] guard against [Secret]
     [Embedding(Properties = [nameof(PublicTitle), nameof(Secret)])]
     private sealed class EmbeddedExplicitClassifiedEntity
     {
@@ -147,6 +148,7 @@ public sealed class ClassifiedCrossPillarGuardSpec
         [Secret]
         public string Secret { get; set; } = "ClassifiedSecret";
     }
+#pragma warning restore KOAN012
 
     [Fact]
     public async Task Query_over_classified_field_throws_NotSupportedException_and_never_downgrades_to_ClrFilter()

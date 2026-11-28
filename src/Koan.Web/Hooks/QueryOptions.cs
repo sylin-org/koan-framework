@@ -11,6 +11,11 @@ public sealed class QueryOptions
     /// <summary>The normalized relationship expansion choice shared by endpoint and emit hooks.</summary>
     public bool IncludeRelationships { get; set; }
 
+    /// <summary>Selective relationship targets requested via <c>?with=a,b</c>, or <c>null</c> when none or all.</summary>
+    public IReadOnlySet<string>? RelationshipTargets { get; set; }
+
+    internal bool WantsRelationships => IncludeRelationships || (RelationshipTargets is { Count: > 0 });
+
     /// <summary>
     /// The request's <c>q</c> text, untrusted. The framework never runs it as a provider query unless the controller
     /// declared <c>AllowRawQuery</c>; a <c>Q</c> still set when the read executes answers <c>400</c>. A request-options

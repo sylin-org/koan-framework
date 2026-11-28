@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using Koan.Data.Abstractions.Annotations;
 
 namespace Koan.Data.Vector.Abstractions.Schema;
 
@@ -114,6 +115,11 @@ internal static class VectorSchemaAutoGenerator
         foreach (var property in properties)
         {
             if (property.GetIndexParameters().Length > 0 || !property.CanRead)
+            {
+                continue;
+            }
+
+            if (property.IsDefined(typeof(PrivilegedAttribute), inherit: true))
             {
                 continue;
             }

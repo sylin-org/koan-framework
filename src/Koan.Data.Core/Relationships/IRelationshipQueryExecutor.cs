@@ -16,4 +16,16 @@ public interface IRelationshipQueryExecutor
         where TParent : class, IEntity<TKey>
         where TChild : class, IEntity<TKey>
         where TKey : notnull;
+
+    Task<RelationshipQueryResult<TParentKey, TChild, TChildKey>> LoadChildren<TParent, TParentKey, TChild, TChildKey>(
+        IReadOnlyCollection<TParentKey> parentIds,
+        string referenceProperty,
+        Filter? additionalFilter = null,
+        RelationshipQueryPolicy? policy = null,
+        string? correlationId = null,
+        CancellationToken ct = default)
+        where TParent : class, IEntity<TParentKey>
+        where TParentKey : notnull
+        where TChild : class, IEntity<TChildKey>
+        where TChildKey : notnull;
 }

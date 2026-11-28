@@ -188,7 +188,7 @@ Resolve such paths against `AppContext.BaseDirectory` (the exe's directory), nev
 
 - **Compiled Entity and AI shapes.** Koan's source generator emits compiled `EntityShape<T>` metadata and registers `AiAgent`/`AiJudge`/`AiPlaybook` descriptors into `AiWorkRegistry` at module initialization so NativeAOT runs Entity operations, prompts, and `[Tools<T>]` bindings without late-bound attribute scanning.
 - **Compile-time diagnostics (`KOAN001`–`KOAN009`).** Roslyn analyzers validate Entity and AI declarations before publish, catching trimming and composition hazards early:
-  - `KOAN001`: `[Index]` and `[Lexical]` cannot be applied to `[Classified]`, `[IgnoreStorage]`, or `[NotMapped]` properties.
+  - `KOAN001`: `[Index]` and `[Searchable]` cannot be applied to `[Classified]`, `[IgnoreStorage]`, or `[NotMapped]` properties.
   - `KOAN002`: `[Classified]` requires a readable and writable non-`init` `string` property.
   - `KOAN003`: `[Parent]` target type must implement `IEntity`.
   - `KOAN004`: `[Timestamp]` and `[Parent]` cannot be combined with `[IgnoreStorage]`, `[NotMapped]`, or `[Classified]`.

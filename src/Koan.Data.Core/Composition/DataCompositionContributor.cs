@@ -80,11 +80,11 @@ internal static class DataCompositionFacts
         foreach (var type in DiscoveredEntities())
             builder.AddEntity(
                 ShortTypeName(type.FullName ?? type.Name),
-                LexicalMetadata.Get(type) is null ? null : [LexicalTrait]);
+                SearchableMetadata.HasExplicitSearchable(type) ? [SearchableTrait] : null);
     }
 
-    /// <summary>The trait an entity carries in the lockfile when it declares a lexical index.</summary>
-    internal const string LexicalTrait = "Lexical";
+    /// <summary>The trait an entity carries in the lockfile when it declares a <c>[Searchable]</c> index.</summary>
+    internal const string SearchableTrait = "Searchable";
 
     private static IEnumerable<Type> DiscoveredEntities() =>
         KoanRegistry.GetDiscoveredImplementors(typeof(IEntity))

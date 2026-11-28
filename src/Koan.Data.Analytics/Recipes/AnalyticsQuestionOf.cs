@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
+using Koan.Data.Abstractions.Filtering;
 
 namespace Koan.Data.Analytics.Recipes;
 
@@ -32,7 +33,7 @@ public class AnalyticsQuestion<TEntity> : AnalyticsQuestion, Runtime.IMaterializ
         AnalyticsProjectionPolicy? projection,
         IReadOnlyList<AnalyticsProjectionColumn> columns,
         Func<IServiceProvider, AnalyticsQuestion, int, IReadOnlyDictionary<string, object?>, AnalyticsAskOptions?, CancellationToken, Task<AnalyticsResult>> runner,
-        Func<IServiceProvider, IReadOnlyDictionary<string, object?>, CancellationToken, Task<AnalyticsExplanation>> explainer,
+        Func<IServiceProvider, IReadOnlyDictionary<string, object?>, Filter?, CancellationToken, Task<AnalyticsExplanation>> explainer,
         Func<IServiceProvider, string, CancellationToken, Task<ProjectionRefreshReceipt>> refresher)
         : base(name, typeof(TEntity), rowCap, where, parameters, groupMember, measureKind, measureMember, projection, columns)
     {
@@ -45,7 +46,7 @@ public class AnalyticsQuestion<TEntity> : AnalyticsQuestion, Runtime.IMaterializ
     internal Func<IServiceProvider, AnalyticsQuestion, int, IReadOnlyDictionary<string, object?>, AnalyticsAskOptions?, CancellationToken, Task<AnalyticsResult>> Runner { get; }
 
     /// <summary>The closed-generic explain path captured at declaration — compose without executing.</summary>
-    private Func<IServiceProvider, IReadOnlyDictionary<string, object?>, CancellationToken, Task<AnalyticsExplanation>> Explainer { get; }
+    private Func<IServiceProvider, IReadOnlyDictionary<string, object?>, Filter?, CancellationToken, Task<AnalyticsExplanation>> Explainer { get; }
 
     /// <summary>Bind ask-time parameter values into the Where expression, or null when there is none.</summary>
     internal Expression<Func<TEntity, bool>>? BindWhere(
@@ -76,7 +77,14 @@ public class AnalyticsQuestion<TEntity> : AnalyticsQuestion, Runtime.IMaterializ
         IServiceProvider services,
         IReadOnlyDictionary<string, object?>? parameterValues,
         CancellationToken cancellationToken) =>
-        Explainer(services, parameterValues ?? EmptyParameters, cancellationToken);
+        Explainer(services, parameterValues ?? EmptyParameters, null, cancellationToken);
+
+    public override Task<AnalyticsExplanation> ExplainAsync(
+        IServiceProvider services,
+        IReadOnlyDictionary<string, object?>? parameterValues,
+        Filter? callerScope,
+        CancellationToken cancellationToken) =>
+        Explainer(services, parameterValues ?? EmptyParameters, callerScope, cancellationToken);
 
     public override Task<ProjectionRefreshReceipt> RefreshAsync(
         IServiceProvider services,
@@ -101,7 +109,7 @@ public sealed class AnalyticsQuestion<TEntity, TKey> : AnalyticsQuestion<TEntity
         AnalyticsProjectionPolicy? projection,
         IReadOnlyList<AnalyticsProjectionColumn> columns,
         Func<IServiceProvider, AnalyticsQuestion, int, IReadOnlyDictionary<string, object?>, AnalyticsAskOptions?, CancellationToken, Task<AnalyticsResult>> runner,
-        Func<IServiceProvider, IReadOnlyDictionary<string, object?>, CancellationToken, Task<AnalyticsExplanation>> explainer,
+        Func<IServiceProvider, IReadOnlyDictionary<string, object?>, Filter?, CancellationToken, Task<AnalyticsExplanation>> explainer,
         Func<IServiceProvider, string, CancellationToken, Task<ProjectionRefreshReceipt>> refresher)
         : base(name, rowCap, where, parameters, groupMember, measureKind, measureMember, projection, columns, runner, explainer, refresher)
     {

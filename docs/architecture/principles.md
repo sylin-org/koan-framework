@@ -42,7 +42,7 @@ deliberate override.
 
 `Entity` (and `Entity<TKey>` for custom key types) owns common persistence and genuinely
 Entity-centered semantics through compiled `EntityShape<T>` metadata. The same model can gain cache,
-lifecycle, jobs, embeddings (`[Embed]`), lexical search (`[Lexical]`), authorization (`[Access]`),
+lifecycle, jobs, embeddings (`[Embed]`), search (`[Searchable]`), authorization (`[Access]`),
 tenancy (`[CurrentTenant]`), events, transport, HTTP, and MCP (`[Mcp]`) behavior from the modules the
 application references.
 

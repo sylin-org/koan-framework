@@ -57,9 +57,10 @@ application only owns explicit pipeline mapping when it disables that default.
 
 ## Optional projection references
 
-- `Sylin.Koan.Web.Extensions` adds `[RestEntity]` terse CRUD exposure and explicit audit and moderation
-  controller realizations. It keeps generic controller declarations host-owned; package presence does not expose the
-  richer capability controllers automatically.
+- `Sylin.Koan.Web.Extensions` adds `[RestEntity]` terse CRUD exposure and explicit `EntityAuditController<T>`
+  realizations. For approval/moderation state transitions, declare `Lifecycle.States(...)` on `Entity<T>` and expose
+  `EntityController<T>` (auto-projecting `POST {id}/{verb}`). Generic controller declarations stay host-owned; package
+  presence does not expose audit controllers automatically.
 - `Sylin.Koan.Web.OpenApi` publishes `/openapi/v1.json` from the existing `AddKoan()` composition. Its interactive UI
   defaults to `/swagger` in Development only and fails closed for unauthenticated callers when explicitly enabled in
   another environment.

@@ -1,5 +1,6 @@
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
+using Koan.Data.Core.Lifecycle;
 using Koan.Media.Abstractions.Recipes;
 using Koan.Media.Web.Controllers;
 using Koan.Media.Web.Options;
@@ -51,6 +52,7 @@ public sealed class MediaWebModule : KoanModule
         // default scan against the entry assembly's references.
         services.AddKoanControllersFrom<MediaController>();
 
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityLifecycleContributor, MediaDerivationGcContributor>());
         _sourceSelection = MediaSourceDiscovery.RegisterDefault(services);
 
         // Default overlay resolver backed by IMediaSource. TryAdd so a caller can swap in a custom

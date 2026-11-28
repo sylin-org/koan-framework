@@ -6,10 +6,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Aodb;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
@@ -66,7 +68,6 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     private readonly bool _canFilter;
     private readonly bool _canScope;
     private readonly OverlayNamingRule? _overlayNaming;
-    private readonly ClassifiedPropertyBag _classifiedFields;
     private readonly FrozenSet<string> _classifiedNames;
     private int _disposed;
 
@@ -83,25 +84,22 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         // ARCH-0102 §5: the adapter DECLARES how to spell overlay (__-marked) fields in its store; the framework
         // applies it at write-stamp AND read-filter from this one declaration. null ⇒ the __ default (no rename).
         _overlayNaming = (inner as IOverlayNamingAware)?.OverlayNaming;
-        _classifiedFields = EntityShape.TryFor(typeof(TEntity), out var shape)
-            ? shape.ClassifiedFields
-            : new ClassifiedPropertyBag(typeof(TEntity));
-        if (_classifiedFields.HasClassifiedFields)
+        HashSet<string>? names = null;
+        foreach (var property in typeof(TEntity).GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var descriptor in _classifiedFields.Descriptors)
-            {
-                names.Add(descriptor.Property.Name);
-                var columnName = ProjectionResolver.ColumnNameOf(descriptor.Property);
-                if (!string.IsNullOrWhiteSpace(columnName))
-                    names.Add(columnName);
-            }
-            _classifiedNames = names.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+            if (!property.IsDefined(typeof(PrivilegedAttribute), inherit: true))
+                continue;
+
+            names ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            names.Add(property.Name);
+            var columnName = ProjectionResolver.ColumnNameOf(property);
+            if (!string.IsNullOrWhiteSpace(columnName))
+                names.Add(columnName);
         }
-        else
-        {
-            _classifiedNames = FrozenSet<string>.Empty;
-        }
+
+        _classifiedNames = names is { Count: > 0 }
+            ? names.ToFrozenSet(StringComparer.OrdinalIgnoreCase)
+            : FrozenSet<string>.Empty;
     }
 
     public void Dispose()
@@ -522,7 +520,7 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     }
 
     private static NotSupportedException ClassifiedMetadataException(string key) =>
-        new($"Vector metadata for '{typeof(TEntity).Name}' cannot include classified field '{key}'. Remove [Classified] fields from vector metadata payloads.");
+        new($"Vector metadata for '{typeof(TEntity).Name}' cannot include privileged/classified field '{key}'. Remove [Privileged] and [Classified] fields from vector metadata payloads.");
 
     private static bool TryGetMutableDict(object? metadata, out Dictionary<string, object?> dict)
     {

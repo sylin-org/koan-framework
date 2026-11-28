@@ -25,7 +25,9 @@ internal static class AnswerSchema
         var declared = action.MethodInfo.GetCustomAttributes(inherit: true).OfType<ProducesResponseTypeAttribute>()
             .Where(produced => produced.StatusCode is >= StatusCodes.Status200OK and < StatusCodes.Status300MultipleChoices && produced.Type is { } type && type != typeof(void))
             .Select(produced => produced.Type)
-            .FirstOrDefault() ?? Returned(action.MethodInfo.ReturnType);
+            .FirstOrDefault()
+            ?? Koan.Web.Controllers.CommandEndpointRegistry.ResultTypeOf(action.ControllerTypeInfo)
+            ?? Returned(action.MethodInfo.ReturnType);
         if (declared is null) return null;
 
         var effectiveOptions = options.TypeInfoResolver is not null

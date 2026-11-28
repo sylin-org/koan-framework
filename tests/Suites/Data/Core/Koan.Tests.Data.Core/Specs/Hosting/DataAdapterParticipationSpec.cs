@@ -184,10 +184,12 @@ public sealed class DataAdapterParticipationSpec
 
     private sealed class ArchiveEntity : Entity;
 
+#pragma warning disable KOAN011 // Intentional fixture proving runtime case-collision rejection
     private sealed class CaseCollidingEntity : Entity
     {
         public string? id { get; set; }
     }
+#pragma warning restore KOAN011
 
     private sealed class CountingAdapterFactory : IDataAdapterFactory
     {

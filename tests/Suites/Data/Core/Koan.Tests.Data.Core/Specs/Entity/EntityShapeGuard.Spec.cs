@@ -64,7 +64,9 @@ public sealed class EntityShapeGuardSpec
     }
 
     private sealed class GoodRoot : Entity { public string? Tag { get; set; } }
+#pragma warning disable KOAN011 // Intentional fixture proving runtime case-collision rejection
     private sealed class CaseCollidingRoot : Entity { public string? id { get; set; } }
+#pragma warning restore KOAN011
 
     private abstract class ShapeBase : Entity { public string? Shared { get; set; } }
     private sealed class SiblingA : ShapeBase { }

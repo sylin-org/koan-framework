@@ -132,7 +132,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> : ILexicalSearchRe
         var schema = Schema.Plan(plan.Mapping, SqliteStoreFeatures.Instance, SchemaPolicy);
         if (!await ddl.HasLexicalIndex(schema.Table, schema.Lexical!, ct).ConfigureAwait(false))
             throw new NotSupportedException(
-                $"{typeof(TEntity).Name} declares [Lexical] properties, but route '{_route.Source}' on provider " +
+                $"{typeof(TEntity).Name} declares [Searchable] properties, but route '{_route.Source}' on provider " +
                 $"'{Infrastructure.Constants.Provider}' does not hold its lexical index '{schema.Lexical!.Name}' (the FTS5 table " +
                 $"'{SqliteLexical.IndexName(plan.Table)}', its source view and its triggers). Allow DDL on the route " +
                 $"({Infrastructure.Constants.Configuration.Keys.DdlPolicy}=AutoCreate) so the next use creates it, or create " +
@@ -142,5 +142,5 @@ internal sealed partial class SqliteRepository<TEntity, TKey> : ILexicalSearchRe
 
     private static MappingLexicalPlan RequireLexical(RelationalEntityPlan<TEntity, TKey> plan) =>
         plan.Mapping.Lexical ?? throw new NotSupportedException(
-            $"{typeof(TEntity).Name} declares no [Lexical] property. Place [Lexical] on the string properties to search.");
+            $"{typeof(TEntity).Name} declares no [Searchable] property. Place [Searchable] on the string properties to search.");
 }

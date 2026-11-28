@@ -1,15 +1,21 @@
-using System;
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 
-namespace Koan.Data.Core.Relationships
+namespace Koan.Data.Core.Relationships;
+
+[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+public class ParentAttribute : Attribute
 {
-    [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
-    public sealed class ParentAttribute : Attribute
-    {
-        public Type ParentType { get; }
+    public Type ParentType { get; }
 
-        public ParentAttribute(Type parentType)
-        {
-            ParentType = parentType;
-        }
+    public DeleteBehavior OnDelete { get; init; } = DeleteBehavior.None;
+
+    public ParentAttribute(Type parentType)
+    {
+        ParentType = parentType ?? throw new ArgumentNullException(nameof(parentType));
     }
 }
+
+[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+public sealed class ParentAttribute<TParent>() : ParentAttribute(typeof(TParent))
+    where TParent : class, IEntity;

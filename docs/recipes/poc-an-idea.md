@@ -63,19 +63,19 @@ dotnet add package Sylin.Koan.Data.AI                    # owns [Embed]
 The entity file, complete - usings included, because symbol origins are where time goes missing:
 
 ```csharp
-using Koan.Data.Abstractions.Annotations; // [Lexical]
+using Koan.Data.Abstractions.Annotations; // [Searchable]
 using Koan.Data.AI.Attributes;            // [Embed]
 using Koan.Data.Core.Model;               // Entity
 
 namespace KitchenPrep;
 
-// saves index themselves - vectors land beside the SQLite file; [Lexical] adds FTS5 keyword search
+// saves index themselves - vectors land beside the SQLite file; [Searchable] adds progressive full-text & hybrid search
 [Embed("{Title}. {Notes}")]
 public class PrepTask : Entity
 {
-    [Lexical]
+    [Searchable]
     public string Title { get; set; } = "";
-    [Lexical]
+    [Searchable]
     public string Notes { get; set; } = "";
 }
 ```

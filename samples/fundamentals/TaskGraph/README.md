@@ -45,10 +45,10 @@ Relationships are declared where the business says they exist:
 ```csharp
 public class Todo : Entity
 {
-    [Parent(typeof(User))]
+    [Parent<User>]
     public string UserId { get; set; } = string.Empty;
 
-    [Parent(typeof(Category))]
+    [Parent<Category>]
     public string CategoryId { get; set; } = string.Empty;
 }
 ```

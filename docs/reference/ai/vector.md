@@ -67,8 +67,8 @@ VectorSearchResult<string> related = await Vector<Media>.Search(
 `Vector<T>.Search` is the primitive — it returns matches with similarities and leaves loading to you.
 When the outcome is simply "entities like this phrase", the `Entity.Ai` gateway composes `Ai.Embed`,
 `Vector<T>.Search`, and entity loading in one call: `Media.Ai.Search("science fiction", s => s.Top(20), ct)` —
-see [Semantic search](../../capabilities/ai/semantic-search.md). For exact keyword ranking over declared
-text properties on SQLite or PostgreSQL, use `[Lexical]` and `Entity.Lexical.Search(...)` from
+see [Semantic search](../../capabilities/ai/semantic-search.md). For progressive keyword and hybrid search over declared
+text properties (`[Searchable]`), use `Entity.Search(...)` / `Entity.Where(...).Search(...)` from
 `Sylin.Koan.Data.Core` — see [Entity data](../data/index.md#search-declared-text).
 
 `Name`, `Dimensions`, `Metric`, and `Visibility` are immutable source-owned decisions. Koan binds them before adapter

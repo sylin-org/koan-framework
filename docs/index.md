@@ -27,7 +27,7 @@ public class TodosController : EntityController<Todo>;
 ```
 
 That is enough for a persisted, queryable API in the Koan web starter. From there, the same `Todo`
-can gain semantic and lexical search (`[Embed]`, `[Lexical]`), durable work, events, identity,
+can gain semantic and keyword search (`[Embed]`, `[Searchable]`), durable work, events, identity,
 multi-tenancy, field encryption, media, structured AI workflows (`Understand<T>`, `Verify`, `AiImage`,
 `AiAgent`, `AiPlaybook`), or a governed agent surface (`[Mcp]`) without turning into a different
 application at every layer.

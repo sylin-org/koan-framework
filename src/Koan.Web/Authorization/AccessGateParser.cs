@@ -83,6 +83,13 @@ public static class AccessGateParser
             return Bag(roles: new[] { role });
         }
 
+        if (StartsWith(term, "role:"))
+        {
+            var role = term.Substring(5).Trim();
+            if (role.Length == 0) throw Error(entityName, action, raw, term, "empty role in 'role:'");
+            return Bag(roles: new[] { role });
+        }
+
         if (StartsWith(term, "has:"))
         {
             var rest = term.Substring(4);

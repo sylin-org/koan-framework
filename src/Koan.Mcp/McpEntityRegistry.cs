@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Data.Abstractions;
+using Koan.Data.Core.Lifecycle;
 using Koan.Mcp.Execution;
 using Koan.Mcp.Options;
 using Koan.Web.Attributes;
@@ -28,6 +29,8 @@ public sealed class McpEntityRegistry
     private readonly ILogger<McpEntityRegistry> _logger;
     private readonly IEntitySemanticSearchProvider? _semanticSearchProvider;
     private readonly IActionDescriptorCollectionProvider? _actions;
+    private readonly IEntitySearchProvider? _searchProvider;
+    private readonly IReadOnlyDictionary<Type, IEntityStateMachineCatalog> _stateMachines;
 
     private readonly object _sync = new();
     private RegistrySnapshot _snapshot = RegistrySnapshot.Empty;
@@ -39,7 +42,9 @@ public sealed class McpEntityRegistry
         IOptionsMonitor<McpServerOptions> optionsMonitor,
         ILogger<McpEntityRegistry> logger,
         IEntitySemanticSearchProvider? semanticSearchProvider = null,
-        IActionDescriptorCollectionProvider? actions = null)
+        IActionDescriptorCollectionProvider? actions = null,
+        IEntitySearchProvider? searchProvider = null,
+        IEnumerable<IEntityStateMachineCatalog>? stateMachines = null)
     {
         _descriptorProvider = descriptorProvider ?? throw new ArgumentNullException(nameof(descriptorProvider));
         _descriptorMapper = descriptorMapper ?? throw new ArgumentNullException(nameof(descriptorMapper));
@@ -47,6 +52,10 @@ public sealed class McpEntityRegistry
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _semanticSearchProvider = semanticSearchProvider;
         _actions = actions;
+        _searchProvider = searchProvider;
+        _stateMachines = (stateMachines ?? Array.Empty<IEntityStateMachineCatalog>())
+            .GroupBy(static c => c.EntityType)
+            .ToDictionary(static g => g.Key, static g => g.First());
 
         _optionsMonitor.OnChange(_ => Invalidate());
     }
@@ -146,6 +155,7 @@ public sealed class McpEntityRegistry
             }
 
             var descriptor = _descriptorProvider.Describe(type, keyType);
+            _stateMachines.TryGetValue(type, out var stateMachineCatalog);
             var tools = _descriptorMapper.Map(
                 type,
                 keyType,
@@ -155,7 +165,9 @@ public sealed class McpEntityRegistry
                 displayName,
                 realizationType,
                 controllerType,
-                _semanticSearchProvider);
+                _semanticSearchProvider,
+                _searchProvider,
+                stateMachineCatalog);
             if (tools.Count == 0)
             {
                 _logger.LogDebug("Entity {Entity} produced zero tools. Skipping registration.", type.FullName);

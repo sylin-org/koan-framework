@@ -21,7 +21,7 @@ width derived from the active provider. Pick the capability; the node or leaf ca
 constraints.
 
 - **Semantic search** - index entities by meaning (`[Embed]`), query by intent (`Entity.Ai.Search`),
-  or pair with `[Lexical]` keyword ranking:
+  or pair with `[Searchable]` keyword/hybrid search (`Entity.Search`, `Entity.Where(...).Search`):
   [semantic-search](ai/semantic-search.md)
 - **Chat, structured extraction, evaluation, agents, playbooks, and media generation** - the `Ai`
   facade (`Ai.Chat`, `Ai.Stream`, `Ai.Embed`, `Ai.Understand<T>`, `Ai.Judge` / `.Verify(against:)`,

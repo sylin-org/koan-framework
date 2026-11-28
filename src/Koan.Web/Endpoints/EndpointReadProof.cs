@@ -21,6 +21,7 @@ internal sealed class EndpointReadProof<TEntity, TKey>
     private readonly string _shape;
     private readonly string? _view;
     private readonly bool _includeRelationships;
+    private readonly IReadOnlySet<string>? _relationshipTargets;
     private readonly string[] _principal;
     private readonly Dictionary<TEntity, (TKey Id, int Index)> _rows = new(ReferenceEqualityComparer.Instance);
     private IQueryReadEvidence? _evidence;
@@ -37,6 +38,9 @@ internal sealed class EndpointReadProof<TEntity, TKey>
         _shape = context.Options.Shape;
         _view = context.Options.View;
         _includeRelationships = context.Options.IncludeRelationships;
+        _relationshipTargets = context.Options.RelationshipTargets is { Count: > 0 } targets
+            ? new HashSet<string>(targets, StringComparer.OrdinalIgnoreCase)
+            : null;
         _principal = PrincipalSnapshot(context.User);
         Query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
     }
@@ -58,7 +62,17 @@ internal sealed class EndpointReadProof<TEntity, TKey>
            && _q == context.Options.Q
            && _shape == context.Options.Shape && _view == context.Options.View
            && _includeRelationships == context.Options.IncludeRelationships
+           && SameTargets(_relationshipTargets, context.Options.RelationshipTargets)
            && _principal.SequenceEqual(PrincipalSnapshot(context.User));
+
+    private static bool SameTargets(IReadOnlySet<string>? left, IReadOnlySet<string>? right)
+    {
+        var leftEmpty = left is null || left.Count == 0;
+        var rightEmpty = right is null || right.Count == 0;
+        if (leftEmpty && rightEmpty) return true;
+        if (leftEmpty || rightEmpty) return false;
+        return left!.Count == right!.Count && left.All(right.Contains);
+    }
 
     public bool Bind(IQueryReadEvidence? evidence, IReadOnlyList<TEntity> rows)
     {

@@ -79,18 +79,18 @@ inside the same write unit as the row:
 ```csharp
 public sealed class Post : Entity<Post>
 {
-    [Lexical] public string Title { get; set; } = "";
-    [Lexical] public string Body { get; set; } = "";
+    [Searchable] public string Title { get; set; } = "";
+    [Searchable] public string Body { get; set; } = "";
 }
 
-var matches = await Post.Lexical.Search("copper lantern", s => s.Top(20).Snippet(), ct);
+var matches = await Post.Search("copper lantern", limit: 20, ct: ct);
+var scored = await Post.SearchScored("copper lantern", limit: 20, ct: ct);
+var scoped = await Post.Where(p => p.Published).Search("copper", limit: 20, ct: ct);
 ```
 
-Every word is optional and a row holding more of them ranks higher; a snippet marks the matched words. `AsTyped()`
-finds the word the text ends in by its start, for a box that answers as someone types, and `Within(post => …)` searches
-only the rows a predicate holds for. Rows that
-existed before the declaration are indexed by `Post.Lexical.Rebuild(ct)`, and `Post.Lexical.Status(ct)` says whether
-the index covers every row. See [DATA-0159](../../../../docs/decisions/DATA-0159-lexical-search-over-declared-entity-text.md).
+Every word is optional and a row holding more of them ranks higher (`SearchScored` returns `EntitySearchHit<Post>` with score and snippet). Rows that
+existed before the declaration are indexed by `Data<Post, string>.LexicalRebuild(ct)`, and `Data<Post, string>.LexicalStatus(ct)` says whether
+the index covers every row. See [DATA-0159](../../../../docs/decisions/DATA-0159-lexical-search-over-declared-entity-text.md) and DATA-0175.
 
 ## Inspect and name useful reads
 

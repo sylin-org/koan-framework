@@ -13,6 +13,7 @@ using Koan.Core.Capabilities;
 using Koan.Core.Security;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Core;
 using Koan.Data.Core.Commands;
 using Koan.Data.Core.Lifecycle;
@@ -67,6 +68,7 @@ internal sealed class EntityEndpointService<TEntity> : IEntityEndpointService<TE
     public Task<EntityEndpointResult> DeleteByQuery(EntityDeleteByQueryRequest request) => _inner.DeleteByQuery(request);
     public Task<EntityEndpointResult> DeleteAll(EntityDeleteAllRequest request) => _inner.DeleteAll(request);
     public Task<EntityModelResult<TEntity>> Patch(EntityPatchRequest<TEntity> request) => _inner.Patch(request);
+    public Task<EntityModelResult<TEntity>> Transition(EntityTransitionRequest<TEntity> request) => _inner.Transition(request);
 }
 
 internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpointService<TEntity>
@@ -358,8 +360,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             var context = request.Context;
             context.Operation = EntityEndpointOperationKind.Collection;
             context.Options.Shape = request.Shape ?? context.Options.Shape;
-            if (request.With is not null)
-                context.Options.IncludeRelationships = request.With.Contains("all", StringComparison.OrdinalIgnoreCase);
+            ApplyRelationshipRequest(context.Options, request.With);
             if (await Gate(context, EntityAuthorizeActions.Read).ConfigureAwait(false) is { } denied) return CollectionDenied(context, denied);
             if (await AdmitFields(context, fields => AdmitCallerQuery(fields, request.FilterJson, context.Options)) is { } fieldDenied)
                 return new EntityCollectionResult<TEntity>(context, [], 0, null, fieldDenied);
@@ -390,7 +391,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             }
             var frozenReadFilter = context.Options.Filter;
             var shape = context.Options.Shape;
-            var includeRelationships = context.Options.IncludeRelationships;
+            var wantsRelationships = context.Options.WantsRelationships;
             var proof = EndpointReadProof<TEntity, TKey>.Prepare(context, query);
 
             if (!await _hookPipeline.BeforeCollection(hookContext, context.Options))
@@ -510,7 +511,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
 
             var continued = request.Keyset is not null && (!emit.replaced || emit.payload is EmitDecision.DeferredProjection);
 
-            if (!emit.replaced && includeRelationships)
+            if (!emit.replaced && wantsRelationships)
             {
                 try
                 {
@@ -713,8 +714,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         {
             var context = request.Context;
             context.Operation = EntityEndpointOperationKind.GetById;
-            if (request.With is not null)
-                context.Options.IncludeRelationships = request.With.Contains("all", StringComparison.OrdinalIgnoreCase);
+            ApplyRelationshipRequest(context.Options, request.With);
             if (await Gate(context, EntityAuthorizeActions.Read).ConfigureAwait(false) is { } denied) return ModelDenied(context, denied);
             await AnnotateAccess(context).ConfigureAwait(false);
             var repo = _dataService.GetRepository<TEntity, TKey>();
@@ -779,12 +779,13 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 context.Headers["Koan-Access"] = string.Join(", ", projector.Can(model));
             }
 
-            if (context.Options.IncludeRelationships && model is EntityBase)
+            if (context.Options.WantsRelationships && model is EntityBase)
             {
                 RelationshipGraph<TEntity> enriched;
                 try
                 {
-                    enriched = await GovernedRelationshipExpander.ExpandAsync<TEntity, TKey>(model, key, context);
+                    var targets = context.Options.IncludeRelationships ? null : context.Options.RelationshipTargets;
+                    enriched = await GovernedRelationshipExpander.ExpandAsync<TEntity, TKey>(model, key, context, targets: targets);
                 }
                 catch (RelationshipQueryRejectedException ex)
                 {
@@ -1251,7 +1252,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 if (!await _hookPipeline.BeforePatch(hookContext, key.ToString() ?? "", request.Patch!))
                     return await ModelShortCircuit(context, hookContext);
             }
-            catch (Exception refusal) when (refusal is Refusal or EntityLifecycleCancelledException)
+            catch (Exception refusal) when (refusal is Refusal or EntityLifecycleCancelledException or UniqueValueConflictException)
             {
                 return new EntityModelResult<TEntity>(context, null, null, Refusing(context, refusal));
             }
@@ -1384,6 +1385,251 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             return answer ?? await Emitted(context, hookContext, saved!, request.Accept);
         }
 
+        public async Task<EntityModelResult<TEntity>> Transition(EntityTransitionRequest<TEntity> request)
+        {
+            var context = request.Context;
+            context.Operation = EntityEndpointOperationKind.Transition;
+            if (request.ExpectedVersion is not null) context.Items[IfMatchSuppliedKey] = true;
+
+            if (string.IsNullOrWhiteSpace(request.Verb))
+            {
+                return new EntityModelResult<TEntity>(context, null, null,
+                    Answers.Refused(context.User, Reason.Invalid("verb", "State transition verb is required.")));
+            }
+
+            var catalogs = context.Services.GetServices<IEntityStateMachineCatalog>();
+            var matchingTransitions = catalogs
+                .Where(c => c.EntityType == typeof(TEntity))
+                .SelectMany(c => c.StateMachines)
+                .SelectMany(m => m.Transitions
+                    .Where(t => string.Equals(t.Verb, request.Verb, StringComparison.OrdinalIgnoreCase))
+                    .Select(t => (Machine: m, Transition: t)))
+                .ToList();
+
+            if (matchingTransitions.Count == 0)
+            {
+                return new EntityModelResult<TEntity>(context, null, null,
+                    Answers.Refused(context.User, Reason.Invalid("verb", $"State transition '{request.Verb}' is not declared on '{typeof(TEntity).Name}'.")));
+            }
+
+            if (await Gate(context, EntityAuthorizeActions.Write).ConfigureAwait(false) is { } denied)
+                return ModelDenied(context, denied);
+
+            var grants = context.Services.GetService<IAgentGrantStore>();
+            var allRulesGated = matchingTransitions.All(x => !string.IsNullOrWhiteSpace(x.Transition.Access));
+            if (allRulesGated)
+            {
+                AuthorizeDecision? lastDenied = null;
+                var allowedAtGate = false;
+                foreach (var accessExpr in matchingTransitions.Select(x => x.Transition.Access!).Distinct(StringComparer.Ordinal))
+                {
+                    var actionGate = AccessGateParser.ParseValue(accessExpr, typeof(TEntity).Name, request.Verb);
+                    var decision = await EntityFloorAuthorizationProvider.EvaluateGate(
+                        actionGate, typeof(TEntity), context.User, grants, context.CancellationToken).ConfigureAwait(false);
+                    if (decision is AuthorizeDecision.Allow)
+                    {
+                        allowedAtGate = true;
+                        break;
+                    }
+                    lastDenied = decision;
+                }
+
+                if (!allowedAtGate && lastDenied is not null)
+                    return ModelDenied(context, lastDenied);
+            }
+
+            if (request.Body is { Count: > 0 } bodyObj)
+            {
+                if (await AdmitFields(context, fields =>
+                {
+                    foreach (var kv in bodyObj) fields.DemandWritePath(kv.Key);
+                }).ConfigureAwait(false) is { } fieldDenied)
+                    return new EntityModelResult<TEntity>(context, null, null, fieldDenied);
+            }
+
+            await AnnotateAccess(context).ConfigureAwait(false);
+            var repo = _dataService.GetRepository<TEntity, TKey>();
+            context.Capabilities = Capabilities(repo);
+
+            var key = CoerceKey(request.Id);
+            var hookContext = _hookPipeline.CreateContext(context);
+            var accessor = ResolveAccessor(context);
+            var constrain = accessor is null ? null : ConstrainFor(accessor, AccessAction.Update);
+
+            using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(request.Set) ? null : request.Set);
+            var (saved, answer) = await Write(context, $"transition:{request.Verb}", async () =>
+            {
+                var original = await Data<TEntity, TKey>.Get(key, context.CancellationToken);
+                if (original is null)
+                    return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
+
+                if (constrain is not null && !PassesRequestPredicates(original, constrain.Filter))
+                    return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
+
+                if (allRulesGated)
+                {
+                    AuthorizeDecision? lastRowDenied = null;
+                    var allowedOnRow = false;
+                    foreach (var accessExpr in matchingTransitions.Select(x => x.Transition.Access!).Distinct(StringComparer.Ordinal))
+                    {
+                        var decision = await EvaluateTransitionAccessAsync(
+                            accessExpr, request.Verb, original, accessor, context.User, grants, context.CancellationToken).ConfigureAwait(false);
+                        if (decision is AuthorizeDecision.Allow)
+                        {
+                            allowedOnRow = true;
+                            break;
+                        }
+                        lastRowDenied = decision;
+                    }
+
+                    if (!allowedOnRow && lastRowDenied is not null)
+                        return Ended(ModelDenied(context, lastRowDenied));
+                }
+
+                if (request.ExpectedVersion is { } expectedVersion && EntityShape<TEntity>.Current.VersionToken is { } vtBefore)
+                {
+                    var currentVersion = vtBefore.GetBoxed(original);
+                    if (!Equals(currentVersion, expectedVersion))
+                        return Ended(new EntityModelResult<TEntity>(context, null, null, VersionMismatch(expectedVersion, currentVersion)));
+                }
+
+                IEntityStateMachineMetadata? matchedMachine = null;
+                EntityTransitionInfo? rule = null;
+                object? fromState = null;
+                foreach (var candidate in matchingTransitions.Select(x => x.Machine).Distinct())
+                {
+                    var state = candidate.ReadStateBoxed(original);
+                    var matched = candidate.MatchTransition(request.Verb, state);
+                    if (matched is not null)
+                    {
+                        matchedMachine = candidate;
+                        rule = matched;
+                        fromState = state;
+                        break;
+                    }
+                }
+
+                if (matchedMachine is null || rule is null)
+                {
+                    var currentState = matchingTransitions[0].Machine.ReadStateBoxed(original);
+                    throw new Refusal(Reason.Conflict(
+                        Koan.Data.Core.Infrastructure.Constants.Lifecycle.Transition,
+                        $"Cannot apply '{request.Verb}' from current state '{currentState}'."));
+                }
+
+                if (!allRulesGated && !string.IsNullOrWhiteSpace(rule.Access))
+                {
+                    var decision = await EvaluateTransitionAccessAsync(
+                        rule.Access, rule.Verb, original, accessor, context.User, grants, context.CancellationToken).ConfigureAwait(false);
+                    if (decision is not AuthorizeDecision.Allow)
+                        return Ended(ModelDenied(context, decision));
+                }
+
+                TEntity working;
+                var opts = context.HttpContext?.RequestServices.GetService(typeof(Microsoft.Extensions.Options.IOptions<Koan.Web.Options.KoanWebOptions>)) as Microsoft.Extensions.Options.IOptions<Koan.Web.Options.KoanWebOptions>;
+                var partialPolicy = opts?.Value.PartialJsonNulls ?? PartialJsonNullPolicy.SetNull;
+                try
+                {
+                    var patchNode = request.Body ?? new System.Text.Json.Nodes.JsonObject();
+                    working = new Koan.Data.Core.Patch.PartialJsonApplicator<TEntity>(patchNode, partialPolicy).ApplyToCopy(original);
+                }
+                catch (Exception ex) when (ex is System.Text.Json.JsonException
+                                               or System.IO.InvalidDataException
+                                               or InvalidOperationException
+                                               or ArgumentException)
+                {
+                    return Ended(new EntityModelResult<TEntity>(context, null, null,
+                        new Problem(StatusCodes.Status422UnprocessableEntity, ex.Message).ToResult()));
+                }
+
+                var newId = EntityShape<TEntity>.Current.GetIdBoxed(working);
+                if (newId is not null && !Equals(newId, key))
+                    return Ended(new EntityModelResult<TEntity>(context, null, null,
+                        Answers.Refused(context.User, Reason.Conflict(KoanWebConstants.Codes.Patch.IdMismatch, "Route id does not match payload id."))));
+
+                if (request.ExpectedVersion is { } expectedAfter && EntityShape<TEntity>.Current.VersionToken is { } vtAfter)
+                {
+                    var workingVersion = vtAfter.GetBoxed(working);
+                    if (!Equals(workingVersion, expectedAfter))
+                        return Ended(new EntityModelResult<TEntity>(context, null, null, VersionMismatch(expectedAfter, workingVersion)));
+                    vtAfter.SetBoxed(working, expectedAfter);
+                }
+
+                constrain?.ApplyStamps(working);
+                matchedMachine.ApplyStampBoxed(request.Verb, fromState, working);
+                matchedMachine.WriteStateBoxed(working, rule.ToState);
+
+                if (!matchedMachine.EvaluateGuardBoxed(request.Verb, fromState, working, out var guardMsg))
+                {
+                    throw new Refusal(Reason.Conflict(
+                        Koan.Data.Core.Infrastructure.Constants.Lifecycle.Transition,
+                        guardMsg ?? $"Transition '{request.Verb}' is blocked by a state guard."));
+                }
+
+                Prior(context, original, $"transition:{request.Verb}");
+                if (!await _hookPipeline.BeforeSave(hookContext, working))
+                    return await Stopped(context, hookContext);
+
+                if (request.DryRun)
+                {
+                    context.Items[EntityMutationProbe.DryRunKey] = true;
+                    ApplyViewHeader(context, request.Accept);
+                    CopyHookHeaders(context, hookContext);
+                    return Ended(new EntityModelResult<TEntity>(context, working, working));
+                }
+
+                TEntity written;
+                using (matchedMachine.EnterTransitionDispatch(request.Verb))
+                {
+                    written = await working.Upsert<TEntity, TKey>(context.CancellationToken);
+                }
+                await AuditMutation(context, $"transition:{request.Verb}", key.ToString() ?? "").ConfigureAwait(false);
+                if (!await _hookPipeline.AfterSave(hookContext, written))
+                    return await Stopped(context, hookContext);
+                return Saved(written);
+            });
+            return answer ?? await Emitted(context, hookContext, saved!, request.Accept);
+        }
+
+        private static async Task<AuthorizeDecision> EvaluateTransitionAccessAsync(
+            string accessExpression,
+            string verb,
+            TEntity row,
+            EntityAccess<TEntity>? accessor,
+            System.Security.Claims.ClaimsPrincipal subject,
+            IAgentGrantStore? grants,
+            CancellationToken ct)
+        {
+            var actionGate = AccessGateParser.ParseValue(accessExpression, typeof(TEntity).Name, verb);
+            if (!actionGate.AnyOf.Any(b => b.RequiresOwner))
+            {
+                return await EntityFloorAuthorizationProvider.EvaluateGate(actionGate, typeof(TEntity), subject, grants, ct).ConfigureAwait(false);
+            }
+
+            var ownerSatisfied = accessor?.OwnerExpression is { } ownerExpr
+                ? ownerExpr.Compile()(row)
+                : subject.Identity?.IsAuthenticated == true;
+            var decision = AccessGateEvaluator.Evaluate(actionGate, subject, ownerSatisfied);
+            if (decision is AuthorizeDecision.Allow)
+            {
+                return decision;
+            }
+
+            var subjectId = AuthSubject.Id(subject);
+            if (grants is not null && subjectId is not null)
+            {
+                var caps = await grants.ActiveCapabilities(subjectId, typeof(TEntity).Name, ct).ConfigureAwait(false);
+                if (caps.Count > 0)
+                {
+                    var granted = GrantClaims.Enrich(subject, caps);
+                    var regrant = AccessGateEvaluator.Evaluate(actionGate, granted, ownerSatisfied: ownerSatisfied);
+                    if (regrant is AuthorizeDecision.Allow) return regrant;
+                }
+            }
+
+            return decision;
+        }
+
         private static bool IsInitialVersion(VersionTokenSpec token, object? value)
         {
             if (token.PropertyType == typeof(long)) return value is not long l || l <= 0;
@@ -1419,8 +1665,22 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         }
 
         private static bool IsFlatProjection(QueryOptions options)
-            => !options.IncludeRelationships && (string.IsNullOrWhiteSpace(options.Shape)
+            => !options.WantsRelationships && (string.IsNullOrWhiteSpace(options.Shape)
                 || string.Equals(options.Shape, "full", StringComparison.OrdinalIgnoreCase));
+
+        private static void ApplyRelationshipRequest(QueryOptions options, string? with)
+        {
+            if (string.IsNullOrWhiteSpace(with)) return;
+            var tokens = with.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (tokens.Length == 0) return;
+            if (tokens.Any(static t => string.Equals(t, "all", StringComparison.OrdinalIgnoreCase)))
+            {
+                options.IncludeRelationships = true;
+                options.RelationshipTargets = null;
+                return;
+            }
+            options.RelationshipTargets = new HashSet<string>(tokens, StringComparer.OrdinalIgnoreCase);
+        }
 
         private static IActionResult ProjectionShapeRejected() => Answers.Refused(
             (System.Security.Claims.ClaimsPrincipal?)null,
@@ -1516,9 +1776,11 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         private static async Task<TResult> Hold<TResult>(EntityRequestContext context, string operation, Func<Task<Step<TResult>>> write,
             Func<IActionResult, TResult> refused)
         {
-            if (EntityContext.CurrentTransaction is not null) return (await write().ConfigureAwait(false)).Result;
             try
             {
+                if (EntityContext.CurrentTransaction is not null)
+                    return (await write().ConfigureAwait(false)).Result;
+
                 if (Data<TEntity, TKey>.Hold($"{typeof(TEntity).Name}.{operation}", context.CancellationToken) is not { } hold)
                     return (await write().ConfigureAwait(false)).Result;
                 IDisposable held;
@@ -1539,7 +1801,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                     return step.Result;
                 }
             }
-            catch (Exception refusal) when (refusal is Refusal or EntityLifecycleCancelledException)
+            catch (Exception refusal) when (refusal is Refusal or EntityLifecycleCancelledException or UniqueValueConflictException or System.ComponentModel.DataAnnotations.ValidationException)
             {
                 return refused(Refusing(context, refusal));
             }
@@ -1553,6 +1815,11 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 => new Problem(StatusCodes.Status412PreconditionFailed, refused.Reason.Text, refused.Reason.Word).ToResult(),
             Refusal refused => Answers.Refused(context.User, refused.Reason),
             EntityLifecycleCancelledException cancelled => Answers.Refused(context.User, cancelled),
+            UniqueValueConflictException conflict => Answers.Refused(context.User, Reason.Conflict(UniqueValueConflictException.FailureCode, conflict.Message)),
+            System.ComponentModel.DataAnnotations.ValidationException validation => new Problem(
+                StatusCodes.Status422UnprocessableEntity,
+                validation.Message,
+                "invalid").ToResult(),
             _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Only a refusal or a lifecycle cancellation is answered."),
         };
 
@@ -1722,7 +1989,8 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             if (list.Any(item => item is not EntityBase)) return list;
             var roots = list.Select(item => (item, GetTypedId(item))).ToArray();
             var checks = new List<Func<bool>>();
-            var enriched = await GovernedRelationshipExpander.ExpandManyAsync<TEntity, TKey>(roots, context, checks);
+            var targets = context.Options.IncludeRelationships ? null : context.Options.RelationshipTargets;
+            var enriched = await GovernedRelationshipExpander.ExpandManyAsync<TEntity, TKey>(roots, context, checks, targets);
             foreach (var check in checks)
                 retainedEvidence.Add(() =>
                 {

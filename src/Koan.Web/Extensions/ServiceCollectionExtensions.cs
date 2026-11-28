@@ -93,8 +93,11 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, Controllers.EntityHooksAreNotActions>());
         // WEB-0091: wherever an action answers GET it answers HEAD.
         services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, Controllers.GetAnswersHead>());
+        // DATA-0178: project POST "{id}/{verb}" state transition actions on EntityWriteController<T> subclasses.
+        services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, Controllers.EntityStateTransitionConvention>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService, Authorization.RouteAccessStartCheck>());
         services.TryAddEnumerable(ServiceDescriptor.Transient<IPostConfigureOptions<MvcOptions>, Serialization.FieldAccessMvcOptions>());
+        WrapValidateNeverObjectValidator(services);
         services.AddKoanOptions<WebPipelineOptions>(ConfigurationConstants.Web.Section + ":Pipeline");
         services.TryAddSingleton<IEntityEndpointDescriptorProvider, DefaultEntityEndpointDescriptorProvider>();
         services.TryAddScoped(typeof(IEntityHookPipeline<>), typeof(DefaultEntityHookPipeline<>));
@@ -139,6 +142,66 @@ public static class ServiceCollectionExtensions
     {
         services.Configure<WebPipelineOptions>(p => p.UseRateLimiter = true);
         return services;
+    }
+
+    private static void WrapValidateNeverObjectValidator(IServiceCollection services)
+    {
+        var existing = services.LastOrDefault(static d => d.ServiceType == typeof(Microsoft.AspNetCore.Mvc.ModelBinding.Validation.IObjectModelValidator));
+        if (existing is null) return;
+        services.Remove(existing);
+        services.Add(ServiceDescriptor.Describe(
+            typeof(Microsoft.AspNetCore.Mvc.ModelBinding.Validation.IObjectModelValidator),
+            provider =>
+            {
+                var inner = existing.ImplementationInstance as Microsoft.AspNetCore.Mvc.ModelBinding.Validation.IObjectModelValidator
+                    ?? (existing.ImplementationFactory is not null
+                        ? (Microsoft.AspNetCore.Mvc.ModelBinding.Validation.IObjectModelValidator)existing.ImplementationFactory(provider)
+                        : (Microsoft.AspNetCore.Mvc.ModelBinding.Validation.IObjectModelValidator)ActivatorUtilities.CreateInstance(provider, existing.ImplementationType!));
+                return new ValidateNeverParameterAwareObjectModelValidator(inner);
+            },
+            existing.Lifetime));
+    }
+
+    private sealed class ValidateNeverParameterAwareObjectModelValidator(
+        Microsoft.AspNetCore.Mvc.ModelBinding.Validation.IObjectModelValidator inner)
+        : Microsoft.AspNetCore.Mvc.ModelBinding.Validation.IObjectModelValidator
+    {
+        public void Validate(
+            ActionContext actionContext,
+            Microsoft.AspNetCore.Mvc.ModelBinding.Validation.ValidationStateDictionary? validationState,
+            string prefix,
+            object? model)
+        {
+            if (ShouldSkipValidation(actionContext, prefix))
+                return;
+            inner.Validate(actionContext, validationState, prefix, model);
+        }
+
+        private static bool ShouldSkipValidation(ActionContext actionContext, string prefix)
+        {
+            var parameters = actionContext.ActionDescriptor?.Parameters;
+            if (parameters is null || parameters.Count == 0)
+                return false;
+
+            for (var i = 0; i < parameters.Count; i++)
+            {
+                if (parameters[i] is not Microsoft.AspNetCore.Mvc.Controllers.ControllerParameterDescriptor descriptor)
+                    continue;
+
+                var isBody = string.IsNullOrEmpty(prefix)
+                    && descriptor.BindingInfo?.BindingSource == Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Body;
+                var matchesPrefix = !string.IsNullOrEmpty(prefix)
+                    && string.Equals(descriptor.BindingInfo?.BinderModelName ?? descriptor.Name, prefix, StringComparison.OrdinalIgnoreCase);
+
+                if ((isBody || matchesPrefix)
+                    && descriptor.ParameterInfo.IsDefined(typeof(Microsoft.AspNetCore.Mvc.ModelBinding.Validation.ValidateNeverAttribute), inherit: true))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     public static IServiceCollection AsProxiedApi(this IServiceCollection services)

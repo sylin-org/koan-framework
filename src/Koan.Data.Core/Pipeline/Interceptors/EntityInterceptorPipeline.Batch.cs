@@ -93,6 +93,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         public async Task<BatchResult> Save(BatchOptions? options = null, CancellationToken ct = default)
         {
+            await using var onDeleteHorizon = _deletes.Count == 0
+                ? Routing.DataMultiOperationLease.Empty
+                : await _outer.EnterOnDeleteHorizonIfNeeded("entity batch", ct);
             await using var operationScope = await _outer.Guard(DataOperationEffect.Write, "entity batch", ct);
             var scope = operationScope.Scope;
             if (_savingOrSaved)
@@ -217,18 +220,78 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             foreach (var entity in adds) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); _outer.ValidateModel(entity); }
             foreach (var entity in updates) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); _outer.ValidateModel(entity); }
 
+            // Partition adds/updates into native batch writes vs non-initial [Version] updates (which require CAS verification).
+            var casUpdates = new List<(TEntity Entity, Model.VersionTokenSpec Token, object? Expected, object Next, bool IsAdd, int ListIndex)>();
+            var nativeVersionRestores = new List<(TEntity Entity, Model.VersionTokenSpec Token, object? Expected, bool IsAdd, int NativeIndex)>();
+            var addSlots = new int[adds.Count];
+            var updateSlots = new int[updates.Count];
+            var nativeAdds = new List<TEntity>(adds.Count);
+            var nativeUpdates = new List<TEntity>(updates.Count);
+
+            for (var i = 0; i < adds.Count; i++)
+            {
+                var entity = adds[i];
+                var token = _outer.VersionTokenFor(entity);
+                if (token is not null)
+                {
+                    var (isInitial, expected, next) = AdvanceVersionToken(token, entity);
+                    if (!isInitial)
+                    {
+                        _ = _outer.RequireVersionedCasRepository();
+                        addSlots[i] = NotDispatched;
+                        casUpdates.Add((entity, token, expected, next, true, i));
+                        continue;
+                    }
+                    token.SetBoxed(entity, next);
+                    nativeVersionRestores.Add((entity, token, expected, true, nativeAdds.Count));
+                }
+                addSlots[i] = nativeAdds.Count;
+                nativeAdds.Add(entity);
+            }
+
+            for (var i = 0; i < updates.Count; i++)
+            {
+                var entity = updates[i];
+                var token = _outer.VersionTokenFor(entity);
+                if (token is not null)
+                {
+                    var (isInitial, expected, next) = AdvanceVersionToken(token, entity);
+                    if (!isInitial)
+                    {
+                        _ = _outer.RequireVersionedCasRepository();
+                        updateSlots[i] = NotDispatched;
+                        casUpdates.Add((entity, token, expected, next, false, i));
+                        continue;
+                    }
+                    token.SetBoxed(entity, next);
+                    nativeVersionRestores.Add((entity, token, expected, false, nativeUpdates.Count));
+                }
+                updateSlots[i] = nativeUpdates.Count;
+                nativeUpdates.Add(entity);
+            }
+
+            if (options?.RequireAtomic == true && casUpdates.Count > 0 &&
+                (casUpdates.Count > 1 || nativeAdds.Count != 0 || nativeUpdates.Count != 0 || deletes.Count != 0))
+            {
+                foreach (var entry in nativeVersionRestores)
+                    entry.Token.SetBoxed(entry.Entity, entry.Expected);
+                throw new NotSupportedException(
+                    $"Atomic batch execution is not available when combining multiple operations with [Version] optimistic concurrency on '{typeof(TEntity).Name}'. " +
+                    "Use a held transaction (EntityContext.Hold) or a non-atomic batch.");
+            }
+
             // Field transform (ARCH-0098 Blocker 1): the native batch persists transformed CLONES, so a batch write —
             // unlike a [Timestamp] stamp — never lands plaintext at rest. The caller's add/update instances stay plaintext.
             var transformContext = TransformContextFor(scope);
-            var addPayloads = new List<TEntity>(adds.Count);
-            var updatePayloads = new List<TEntity>(updates.Count);
-            foreach (var entity in adds)
+            var addPayloads = new List<TEntity>(nativeAdds.Count);
+            var updatePayloads = new List<TEntity>(nativeUpdates.Count);
+            foreach (var entity in nativeAdds)
             {
                 var payload = _outer.WritePayload(entity, in transformContext);
                 addPayloads.Add(payload);
                 native.Add(payload);
             }
-            foreach (var entity in updates)
+            foreach (var entity in nativeUpdates)
             {
                 var payload = _outer.WritePayload(entity, in transformContext);
                 updatePayloads.Add(payload);
@@ -238,24 +301,83 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             // A soft remove is an update, not a native delete. Lower it through the canonical remove path so
             // operation overrides, managed scope and Lifecycle retain exactly the same meaning as Entity.Remove().
             // This necessarily spans multiple writes; fail closed when the caller explicitly requires atomicity.
+            if (deletes.Count > 0 && Model.EntityShape<TEntity>.Current.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+            {
+                var visibleDeletes = deleteScope is not null && guardedNative is not null
+                    ? await _outer.VisibleIds(deletes, deleteScope, ct)
+                    : deletes;
+                if (visibleDeletes.Count > 0)
+                    await _outer.EnforceOnDeletePolicies(visibleDeletes, scope, ct);
+            }
+
+            IReadOnlyList<TEntity?>? deletePriors = null;
+            if (removeContexts.Count == 0 && deletes.Count > 0 &&
+                _outer._changeSinks.Length > 0 && !Transfers.TransferFidelityScope.IsExact && _outer.StreamsChangesFor(null))
+            {
+                deletePriors = await _outer.ReadMany(deletes, scope, ct);
+            }
+
             if (!lowerSoftDeletes)
                 foreach (var id in deletes)
                     if (guardedNative is not null) guardedNative.DeleteIf(id, deleteScope!);
                     else native.Delete(id);
 
-            var values = _outer.CurrentManagedValues(scope);
-            BatchResult result;
-            try
+            var casUpdated = 0;
+            if (casUpdates.Count > 0)
             {
-                if (values is null) result = await native.Save(options, ct);
-                else
+                try
                 {
-                    // Stamp-AND-verify the whole batch under one scope (all rows share the ambient managed value).
-                    using (ManagedFieldWriteScope.Enter(values))
-                        result = await native.Save(options, ct);
+                    foreach (var entry in casUpdates)
+                    {
+                        await _outer.ExecuteVersionedConditionalReplaceAsync(
+                            entry.Entity, entry.Token, entry.Expected, entry.Next, scope, ct).ConfigureAwait(false);
+                        casUpdated++;
+                    }
+                }
+                catch
+                {
+                    foreach (var entry in nativeVersionRestores)
+                        entry.Token.SetBoxed(entry.Entity, entry.Expected);
+                    throw;
                 }
             }
-            catch (Exception error) when (_outer.UniqueConflict(error, out var conflict)) { throw conflict; }
+
+            var hasNativeOps = nativeAdds.Count != 0 || nativeUpdates.Count != 0 || (!lowerSoftDeletes && deletes.Count != 0);
+            var values = _outer.CurrentManagedValues(scope);
+            BatchResult result;
+            if (!hasNativeOps && casUpdated > 0)
+            {
+                result = new BatchResult(Added: 0, Updated: casUpdated, Deleted: 0)
+                {
+                    CommitOutcome = DataCommitOutcome.Committed,
+                    Atomicity = casUpdated == 1 ? BatchAtomicity.Atomic : BatchAtomicity.NotGuaranteed
+                };
+            }
+            else
+            {
+                try
+                {
+                    if (values is null) result = await native.Save(options, ct);
+                    else
+                    {
+                        // Stamp-AND-verify the whole batch under one scope (all rows share the ambient managed value).
+                        using (ManagedFieldWriteScope.Enter(values))
+                            result = await native.Save(options, ct);
+                    }
+                }
+                catch (Exception error) when (_outer.UniqueConflict(error, out var conflict))
+                {
+                    foreach (var entry in nativeVersionRestores)
+                        entry.Token.SetBoxed(entry.Entity, entry.Expected);
+                    throw conflict;
+                }
+                catch
+                {
+                    foreach (var entry in nativeVersionRestores)
+                        entry.Token.SetBoxed(entry.Entity, entry.Expected);
+                    throw;
+                }
+            }
 
             if (result.Added < 0 || result.Updated < 0 || result.Deleted < 0)
                 throw new BatchReceiptRejectedException(
@@ -279,30 +401,46 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     "Complete item outcomes were reported by a batch that did not qualify that execution seam.",
                     DataCommitOutcome.Unknown);
 
-            for (var i = 0; i < adds.Count; i++)
-                _outer.PropagateGeneratedIdentity(adds[i], addPayloads[i]);
-            for (var i = 0; i < updates.Count; i++)
-                _outer.PropagateGeneratedIdentity(updates[i], updatePayloads[i]);
+            for (var i = 0; i < nativeAdds.Count; i++)
+                _outer.PropagateGeneratedIdentity(nativeAdds[i], addPayloads[i]);
+            for (var i = 0; i < nativeUpdates.Count; i++)
+                _outer.PropagateGeneratedIdentity(nativeUpdates[i], updatePayloads[i]);
 
             var completedRemoves = removeContexts;
             BatchItemResult[]? completeNativeItems = null;
-            if (nativeCapabilities.HasFlag(BatchExecutionCapabilities.CompleteItemOutcomes) && !lowerSoftDeletes)
+            if ((hasNativeOps || casUpdated == 0) && nativeCapabilities.HasFlag(BatchExecutionCapabilities.CompleteItemOutcomes) && !lowerSoftDeletes)
             {
-                ValidateCompleteOutcomes(result, adds.Count, updates.Count, deletes.Count);
+                ValidateCompleteOutcomes(result, nativeAdds.Count, nativeUpdates.Count, deletes.Count);
                 var byNativeIndex = new BatchItemResult[result.Items.Count];
                 foreach (var item in result.Items) byNativeIndex[item.Index] = item;
                 completeNativeItems = byNativeIndex;
+                foreach (var entry in nativeVersionRestores)
+                {
+                    var nativeIdx = entry.IsAdd ? entry.NativeIndex : nativeAdds.Count + entry.NativeIndex;
+                    if (byNativeIndex[nativeIdx].Outcome != BatchItemOutcome.Applied)
+                        entry.Token.SetBoxed(entry.Entity, entry.Expected);
+                }
                 // A dispatched delete the store reports Missing (removed concurrently) removed nothing, so its
                 // AfterRemove does not run — the single Delete completes only when the row was removed.
                 if (removeContexts.Count != 0)
                     completedRemoves = removeContexts
                         .Where((_, slot) =>
-                            byNativeIndex[adds.Count + updates.Count + slot].Outcome == BatchItemOutcome.Applied)
+                            byNativeIndex[nativeAdds.Count + nativeUpdates.Count + slot].Outcome == BatchItemOutcome.Applied)
                         .ToList();
                 result = result with
                 {
+                    Updated = result.Updated + casUpdated,
+                    Atomicity = casUpdated > 0 ? BatchAtomicity.NotGuaranteed : result.Atomicity,
                     HasCompleteItemOutcomes = true,
-                    Items = RemapCompleteOutcomes(byNativeIndex, explicitUpdateCount, adds.Count, updates.Count, deleteSlots)
+                    Items = RemapCompleteOutcomes(byNativeIndex, explicitUpdateCount, nativeAdds.Count, nativeUpdates.Count, addSlots, updateSlots, deleteSlots)
+                };
+            }
+            else if (hasNativeOps && casUpdated > 0)
+            {
+                result = result with
+                {
+                    Updated = result.Updated + casUpdated,
+                    Atomicity = BatchAtomicity.NotGuaranteed
                 };
             }
 
@@ -318,7 +456,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 else
                 {
                     // One scoped read and one bulk override write for the whole set (NK-289).
-                    var deleted = deletes.Count == 0 ? 0 : await _outer.DeleteManyWithoutLifecycle(deletes, scope, ct);
+                    var deleted = deletes.Count == 0 ? 0 : await _outer.DeleteManyWithoutLifecycle(deletes, scope, ct, notifyChanges: false, enforceOnDelete: false);
                     result = result with
                     {
                         Deleted = deleted,
@@ -361,13 +499,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             {
                 for (var i = 0; i < adds.Count; i++)
                 {
-                    if (completeNativeItems is null || completeNativeItems[i].Outcome == BatchItemOutcome.Applied)
+                    if (addSlots[i] == NotDispatched || completeNativeItems is null || completeNativeItems[addSlots[i]].Outcome == BatchItemOutcome.Applied)
                         await _outer.NotifyChanged(EntityChangeKind.Upserted, adds[i].Id, adds[i], scope, ct);
                 }
 
                 for (var i = 0; i < updates.Count; i++)
                 {
-                    if (completeNativeItems is null || completeNativeItems[adds.Count + i].Outcome == BatchItemOutcome.Applied)
+                    if (updateSlots[i] == NotDispatched || completeNativeItems is null || completeNativeItems[nativeAdds.Count + updateSlots[i]].Outcome == BatchItemOutcome.Applied)
                         await _outer.NotifyChanged(EntityChangeKind.Upserted, updates[i].Id, updates[i], scope, ct);
                 }
 
@@ -380,8 +518,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 {
                     for (var i = 0; i < deletes.Count; i++)
                     {
-                        if (completeNativeItems is null || completeNativeItems[adds.Count + updates.Count + i].Outcome == BatchItemOutcome.Applied)
-                            await _outer.NotifyChanged(EntityChangeKind.Deleted, deletes[i], null, scope, ct);
+                        if (completeNativeItems is null || completeNativeItems[nativeAdds.Count + nativeUpdates.Count + i].Outcome == BatchItemOutcome.Applied)
+                        {
+                            var prior = deletePriors is not null && i < deletePriors.Count ? deletePriors[i] : null;
+                            if (deletePriors is not null && prior is null && completeNativeItems is null) continue;
+                            await _outer.NotifyChanged(EntityChangeKind.Deleted, deletes[i], prior, scope, ct);
+                        }
                     }
                 }
             }
@@ -396,6 +538,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             int explicitUpdateCount,
             int addCount,
             int updateCount,
+            int[] addSlots,
+            int[] updateSlots,
             int[] deleteSlots)
         {
             var logical = new BatchItemResult[_logicalOperations.Count];
@@ -404,9 +548,15 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 var (operation, localIndex) = _logicalOperations[logicalIndex];
                 var outcome = operation switch
                 {
-                    BatchOperation.Add => byNativeIndex[localIndex].Outcome,
-                    BatchOperation.Update => byNativeIndex[addCount + localIndex].Outcome,
-                    BatchOperation.Mutate => byNativeIndex[addCount + explicitUpdateCount + localIndex].Outcome,
+                    BatchOperation.Add => addSlots[localIndex] == NotDispatched
+                        ? BatchItemOutcome.Applied
+                        : byNativeIndex[addSlots[localIndex]].Outcome,
+                    BatchOperation.Update => updateSlots[localIndex] == NotDispatched
+                        ? BatchItemOutcome.Applied
+                        : byNativeIndex[addCount + updateSlots[localIndex]].Outcome,
+                    BatchOperation.Mutate => updateSlots[explicitUpdateCount + localIndex] == NotDispatched
+                        ? BatchItemOutcome.Applied
+                        : byNativeIndex[addCount + updateSlots[explicitUpdateCount + localIndex]].Outcome,
                     BatchOperation.Delete => deleteSlots[localIndex] == NotDispatched
                         ? BatchItemOutcome.Missing
                         : byNativeIndex[addCount + updateCount + deleteSlots[localIndex]].Outcome,

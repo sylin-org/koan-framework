@@ -4,6 +4,8 @@ using System.Reflection;
 using System.Text;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Data.Abstractions;
+using Koan.Web.Attributes;
+using Koan.Web.Controllers;
 using Microsoft.AspNetCore.Authorization;
 
 namespace Koan.Web.Authorization;
@@ -28,7 +30,19 @@ internal static class AccessGateRegistrar
         {
             try
             {
-                if (declaration is Type type) AccessGateCache.Compile(type);
+                if (declaration is Type type)
+                {
+                    AccessGateCache.Compile(type);
+                    if (type.IsDefined(typeof(CommandAttribute), inherit: false)
+                        && !type.IsAbstract
+                        && !type.ContainsGenericParameters)
+                    {
+                        var resultType = CommandEndpointRegistry.ResolveResultType(type);
+                        var controllerType = typeof(CommandEndpointController<,>).MakeGenericType(type, resultType);
+                        var execute = controllerType.GetMethod(nameof(CommandEndpointController<Data.Core.Commands.ICommand<object>, object>.Execute))!;
+                        AccessGateCache.Compile(execute);
+                    }
+                }
                 else if (declaration is MethodInfo verb) AccessGateCache.Compile(verb);
                 else AccessGateCache.Compile((PropertyInfo)declaration);
             }
@@ -81,7 +95,9 @@ internal static class AccessGateRegistrar
             foreach (var type in types)
             {
                 if (type is null) continue;
-                if (type.GetCustomAttribute<AccessAttribute>(inherit: false) is not null || DeclaresEntityFloor(type))
+                if (type.GetCustomAttribute<AccessAttribute>(inherit: false) is not null
+                    || type.IsDefined(typeof(CommandAttribute), inherit: false)
+                    || DeclaresEntityFloor(type))
                     yield return type;
                 foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
                     if (property.GetCustomAttribute<AccessAttribute>(inherit: false) is not null)
