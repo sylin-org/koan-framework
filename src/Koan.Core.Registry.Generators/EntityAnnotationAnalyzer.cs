@@ -14,14 +14,14 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
 {
     private static readonly char[] PlaceholderSeparators = { ':', ',' };
 
-    private static readonly DiagnosticDescriptor IndexOrLexicalOnExcludedProperty = new(
+    private static readonly DiagnosticDescriptor IndexOrSearchableOnExcludedProperty = new(
         id: "KOAN001",
-        title: "Index or lexical attribute on non-indexable property",
+        title: "Index or searchable attribute on non-indexable property",
         messageFormat: "Property '{0}.{1}' cannot combine [{2}] with [{3}]",
         category: "Koan.Data",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Properties marked [Classified], [IgnoreStorage], or [NotMapped] cannot participate in [Index] or [Lexical] declarations.");
+        description: "Properties marked [Classified], [IgnoreStorage], or [NotMapped] cannot participate in [Index] or [Searchable] declarations.");
 
     private static readonly DiagnosticDescriptor InvalidClassifiedProperty = new(
         id: "KOAN002",
@@ -61,12 +61,12 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
 
     private static readonly DiagnosticDescriptor ClassifiedPropertyInPrompt = new(
         id: "KOAN006",
-        title: "Classified property used in AI prompt without [AllowClassifiedAi]",
-        messageFormat: "Property '{0}.{1}' carries [Classified] and cannot be used in an AI prompt without [AllowClassifiedAi]",
+        title: "Privileged or classified property used in AI prompt without [AllowClassifiedAi]",
+        messageFormat: "Property '{0}.{1}' carries [Privileged] or [Classified] and cannot be used in an AI prompt without [AllowClassifiedAi]",
         category: "Koan.Classification",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Properties marked [Classified] (including [Pii], [Phi], [Pci], and [Secret]) cannot flow into [Prompt] templates or prompt interpolations unless [AllowClassifiedAi] is explicitly declared.");
+        description: "Properties marked [Privileged] or [Classified] (including [Pii], [Phi], [Pci], and [Secret]) cannot flow into [Prompt] templates or prompt interpolations unless [AllowClassifiedAi] is explicitly declared.");
 
     private static readonly DiagnosticDescriptor UnderstandTargetUsesObjectOrDynamic = new(
         id: "KOAN007",
@@ -95,8 +95,62 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         description: "Placeholders in [Prompt] and [Embed]/[Embedding] templates must match public readable instance properties on the bound input type.");
 
+    private static readonly DiagnosticDescriptor InvalidConcurrencyToken = new(
+        id: "KOAN010",
+        title: "Invalid or duplicate concurrency token property",
+        messageFormat: "Concurrency token on '{0}': {1}",
+        category: "Koan.Data",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "At most one [Version], [ConcurrencyToken], or [ConcurrencyCheck] property is allowed per entity, and it must have type long, int, or string with both a getter and a setter.");
+
+    private static readonly DiagnosticDescriptor InvalidEntityPropertyName = new(
+        id: "KOAN011",
+        title: "Entity property name conflicts with Koan persistence rules",
+        messageFormat: "Entity '{0}' has invalid property declaration: {1}",
+        category: "Koan.Data",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Entities cannot declare the reserved '__koan_type' field or public properties whose names differ only by case.");
+
+    private static readonly DiagnosticDescriptor SensitivePropertyInEmbedding = new(
+        id: "KOAN012",
+        title: "Sensitive property referenced in [Embedding] without opt-in",
+        messageFormat: "[Embedding] on '{0}' cannot reference sensitive property '{1}': {2}",
+        category: "Koan.Classification",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "[Embedding] and [Embed] Template/Properties cannot reference [Privileged] or [Classified] properties without [AllowClassifiedAi], and [Secret] / write-only properties are forbidden unconditionally.");
+
+    private static readonly DiagnosticDescriptor ConflictingSensitivityAttributes = new(
+        id: "KOAN013",
+        title: "Conflicting sensitivity or storage exclusion attributes on property",
+        messageFormat: "Property '{0}.{1}' {2}",
+        category: "Koan.Classification",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Properties cannot combine [Privileged] directly with [Classified] (since [Classified] inherits [Privileged]), nor combine [Classified] with [IgnoreStorage] or [NotMapped].");
+
+    private static readonly DiagnosticDescriptor InvalidTtlProperty = new(
+        id: "KOAN014",
+        title: "Ttl attribute requires a temporal property type",
+        messageFormat: "Property '{0}.{1}' carries [Ttl] and must have type DateTimeOffset, DateTimeOffset?, DateTime, or DateTime?",
+        category: "Koan.Data",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "[Ttl] retention tracking operates only on DateTimeOffset, DateTimeOffset?, DateTime, or DateTime? properties.");
+
+    private static readonly DiagnosticDescriptor InvalidSetNullParentProperty = new(
+        id: "KOAN015",
+        title: "Parent SetNull delete behavior requires nullable property",
+        messageFormat: "Property '{0}.{1}' declares OnDelete = DeleteBehavior.SetNull on non-nullable value type '{2}'",
+        category: "Koan.Data",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "DeleteBehavior.SetNull assigns null to the foreign key property when the parent is deleted and cannot be used on a non-nullable value type.");
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(
-        IndexOrLexicalOnExcludedProperty,
+        IndexOrSearchableOnExcludedProperty,
         InvalidClassifiedProperty,
         InvalidParentTarget,
         TimestampOrParentOnExcludedProperty,
@@ -104,7 +158,13 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         ClassifiedPropertyInPrompt,
         UnderstandTargetUsesObjectOrDynamic,
         ToolsTargetMissingMcp,
-        InvalidAiTemplatePlaceholder);
+        InvalidAiTemplatePlaceholder,
+        InvalidConcurrencyToken,
+        InvalidEntityPropertyName,
+        SensitivePropertyInEmbedding,
+        ConflictingSensitivityAttributes,
+        InvalidTtlProperty,
+        InvalidSetNullParentProperty);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -115,12 +175,21 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         {
             var compilation = compilationContext.Compilation;
             var indexAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IndexAttribute");
-            var lexicalAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.LexicalAttribute");
+            var uniqueAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.UniqueAttribute");
+            var searchableAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.SearchableAttribute");
+            var ttlAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.TtlAttribute");
+            var privilegedAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.PrivilegedAttribute");
             var classifiedAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ClassifiedAttribute");
+            var secretAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.SecretAttribute");
             var ignoreStorageAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IgnoreStorageAttribute");
             var notMappedAttribute = compilation.GetTypeByMetadataName("System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute");
             var parentAttribute = compilation.GetTypeByMetadataName("Koan.Data.Core.Relationships.ParentAttribute");
+            var genericParentAttribute = compilation.GetTypeByMetadataName("Koan.Data.Core.Relationships.ParentAttribute`1");
+            var dateTimeOffsetType = compilation.GetTypeByMetadataName("System.DateTimeOffset");
             var timestampAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.TimestampAttribute");
+            var versionAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.VersionAttribute");
+            var concurrencyTokenAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ConcurrencyTokenAttribute");
+            var concurrencyCheckAttribute = compilation.GetTypeByMetadataName("System.ComponentModel.DataAnnotations.ConcurrencyCheckAttribute");
             var entityInterface = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IEntity");
             var understandAttribute = compilation.GetTypeByMetadataName("Koan.AI.UnderstandAttribute`1");
             var promptAttribute = compilation.GetTypeByMetadataName("Koan.AI.PromptAttribute");
@@ -141,10 +210,18 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
 
             var hasAnyAttributeSymbol =
                 indexAttribute is not null ||
-                lexicalAttribute is not null ||
+                uniqueAttribute is not null ||
+                searchableAttribute is not null ||
+                ttlAttribute is not null ||
+                privilegedAttribute is not null ||
                 classifiedAttribute is not null ||
                 parentAttribute is not null ||
+                genericParentAttribute is not null ||
                 timestampAttribute is not null ||
+                versionAttribute is not null ||
+                concurrencyTokenAttribute is not null ||
+                concurrencyCheckAttribute is not null ||
+                entityInterface is not null ||
                 understandAttribute is not null ||
                 promptAttribute is not null ||
                 toolsAttribute is not null ||
@@ -159,12 +236,21 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 symbolContext => AnalyzeNamedType(
                     symbolContext,
                     indexAttribute,
-                    lexicalAttribute,
+                    uniqueAttribute,
+                    searchableAttribute,
+                    ttlAttribute,
+                    dateTimeOffsetType,
+                    privilegedAttribute,
                     classifiedAttribute,
+                    secretAttribute,
                     ignoreStorageAttribute,
                     notMappedAttribute,
                     parentAttribute,
+                    genericParentAttribute,
                     timestampAttribute,
+                    versionAttribute,
+                    concurrencyTokenAttribute,
+                    concurrencyCheckAttribute,
                     entityInterface,
                     understandAttribute,
                     promptAttribute,
@@ -184,11 +270,12 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                     genericIReadOnlyDictionaryType),
                 SymbolKind.NamedType);
 
-            if (classifiedAttribute is not null && (promptAttribute is not null || aiPlaybookBase is not null))
+            if ((classifiedAttribute is not null || privilegedAttribute is not null) && (promptAttribute is not null || aiPlaybookBase is not null))
             {
                 compilationContext.RegisterOperationAction(
                     operationContext => AnalyzeInterpolatedString(
                         operationContext,
+                        privilegedAttribute,
                         classifiedAttribute,
                         promptAttribute,
                         allowClassifiedAiAttribute,
@@ -201,12 +288,21 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeNamedType(
         SymbolAnalysisContext context,
         INamedTypeSymbol? indexAttribute,
-        INamedTypeSymbol? lexicalAttribute,
+        INamedTypeSymbol? uniqueAttribute,
+        INamedTypeSymbol? searchableAttribute,
+        INamedTypeSymbol? ttlAttribute,
+        INamedTypeSymbol? dateTimeOffsetType,
+        INamedTypeSymbol? privilegedAttribute,
         INamedTypeSymbol? classifiedAttribute,
+        INamedTypeSymbol? secretAttribute,
         INamedTypeSymbol? ignoreStorageAttribute,
         INamedTypeSymbol? notMappedAttribute,
         INamedTypeSymbol? parentAttribute,
+        INamedTypeSymbol? genericParentAttribute,
         INamedTypeSymbol? timestampAttribute,
+        INamedTypeSymbol? versionAttribute,
+        INamedTypeSymbol? concurrencyTokenAttribute,
+        INamedTypeSymbol? concurrencyCheckAttribute,
         INamedTypeSymbol? entityInterface,
         INamedTypeSymbol? understandAttribute,
         INamedTypeSymbol? promptAttribute,
@@ -241,28 +337,51 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 type,
                 typeName,
                 indexAttribute,
-                lexicalAttribute,
+                uniqueAttribute,
+                searchableAttribute,
+                ttlAttribute,
+                dateTimeOffsetType,
+                privilegedAttribute,
                 classifiedAttribute,
                 ignoreStorageAttribute,
                 notMappedAttribute,
                 parentAttribute,
+                genericParentAttribute,
                 timestampAttribute,
+                versionAttribute,
+                concurrencyTokenAttribute,
+                concurrencyCheckAttribute,
                 entityInterface,
                 understandAttribute,
                 cancellationToken);
         }
 
-        if (promptAttribute is not null && classifiedAttribute is not null)
+        if (promptAttribute is not null && (classifiedAttribute is not null || privilegedAttribute is not null))
         {
             AnalyzePromptAttributes(
                 context,
                 type,
                 promptAttribute,
+                privilegedAttribute,
                 classifiedAttribute,
                 allowClassifiedAiAttribute,
                 aiImageBase,
                 aiJudgeBase,
                 aiPlaybookBase,
+                cancellationToken);
+        }
+
+        if (embeddingAttribute is not null && (classifiedAttribute is not null || privilegedAttribute is not null))
+        {
+            AnalyzeEmbeddingSensitivity(
+                context,
+                type,
+                typeName,
+                embeddingAttribute,
+                privilegedAttribute,
+                classifiedAttribute,
+                secretAttribute,
+                allowClassifiedAiAttribute,
                 cancellationToken);
         }
 
@@ -306,12 +425,20 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol type,
         string typeName,
         INamedTypeSymbol? indexAttribute,
-        INamedTypeSymbol? lexicalAttribute,
+        INamedTypeSymbol? uniqueAttribute,
+        INamedTypeSymbol? searchableAttribute,
+        INamedTypeSymbol? ttlAttribute,
+        INamedTypeSymbol? dateTimeOffsetType,
+        INamedTypeSymbol? privilegedAttribute,
         INamedTypeSymbol? classifiedAttribute,
         INamedTypeSymbol? ignoreStorageAttribute,
         INamedTypeSymbol? notMappedAttribute,
         INamedTypeSymbol? parentAttribute,
+        INamedTypeSymbol? genericParentAttribute,
         INamedTypeSymbol? timestampAttribute,
+        INamedTypeSymbol? versionAttribute,
+        INamedTypeSymbol? concurrencyTokenAttribute,
+        INamedTypeSymbol? concurrencyCheckAttribute,
         INamedTypeSymbol? entityInterface,
         INamedTypeSymbol? understandAttribute,
         CancellationToken cancellationToken)
@@ -328,6 +455,35 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
             var ignoreStorageAttr = FindAttribute(property, ignoreStorageAttribute);
             var notMappedAttr = FindAttribute(property, notMappedAttribute);
 
+            if (classifiedAttr is not null && privilegedAttribute is not null)
+            {
+                foreach (var propAttr in property.GetAttributes())
+                {
+                    if (propAttr.AttributeClass is not null
+                        && InheritsFrom(propAttr.AttributeClass, privilegedAttribute)
+                        && (classifiedAttribute is null || !InheritsFrom(propAttr.AttributeClass, classifiedAttribute)))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            ConflictingSensitivityAttributes,
+                            GetAttributeLocation(propAttr, property, cancellationToken),
+                            typeName,
+                            property.Name,
+                            "cannot combine [Privileged] directly with [Classified]; [Classified] already implies [Privileged]"));
+                        break;
+                    }
+                }
+            }
+
+            if (classifiedAttr is not null && (ignoreStorageAttr is not null || notMappedAttr is not null))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    ConflictingSensitivityAttributes,
+                    GetAttributeLocation(classifiedAttr, property, cancellationToken),
+                    typeName,
+                    property.Name,
+                    "cannot combine [Classified] with [IgnoreStorage] or [NotMapped] because unpersisted properties are not encrypted at rest"));
+            }
+
             var exclusionName = classifiedAttr is not null
                 ? "Classified"
                 : ignoreStorageAttr is not null
@@ -338,26 +494,43 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
 
             if (exclusionName is not null)
             {
-                if (FindAttribute(property, indexAttribute) is { } propIndexAttr)
+                foreach (var propAttr in property.GetAttributes())
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        IndexOrLexicalOnExcludedProperty,
-                        GetAttributeLocation(propIndexAttr, property, cancellationToken),
-                        typeName,
-                        property.Name,
-                        "Index",
-                        exclusionName));
-                }
+                    if (propAttr.AttributeClass is null)
+                    {
+                        continue;
+                    }
 
-                if (FindAttribute(property, lexicalAttribute) is { } propLexicalAttr)
-                {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        IndexOrLexicalOnExcludedProperty,
-                        GetAttributeLocation(propLexicalAttr, property, cancellationToken),
-                        typeName,
-                        property.Name,
-                        "Lexical",
-                        exclusionName));
+                    if (uniqueAttribute is not null && InheritsFrom(propAttr.AttributeClass, uniqueAttribute))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            IndexOrSearchableOnExcludedProperty,
+                            GetAttributeLocation(propAttr, property, cancellationToken),
+                            typeName,
+                            property.Name,
+                            "Unique",
+                            exclusionName));
+                    }
+                    else if (indexAttribute is not null && InheritsFrom(propAttr.AttributeClass, indexAttribute))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            IndexOrSearchableOnExcludedProperty,
+                            GetAttributeLocation(propAttr, property, cancellationToken),
+                            typeName,
+                            property.Name,
+                            "Index",
+                            exclusionName));
+                    }
+                    else if (searchableAttribute is not null && InheritsFrom(propAttr.AttributeClass, searchableAttribute))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            IndexOrSearchableOnExcludedProperty,
+                            GetAttributeLocation(propAttr, property, cancellationToken),
+                            typeName,
+                            property.Name,
+                            "Searchable",
+                            exclusionName));
+                    }
                 }
             }
 
@@ -376,21 +549,73 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 }
             }
 
-            var parentAttr = FindAttribute(property, parentAttribute);
-            if (parentAttr is not null && entityInterface is not null)
+            var parentAttr = FindAttribute(property, parentAttribute) ?? FindAttribute(property, genericParentAttribute);
+            if (parentAttr is not null)
             {
-                if (parentAttr.ConstructorArguments.Length == 1
-                    && parentAttr.ConstructorArguments[0].Kind == TypedConstantKind.Type
-                    && parentAttr.ConstructorArguments[0].Value is ITypeSymbol parentTarget
-                    && !ContainsErrorType(parentTarget)
-                    && !ImplementsOrEquals(parentTarget, entityInterface))
+                if (entityInterface is not null)
+                {
+                    ITypeSymbol? parentTarget = null;
+                    if (parentAttr.ConstructorArguments.Length == 1
+                        && parentAttr.ConstructorArguments[0].Kind == TypedConstantKind.Type
+                        && parentAttr.ConstructorArguments[0].Value is ITypeSymbol ctorTarget)
+                    {
+                        parentTarget = ctorTarget;
+                    }
+                    else if (genericParentAttribute is not null && parentAttr.AttributeClass is not null)
+                    {
+                        var constructed = FindConstructedTypeInHierarchy(parentAttr.AttributeClass, genericParentAttribute);
+                        if (constructed is { TypeArguments.Length: 1 })
+                        {
+                            parentTarget = constructed.TypeArguments[0];
+                        }
+                    }
+
+                    if (parentTarget is not null
+                        && !ContainsErrorType(parentTarget)
+                        && !ImplementsOrEquals(parentTarget, entityInterface))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            InvalidParentTarget,
+                            GetAttributeLocation(parentAttr, property, cancellationToken),
+                            typeName,
+                            property.Name,
+                            parentTarget.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+                    }
+                }
+
+                foreach (var namedArg in parentAttr.NamedArguments)
+                {
+                    if (string.Equals(namedArg.Key, "OnDelete", StringComparison.Ordinal)
+                        && namedArg.Value.Value is int deleteBehavior
+                        && deleteBehavior == 3
+                        && property.Type.IsValueType
+                        && !(property.Type is INamedTypeSymbol { IsGenericType: true } nullableType
+                            && nullableType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            InvalidSetNullParentProperty,
+                            GetAttributeLocation(parentAttr, property, cancellationToken),
+                            typeName,
+                            property.Name,
+                            property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+                        break;
+                    }
+                }
+            }
+
+            var ttlAttr = FindAttribute(property, ttlAttribute);
+            if (ttlAttr is not null && !ContainsErrorType(property.Type))
+            {
+                var unwrappedTtl = UnwrapNullable(property.Type);
+                var isValidTtlType = unwrappedTtl.SpecialType == SpecialType.System_DateTime
+                    || (dateTimeOffsetType is not null && SymbolEqualityComparer.Default.Equals(unwrappedTtl, dateTimeOffsetType));
+                if (!isValidTtlType)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
-                        InvalidParentTarget,
-                        GetAttributeLocation(parentAttr, property, cancellationToken),
+                        InvalidTtlProperty,
+                        GetAttributeLocation(ttlAttr, property, cancellationToken),
                         typeName,
-                        property.Name,
-                        parentTarget.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+                        property.Name));
                 }
             }
 
@@ -461,7 +686,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                         if (targetExclusion is not null)
                         {
                             context.ReportDiagnostic(Diagnostic.Create(
-                                IndexOrLexicalOnExcludedProperty,
+                                IndexOrSearchableOnExcludedProperty,
                                 GetAttributeLocation(attr, type, cancellationToken),
                                 typeName,
                                 targetProperty.Name,
@@ -476,6 +701,23 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         if (understandAttribute is not null)
         {
             AnalyzeUnderstandAttributes(context, type, typeName, understandAttribute, cancellationToken);
+        }
+
+        if (versionAttribute is not null || concurrencyTokenAttribute is not null || concurrencyCheckAttribute is not null)
+        {
+            AnalyzeConcurrencyTokens(
+                context,
+                type,
+                typeName,
+                versionAttribute,
+                concurrencyTokenAttribute,
+                concurrencyCheckAttribute,
+                cancellationToken);
+        }
+
+        if (entityInterface is not null && ImplementsOrEquals(type, entityInterface))
+        {
+            AnalyzeEntityPropertyNames(context, type, typeName, cancellationToken);
         }
     }
 
@@ -546,7 +788,8 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         SymbolAnalysisContext context,
         INamedTypeSymbol type,
         INamedTypeSymbol promptAttribute,
-        INamedTypeSymbol classifiedAttribute,
+        INamedTypeSymbol? privilegedAttribute,
+        INamedTypeSymbol? classifiedAttribute,
         INamedTypeSymbol? allowClassifiedAiAttribute,
         INamedTypeSymbol? aiImageBase,
         INamedTypeSymbol? aiJudgeBase,
@@ -581,6 +824,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 promptInputType,
                 type,
                 extraLookupTypes: null,
+                privilegedAttribute,
                 classifiedAttribute,
                 allowClassifiedAiAttribute,
                 cancellationToken);
@@ -625,6 +869,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                     promptInputType,
                     type,
                     parameterTypes,
+                    privilegedAttribute,
                     classifiedAttribute,
                     allowClassifiedAiAttribute,
                     cancellationToken);
@@ -640,7 +885,8 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? promptInputType,
         INamedTypeSymbol declaringType,
         List<INamedTypeSymbol>? extraLookupTypes,
-        INamedTypeSymbol classifiedAttribute,
+        INamedTypeSymbol? privilegedAttribute,
+        INamedTypeSymbol? classifiedAttribute,
         INamedTypeSymbol? allowClassifiedAiAttribute,
         CancellationToken cancellationToken)
     {
@@ -658,19 +904,19 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
             IPropertySymbol? classifiedProp = null;
             if (promptInputType is not null)
             {
-                classifiedProp = FindClassifiedPropertyAlongPath(promptInputType, segments, classifiedAttribute);
+                classifiedProp = FindClassifiedPropertyAlongPath(promptInputType, segments, privilegedAttribute, classifiedAttribute);
             }
 
             if (classifiedProp is null)
             {
-                classifiedProp = FindClassifiedPropertyAlongPath(declaringType, segments, classifiedAttribute);
+                classifiedProp = FindClassifiedPropertyAlongPath(declaringType, segments, privilegedAttribute, classifiedAttribute);
             }
 
             if (classifiedProp is null && extraLookupTypes is not null)
             {
                 foreach (var paramType in extraLookupTypes)
                 {
-                    classifiedProp = FindClassifiedPropertyAlongPath(paramType, segments, classifiedAttribute);
+                    classifiedProp = FindClassifiedPropertyAlongPath(paramType, segments, privilegedAttribute, classifiedAttribute);
                     if (classifiedProp is not null)
                     {
                         break;
@@ -703,7 +949,8 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeInterpolatedString(
         OperationAnalysisContext context,
-        INamedTypeSymbol classifiedAttribute,
+        INamedTypeSymbol? privilegedAttribute,
+        INamedTypeSymbol? classifiedAttribute,
         INamedTypeSymbol? promptAttribute,
         INamedTypeSymbol? allowClassifiedAiAttribute,
         INamedTypeSymbol? aiPlaybookBase)
@@ -745,7 +992,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
             foreach (var propRef in EnumeratePropertyReferences(interpolation.Expression))
             {
                 var property = propRef.Property;
-                if (FindAttribute(property, classifiedAttribute) is null)
+                if (FindSensitiveAttribute(property, privilegedAttribute, classifiedAttribute) is null)
                 {
                     continue;
                 }
@@ -1361,7 +1608,8 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
     private static IPropertySymbol? FindClassifiedPropertyAlongPath(
         INamedTypeSymbol rootType,
         string[] segments,
-        INamedTypeSymbol classifiedAttribute)
+        INamedTypeSymbol? privilegedAttribute,
+        INamedTypeSymbol? classifiedAttribute)
     {
         var current = rootType;
         for (var i = 0; i < segments.Length; i++)
@@ -1377,12 +1625,311 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
                 return null;
             }
 
-            if (FindAttribute(prop, classifiedAttribute) is not null)
+            if (FindSensitiveAttribute(prop, privilegedAttribute, classifiedAttribute) is not null)
             {
                 return prop;
             }
 
             current = UnwrapNullable(prop.Type) as INamedTypeSymbol;
+        }
+
+        return null;
+    }
+
+    private static AttributeData? FindSensitiveAttribute(
+        ISymbol symbol,
+        INamedTypeSymbol? privilegedAttribute,
+        INamedTypeSymbol? classifiedAttribute)
+        => FindAttribute(symbol, privilegedAttribute) ?? FindAttribute(symbol, classifiedAttribute);
+
+    private static void AnalyzeConcurrencyTokens(
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        string typeName,
+        INamedTypeSymbol? versionAttribute,
+        INamedTypeSymbol? concurrencyTokenAttribute,
+        INamedTypeSymbol? concurrencyCheckAttribute,
+        CancellationToken cancellationToken)
+    {
+        var tokens = new List<(IPropertySymbol Property, AttributeData Attribute)>();
+        var overridden = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+
+        for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is not IPropertySymbol prop
+                    || prop.IsStatic
+                    || prop.IsIndexer
+                    || prop.DeclaredAccessibility != Accessibility.Public)
+                {
+                    continue;
+                }
+
+                if (prop.OverriddenProperty is { } baseProp)
+                {
+                    overridden.Add(baseProp);
+                }
+
+                if (overridden.Contains(prop))
+                {
+                    continue;
+                }
+
+                var tokenAttr = FindAttribute(prop, versionAttribute)
+                    ?? FindAttribute(prop, concurrencyTokenAttribute)
+                    ?? FindAttribute(prop, concurrencyCheckAttribute);
+                if (tokenAttr is not null)
+                {
+                    tokens.Add((prop, tokenAttr));
+                }
+            }
+        }
+
+        if (tokens.Count == 0)
+        {
+            return;
+        }
+
+        if (tokens.Count > 1 && tokens.Any(pair => SymbolEqualityComparer.Default.Equals(pair.Property.ContainingType, type)))
+        {
+            var primary = tokens.First(pair => SymbolEqualityComparer.Default.Equals(pair.Property.ContainingType, type));
+            var other = tokens.First(pair => !SymbolEqualityComparer.Default.Equals(pair.Property, primary.Property));
+            context.ReportDiagnostic(Diagnostic.Create(
+                InvalidConcurrencyToken,
+                GetAttributeLocation(primary.Attribute, primary.Property, cancellationToken),
+                typeName,
+                $"multiple [Version]/[ConcurrencyToken]/[ConcurrencyCheck] properties declared ('{other.Property.Name}' and '{primary.Property.Name}'). Only one concurrency token property is supported."));
+        }
+
+        foreach (var (prop, attr) in tokens)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(prop.ContainingType, type))
+            {
+                continue;
+            }
+
+            if (prop.Type.SpecialType is not (SpecialType.System_Int64 or SpecialType.System_Int32 or SpecialType.System_String))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    InvalidConcurrencyToken,
+                    GetAttributeLocation(attr, prop, cancellationToken),
+                    $"{typeName}.{prop.Name}",
+                    $"unsupported type '{prop.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'. Supported types are long, int, and string."));
+            }
+
+            if (prop.GetMethod is null || prop.SetMethod is null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    InvalidConcurrencyToken,
+                    GetAttributeLocation(attr, prop, cancellationToken),
+                    $"{typeName}.{prop.Name}",
+                    "concurrency token property must declare both a getter and a setter."));
+            }
+        }
+    }
+
+    private static void AnalyzeEntityPropertyNames(
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        string typeName,
+        CancellationToken cancellationToken)
+    {
+        var seenOrdinal = new HashSet<string>(StringComparer.Ordinal);
+        var byIgnoreCase = new Dictionary<string, List<IPropertySymbol>>(StringComparer.OrdinalIgnoreCase);
+
+        for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is not IPropertySymbol prop
+                    || prop.IsStatic
+                    || prop.DeclaredAccessibility != Accessibility.Public)
+                {
+                    continue;
+                }
+
+                if (SymbolEqualityComparer.Default.Equals(prop.ContainingType, type)
+                    && string.Equals(prop.Name, "__koan_type", StringComparison.OrdinalIgnoreCase))
+                {
+                    var loc = prop.Locations.FirstOrDefault(static l => l.IsInSource) ?? Location.None;
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        InvalidEntityPropertyName,
+                        loc,
+                        typeName,
+                        $"reserved persistence property '{prop.Name}'. Rename it; Koan owns '__koan_type' for Entity-family identity."));
+                }
+
+                if (!seenOrdinal.Add(prop.Name))
+                {
+                    continue;
+                }
+
+                if (!byIgnoreCase.TryGetValue(prop.Name, out var list))
+                {
+                    list = new List<IPropertySymbol>();
+                    byIgnoreCase[prop.Name] = list;
+                }
+                list.Add(prop);
+            }
+        }
+
+        foreach (var group in byIgnoreCase.Values)
+        {
+            if (group.Count <= 1)
+            {
+                continue;
+            }
+
+            var declaredHere = group.FirstOrDefault(p => SymbolEqualityComparer.Default.Equals(p.ContainingType, type));
+            if (declaredHere is null)
+            {
+                continue;
+            }
+
+            var names = string.Join(", ", group.Select(static p => $"'{p.Name}'").OrderBy(static n => n, StringComparer.Ordinal));
+            var loc = declaredHere.Locations.FirstOrDefault(static l => l.IsInSource) ?? Location.None;
+            context.ReportDiagnostic(Diagnostic.Create(
+                InvalidEntityPropertyName,
+                loc,
+                typeName,
+                $"public properties differ only by case ({names}). Rename one property so every persisted property has a unique case-insensitive name."));
+        }
+    }
+
+    private static void AnalyzeEmbeddingSensitivity(
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        string typeName,
+        INamedTypeSymbol embeddingAttribute,
+        INamedTypeSymbol? privilegedAttribute,
+        INamedTypeSymbol? classifiedAttribute,
+        INamedTypeSymbol? secretAttribute,
+        INamedTypeSymbol? allowClassifiedAiAttribute,
+        CancellationToken cancellationToken)
+    {
+        var typeAllowsAi = FindAttribute(type, allowClassifiedAiAttribute) is not null;
+
+        foreach (var attr in type.GetAttributes())
+        {
+            if (attr.AttributeClass is null || !InheritsFrom(attr.AttributeClass, embeddingAttribute))
+            {
+                continue;
+            }
+
+            var paths = new List<string[]>();
+            var template = ExtractPromptTemplate(attr);
+            if (!string.IsNullOrWhiteSpace(template))
+            {
+                paths.AddRange(ExtractPromptPlaceholders(template!));
+            }
+
+            foreach (var named in attr.NamedArguments)
+            {
+                if (!string.Equals(named.Key, "Properties", StringComparison.Ordinal)
+                    || named.Value.Kind != TypedConstantKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var item in named.Value.Values)
+                {
+                    if (item.Value is string propPath && !string.IsNullOrWhiteSpace(propPath))
+                    {
+                        var segments = propPath.Split(new[] { '.' }, StringSplitOptions.RemoveEmptyEntries);
+                        if (segments.Length > 0)
+                        {
+                            paths.Add(segments);
+                        }
+                    }
+                }
+            }
+
+            if (paths.Count == 0)
+            {
+                continue;
+            }
+
+            var reported = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+            var location = GetAttributeLocation(attr, type, cancellationToken);
+
+            foreach (var segments in paths)
+            {
+                var current = type;
+                for (var i = 0; i < segments.Length && current is not null; i++)
+                {
+                    var prop = FindPropertyInHierarchyCaseInsensitive(current, segments[i]);
+                    if (prop is null)
+                    {
+                        break;
+                    }
+
+                    var sensitiveAttr = FindSensitiveAttribute(prop, privilegedAttribute, classifiedAttribute);
+                    if (sensitiveAttr is not null && reported.Add(prop))
+                    {
+                        var isSecret = (secretAttribute is not null && FindAttribute(prop, secretAttribute) is not null)
+                            || HasWriteOnlyWirePolicy(sensitiveAttr);
+                        if (isSecret)
+                        {
+                            context.ReportDiagnostic(Diagnostic.Create(
+                                SensitivePropertyInEmbedding,
+                                location,
+                                typeName,
+                                prop.Name,
+                                "[Secret] and WirePolicy.WriteOnly properties must never be sent to an embedding model."));
+                        }
+                        else
+                        {
+                            var allowed = typeAllowsAi
+                                || FindAttribute(prop, allowClassifiedAiAttribute) is not null
+                                || FindAttribute(current, allowClassifiedAiAttribute) is not null;
+                            if (!allowed)
+                            {
+                                context.ReportDiagnostic(Diagnostic.Create(
+                                    SensitivePropertyInEmbedding,
+                                    location,
+                                    typeName,
+                                    prop.Name,
+                                    "declare [AllowClassifiedAi] on the entity or property to permit embedding."));
+                            }
+                        }
+                    }
+
+                    current = UnwrapNullable(prop.Type) as INamedTypeSymbol;
+                }
+            }
+        }
+    }
+
+    private static bool HasWriteOnlyWirePolicy(AttributeData attribute)
+    {
+        foreach (var named in attribute.NamedArguments)
+        {
+            if (string.Equals(named.Key, "Wire", StringComparison.Ordinal)
+                && named.Value.Value is int wireVal
+                && wireVal == 1)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static IPropertySymbol? FindPropertyInHierarchyCaseInsensitive(INamedTypeSymbol type, string propertyName)
+    {
+        for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (member is IPropertySymbol property
+                    && !property.IsStatic
+                    && !property.IsIndexer
+                    && property.DeclaredAccessibility == Accessibility.Public
+                    && string.Equals(property.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return property;
+                }
+            }
         }
 
         return null;

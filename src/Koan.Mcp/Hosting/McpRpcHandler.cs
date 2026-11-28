@@ -233,8 +233,24 @@ public sealed class McpRpcHandler
                     Koan.Data.Core.Commands.ReasonKind.Conflict => Microsoft.AspNetCore.Http.StatusCodes.Status409Conflict,
                     _ => Microsoft.AspNetCore.Http.StatusCodes.Status400BadRequest,
                 };
+                var errors = reason.Kind == Koan.Data.Core.Commands.ReasonKind.Absent
+                    ? null
+                    : reason.Errors is { Count: > 0 }
+                        ? reason.Errors
+                        : reason.Field is { } field
+                            ? new Dictionary<string, string[]> { [field] = [reason.Text] }
+                            : null;
                 return Koan.Mcp.CustomTools.ToolAnswers.Refused(customTool.Name,
-                    new Koan.Web.Controllers.Problem(status, reason.Kind == Koan.Data.Core.Commands.ReasonKind.Absent ? Koan.Web.Controllers.Answers.Nothing : reason.Text, reason.Word), customTool.IsMutation);
+                    new Koan.Web.Controllers.Problem(status, reason.Kind == Koan.Data.Core.Commands.ReasonKind.Absent ? Koan.Web.Controllers.Answers.Nothing : reason.Text, reason.Word, errors), customTool.IsMutation);
+            }
+            catch (Koan.Data.Abstractions.Failures.UniqueValueConflictException conflict)
+            {
+                return Koan.Mcp.CustomTools.ToolAnswers.Refused(customTool.Name,
+                    new Koan.Web.Controllers.Problem(
+                        Microsoft.AspNetCore.Http.StatusCodes.Status409Conflict,
+                        conflict.Message,
+                        Koan.Data.Abstractions.Failures.UniqueValueConflictException.FailureCode),
+                    customTool.IsMutation);
             }
             catch (Exception ex)
             {
@@ -522,9 +538,13 @@ public sealed class McpRpcHandler
                 ["entity"] = registration.DisplayName,
                 ["operation"] = tool.IsSemanticSearch
                     ? "SemanticSearch"
-                    : tool.DomainMethod is not null
-                        ? tool.DomainMethod.Name
-                        : tool.Operation.ToString(),
+                    : tool.IsSearch
+                        ? "Search"
+                        : tool.DomainMethod is not null
+                            ? tool.DomainMethod.Name
+                            : tool.TransitionVerb is not null
+                                ? $"Transition:{tool.TransitionVerb}"
+                                : tool.Operation.ToString(),
                 ["returnsCollection"] = tool.ReturnsCollection,
                 ["isMutation"] = tool.IsMutation
             };

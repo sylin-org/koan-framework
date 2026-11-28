@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Koan.Core.Json;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
 using Koan.Data.Core.Commands;
@@ -31,8 +32,11 @@ namespace Koan.Mcp.Execution;
 
 public sealed class EndpointToolExecutor
 {
-    private static readonly MethodInfo FilterSemanticHitsMethod = typeof(EndpointToolExecutor)
-        .GetMethod(nameof(FilterSemanticHits), BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly MethodInfo ExecuteSemanticSearchCoreMethod = typeof(EndpointToolExecutor)
+        .GetMethod(nameof(ExecuteSemanticSearchCore), BindingFlags.Static | BindingFlags.NonPublic)!;
+
+    private static readonly MethodInfo ExecuteSearchCoreMethod = typeof(EndpointToolExecutor)
+        .GetMethod(nameof(ExecuteSearchCore), BindingFlags.Static | BindingFlags.NonPublic)!;
 
     private static readonly MethodInfo ExecuteDomainVerbTypedMethod = typeof(EndpointToolExecutor)
         .GetMethod(nameof(ExecuteDomainVerbTyped), BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -101,6 +105,11 @@ public sealed class EndpointToolExecutor
         if (tool.IsSemanticSearch)
         {
             return await ExecuteSemanticSearch(provider, registration, tool, arguments, cancellationToken, user).ConfigureAwait(false);
+        }
+
+        if (tool.IsSearch)
+        {
+            return await ExecuteSearch(provider, registration, tool, arguments, cancellationToken, user).ConfigureAwait(false);
         }
 
         var serviceType = typeof(IEntityEndpointService<>).MakeGenericType(registration.EntityType);
@@ -229,11 +238,10 @@ public sealed class EndpointToolExecutor
 
         try
         {
-            var hits = await semanticSearch.Search(registration.EntityType, query, topK, minScore, cancellationToken).ConfigureAwait(false);
-            var filterTask = (Task<object>)FilterSemanticHitsMethod
+            var searchTask = (Task<object>)ExecuteSemanticSearchCoreMethod
                 .MakeGenericMethod(registration.EntityType)
-                .Invoke(null, [provider, context, hits])!;
-            var visibleHits = await filterTask.ConfigureAwait(false);
+                .Invoke(null, [provider, context, semanticSearch, query, topK, minScore, cancellationToken])!;
+            var visibleHits = await searchTask.ConfigureAwait(false);
 
             var payload = await McpJson.FromApplicationObject(visibleHits, context.Services, context.User, cancellationToken).ConfigureAwait(false);
             var headers = context.Headers.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
@@ -262,10 +270,14 @@ public sealed class EndpointToolExecutor
         }
     }
 
-    private static async Task<object> FilterSemanticHits<TEntity>(
+    private static async Task<object> ExecuteSemanticSearchCore<TEntity>(
         IServiceProvider provider,
         EntityRequestContext context,
-        IReadOnlyList<EntitySemanticHit> hits)
+        IEntitySemanticSearchProvider semanticSearch,
+        string query,
+        int topK,
+        double? minScore,
+        CancellationToken ct)
         where TEntity : class, IEntity
     {
         var pipeline = provider.GetService<IEntityHookPipeline<TEntity>>();
@@ -278,9 +290,30 @@ public sealed class EndpointToolExecutor
             }
         }
 
-        Func<TEntity, bool>? rowFilter = context.Options.Filter is null
-            ? null
-            : InMemoryFilterEvaluator.Compile<TEntity>(context.Options.Filter);
+        if (context.Options.Filter is null)
+        {
+            var accessor = provider.GetService<EntityAccess<TEntity>>();
+            if (accessor is not null)
+            {
+                accessor.Bind(context);
+                var accessFilter = new AccessFilter<TEntity>();
+                accessor.Constrain(accessFilter, AccessAction.Read);
+                context.Options.Filter = accessFilter.Filter;
+            }
+        }
+
+        var rowConstraint = Filter.Snapshot(context.Options.Filter);
+        var hits = await semanticSearch.Search(
+            typeof(TEntity),
+            query,
+            topK,
+            minScore,
+            rowConstraint,
+            ct).ConfigureAwait(false);
+
+        Func<TEntity, bool>? rowFilter = rowConstraint is not null && !Filter.HasCounterpart(rowConstraint)
+            ? InMemoryFilterEvaluator.Compile<TEntity>(rowConstraint)
+            : null;
 
         var visible = new List<SemanticSearchHitDto<TEntity>>(hits.Count);
         foreach (var hit in hits)
@@ -294,6 +327,161 @@ public sealed class EndpointToolExecutor
     }
 
     private sealed record SemanticSearchHitDto<TEntity>(TEntity Item, double Score);
+
+    private async Task<McpToolExecutionResult> ExecuteSearch(
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        JsonObject? arguments,
+        CancellationToken cancellationToken,
+        ClaimsPrincipal? user)
+    {
+        var searchProvider = provider.GetService<IEntitySearchProvider>();
+        if (searchProvider is null
+            || Koan.Data.Core.SearchableMetadata.Get(registration.EntityType) is null
+            || !searchProvider.CanSearch(registration.EntityType))
+        {
+            return McpToolExecutionResult.Failure(
+                McpErrorCodes.ServiceUnavailable,
+                $"Search is not available for '{registration.DisplayName}'.");
+        }
+
+        var builder = provider.GetRequiredService<EntityRequestContextBuilder>();
+        var context = builder.Build(new QueryOptions(), cancellationToken, httpContext: null, user: user);
+
+        var authorize = provider.GetService<IAuthorize>();
+        var denied = await EntityAuthorization.Decide(authorize, context.User, EntityAuthorizeActions.Read, registration.EntityType, cancellationToken)
+            .ConfigureAwait(false);
+        if (denied is not null)
+        {
+            return await _responseTranslator.Translate(registration, tool, new EntityEndpointResult(context, null, denied)).ConfigureAwait(false);
+        }
+
+        var args = arguments ?? new JsonObject();
+        var query = McpJson.AsString(McpJson.TryGet(args, "query"));
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Missing required 'query' parameter.");
+        }
+
+        var topK = 10;
+        if (McpJson.TryGet(args, "topK") is { } topKNode && topKNode.GetValueKind() != JsonValueKind.Null)
+        {
+            if (!McpJson.TryGetInt32(topKNode, out topK))
+                return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Parameter 'topK' must be an integer.");
+        }
+        topK = Math.Clamp(topK, 1, 100);
+
+        double? minScore = null;
+        if (McpJson.TryGet(args, "minScore") is { } minScoreNode && minScoreNode.GetValueKind() != JsonValueKind.Null)
+        {
+            if (minScoreNode is not JsonValue jv || !TryReadDouble(jv, out var parsedScore) || !double.IsFinite(parsedScore))
+                return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, "Parameter 'minScore' must be a finite number.");
+            minScore = parsedScore;
+        }
+
+        var partition = RequestTranslator.Partition(args);
+
+        try
+        {
+            var searchTask = (Task<object>)ExecuteSearchCoreMethod
+                .MakeGenericMethod(registration.EntityType)
+                .Invoke(null, [provider, context, searchProvider, query, topK, minScore, partition, cancellationToken])!;
+            var visibleHits = await searchTask.ConfigureAwait(false);
+
+            var payload = await McpJson.FromApplicationObject(visibleHits, context.Services, context.User, cancellationToken).ConfigureAwait(false);
+            var headers = context.Headers.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            var warnings = context.Warnings.ToArray();
+            var diagnostics = new JsonObject
+            {
+                ["entity"] = registration.DisplayName,
+                ["operation"] = "Search",
+                ["shortCircuited"] = false
+            };
+
+            return McpToolExecutionResult.SuccessResult(payload, null, headers, warnings, diagnostics);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or NotSupportedException)
+        {
+            return McpToolExecutionResult.Failure(McpErrorCodes.InvalidPayload, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Search tool {Tool} failed.", tool.Name);
+            return McpToolExecutionResult.Failure(McpErrorCodes.ExecutionError, ex.Message);
+        }
+    }
+
+    private static async Task<object> ExecuteSearchCore<TEntity>(
+        IServiceProvider provider,
+        EntityRequestContext context,
+        IEntitySearchProvider searchProvider,
+        string query,
+        int topK,
+        double? minScore,
+        string? partition,
+        CancellationToken ct)
+        where TEntity : class, IEntity
+    {
+        using var partitionScope = string.IsNullOrWhiteSpace(partition)
+            ? null
+            : EntityContext.With(partition: partition);
+
+        var pipeline = provider.GetService<IEntityHookPipeline<TEntity>>();
+        if (pipeline is not null)
+        {
+            var hookContext = pipeline.CreateContext(context);
+            if (!await pipeline.BuildOptions(hookContext, context.Options).ConfigureAwait(false))
+            {
+                return new List<SearchHitDto<TEntity>>();
+            }
+        }
+
+        if (context.Options.Filter is null)
+        {
+            var accessor = provider.GetService<EntityAccess<TEntity>>();
+            if (accessor is not null)
+            {
+                accessor.Bind(context);
+                var accessFilter = new AccessFilter<TEntity>();
+                accessor.Constrain(accessFilter, AccessAction.Read);
+                context.Options.Filter = accessFilter.Filter;
+            }
+        }
+
+        var rowConstraint = Filter.Snapshot(context.Options.Filter);
+        var hits = await searchProvider.Search(
+            typeof(TEntity),
+            query,
+            topK,
+            minScore,
+            filter: rowConstraint,
+            partition: partition,
+            ct: ct).ConfigureAwait(false);
+
+        Func<TEntity, bool>? rowFilter = rowConstraint is not null && !Filter.HasCounterpart(rowConstraint)
+            ? InMemoryFilterEvaluator.Compile<TEntity>(rowConstraint)
+            : null;
+
+        var visible = new List<SearchHitDto<TEntity>>(hits.Count);
+        foreach (var hit in hits)
+        {
+            if (hit.Entity is not TEntity entity) continue;
+            if (rowFilter is not null && !rowFilter(entity)) continue;
+            visible.Add(new SearchHitDto<TEntity>(entity, hit.Score, hit.Snippet));
+        }
+
+        return visible;
+    }
+
+    private sealed record SearchHitDto<TEntity>(
+        TEntity Item,
+        double Score,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Snippet = null);
 
     private static bool TryReadDouble(JsonValue jv, out double value)
     {
@@ -441,15 +629,143 @@ public sealed class EndpointToolExecutor
         var partition = RequestTranslator.Partition(args);
         using var partitionScope = string.IsNullOrWhiteSpace(partition) ? null : EntityContext.With(partition: partition);
 
-        var entity = await Data<TEntity, TKey>.Get(key, cancellationToken).ConfigureAwait(false);
-        if (entity is null)
+        var contextBuilder = provider.GetRequiredService<EntityRequestContextBuilder>();
+        var requestContext = contextBuilder.Build(new QueryOptions(), cancellationToken, httpContext: null, user: caller);
+
+        var pipeline = provider.GetService<IEntityHookPipeline<TEntity>>();
+        var accessor = provider.GetService<EntityAccess<TEntity>>();
+        if (pipeline is not null)
+        {
+            var hookContext = pipeline.CreateContext(requestContext);
+            if (!await pipeline.BuildOptions(hookContext, requestContext.Options).ConfigureAwait(false))
+            {
+                return DomainVerbHookShortCircuit(registration, tool, domainMethod, hookContext);
+            }
+        }
+        else if (accessor is not null)
+        {
+            accessor.Bind(requestContext);
+            var accessFilter = new AccessFilter<TEntity>();
+            accessor.Constrain(accessFilter, AccessAction.Read);
+            requestContext.Options.Filter = Filter.And(requestContext.Options.Filter, accessFilter.Filter);
+        }
+
+        var readFilter = Filter.Snapshot(requestContext.Options.Filter);
+        TEntity? entity;
+        try
+        {
+            if (Filter.HasCounterpart(readFilter))
+            {
+                var dataService = provider.GetRequiredService<IDataService>();
+                if (dataService.GetRepository<TEntity, TKey>() is not IQueryRepository<TEntity, TKey> queryRepository)
+                {
+                    return DomainVerbProblem(
+                        registration,
+                        domainMethod,
+                        tool,
+                        McpErrorCodes.InvalidPayload,
+                        new Problem(StatusCodes.Status400BadRequest, "The selected connector does not support governed structured reads."));
+                }
+
+                var query = QueryDefinition.All.ForPartition(partition).WithPagination(1, 1)
+                    .Where(Filter.And(Filter.Eq(nameof(IEntity<TKey>.Id), key), readFilter));
+                var result = await queryRepository.Query(query.WithCountStrategy(null), cancellationToken).ConfigureAwait(false);
+                entity = result.Items.SingleOrDefault();
+            }
+            else
+            {
+                entity = await Data<TEntity, TKey>.Get(key, cancellationToken).ConfigureAwait(false);
+                if (entity is not null && readFilter is not null)
+                {
+                    Filter.RequireRowOnly(readFilter, "Domain verb row visibility evaluation");
+                    if (!InMemoryFilterEvaluator.Compile<TEntity>(readFilter)(entity))
+                    {
+                        entity = null;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
         {
             return DomainVerbProblem(
                 registration,
                 domainMethod,
                 tool,
+                McpErrorCodes.InvalidPayload,
+                new Problem(StatusCodes.Status400BadRequest, ex.Message));
+        }
+
+        if (entity is null)
+        {
+            var refused = Answers.Refused(caller, Reason.Absent(Answers.Nothing)) as ObjectResult;
+            var problem = refused?.Value as Problem ?? new Problem(StatusCodes.Status404NotFound, Answers.Nothing);
+            return DomainVerbProblem(
+                registration,
+                domainMethod,
+                tool,
                 McpErrorCodes.NotFound,
-                new Problem(StatusCodes.Status404NotFound, Answers.Nothing));
+                problem);
+        }
+
+        var verbAction = McpEntityGate.ActionFor(tool);
+        if (!string.Equals(verbAction, EntityAuthorizeActions.Read, StringComparison.OrdinalIgnoreCase) && accessor is not null)
+        {
+            try
+            {
+                accessor.Bind(requestContext);
+                Filter? mutationFilter;
+                if (string.Equals(verbAction, EntityAuthorizeActions.Remove, StringComparison.OrdinalIgnoreCase))
+                {
+                    var deleteFilter = new AccessFilter<TEntity>();
+                    accessor.Constrain(deleteFilter, AccessAction.Delete);
+                    if (deleteFilter.Filter is null)
+                    {
+                        var fallbackRead = new AccessFilter<TEntity>();
+                        accessor.Constrain(fallbackRead, AccessAction.Read);
+                        mutationFilter = fallbackRead.Filter;
+                    }
+                    else
+                    {
+                        mutationFilter = deleteFilter.Filter;
+                    }
+
+                    if (mutationFilter is not null)
+                    {
+                        Filter.RequireRowOnly(mutationFilter, "Delete access constraint");
+                    }
+                }
+                else
+                {
+                    var updateFilter = new AccessFilter<TEntity>();
+                    accessor.Constrain(updateFilter, AccessAction.Update);
+                    mutationFilter = updateFilter.Filter;
+                    if (mutationFilter is not null)
+                    {
+                        Filter.RequireRowOnly(mutationFilter, "Update access constraint");
+                    }
+                }
+
+                if (mutationFilter is not null && !InMemoryFilterEvaluator.Compile<TEntity>(mutationFilter)(entity))
+                {
+                    var refused = Answers.Refused(caller, Reason.Absent(Answers.Nothing)) as ObjectResult;
+                    var problem = refused?.Value as Problem ?? new Problem(StatusCodes.Status404NotFound, Answers.Nothing);
+                    return DomainVerbProblem(
+                        registration,
+                        domainMethod,
+                        tool,
+                        McpErrorCodes.NotFound,
+                        problem);
+                }
+            }
+            catch (NotSupportedException ex)
+            {
+                return DomainVerbProblem(
+                    registration,
+                    domainMethod,
+                    tool,
+                    McpErrorCodes.InvalidPayload,
+                    new Problem(StatusCodes.Status400BadRequest, ex.Message));
+            }
         }
 
         if (McpJson.TryGet(args, "expectedVersion") is { } versionNode
@@ -630,6 +946,14 @@ public sealed class EndpointToolExecutor
                 : new Problem(StatusCodes.Status409Conflict, cancelled.Message, "conflict");
             return DomainVerbProblem(registration, domainMethod, tool, McpErrorCodes.Rejected, problem);
         }
+        catch (UniqueValueConflictException conflict)
+        {
+            var problem = new Problem(
+                StatusCodes.Status409Conflict,
+                conflict.Message,
+                UniqueValueConflictException.FailureCode);
+            return DomainVerbProblem(registration, domainMethod, tool, McpErrorCodes.Rejected, problem);
+        }
         catch (ValidationException validation)
         {
             return DomainVerbProblem(
@@ -672,6 +996,37 @@ public sealed class EndpointToolExecutor
             new Dictionary<string, string>(),
             [],
             diagnostics);
+    }
+
+    private static McpToolExecutionResult DomainVerbHookShortCircuit<TEntity>(
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        MethodInfo domainMethod,
+        HookContext<TEntity> hookContext)
+    {
+        if (hookContext.ShortCircuitResult is ObjectResult { Value: Problem problem } && problem.Status >= StatusCodes.Status400BadRequest)
+        {
+            return DomainVerbProblem(registration, domainMethod, tool, ErrorCodeForStatus(problem.Status), problem);
+        }
+
+        var status = hookContext.ShortCircuitResult switch
+        {
+            ChallengeResult => StatusCodes.Status401Unauthorized,
+            ForbidResult => StatusCodes.Status403Forbidden,
+            NotFoundResult or NotFoundObjectResult => StatusCodes.Status404NotFound,
+            StatusCodeResult sc when sc.StatusCode >= StatusCodes.Status400BadRequest => sc.StatusCode,
+            ObjectResult { StatusCode: >= StatusCodes.Status400BadRequest and var s } => s,
+            _ => StatusCodes.Status403Forbidden,
+        };
+
+        var fallbackProblem = status switch
+        {
+            StatusCodes.Status401Unauthorized => new Problem(StatusCodes.Status401Unauthorized, "Sign in to do this."),
+            StatusCodes.Status404NotFound => new Problem(StatusCodes.Status404NotFound, Answers.Nothing),
+            _ => new Problem(status, "This isn't open to you.")
+        };
+
+        return DomainVerbProblem(registration, domainMethod, tool, ErrorCodeForStatus(status), fallbackProblem);
     }
 
     private McpToolExecutionResult DomainVerbAccessDenied(

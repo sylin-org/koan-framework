@@ -22,13 +22,20 @@ internal static class AdapterResolver
         IServiceProvider services,
         DataSourceRegistry sourceRegistry)
         where TEntity : class
+        => ResolveDecisionForEntity(typeof(TEntity), services, sourceRegistry);
+
+    internal static AdapterResolutionDecision ResolveDecisionForEntity(
+        Type entityType,
+        IServiceProvider services,
+        DataSourceRegistry sourceRegistry)
     {
+        ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(sourceRegistry);
 
         var providers = services.GetRequiredService<DataProviderCatalog>();
         var context = EntityContext.Current;
-        var routed = RoutedSource.Resolve(typeof(TEntity), context, services);
+        var routed = RoutedSource.Resolve(entityType, context, services);
 
         if (routed.Kind == RouteKind.Explicit)
         {
@@ -64,14 +71,14 @@ internal static class AdapterResolver
             if (source is null)
             {
                 throw new InvalidOperationException(
-                    $"Entity '{typeof(TEntity).Name}' declares [DataSource(\"{declared}\")], which is not configured. " +
+                    $"Entity '{entityType.Name}' declares [DataSource(\"{declared}\")], which is not configured. " +
                     $"Add Koan:Data:Sources:{declared}:{{Adapter,ConnectionString}}, or remove the declaration to use the default source.");
             }
 
             if (string.IsNullOrWhiteSpace(source.Adapter))
             {
                 throw new InvalidOperationException(
-                    $"Entity '{typeof(TEntity).Name}' declares [DataSource(\"{declared}\")], which does not specify an adapter. " +
+                    $"Entity '{entityType.Name}' declares [DataSource(\"{declared}\")], which does not specify an adapter. " +
                     $"Add 'Adapter' to Koan:Data:Sources:{declared}.");
             }
 
@@ -83,7 +90,7 @@ internal static class AdapterResolver
                 declared,
                 DataRouteOrigin.EntityAttribute,
                 Constants.Diagnostics.Reasons.EntityAttribute,
-                $"Correct Koan:Data:Sources:{declared}:Adapter or the [DataSource] declaration on '{typeof(TEntity).Name}'.");
+                $"Correct Koan:Data:Sources:{declared}:Adapter or the [DataSource] declaration on '{entityType.Name}'.");
         }
 
         if (routed.Kind == RouteKind.DatabaseAxis)
@@ -93,7 +100,7 @@ internal static class AdapterResolver
             if (source is null)
             {
                 throw new InvalidOperationException(
-                    $"Database-mode axis routed entity '{typeof(TEntity).Name}' to data source '{routedKey}', which is " +
+                    $"Database-mode axis routed entity '{entityType.Name}' to data source '{routedKey}', which is " +
                     $"not configured (provisioning posture: {nameof(ProvisioningPosture.ExternalOnly)}). " +
                     $"Add Koan:Data:Sources:{routedKey}:{{Adapter,ConnectionString}}, or pre-provision the source. (ARCH-0102 §3)");
             }
@@ -101,7 +108,7 @@ internal static class AdapterResolver
             if (string.IsNullOrWhiteSpace(source.Adapter))
             {
                 throw new InvalidOperationException(
-                    $"Database-mode axis routed entity '{typeof(TEntity).Name}' to data source '{routedKey}', which does " +
+                    $"Database-mode axis routed entity '{entityType.Name}' to data source '{routedKey}', which does " +
                     $"not specify an adapter. Add 'Adapter' to Koan:Data:Sources:{routedKey}.");
             }
 
@@ -129,7 +136,7 @@ internal static class AdapterResolver
                 "Correct EntityContext.Adapter or reference the requested connector.");
         }
 
-        var entityAdapter = ResolveFromAttribute<TEntity>();
+        var entityAdapter = ResolveFromAttribute(entityType);
         if (entityAdapter is not null)
         {
             return Required(
@@ -140,7 +147,7 @@ internal static class AdapterResolver
                 "Default",
                 DataRouteOrigin.EntityAttribute,
                 Constants.Diagnostics.Reasons.EntityAttribute,
-                $"Correct the provider decoration on '{typeof(TEntity).Name}' or reference the requested connector.");
+                $"Correct the provider decoration on '{entityType.Name}' or reference the requested connector.");
         }
 
         return ResolveDefault(services);
@@ -213,9 +220,8 @@ internal static class AdapterResolver
         return new AdapterResolutionDecision(selected.Factory, source, selected.Receipt, binding);
     }
 
-    private static string? ResolveFromAttribute<TEntity>() where TEntity : class
+    private static string? ResolveFromAttribute(Type type)
     {
-        var type = typeof(TEntity);
         var source = type.GetCustomAttribute<SourceAdapterAttribute>();
         if (source is not null && !string.IsNullOrWhiteSpace(source.Provider)) return source.Provider;
 

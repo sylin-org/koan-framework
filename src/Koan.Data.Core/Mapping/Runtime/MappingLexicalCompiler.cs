@@ -17,13 +17,13 @@ internal static class MappingLexicalCompiler
         {
             if (property.IsDefined(typeof(ClassifiedAttribute), inherit: true))
                 throw new InvalidOperationException(
-                    $"[Lexical] on {plan.EntityType.Name}.{property.Name} is not supported because the property is marked [Classified]. " +
-                    "Classified fields are encrypted at rest and cannot be tokenized into a plaintext lexical index; remove [Lexical] from the classified property.");
+                    $"[Searchable] on {plan.EntityType.Name}.{property.Name} is not supported because the property is marked [Classified]. " +
+                    "Classified fields are encrypted at rest and cannot be tokenized into a plaintext full-text index; remove [Searchable] from the classified property.");
             if (property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
                 property.IsDefined(typeof(NotMappedAttribute), inherit: true))
                 throw new InvalidOperationException(
-                    $"[Lexical] on {plan.EntityType.Name}.{property.Name} is not supported because the property is marked [IgnoreStorage] or [NotMapped]. " +
-                    "Unpersisted properties cannot participate in a lexical index; remove [Lexical] or persist the property.");
+                    $"[Searchable] on {plan.EntityType.Name}.{property.Name} is not supported because the property is marked [IgnoreStorage] or [NotMapped]. " +
+                    "Unpersisted properties cannot participate in a full-text index; remove [Searchable] or persist the property.");
         }
         var bindings = spec.Properties
             .SelectMany(property => plan.Use(MappingPath.Of(property.Name), MappingConsumer.Index).Bindings)
@@ -31,7 +31,7 @@ internal static class MappingLexicalCompiler
         foreach (var binding in bindings)
             if (binding.PhysicalType != typeof(string))
                 throw new InvalidOperationException(
-                    $"[Lexical] on {plan.EntityType.Name}.{binding.LogicalPath.Leaf} is mapped to a {binding.PhysicalType.Name} value; a lexical index reads text.");
+                    $"[Searchable] on {plan.EntityType.Name}.{binding.LogicalPath.Leaf} is mapped to a {binding.PhysicalType.Name} value; a full-text index reads text.");
         return new MappingLexicalPlan(NamePrefix + plan.Container.Name, bindings, spec.Language, plan.Id);
     }
 }

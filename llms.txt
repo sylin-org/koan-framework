@@ -62,7 +62,7 @@ Where a capability genuinely needs an escape hatch, that capability documents it
   `koan-create-adapter` to extend the framework with a new connector)
 - Engineer or migrate an application with an agent: docs/guides/agent-application-engineering.md
 - Foundation/composition/configuration (`Koan:Providers` switchboard): docs/reference/core/index.md
-- Entity persistence/query/providers: docs/reference/data/index.md (`IConfiguredEntity`, `[Required]`, `[Version]` optimistic concurrency, `[Lexical]` search)
+- Entity persistence/query/providers: docs/reference/data/index.md (`IConfiguredEntity`, `[Required]`, `[Version]` optimistic concurrency, `[Searchable]` / `Entity.Search(...)` / `Where(...).Search(...)`)
 - Entity document encoding, create-only writes, conditional replacement, and deferred routes: src/Koan.Data.Core/README.md
 - MongoDB index adoption and provider diagnostics: docs/reference/data/adapter-diagnostics.md
 - Typed HTTP updates and writable-member admission: docs/guides/patch-capabilities-howto.md

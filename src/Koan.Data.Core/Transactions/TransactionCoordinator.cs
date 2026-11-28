@@ -8,6 +8,7 @@ using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
+using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Core.Commands;
 using Microsoft.Extensions.Logging;
@@ -448,6 +449,44 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
 
             _logger.LogDebug(
                 "Transaction '{TransactionName}' tracked Delete<{EntityType}> (id: {EntityId})",
+                Name,
+                typeof(TEntity).Name,
+                id);
+        }
+    }
+
+    public void TrackPatch<TEntity, TKey>(PatchPayload<TKey> payload, EntityContext.ContextState context)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+    {
+        ThrowIfCompleted();
+
+        lock (_lock)
+        {
+            var operation = new PatchOperation<TEntity, TKey>(payload, context, CapturedCarriers.Capture(_services));
+            TrackOperation(operation);
+
+            _logger.LogDebug(
+                "Transaction '{TransactionName}' tracked Patch<{EntityType}> (id: {EntityId})",
+                Name,
+                typeof(TEntity).Name,
+                payload.Id);
+        }
+    }
+
+    public void TrackPatchCopy<TEntity, TKey>(TKey id, Func<TEntity, TEntity> patch, EntityContext.ContextState context)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+    {
+        ThrowIfCompleted();
+
+        lock (_lock)
+        {
+            var operation = new PatchCopyOperation<TEntity, TKey>(id, patch, context, CapturedCarriers.Capture(_services));
+            TrackOperation(operation);
+
+            _logger.LogDebug(
+                "Transaction '{TransactionName}' tracked PatchCopy<{EntityType}> (id: {EntityId})",
                 Name,
                 typeof(TEntity).Name,
                 id);

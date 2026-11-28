@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Core.Hosting.Bootstrap;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
@@ -37,7 +38,20 @@ public sealed record CompiledParentEdge(
     string PropertyName,
     Type ParentType,
     Func<object, object?> GetKeyBoxed,
-    Func<IEnumerable, CancellationToken, Task<IReadOnlyDictionary<object, object>>> LoadByKeysAsync);
+    Func<IEnumerable, CancellationToken, Task<IReadOnlyDictionary<object, object>>> LoadByKeysAsync)
+{
+    public Type? ParentKeyType { get; init; }
+    public DeleteBehavior OnDelete { get; init; }
+}
+
+/// <summary>Compiled metadata and foreign-key accessors for a child <see cref="ParentAttribute"/> edge.</summary>
+public sealed record CompiledChildEdge(
+    Type ChildType,
+    Type ChildKeyType,
+    string ReferenceProperty,
+    DeleteBehavior OnDelete,
+    Func<object, object?> GetForeignKeyBoxed,
+    Action<object, object?>? SetForeignKeyBoxed);
 
 /// <summary>Compiled metadata and accessors for an optimistic concurrency token property.</summary>
 public sealed record VersionTokenSpec(
@@ -72,6 +86,7 @@ public interface IEntityOperations<TEntity>
     Task<QueryResult<TEntity>> QueryWithCount(string filterJson, QueryDefinition? query = null, CancellationToken ct = default);
     Task<IReadOnlyList<TEntity>> QueryRaw(string providerQuery, object? parameters = null, CancellationToken ct = default);
     Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default);
+    Task<TEntity?> First(QueryDefinition query, CancellationToken ct = default);
 
     IAsyncEnumerable<TEntity> AllStream(int? batchSize = null, CancellationToken ct = default);
     IAsyncEnumerable<TEntity> AllStream(string sort, int? batchSize = null, CancellationToken ct = default);
@@ -122,9 +137,11 @@ public interface IEntityOperations<TEntity>
     Task<int> RemoveByQuery(string query, string partition, CancellationToken ct = default);
     Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default);
     Task<long> RemoveAll(RemoveStrategy strategy, string partition, CancellationToken ct = default);
+    Task<long> RemoveWhere(Filter? filter, string? partition = null, CancellationToken ct = default);
 
     Task<TEntity?> PatchBoxed(object id, object partial, PartialJsonNullPolicy? nulls = null, CancellationToken ct = default);
     Task<TEntity?> PatchMergeBoxed(object id, object delta, MergePatchNullPolicy? nulls = null, CancellationToken ct = default);
+    Task<TEntity?> MutateBoxed(object id, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default);
 
     bool SupportsFastRemove { get; }
 
@@ -139,14 +156,24 @@ public interface IEntityOperations<TEntity>
     Task<IReadOnlyList<object>> LoadChildrenUntyped(TEntity parent, Type childType, string referenceProperty, RelationshipQueryPolicy policy, CancellationToken ct = default);
     Task<RelationshipGraph<TEntity>> LoadRelatives(TEntity entity, RelationshipQueryPolicy policy, CancellationToken ct = default);
     Task<IReadOnlyList<RelationshipGraph<TEntity>>> LoadRelativesMany(IEnumerable<TEntity> entities, RelationshipQueryPolicy policy, CancellationToken ct = default);
+    Task<IReadOnlyList<RelationshipGraph<TEntity>>> LoadRelativesMany(IEnumerable<TEntity> entities, RelationshipQueryPolicy policy, IReadOnlyList<string>? includeEdges, CancellationToken ct = default);
     IAsyncEnumerable<RelationshipGraph<TEntity>> LoadRelativesStream(IAsyncEnumerable<TEntity> entities, RelationshipQueryPolicy policy, CancellationToken ct = default);
+
+    Task<IReadOnlyList<TEntity>> Search(string query, int limit = 20, Filter? scope = null, string? partition = null, double? minScore = null, CancellationToken ct = default);
+    Task<IReadOnlyList<EntitySearchHit<TEntity>>> SearchScored(string query, int limit = 20, Filter? scope = null, string? partition = null, double? minScore = null, CancellationToken ct = default);
 
     Task<IReadOnlyList<LexicalMatch<object>>> LexicalSearchBoxed(LexicalQuery query, Filter? scope = null, CancellationToken ct = default);
     Task<long> LexicalRebuild(CancellationToken ct = default);
     Task<LexicalIndexStatus> LexicalStatus(CancellationToken ct = default);
 }
 
-internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>
+internal interface IEntityTransitionOps<TEntity>
+{
+    Transactions.TransactionHold? Hold(string name, CancellationToken ct);
+    bool SupportsConditionalReplace { get; }
+}
+
+internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>, IEntityTransitionOps<TEntity>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -225,6 +252,9 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
 
     public Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
         => Data<TEntity, TKey>.Query(predicate, sort, ct);
+
+    public Task<TEntity?> First(QueryDefinition query, CancellationToken ct = default)
+        => Data<TEntity, TKey>.First(query, ct);
 
     public IAsyncEnumerable<TEntity> AllStream(int? batchSize = null, CancellationToken ct = default)
         => Data<TEntity, TKey>.AllStream(batchSize, ct);
@@ -402,6 +432,9 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
     public Task<long> RemoveAll(RemoveStrategy strategy, string partition, CancellationToken ct = default)
         => Data<TEntity, TKey>.RemoveAll(strategy, partition, ct);
 
+    public Task<long> RemoveWhere(Filter? filter, string? partition = null, CancellationToken ct = default)
+        => Data<TEntity, TKey>.DeleteWhere(filter, partition, ct);
+
     public Task<TEntity?> PatchBoxed(object id, object partial, PartialJsonNullPolicy? nulls = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(partial);
@@ -420,8 +453,17 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
         return Data<TEntity, TKey>.PatchCopy(Coerce(id), applicator.ApplyToCopy, ct);
     }
 
+    public Task<TEntity?> MutateBoxed(object id, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Mutate(Coerce(id), configure, ct);
+
     public bool SupportsFastRemove
         => Data<TEntity, TKey>.Capabilities.Has(Abstractions.Capabilities.DataCaps.Write.FastRemove);
+
+    public bool SupportsConditionalReplace
+        => Data<TEntity, TKey>.Capabilities.Has(Abstractions.Capabilities.DataCaps.Write.ConditionalReplace);
+
+    public Transactions.TransactionHold? Hold(string name, CancellationToken ct)
+        => Data<TEntity, TKey>.Hold(name, ct);
 
     public Task<bool> RemoveEntity(TEntity entity, CancellationToken ct = default)
     {
@@ -495,9 +537,16 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
         throw new InvalidOperationException($"Relationship graph loading returned no result for {typeof(TEntity).Name}.");
     }
 
+    public Task<IReadOnlyList<RelationshipGraph<TEntity>>> LoadRelativesMany(
+        IEnumerable<TEntity> entities,
+        RelationshipQueryPolicy policy,
+        CancellationToken ct = default)
+        => LoadRelativesMany(entities, policy, includeEdges: null, ct);
+
     public async Task<IReadOnlyList<RelationshipGraph<TEntity>>> LoadRelativesMany(
         IEnumerable<TEntity> entities,
         RelationshipQueryPolicy policy,
+        IReadOnlyList<string>? includeEdges,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entities);
@@ -505,8 +554,11 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
 
         var loader = AppHost.GetRequiredService<RelationshipGraphLoader>("relationship graph loading");
         var source = EntityCardinality.Many(GuardNonNull(entities), ct);
+        var included = includeEdges is { Count: > 0 }
+            ? new HashSet<string>(includeEdges, StringComparer.Ordinal)
+            : null;
         var results = new List<RelationshipGraph<TEntity>>();
-        await foreach (var graph in loader.Load<TEntity, TKey>(source, policy, ct).ConfigureAwait(false))
+        await foreach (var graph in loader.Load<TEntity, TKey>(source, policy, included, ct).ConfigureAwait(false))
         {
             results.Add(graph);
         }
@@ -526,6 +578,24 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
         var source = EntityCardinality.Stream(GuardNonNullStream(entities, ct), ct);
         return loader.Load<TEntity, TKey>(source, policy, ct);
     }
+
+    public Task<IReadOnlyList<TEntity>> Search(
+        string query,
+        int limit = 20,
+        Filter? scope = null,
+        string? partition = null,
+        double? minScore = null,
+        CancellationToken ct = default)
+        => Data<TEntity, TKey>.Search(query, limit, scope, partition, minScore, ct);
+
+    public Task<IReadOnlyList<EntitySearchHit<TEntity>>> SearchScored(
+        string query,
+        int limit = 20,
+        Filter? scope = null,
+        string? partition = null,
+        double? minScore = null,
+        CancellationToken ct = default)
+        => Data<TEntity, TKey>.SearchScored(query, limit, scope, partition, minScore, ct);
 
     public async Task<IReadOnlyList<LexicalMatch<object>>> LexicalSearchBoxed(
         LexicalQuery query,
@@ -565,26 +635,22 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
     private static Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>> GetChildLoader(Type childType)
         => ChildLoaders.GetOrAdd(childType, static ctType =>
         {
-            if (!typeof(IEntity<TKey>).IsAssignableFrom(ctType))
-            {
-                throw new InvalidOperationException(
-                    $"Child entity '{ctType.Name}' does not use parent key type '{typeof(TKey).Name}'.");
-            }
-
-            var closed = LoadChildrenTypedMethod.MakeGenericMethod(ctType);
+            var childKeyType = EntityRootDescriptor.For(ctType).KeyType;
+            var closed = LoadChildrenTypedMethod.MakeGenericMethod(ctType, childKeyType);
             return (Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>>)
                 Delegate.CreateDelegate(typeof(Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>>), closed);
         });
 
-    private static async Task<object> LoadChildrenTypedCore<TChild>(
+    private static async Task<object> LoadChildrenTypedCore<TChild, TChildKey>(
         TKey parentId,
         string referenceProperty,
         RelationshipQueryPolicy policy,
         CancellationToken ct)
-        where TChild : class, IEntity<TKey>
+        where TChild : class, IEntity<TChildKey>
+        where TChildKey : notnull
     {
         var executor = AppHost.GetRequiredService<IRelationshipQueryExecutor>("relationship child loading");
-        var result = await executor.LoadChildren<TEntity, TChild, TKey>(
+        var result = await executor.LoadChildren<TEntity, TKey, TChild, TChildKey>(
             [parentId], referenceProperty, policy: policy, ct: ct).ConfigureAwait(false);
         return result.ByParent.TryGetValue(parentId, out var children)
             ? children
@@ -615,12 +681,16 @@ public abstract class EntityShape
     private static readonly ConditionalWeakTable<Type, EntityShape> Cache = new();
 
     private readonly ConcurrentDictionary<string, Func<object, object?>> _propertyGetters = new(StringComparer.Ordinal);
+    private readonly Func<string, Func<object, object?>?>? _generatedGetterLookup;
+    private readonly Lazy<PropertyInfo> _idProperty;
+    private readonly bool _hasSoftDeleteAttribute;
     private readonly Lazy<IReadOnlyList<IndexSpec>> _indexes;
     private readonly Lazy<IReadOnlyList<ProjectedProperty>> _projectedProperties;
     private readonly Lazy<LexicalSpec?> _lexicalSpec;
     private readonly Lazy<ClassifiedPropertyBag> _classifiedFields;
     private readonly Lazy<StorageOptimizationInfo> _storageOptimization;
     private readonly Lazy<IReadOnlyList<CompiledParentEdge>> _parentEdges;
+    private readonly Lazy<IReadOnlyList<CompiledChildEdge>> _childEdges;
     private readonly Lazy<EntityValidationPlan> _validationPlan;
     private readonly Lazy<VersionTokenSpec?> _versionToken;
 
@@ -636,10 +706,10 @@ public abstract class EntityShape
 
         var idSpec = AggregateMetadata.GetIdSpec(entityType)
             ?? throw new InvalidOperationException($"Entity '{entityType.FullName}' does not expose an identifier property.");
-        IdProperty = idSpec.Prop;
+        _idProperty = new Lazy<PropertyInfo>(idSpec.Prop);
         IdPropertyName = idSpec.Prop.Name;
-        GetIdBoxed = CompileGetter(entityType, IdProperty);
-        SetIdBoxed = CompileSetter(entityType, IdProperty);
+        GetIdBoxed = CompileGetter(entityType, idSpec.Prop);
+        SetIdBoxed = CompileSetter(entityType, idSpec.Prop);
         EnsureIdentity = BuildEnsureIdentity(KeyType, GetIdBoxed, SetIdBoxed);
 
         DeclaredDataSource = entityType.GetCustomAttribute<DataSourceAttribute>(inherit: false)?.Name;
@@ -656,12 +726,11 @@ public abstract class EntityShape
                 storageNamingAttr?.Style)
             : null;
 
-        var attrs = entityType.GetCustomAttributes(inherit: true);
-        IsSoftDelete = OperationOverrideRegistry.ForDelete(entityType) is not null ||
-            attrs.Any(static attr => string.Equals(attr.GetType().FullName, "Koan.Data.SoftDelete.SoftDeleteAttribute", StringComparison.Ordinal));
-        IsAudited = attrs.Any(static attr =>
-            string.Equals(attr.GetType().FullName, "Koan.Web.Authorization.AuditAttribute", StringComparison.Ordinal));
-        StreamsChanges = entityType.IsDefined(typeof(StreamChangesAttribute), inherit: true);
+        var traits = ResolveTraits(entityType);
+        _hasSoftDeleteAttribute = (traits & EntityTraitKind.SoftDelete) != 0;
+        IsAudited = (traits & EntityTraitKind.Audited) != 0;
+        StreamsChanges = (traits & EntityTraitKind.StreamsChanges) != 0
+            || entityType.IsDefined(typeof(StreamChangesAttribute), inherit: true);
 
         _indexes = new Lazy<IReadOnlyList<IndexSpec>>(() => IndexMetadata.GetIndexes(EntityType));
         _projectedProperties = new Lazy<IReadOnlyList<ProjectedProperty>>(() => ProjectionResolver.Get(EntityType));
@@ -670,9 +739,62 @@ public abstract class EntityShape
         _storageOptimization = new Lazy<StorageOptimizationInfo>(() =>
             StorageOptimizationExtensions.GetStorageOptimization(EntityType, KeyType));
         _parentEdges = new Lazy<IReadOnlyList<CompiledParentEdge>>(() => BuildParentEdges(EntityType));
+        _childEdges = new Lazy<IReadOnlyList<CompiledChildEdge>>(() => BuildChildEdges(EntityType));
         _validationPlan = new Lazy<EntityValidationPlan>(() =>
             EntityValidationPlan.Compile(EntityType, IdPropertyName, CompileGetter));
         _versionToken = new Lazy<VersionTokenSpec?>(() => BuildVersionToken(EntityType));
+    }
+
+    private protected EntityShape(Type entityType, in GeneratedEntityShapeFields fields)
+    {
+        EntityType = entityType;
+        KeyType = fields.KeyType;
+        RootType = fields.RootType;
+        VariantType = fields.VariantType;
+        IsVariant = VariantType is not null;
+        IsRoot = !entityType.IsAbstract && !IsVariant && entityType == RootType;
+
+        _idProperty = new Lazy<PropertyInfo>(() =>
+            AggregateMetadata.GetIdSpec(EntityType)?.Prop
+            ?? throw new InvalidOperationException($"Entity '{EntityType.FullName}' does not expose an identifier property."));
+        IdPropertyName = fields.IdPropertyName;
+        GetIdBoxed = fields.GetIdBoxed;
+        SetIdBoxed = fields.SetIdBoxed;
+        EnsureIdentity = BuildEnsureIdentity(KeyType, GetIdBoxed, SetIdBoxed);
+
+        DeclaredDataSource = fields.DeclaredDataSource;
+        DeclaredAdapter = fields.DeclaredAdapter;
+        StorageBinding = fields.StorageBinding;
+
+        _hasSoftDeleteAttribute = (fields.Traits & EntityTraitKind.SoftDelete) != 0;
+        IsAudited = (fields.Traits & EntityTraitKind.Audited) != 0;
+        StreamsChanges = (fields.Traits & EntityTraitKind.StreamsChanges) != 0;
+        _generatedGetterLookup = fields.PropertyGetterLookup;
+
+        _indexes = new Lazy<IReadOnlyList<IndexSpec>>(() => IndexMetadata.GetIndexes(EntityType));
+        _projectedProperties = new Lazy<IReadOnlyList<ProjectedProperty>>(() => ProjectionResolver.Get(EntityType));
+        _lexicalSpec = new Lazy<LexicalSpec?>(() => LexicalMetadata.Get(EntityType));
+        _classifiedFields = new Lazy<ClassifiedPropertyBag>(() => new ClassifiedPropertyBag(EntityType));
+        _storageOptimization = new Lazy<StorageOptimizationInfo>(() =>
+            StorageOptimizationExtensions.GetStorageOptimization(EntityType, KeyType));
+        _parentEdges = new Lazy<IReadOnlyList<CompiledParentEdge>>(() => BuildParentEdges(EntityType));
+        _childEdges = new Lazy<IReadOnlyList<CompiledChildEdge>>(() => BuildChildEdges(EntityType));
+        _validationPlan = new Lazy<EntityValidationPlan>(() =>
+            EntityValidationPlan.Compile(EntityType, IdPropertyName, CompileGetter));
+        _versionToken = new Lazy<VersionTokenSpec?>(() => BuildVersionToken(EntityType));
+    }
+
+    private static EntityTraitKind ResolveTraits(Type entityType)
+    {
+        var traits = EntityTraitKind.None;
+        foreach (var attr in entityType.GetCustomAttributes(inherit: true))
+        {
+            if (attr is IEntityTraitAttribute traitAttr)
+            {
+                traits |= traitAttr.Traits;
+            }
+        }
+        return traits;
     }
 
     public Type EntityType { get; }
@@ -682,14 +804,14 @@ public abstract class EntityShape
     public bool IsRoot { get; }
     public bool IsVariant { get; }
     public string IdPropertyName { get; }
-    public PropertyInfo IdProperty { get; }
+    public PropertyInfo IdProperty => _idProperty.Value;
     public Func<object, object?> GetIdBoxed { get; }
     public Action<object, object?>? SetIdBoxed { get; }
     public Action<object> EnsureIdentity { get; }
     public string? DeclaredDataSource { get; }
     public string? DeclaredAdapter { get; }
     public EntityStorageBinding? StorageBinding { get; }
-    public bool IsSoftDelete { get; }
+    public bool IsSoftDelete => _hasSoftDeleteAttribute || OperationOverrideRegistry.ForDelete(EntityType) is not null;
     public bool IsAudited { get; }
     public bool StreamsChanges { get; }
 
@@ -699,6 +821,8 @@ public abstract class EntityShape
     public LexicalSpec? LexicalSpec => _lexicalSpec.Value;
     public ClassifiedPropertyBag ClassifiedFields => _classifiedFields.Value;
     public IReadOnlyList<CompiledParentEdge> ParentEdges => _parentEdges.Value;
+    public IReadOnlyList<CompiledChildEdge> ChildEdges => _childEdges.Value;
+    public bool HasOnDeletePolicies => ChildEdges.Any(static edge => edge.OnDelete != DeleteBehavior.None);
     internal EntityValidationPlan ValidationPlan => _validationPlan.Value;
     public VersionTokenSpec? VersionToken => _versionToken.Value;
 
@@ -734,6 +858,9 @@ public abstract class EntityShape
         ArgumentException.ThrowIfNullOrEmpty(propertyName);
         return _propertyGetters.GetOrAdd(propertyName, name =>
         {
+            if (_generatedGetterLookup?.Invoke(name) is { } generated)
+                return generated;
+
             var prop = EntityType.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 ?? throw new ArgumentException($"Property '{name}' not found on type '{EntityType.Name}'", nameof(propertyName));
             return CompileGetter(EntityType, prop);
@@ -918,11 +1045,24 @@ public abstract class EntityShape
         CancellationToken ct = default)
         where TChild : class, IEntity;
 
+    internal abstract Task<IReadOnlyList<EntitySearchHit>> SearchBoxed(
+        string query,
+        int limit,
+        Filter? scope,
+        string? partition,
+        double? minScore,
+        CancellationToken ct = default);
+
     private static EntityShape Create(Type entityType)
     {
         if (!typeof(IEntity).IsAssignableFrom(entityType))
         {
             throw new InvalidOperationException($"Type '{entityType.FullName}' is not a Koan Entity.");
+        }
+
+        if (EntityShapeRegistry.TryGetFactory(entityType, out var factory))
+        {
+            return factory();
         }
 
         var closed = typeof(EntityShape<>).MakeGenericType(entityType);
@@ -986,22 +1126,91 @@ public abstract class EntityShape
     private static IReadOnlyList<CompiledParentEdge> BuildParentEdges(Type entityType)
     {
         var edges = new List<CompiledParentEdge>();
+        var nullability = new NullabilityInfoContext();
         foreach (var prop in entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
             if (!prop.CanRead || prop.GetIndexParameters().Length > 0) continue;
             var attr = prop.GetCustomAttribute<ParentAttribute>(inherit: true);
             if (attr is null) continue;
 
+            ValidateParentEdge(entityType, prop, attr, nullability);
             var getter = CompileGetter(entityType, prop);
             var parentType = attr.ParentType;
+            var parentKeyType = EntityRootDescriptor.For(parentType).KeyType;
             edges.Add(new CompiledParentEdge(
                 prop.Name,
                 parentType,
                 getter,
-                (keys, ct) => For(parentType).LoadByKeysUntyped(keys, ct)));
+                (keys, ct) => For(parentType).LoadByKeysUntyped(keys, ct))
+            {
+                ParentKeyType = parentKeyType,
+                OnDelete = attr.OnDelete
+            });
         }
 
         return edges.AsReadOnly();
+    }
+
+    private static IReadOnlyList<CompiledChildEdge> BuildChildEdges(Type parentType)
+    {
+        var edges = new List<CompiledChildEdge>();
+        var nullability = new NullabilityInfoContext();
+        var assemblies = AssemblyCache.Instance.GetAllAssemblies();
+        if (!assemblies.Contains(parentType.Assembly))
+            assemblies = [.. assemblies, parentType.Assembly];
+
+        foreach (var assembly in assemblies)
+        {
+            Type?[] types;
+            try { types = assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException ex) { types = ex.Types; }
+            catch { continue; }
+
+            foreach (var type in types)
+            {
+                if (type is not { IsClass: true, IsAbstract: false, ContainsGenericParameters: false }) continue;
+                if (!typeof(IEntity).IsAssignableFrom(type)) continue;
+
+                foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (!prop.CanRead || prop.GetIndexParameters().Length > 0) continue;
+                    var attr = prop.GetCustomAttribute<ParentAttribute>(inherit: true);
+                    if (attr is null || attr.ParentType != parentType) continue;
+
+                    ValidateParentEdge(type, prop, attr, nullability);
+                    var childKeyType = EntityRootDescriptor.For(type).KeyType;
+                    edges.Add(new CompiledChildEdge(
+                        type,
+                        childKeyType,
+                        prop.Name,
+                        attr.OnDelete,
+                        CompileGetter(type, prop),
+                        CompileSetter(type, prop)));
+                }
+            }
+        }
+
+        return edges.AsReadOnly();
+    }
+
+    private static void ValidateParentEdge(Type childType, PropertyInfo prop, ParentAttribute attr, NullabilityInfoContext nullability)
+    {
+        if (attr.OnDelete != DeleteBehavior.SetNull) return;
+        if (!prop.CanWrite)
+            throw new InvalidOperationException(
+                $"[Parent] with DeleteBehavior.SetNull on '{childType.Name}.{prop.Name}' requires a writable property.");
+
+        if (prop.PropertyType.IsValueType)
+        {
+            if (Nullable.GetUnderlyingType(prop.PropertyType) is null)
+                throw new InvalidOperationException(
+                    $"[Parent] with DeleteBehavior.SetNull on '{childType.Name}.{prop.Name}' requires a nullable property (found '{prop.PropertyType.Name}').");
+            return;
+        }
+
+        if (nullability.Create(prop).WriteState == NullabilityState.NotNull)
+            throw new InvalidOperationException(
+                $"[Parent] with DeleteBehavior.SetNull on '{childType.Name}.{prop.Name}' requires a nullable property.");
     }
 
     private static VersionTokenSpec? BuildVersionToken(Type entityType)
@@ -1059,6 +1268,23 @@ public sealed class EntityShape<TEntity> : EntityShape
         Ops = (IEntityOperations<TEntity>)Activator.CreateInstance(opsType, this)!;
     }
 
+    internal EntityShape(in GeneratedEntityShapeSpec<TEntity> spec, Func<EntityShape, IEntityOperations<TEntity>> opsFactory)
+        : base(typeof(TEntity), new GeneratedEntityShapeFields(
+            spec.KeyType,
+            spec.RootType,
+            spec.VariantType,
+            spec.IdPropertyName,
+            spec.GetIdBoxed,
+            spec.SetIdBoxed,
+            spec.DeclaredDataSource,
+            spec.DeclaredAdapter,
+            spec.StorageBinding,
+            spec.Traits,
+            spec.PropertyGetterLookup))
+    {
+        Ops = opsFactory(this);
+    }
+
     public IEntityOperations<TEntity> Ops { get; }
 
     public Lifecycle.EntityLifecycleBuilder<TEntity> Lifecycle => EntityLifecycleHolder<TEntity>.Instance;
@@ -1108,4 +1334,16 @@ public sealed class EntityShape<TEntity> : EntityShape
         RelationshipQueryPolicy policy,
         CancellationToken ct = default)
         => Ops.LoadChildren<TChild>((TEntity)parent, referenceProperty, policy, ct);
+
+    internal override async Task<IReadOnlyList<EntitySearchHit>> SearchBoxed(
+        string query,
+        int limit,
+        Filter? scope,
+        string? partition,
+        double? minScore,
+        CancellationToken ct = default)
+    {
+        var hits = await Ops.SearchScored(query, limit, scope, partition, minScore, ct).ConfigureAwait(false);
+        return hits.Select(static h => new EntitySearchHit(h.Entity, h.Score, h.Snippet)).ToArray();
+    }
 }

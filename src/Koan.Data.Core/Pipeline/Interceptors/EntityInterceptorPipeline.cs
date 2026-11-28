@@ -53,6 +53,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     IDataMutationOutcomes<TEntity, TKey>,
     IInsertOnlyRepository<TEntity, TKey>,
     IDataQueryBoundary<TEntity, TKey>,
+    ITtlPurgeableRepository,
     Koan.Data.Abstractions.Analytics.IAnalyticsQueryComposer<TEntity>,
     Koan.Data.Abstractions.Analytics.IAnalyticsQueryExecutor<TEntity>
     where TEntity : class, IEntity<TKey>
@@ -68,6 +69,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private readonly bool _isEntityFamily;
     private readonly IStorageGuard[] _guards;
     private readonly IReadFilterContributor[] _readContributors;
+    private readonly IReadFilterContributor[] _isolationContributors;
+    private readonly IReadFilterContributor[] _nonIsolationContributors;
     private readonly IReadOnlyList<ManagedFieldDescriptor> _managed;
     private readonly string _idField;
     private readonly bool _scopeAdapterOk;
@@ -80,9 +83,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private readonly Filter? _notYetDeleted;
     private readonly EntityLifecyclePlan<TEntity>? _lifecycle;
     private readonly IConditionalDeleteRepository<TEntity, TKey>? _scopedDeletes;
-    // Why this entity cannot be written or searched here: it declares a lexical index its route cannot keep. Null for
-    // an entity without the declaration (the common path pays one memoized lookup) and for a route that keeps it.
-    private readonly string? _lexicalRefusal;
 
     /// <summary>
     /// The Lifecycle this operation runs: none for an exact transfer's own reads and writes (DATA-0149), else the
@@ -115,7 +115,14 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     {
         _inner = inner;
         _guards = guards ?? Array.Empty<IStorageGuard>();
-        _readContributors = readContributors ?? Array.Empty<IReadFilterContributor>();
+        var innerCaps = DataCaps.Describe(inner, inner.GetType().Name);
+        var excludeTtlReadFilter = inner is not IQueryRepository<TEntity, TKey> && innerCaps.Has(DataCaps.Retention.TtlIndex);
+        var applicableContributors = (readContributors ?? Array.Empty<IReadFilterContributor>())
+            .Where(c => c.AppliesTo(typeof(TEntity)) && !(excludeTtlReadFilter && c is TtlReadFilterContributor))
+            .ToArray();
+        _readContributors = applicableContributors;
+        _isolationContributors = applicableContributors.Where(static c => c.IsIsolationScope).ToArray();
+        _nonIsolationContributors = applicableContributors.Where(static c => !c.IsIsolationScope).ToArray();
         _writePlan = StorageWritePlan.For(typeof(TEntity));
         _fieldTransforms = fieldTransforms ?? new StorageFieldTransformPlan([]);
         _fieldTransform = _fieldTransforms.For(typeof(TEntity));
@@ -131,15 +138,15 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _streamsChanges = Model.EntityShape<TEntity>.Current.StreamsChanges;
         _idField = AggregateMetadata.GetIdSpec(typeof(TEntity))?.Prop.Name ?? "Id";
         _identitySlice = new Lazy<int>(() => Math.Max(1,
-            DataCaps.Describe(_inner, _inner.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter)?.MaximumSetMembers
+            innerCaps.Detail<FilterSupport>(DataCaps.Query.Filter)?.MaximumSetMembers
             ?? int.MaxValue));
         // The adapter is inspected once iff this entity could ever be scoped: it has a managed descriptor (write-stamp
-        // + equality read), any DataScopePlan dimension (Logical/Container/Physical), OR a NON-default read-filter
+        // + equality read), any DataScopePlan dimension (Logical/Container/Physical), OR a NON-default isolation read-filter
         // contributor (a predicate axis). The built-in equality contributor alone is not a trigger — with no managed
         // descriptor it yields no filter, so a non-tenant app is a true no-op.
         var couldScope = _managed.Count > 0 || !_scope.IsEmpty || HasNonDefaultReadContributor();
         if (couldScope) (_scopeAdapterOk, _scopeAdapterError, _filterCaps, _scopedDeletes) = InspectScopeAdapter();
-        else { _scopeAdapterOk = true; _filterCaps = FilterSupport.None; }
+        else { _scopeAdapterOk = true; _filterCaps = innerCaps.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None; }
         // Hot-path ([koan-design-principles] §2/§4): the equality (tenancy) read-filter shape is static per (type,adapter)
         // — Eq over a fixed managed field — so its pushability is a CONSTANT, proven ONCE here.
         _skipReadPushabilityCheck = couldScope && _scopeAdapterOk
@@ -149,13 +156,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _deleteOverride = OperationOverrideRegistry.ForDelete(typeof(TEntity));
         _notYetDeleted = _deleteOverride is null ? null : NotYetOverridden(_deleteOverride);
         _lifecycle = lifecycle;
-        _lexicalRefusal = LexicalRefusal();
     }
 
     private bool HasNonDefaultReadContributor()
     {
-        for (var i = 0; i < _readContributors.Length; i++)
-            if (_readContributors[i] is not ManagedEqualityReadContributor) return true;
+        for (var i = 0; i < _isolationContributors.Length; i++)
+            if (_isolationContributors[i] is not ManagedEqualityReadContributor) return true;
         return false;
     }
 
@@ -298,22 +304,30 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     /// </summary>
     private Filter? ReadScopeFilter(DataScopeBinding scope)
     {
-        var folded = FoldReadScope(scope);
-        if (folded is null) return null;
-        RequireScopeForRead(folded);                     // active scope on a non-isolating / non-pushing adapter fails closed
-        return folded;
+        var isolation = FoldIsolationScope(scope);
+        if (isolation is not null) RequireScopeForRead(isolation); // active isolation scope on a non-isolating / non-pushing adapter fails closed
+        return Filter.And(isolation, FoldNonIsolationScope());
     }
 
-    /// <summary>The AND-fold of every contributor's predicate in the current ambient, or <c>null</c> when nothing
-    /// scopes now — WITHOUT the fail-closed throw (shared by <see cref="ReadScopeFilter"/> and the §9 diagnostics).</summary>
-    private Filter? FoldReadScope(DataScopeBinding scope)
+    /// <summary>The AND-fold of every isolation read-filter contributor's predicate in the current ambient.</summary>
+    private Filter? FoldIsolationScope(DataScopeBinding scope)
     {
-        var contributed = ReadScopeFold.Fold(_readContributors, typeof(TEntity));
+        var contributed = ReadScopeFold.Fold(_isolationContributors, typeof(TEntity));
         var scoped = scope.ReadFilter;
         if (contributed is null) return scoped;
         if (scoped is null) return contributed;
         return Filter.All(contributed, scoped);
     }
+
+    private Filter? FoldNonIsolationScope()
+        => _nonIsolationContributors.Length == 0
+            ? null
+            : ReadScopeFold.Fold(_nonIsolationContributors, typeof(TEntity));
+
+    /// <summary>The AND-fold of every contributor's predicate in the current ambient, or <c>null</c> when nothing
+    /// scopes now — WITHOUT the fail-closed throw (shared by <see cref="ReadScopeFilter"/> and the §9 diagnostics).</summary>
+    private Filter? FoldReadScope(DataScopeBinding scope)
+        => Filter.And(FoldIsolationScope(scope), FoldNonIsolationScope());
 
     // --- IAxisScopeDiagnostics (ARCH-0101 §8/§9): the non-throwing read-scope inspection DataAxis.Explain + the boot
     // pre-flight read. The pipeline is the ONE authority — it already computed _scopeAdapterOk / _filterCaps at construction. ---
@@ -322,7 +336,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     bool IAxisScopeDiagnostics.ScopeAdapterOk => _scopeAdapterOk;
     string? IAxisScopeDiagnostics.ScopeAdapterError => _scopeAdapterOk ? null : _scopeAdapterError;
     Filter? IAxisScopeDiagnostics.CurrentReadScope()
-        => FoldReadScope(_scope.Bind("entity scope diagnostics"));
+        => FoldIsolationScope(_scope.Bind("entity scope diagnostics"));
     bool IAxisScopeDiagnostics.IsFullyPushable(Filter folded)
         => _skipReadPushabilityCheck || FilterSplitter.Split(folded, _filterCaps, typeof(TEntity)).Residual is null;
     bool IAxisScopeDiagnostics.ScopedDeletesAtStore => _scopedDeletes is not null;
@@ -335,7 +349,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         try
         {
             var binding = _scope.Bind("entity scope diagnostics");
-            return !binding.IsEmpty || FoldReadScope(binding) is not null;
+            return !binding.IsEmpty || FoldIsolationScope(binding) is not null;
         }
         catch (ScopeRequiredException)
         {
@@ -344,15 +358,15 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     }
 
     /// <summary>
-    /// Whether any registered read-filter contributor constrains the current read of this type (ambient-active) — DATA-0106 §4.
+    /// Whether any registered isolation read-filter contributor constrains the current read of this type (ambient-active) — DATA-0106 §4.
     /// The raw-query and conditional-replace paths cannot carry the isolation predicate, so they fail closed when this is
     /// true. This trips for a PURE predicate axis (no managed field) too, which <c>CurrentManagedValues()</c> alone misses.
     /// </summary>
     private bool IsReadScoped(DataScopeBinding scope)
     {
         if (scope.ReadFilter is not null) return true;
-        for (var i = 0; i < _readContributors.Length; i++)
-            if (_readContributors[i].ReadFilter(typeof(TEntity)) is not null) return true;
+        for (var i = 0; i < _isolationContributors.Length; i++)
+            if (_isolationContributors[i].ReadFilter(typeof(TEntity)) is not null) return true;
         return false;
     }
 
@@ -460,10 +474,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         // segmentation callbacks, cross-cutting guards, readiness, lifecycle, or provider work.
         _sourcePlan.Demand(effect, operation);
         AdmitToTransactionScope(effect, operation);
-        // A declared lexical index the route cannot keep refuses the first write, before anything is held, so the
-        // application never runs on a store that cannot search what it declared.
-        if (effect != DataOperationEffect.Read && _lexicalRefusal is not null)
-            throw new NotSupportedException(_lexicalRefusal);
         ct.ThrowIfCancellationRequested();
         DataOperationLease? lease = null;
         try

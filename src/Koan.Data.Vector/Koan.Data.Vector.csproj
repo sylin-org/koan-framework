@@ -8,6 +8,9 @@
     <PackageTags>$(CommonPackageTags);data;vector;runtime;providers;querying;facade</PackageTags>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Koan.Tests.Data.Core" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Koan.Data.Core\Koan.Data.Core.csproj" />
     <ProjectReference Include="..\Koan.Data.Vector.Abstractions\Koan.Data.Vector.Abstractions.csproj" />
   </ItemGroup>

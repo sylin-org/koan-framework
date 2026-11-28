@@ -1,5 +1,6 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Analytics.Infrastructure;
@@ -25,14 +26,15 @@ internal static class AnalyticsExecution
         int limit,
         int offset,
         IReadOnlyDictionary<string, object?>? filters,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Filter? callerScope = null)
     {
         limit = Math.Clamp(limit, 1, 1000);
         offset = Math.Max(0, offset);
         var question = ResolveMaterialized(name, "the read-model door serves materialized rows", "Run it instead, or add Materialize to the declaration.");
         var services = AmbientHost();
         var sink = GetSink(services, question);
-        await using var projection = await EnterProjection(question, "analytics rows door", cancellationToken).ConfigureAwait(false);
+        await using var projection = await EnterProjection(question, "analytics rows door", cancellationToken, callerScope).ConfigureAwait(false);
         await sink.EnsureAsync(name, question.Columns, cancellationToken).ConfigureAwait(false);
         var raw = await sink.ReadRowsAsync(name, limit + 1, offset, filters, cancellationToken).ConfigureAwait(false);
         var capped = raw.Count > limit;
@@ -54,7 +56,7 @@ internal static class AnalyticsExecution
     /// are invisible in a derived store's stamps).
     /// </summary>
     public static async Task<AnalyticsFacetResult> ReadFacetsAsync(
-        string name, string by, string? since, int limit, CancellationToken cancellationToken)
+        string name, string by, string? since, int limit, CancellationToken cancellationToken, Filter? callerScope = null)
     {
         limit = Math.Clamp(limit, 1, 200);
         ArgumentException.ThrowIfNullOrWhiteSpace(by);
@@ -65,7 +67,7 @@ internal static class AnalyticsExecution
                 $"Column '{by}' is not a declared column of projection '{name}'. " +
                 "Declared columns: " + string.Join(", ", question.Columns.Select(static c => c.Name)) + ".");
         var sink = GetSink(AmbientHost(), question);
-        await using var projection = await EnterProjection(question, "analytics facets door", cancellationToken).ConfigureAwait(false);
+        await using var projection = await EnterProjection(question, "analytics facets door", cancellationToken, callerScope).ConfigureAwait(false);
         await sink.EnsureAsync(name, question.Columns, cancellationToken).ConfigureAwait(false);
 
         if (since is null)
@@ -109,7 +111,7 @@ internal static class AnalyticsExecution
     /// holds it, the door hands it back, the server keeps no per-consumer state.
     /// </summary>
     public static async Task<AnalyticsDeltaResult> ReadDeltaAsync(
-        string name, string? since, int limit, CancellationToken cancellationToken)
+        string name, string? since, int limit, CancellationToken cancellationToken, Filter? callerScope = null)
     {
         limit = Math.Clamp(limit, 1, 1000);
         var question = ResolveMaterialized(name, "the delta door reads materializations", "Run it instead, or add Materialize to the declaration.");
@@ -123,7 +125,7 @@ internal static class AnalyticsExecution
             throw new NotSupportedException(
                 "The delta door needs a sink that tracks changes; the elected engine's sink does not. " +
                 "The read-model door (rows) remains available.");
-        await using var projection = await EnterProjection(question, "analytics delta door", cancellationToken).ConfigureAwait(false);
+        await using var projection = await EnterProjection(question, "analytics delta door", cancellationToken, callerScope).ConfigureAwait(false);
         await sink.EnsureAsync(name, question.Columns, cancellationToken).ConfigureAwait(false);
         var page = await tracking.ReadDeltaAsync(name, stamp, limit, cancellationToken).ConfigureAwait(false);
         var rows = new List<AnalyticsRow>(page.Rows.Count);
@@ -175,26 +177,35 @@ internal static class AnalyticsExecution
     /// Enter a read of one materialized projection. A projection is one table computed for every caller, so it is
     /// entered only when nothing scopes the caller's reads of its entity; otherwise this refuses.
     /// </summary>
-    internal static Task<IAsyncDisposable> EnterProjection(AnalyticsQuestion question, string operation, CancellationToken ct)
-        => question is IMaterializedProjectionGate gate
-            ? gate.EnterProjection(AmbientHost(), operation, ct)
-            : throw new NotSupportedException(
-                $"Question '{question.Name}' was not declared through Analytics.Question, so its projection cannot be admitted.");
+    internal static Task<IAsyncDisposable> EnterProjection(
+        AnalyticsQuestion question,
+        string operation,
+        CancellationToken ct,
+        Filter? callerScope = null)
+        => callerScope is not null
+            ? throw ScopedProjection(question)
+            : question is IMaterializedProjectionGate gate
+                ? gate.EnterProjection(AmbientHost(), operation, ct)
+                : throw new NotSupportedException(
+                    $"Question '{question.Name}' was not declared through Analytics.Question, so its projection cannot be admitted.");
 
     internal static async Task<IAsyncDisposable> EnterProjection<TEntity>(
         AnalyticsQuestion question,
         IServiceProvider services,
         string operation,
-        CancellationToken ct)
+        CancellationToken ct,
+        Filter? callerScope = null)
         where TEntity : class, IEntity
     {
+        if (callerScope is not null)
+            throw ScopedProjection(question);
         var repository = AnalyticsRepositoryResolver<TEntity>.Resolve(services.GetRequiredService<IDataService>());
         var boundary = Boundary<TEntity>(repository);
         return await boundary.TryEnterProjection(operation, ct).ConfigureAwait(false)
                ?? throw ScopedProjection(question);
     }
 
-    private static NotSupportedException ScopedProjection(AnalyticsQuestion question) =>
+    internal static NotSupportedException ScopedProjection(AnalyticsQuestion question) =>
         new($"Projection '{question.Name}' is one table computed for every caller, and this caller's reads of " +
             $"'{question.EntityType.Name}' are scoped (soft delete, a data axis, a tenant, or a request row filter). It is " +
             "neither served to nor refreshed under a scope it was not computed for. Ask the question with Run, which " +
@@ -296,8 +307,10 @@ internal static class AnalyticsExecution
                     string.Join(", ", undeclared) + ".");
         }
 
+        var callerScope = Filter.Snapshot(ask?.Filter);
+
         // Composed now to refuse before any I/O and to name the engine; the boundary recomposes under its own guard.
-        if (!composer.TryCompose(question, parameterValues, out var sql, out var corrective))
+        if (!composer.TryCompose(question, parameterValues, callerScope, out var sql, out var corrective))
             throw new NotSupportedException(corrective ?? "The store cannot answer this question honestly.");
 
         var ceiling = rowCap > 0 ? rowCap : options.RowCap;
@@ -308,7 +321,7 @@ internal static class AnalyticsExecution
         // or the caller's maxAge when tighter; anything staler (or colder) computes live — and backfills
         // when the question says so. A scoped caller or an ask with parameter overrides is never served the
         // shared projection and never backfills it: its answer is computed live.
-        if (question.Projection is not null && !HasAskTimeParameterOverrides(question, parameterValues))
+        if (question.Projection is not null && callerScope is null && !HasAskTimeParameterOverrides(question, parameterValues))
         {
             var sink = GetSink(services, question);
             var projection = await boundary.TryEnterProjection("analytics projection serve", timeout.Token).ConfigureAwait(false);
@@ -320,7 +333,7 @@ internal static class AnalyticsExecution
             }
         }
 
-        return await ComputeLiveAsync(question, sql, parameterValues, boundary, ceiling, timeout.Token).ConfigureAwait(false);
+        return await ComputeLiveAsync(question, sql, parameterValues, boundary, ceiling, callerScope, timeout.Token).ConfigureAwait(false);
     }
 
     private static async Task<AnalyticsResult> RunMaterializedAsync<TEntity>(
@@ -363,7 +376,7 @@ internal static class AnalyticsExecution
         }
 
         // Stale or cold: compute live; backfill when declared. Either way the answer is labeled live.
-        var result = await ComputeLiveAsync(question, composed, parameterValues, boundary, ceiling, token).ConfigureAwait(false);
+        var result = await ComputeLiveAsync(question, composed, parameterValues, boundary, ceiling, callerScope: null, token).ConfigureAwait(false);
         if (policy.BackfillOnRead)
             await RefreshAsync(question, boundary, sink, token, "backfill-on-read").ConfigureAwait(false);
         return result;
@@ -431,12 +444,13 @@ internal static class AnalyticsExecution
         IReadOnlyDictionary<string, object?>? parameterValues,
         IAnalyticsQueryExecutor<TEntity> boundary,
         int ceiling,
+        Filter? callerScope,
         CancellationToken token)
         where TEntity : class, IEntity
     {
         if (question.GroupMember is null)
         {
-            var scalar = await boundary.ExecuteAnalytics(question, parameterValues, null, token).ConfigureAwait(false);
+            var scalar = await boundary.ExecuteAnalytics(question, parameterValues, null, callerScope, token).ConfigureAwait(false);
             var value = Normalize(scalar);
             return new AnalyticsResult
             {
@@ -451,7 +465,7 @@ internal static class AnalyticsExecution
         }
 
         // Grouped answers fetch one row beyond the cap so a capped answer can say so honestly.
-        var raw = await boundary.ExecuteAnalytics(question, parameterValues, ceiling + 1, token).ConfigureAwait(false);
+        var raw = await boundary.ExecuteAnalytics(question, parameterValues, ceiling + 1, callerScope, token).ConfigureAwait(false);
 
         var rows = raw as IReadOnlyList<Dictionary<string, object?>>
             ?? throw new InvalidOperationException(
@@ -484,9 +498,11 @@ internal static class AnalyticsExecution
         AnalyticsQuestion<TEntity> question,
         IServiceProvider services,
         IReadOnlyDictionary<string, object?>? parameterValues,
-        CancellationToken token)
+        CancellationToken token,
+        Filter? callerScope = null)
         where TEntity : class, IEntity
     {
+        callerScope = Filter.Snapshot(callerScope);
         var supplied = parameterValues is { Count: > 0 }
             ? parameterValues.Keys.OrderBy(static k => k, StringComparer.Ordinal).ToArray()
             : Array.Empty<string>();
@@ -531,7 +547,7 @@ internal static class AnalyticsExecution
                 $"'{typeof(TEntity).Name}' is routed to '{repository.GetType().Name}', which cannot compose aggregate asks. " +
                 "Reference a relational connector (for example Sylin.Koan.Data.Connector.Sqlite) for the entity's store.");
 
-        if (!composer.TryCompose(question, parameterValues, out var sql, out var corrective))
+        if (!composer.TryCompose(question, parameterValues, callerScope, out var sql, out var corrective))
             return Refused(question, supplied, corrective ?? "The store cannot answer this question honestly.");
         composed = sql;
         // The elected engine: the sink that would serve a materialization, or the store that would compute.
@@ -541,7 +557,7 @@ internal static class AnalyticsExecution
         {
             would = "compute";
         }
-        else if ((repository as Koan.Data.Core.Axes.IAxisScopeDiagnostics)?.IsProjectionIsolated() is true)
+        else if (callerScope is not null || (repository as Koan.Data.Core.Axes.IAxisScopeDiagnostics)?.IsProjectionIsolated() is true)
         {
             // Run's rule (DATA-0128): the shared projection is never served to, or backfilled from, a scoped caller.
             engine = sql.Provider;
@@ -609,12 +625,12 @@ internal static class AnalyticsExecution
 
     /// <summary>The history door: the projection's refresh ledger, newest first.</summary>
     public static async Task<AnalyticsHistory> ReadHistoryAsync(
-        string name, int take, CancellationToken cancellationToken)
+        string name, int take, CancellationToken cancellationToken, Filter? callerScope = null)
     {
         take = Math.Clamp(take, 1, 100);
         var question = ResolveMaterialized(name, "the history door reads materializations", "Run it instead, or add Materialize to the declaration.");
         var sink = GetSink(AmbientHost(), question);
-        await using var projection = await EnterProjection(question, "analytics history door", cancellationToken).ConfigureAwait(false);
+        await using var projection = await EnterProjection(question, "analytics history door", cancellationToken, callerScope).ConfigureAwait(false);
         var entries = await sink.ReadHistoryAsync(name, take, cancellationToken).ConfigureAwait(false);
         return new AnalyticsHistory { Question = name, Entries = entries };
     }

@@ -32,16 +32,36 @@ public sealed class MediaSourceSelectionSpec
     }
 
     [Fact]
-    public void Ambiguous_discovery_gives_the_exact_correction()
+    public void Multiple_media_entities_compose_without_clobbering()
     {
         var services = new ServiceCollection();
-        MediaSourceDiscovery.RegisterDefault(services, [typeof(string), typeof(int)]);
+        var selection = MediaSourceDiscovery.RegisterDefault(services, [typeof(ScopedMedia), typeof(SecondaryMedia)]);
+
+        selection.CandidateCount.Should().Be(2);
+        selection.SourceRegistered.Should().BeTrue();
+
         using var provider = services.BuildServiceProvider();
+        var resolver = provider.GetRequiredService<IMediaSourceResolver>();
+        resolver.Registrations.Select(r => r.Name).Should().Contain([nameof(ScopedMedia), nameof(SecondaryMedia)]);
+        resolver.Resolve(nameof(ScopedMedia)).Should().BeOfType<MediaEntitySource<ScopedMedia>>();
+        resolver.Resolve(nameof(SecondaryMedia)).Should().BeOfType<MediaEntitySource<SecondaryMedia>>();
 
-        var resolve = () => provider.GetRequiredService<IMediaSource>();
+        provider.GetRequiredService<IMediaSource>().Should().BeOfType<CompositeMediaSource>();
+    }
 
-        resolve.Should().Throw<InvalidOperationException>()
-            .WithMessage("*2 concrete MediaEntity candidate(s)*AddMediaSource<T>()*");
+    [Fact]
+    public void AddMediaSource_is_additive_and_preserves_earlier_registrations()
+    {
+        var services = new ServiceCollection();
+        services.AddMediaSource<ScopedMedia>("photos");
+        services.AddMediaSource<SecondaryMedia>("avatars");
+
+        using var provider = services.BuildServiceProvider();
+        var resolver = provider.GetRequiredService<IMediaSourceResolver>();
+        resolver.Registrations.Should().HaveCount(2);
+        resolver.Resolve("photos").Should().BeOfType<MediaEntitySource<ScopedMedia>>();
+        resolver.Resolve("avatars").Should().BeOfType<MediaEntitySource<SecondaryMedia>>();
+        provider.GetRequiredService<IMediaSource>().Should().BeOfType<CompositeMediaSource>();
     }
 
     private sealed class TestMediaSource : IMediaSource

@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
+using Koan.AI;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.AI.Attributes;
 using Microsoft.Extensions.Logging;
@@ -64,6 +65,17 @@ public class EmbeddingMetadata
     public static EmbeddingMetadata Resolve(Type entityType)
     {
         return _cache.GetOrAdd(entityType, BuildMetadata);
+    }
+
+    /// <summary>
+    /// Returns embedding metadata only when <paramref name="entityType"/> carries an explicit
+    /// <c>[Embedding]</c> / <c>[Embed]</c> attribute; otherwise <see langword="null"/>.
+    /// </summary>
+    public static EmbeddingMetadata? Find(Type entityType)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        var metadata = Resolve(entityType);
+        return metadata.HasAttribute ? metadata : null;
     }
 
     /// <summary>
@@ -132,7 +144,7 @@ public class EmbeddingMetadata
     private static EmbeddingMetadata InferConvention(Type entityType)
     {
         var properties = entityType.GetProperties()
-            .Where(p => p.CanRead && !IsExcludedFromEmbedding(p))
+            .Where(p => p.CanRead && !IsExcludedFromEmbedding(entityType, p))
             .Where(p => !InfrastructureProperties.Contains(p.Name))
             .Where(p => p.PropertyType == typeof(string) || p.PropertyType == typeof(string[]))
             .Select(p => p.Name)
@@ -237,7 +249,7 @@ public class EmbeddingMetadata
             {
                 var member = property.AttributeProvider as MemberInfo;
                 if ((excluded is not null && (excluded.Contains(property.Name) || (member is not null && excluded.Contains(member.Name)))) ||
-                    (member is not null && IsExcludedFromJsonEmbedding(member)))
+                    (member is not null && IsExcludedFromJsonEmbedding(typeInfo.Type, member)))
                 {
                     property.ShouldSerialize = static (_, _) => false;
                 }
@@ -448,14 +460,14 @@ public class EmbeddingMetadata
         return policy switch
         {
             EmbeddingPolicy.AllStrings => entityType.GetProperties()
-                .Where(p => p.CanRead && !IsExcludedFromEmbedding(p))
+                .Where(p => p.CanRead && !IsExcludedFromEmbedding(entityType, p))
                 .Where(p => !InfrastructureProperties.Contains(p.Name))
                 .Where(p => p.PropertyType == typeof(string) || p.PropertyType == typeof(string[]))
                 .Select(p => p.Name)
                 .ToArray(),
 
             EmbeddingPolicy.AllPublic => entityType.GetProperties()
-                .Where(p => p.CanRead && !IsExcludedFromEmbedding(p))
+                .Where(p => p.CanRead && !IsExcludedFromEmbedding(entityType, p))
                 .Where(p => !InfrastructureProperties.Contains(p.Name))
                 .Select(p => p.Name)
                 .ToArray(),
@@ -471,16 +483,35 @@ public class EmbeddingMetadata
         };
     }
 
-    private static bool IsExcludedFromEmbedding(PropertyInfo property) =>
+    private static bool IsExcludedFromEmbedding(Type ownerType, PropertyInfo property) =>
         property.GetCustomAttribute<EmbeddingIgnoreAttribute>() is not null ||
-        property.IsDefined(typeof(ClassifiedAttribute), inherit: true) ||
         property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
-        property.IsDefined(typeof(NotMappedAttribute), inherit: true);
+        property.IsDefined(typeof(NotMappedAttribute), inherit: true) ||
+        IsPrivilegedExcludedFromAi(ownerType, property);
 
-    private static bool IsExcludedFromJsonEmbedding(MemberInfo member) =>
-        member.IsDefined(typeof(ClassifiedAttribute), inherit: true) ||
+    private static bool IsExcludedFromJsonEmbedding(Type ownerType, MemberInfo member) =>
+        member.IsDefined(typeof(EmbeddingIgnoreAttribute), inherit: true) ||
         member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
-        member.IsDefined(typeof(NotMappedAttribute), inherit: true);
+        member.IsDefined(typeof(NotMappedAttribute), inherit: true) ||
+        IsPrivilegedExcludedFromAi(ownerType, member);
+
+    private static bool IsPrivilegedExcludedFromAi(Type ownerType, MemberInfo member)
+    {
+        var policy = FieldPolicy.Resolve(member);
+        if (!policy.IsPrivileged)
+        {
+            return false;
+        }
+
+        if (policy.IsNeverForAi)
+        {
+            return true;
+        }
+
+        var allowed = member.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true)
+            || ownerType.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true);
+        return !allowed;
+    }
 
     private static void EnsureNoClassifiedProperties(Type entityType, string[] propertyNames, string source)
     {
@@ -495,11 +526,25 @@ public class EmbeddingMetadata
                     break;
                 }
 
-                if (prop.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+                var policy = FieldPolicy.Resolve(prop);
+                if (policy.IsPrivileged)
                 {
-                    throw new InvalidOperationException(
-                        $"[Embedding({source})] on '{entityType.Name}' cannot reference [Classified] property '{prop.Name}'. " +
-                        "Classified data must not be sent to an embedding model.");
+                    if (policy.IsNeverForAi)
+                    {
+                        throw new InvalidOperationException(
+                            $"[Embedding({source})] on '{entityType.Name}' cannot reference write-only/secret property '{prop.Name}'. " +
+                            "Write-only privileged data must not be sent to an embedding model.");
+                    }
+
+                    var allowed = prop.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true)
+                        || entityType.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true)
+                        || currentType.IsDefined(typeof(AllowClassifiedAiAttribute), inherit: true);
+                    if (!allowed)
+                    {
+                        throw new InvalidOperationException(
+                            $"[Embedding({source})] on '{entityType.Name}' cannot reference privileged/classified property '{prop.Name}' without [AllowClassifiedAi]. " +
+                            "Privileged data must not be sent to an embedding model unless explicitly opted in.");
+                    }
                 }
 
                 currentType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;

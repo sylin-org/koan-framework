@@ -54,7 +54,7 @@ application learn something new without losing what already worked:
 | Chapter | What it adds | Run this |
 |---|---|---|
 | 01 — Garden Journal | Entity lifecycle, SQLite, Web, and runtime facts | [Garden Journal](journeys/GardenCoop/01-GardenJournal/README.md) |
-| 02 — Local Discovery | Local ONNX `[Embed]` + `[Lexical]` discovery and governed `[Mcp]` tools | [Local Discovery](journeys/GardenCoop/02-LocalDiscovery/README.md) |
+| 02 — Local Discovery | Local ONNX `[Embed]` + `[Searchable]` discovery and governed `[Mcp]` tools | [Local Discovery](journeys/GardenCoop/02-LocalDiscovery/README.md) |
 | 03 — Multi-Co-op | Tenant isolation (`[CurrentTenant]`) and role-based `[Access]` gates across REST & MCP | [Multi-Co-op](journeys/GardenCoop/03-MultiCoop/README.md) |
 | 04 — Market Day | Agentic Market Day studio (`AiPlaybook`, `AiImage`, `AiAgent`), `Koan.Media` poster storage, DuckDB analytics, and live Cloud/CLI/local AI switchboard | [Market Day](journeys/GardenCoop/04-MarketDay/README.md) |
 

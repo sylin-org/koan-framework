@@ -15,7 +15,7 @@ internal static class McpFieldPolicy
     /// <summary>True when the member must not be serialized into MCP results.</summary>
     public static bool IsExcludedFromOutput(MemberInfo member)
     {
-        if (member.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+        if (member.IsDefined(typeof(PrivilegedAttribute), inherit: true))
             return true;
 
         var attribute = member.GetCustomAttribute<McpIgnoreAttribute>(inherit: true);
@@ -25,7 +25,7 @@ internal static class McpFieldPolicy
     /// <summary>True when the member must not appear in input schemas or be set from caller payloads.</summary>
     public static bool IsExcludedFromInput(MemberInfo member)
     {
-        if (member.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+        if (member.IsDefined(typeof(PrivilegedAttribute), inherit: true))
             return true;
 
         var attribute = member.GetCustomAttribute<McpIgnoreAttribute>(inherit: true);

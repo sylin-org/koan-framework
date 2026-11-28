@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -9,6 +10,7 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Koan.Core.Json;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core.Scope;
 
@@ -310,6 +312,17 @@ public static class EntityJsonSerialization
                         return value;
                     };
                 }
+                continue;
+            }
+
+            if (prop.AttributeProvider is MemberInfo member &&
+                (member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
+                 member.IsDefined(typeof(NotMappedAttribute), inherit: true)))
+            {
+                prop.ShouldSerialize = static (_, _) => false;
+                prop.Get = null;
+                prop.Set = null;
+                prop.IsRequired = false;
                 continue;
             }
 

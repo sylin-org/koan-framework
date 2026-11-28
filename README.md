@@ -89,7 +89,7 @@ var todo = await new Todo { Title = "Ship it" }.Save();
 var open = await Todo.Query(item => !item.Done);
 ```
 
-### 2. Add Semantic (`[Embed]`) + Lexical (`[Lexical]`) Search
+### 2. Add Semantic (`[Embed]`) + Full-Text (`[Searchable]`) Search
 
 Add `Sylin.Koan.Data.AI`, an embedding runtime (`Onnx`, `Ollama`, `OpenAI`, or `Gemini`), and a vector store (`SqliteVec`, `InMemory`, `Qdrant`, `Milvus`, `Weaviate`, `Chroma`, `Elasticsearch`, or `OpenSearch`):
 
@@ -97,7 +97,7 @@ Add `Sylin.Koan.Data.AI`, an embedding runtime (`Onnx`, `Ollama`, `OpenAI`, or `
 [Embed("{Title}")]
 public class Todo : Entity
 {
-    [Lexical]
+    [Searchable]
     public string Title { get; set; } = "";
     public bool Done { get; set; }
 }
@@ -107,10 +107,11 @@ Query by meaning or exact ranked keywords using the Entity's own vocabulary:
 
 ```csharp
 var byMeaning = await Todo.Ai.Search("something quick to finish before lunch", s => s.Top(5));
-var byWords = await Todo.Lexical.Search("lunch", s => s.Top(5));
+var byWords = await Todo.Search("lunch", limit: 5);
+var openMatches = await Todo.Where(t => !t.Done).Search("lunch", limit: 5);
 ```
 
-With `Sylin.Koan.Web`, `TodosController` automatically exposes `GET /api/todos/search?q=...` (and `GET /api/todos/lexical?q=...`) with `[Access]` rules enforced on every hit.
+With `Sylin.Koan.Web`, `TodosController` automatically exposes `GET /api/todos/search?q=...` (serving `[Embed]` semantic search and `[Searchable]` keyword/hybrid search) with `[Access]` rules enforced on every hit.
 
 ### 3. One Entity Spine, Two Governed Doors (HTTP + MCP)
 
@@ -122,7 +123,7 @@ Add `Sylin.Koan.Mcp`, `Sylin.Koan.Tenancy`, and `[Access]` / `[Mcp]`:
 [Mcp("Work the team intends to finish", Name = "todo")]
 public class Todo : Entity
 {
-    [Lexical]
+    [Searchable]
     public string Title { get; set; } = "";
     public bool Done { get; set; }
 
@@ -213,7 +214,7 @@ public class GardenSteward : AiAgent;
 | You want to… | Explore… |
 |---|---|
 | Store, query, relate, or cut over business data | [Data capabilities](docs/capabilities/data.md) |
-| Search by meaning (`[Embed]`), keywords (`[Lexical]`), or compose AI workflows | [AI capabilities](docs/capabilities/ai.md) · [Semantic search](docs/capabilities/ai/semantic-search.md) |
+| Search by meaning (`[Embed]`), keywords (`[Searchable]`), or compose AI workflows | [AI capabilities](docs/capabilities/ai.md) · [Semantic search](docs/capabilities/ai/semantic-search.md) |
 | Run background work or exchange events and records | [Work and integration](docs/capabilities/work.md) |
 | Establish identity, `[Access]` rules, `[CurrentTenant]` isolation, or `[Pii]` protection | [Trust and isolation](docs/capabilities/trust.md) |
 | Cache data, accept files, or produce media derivatives | [State and content](docs/capabilities/state.md) |

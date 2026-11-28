@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using Koan.Data.Abstractions;
+using Koan.Data.Core.Lifecycle;
 using Koan.Mcp.Execution;
 using Koan.Mcp.Options;
 using Koan.Mcp.Schema;
@@ -48,7 +49,9 @@ public sealed class DescriptorMapper
         string displayName,
         Type? toolsetType = null,
         Type? controllerType = null,
-        IEntitySemanticSearchProvider? semanticSearchProvider = null)
+        IEntitySemanticSearchProvider? semanticSearchProvider = null,
+        IEntitySearchProvider? searchProvider = null,
+        IEntityStateMachineCatalog? stateMachineCatalog = null)
     {
         if (entityType is null) throw new ArgumentNullException(nameof(entityType));
         if (keyType is null) throw new ArgumentNullException(nameof(keyType));
@@ -154,6 +157,38 @@ public sealed class DescriptorMapper
             }
         }
 
+        if (searchProvider is not null
+            && Koan.Data.Core.SearchableMetadata.Get(entityType) is not null
+            && searchProvider.CanSearch(entityType))
+        {
+            var canReadSearch = tools.Any(t => t.Operation is EntityEndpointOperationKind.Collection or EntityEndpointOperationKind.Query)
+                                || controllerSurface?.SearchAction is not null;
+
+            if (canReadSearch)
+            {
+                var searchName = CustomTools.ToolName.Of(attribute.ToolPrefix, displayName, "search");
+                var focus = string.IsNullOrWhiteSpace(attribute.Description) ? displayName : attribute.Description;
+                var searchAction = controllerSurface?.SearchAction;
+                var searchOp = searchAction is not null && controllerSurface is not null
+                    ? EntityOperation.Of(searchAction, controllerSurface.ControllerType)
+                    : null;
+
+                tools.Add(new McpToolDefinition(
+                    searchName,
+                    displayName,
+                    EntityEndpointOperationKind.Query,
+                    _schemaBuilder.BuildSearchSchema(),
+                    ReturnsCollection: true,
+                    IsMutation: false,
+                    Description: $"Search across {focus} records.",
+                    IsSemanticSearch: false,
+                    ControllerAction: searchAction,
+                    ControllerOperation: searchOp,
+                    IsSearch: true
+                ));
+            }
+        }
+
         // Domain verbs: public, non-static, non-generic instance methods declared on the entity carrying [Mcp(...)].
         foreach (var method in entityType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
@@ -200,7 +235,78 @@ public sealed class DescriptorMapper
                 DomainMethod: method));
         }
 
+        // State transition verbs: auto-projected from Lifecycle.States(...) when mutations are enabled
+        // and the controller is not restricted via [Declared] / [ExplicitEndpoints].
+        if (allowMutations
+            && stateMachineCatalog is not null
+            && (controllerSurface is null || (!controllerSurface.IsRestrictedToOverrides && IsWriteController(controllerSurface.ControllerType))))
+        {
+            var transitionAction = controllerType?.GetMethod(
+                nameof(EntityWriteController<IEntity>.ExecuteStateTransition),
+                BindingFlags.Public | BindingFlags.Instance);
+            var focus = string.IsNullOrWhiteSpace(attribute.Description) ? displayName : attribute.Description;
+
+            foreach (var group in stateMachineCatalog.StateMachines
+                         .SelectMany(static m => m.Transitions)
+                         .Where(static t => !string.IsNullOrWhiteSpace(t.Verb))
+                         .GroupBy(static t => t.Verb, StringComparer.OrdinalIgnoreCase))
+            {
+                var rules = group.ToArray();
+                var verb = rules[0].Verb;
+                var transitionToolName = CustomTools.ToolName.Of(attribute.ToolPrefix, displayName, verb);
+                if (tools.Any(t => string.Equals(t.Name, transitionToolName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                string? transitionAccess = null;
+                if (rules.All(static r => !string.IsNullOrWhiteSpace(r.Access)))
+                {
+                    var distinctAccess = rules.Select(static r => r.Access!.Trim()).Distinct(StringComparer.Ordinal).ToArray();
+                    transitionAccess = distinctAccess.Length == 1 ? distinctAccess[0] : string.Join(", ", distinctAccess);
+                }
+
+                var targetStates = rules
+                    .Select(static r => r.ToState?.ToString())
+                    .Where(static s => !string.IsNullOrWhiteSpace(s))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                var transitionDescription = targetStates.Length > 0
+                    ? $"Transition {focus} via '{verb}' (to {string.Join(", ", targetStates)})."
+                    : $"Transition {focus} via '{verb}'.";
+                var transitionSchema = _schemaBuilder.BuildTransitionSchema(entityType, keyType, verb, descriptor, attribute, entityOverride);
+
+                tools.Add(new McpToolDefinition(
+                    transitionToolName,
+                    displayName,
+                    EntityEndpointOperationKind.Transition,
+                    transitionSchema,
+                    ReturnsCollection: false,
+                    IsMutation: true,
+                    Description: transitionDescription,
+                    IsSemanticSearch: false,
+                    ControllerAction: transitionAction,
+                    ControllerOperation: null,
+                    DomainMethod: null,
+                    IsSearch: false,
+                    TransitionVerb: verb,
+                    TransitionAccess: transitionAccess));
+            }
+        }
+
         return tools;
+    }
+
+    private static bool IsWriteController(Type controllerType)
+    {
+        for (var type = controllerType; type is not null; type = type.BaseType)
+        {
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(EntityWriteController<>))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static bool IsDomainVerbMutation(MethodInfo method)

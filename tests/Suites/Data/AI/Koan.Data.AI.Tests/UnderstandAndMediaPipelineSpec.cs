@@ -188,7 +188,7 @@ public sealed class UnderstandAndMediaPipelineSpec : IAsyncLifetime
         var act = () => EmbeddingMetadata.Resolve<ClassifiedDottedTemplateEntity>();
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*[Classified]*Email*");
+            .WithMessage("*privileged/classified*Email*");
     }
 
     public sealed record PosterRequest(string Subject);

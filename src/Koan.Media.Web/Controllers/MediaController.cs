@@ -37,7 +37,9 @@ namespace Koan.Media.Web.Controllers;
 public sealed class MediaController : ControllerBase
 {
     private readonly IMediaRecipeRegistry _registry;
-    private readonly IMediaSource _source;
+    private readonly IMediaSource? _source;
+    private readonly IMediaSourceResolver? _sourceResolver;
+    private readonly MediaRefSource? _refSource;
     private readonly IOverlayResolver? _overlayResolver;
     private readonly Koan.Media.Core.Fonts.KoanFontRegistry? _fonts;
     private readonly MediaWebOptions _options;
@@ -46,15 +48,19 @@ public sealed class MediaController : ControllerBase
 
     public MediaController(
         IMediaRecipeRegistry registry,
-        IMediaSource source,
+        IMediaSource? source,
         IOptions<MediaWebOptions> options,
         ILogger<MediaController> logger,
         IServiceProvider services,
         IOverlayResolver? overlayResolver = null,
-        Koan.Media.Core.Fonts.KoanFontRegistry? fonts = null)
+        Koan.Media.Core.Fonts.KoanFontRegistry? fonts = null,
+        IMediaSourceResolver? sourceResolver = null,
+        MediaRefSource? refSource = null)
     {
         _registry = registry;
         _source = source;
+        _sourceResolver = sourceResolver;
+        _refSource = refSource;
         _overlayResolver = overlayResolver;
         _options = options.Value;
         _logger = logger;
@@ -97,27 +103,106 @@ public sealed class MediaController : ControllerBase
 
     /// <summary>Original bytes, format-preserved. Equivalent to <c>?</c> with no params.</summary>
     [HttpGet("media/{id}")]
-    public Task<IActionResult> GetOriginal(string id, CancellationToken ct)
-        => RenderAsync(id, seed: null, ct: ct);
+    public Task<IActionResult> GetOriginal(string id, CancellationToken ct, [FromQuery(Name = "source")] string? source = null)
+        => RenderForSourceAsync(id, seed: null, sourceName: source, ct: ct);
 
     /// <summary>Original metadata with the same validators and length as GET, without a response body.</summary>
     [HttpHead("media/{id}")]
-    public Task<IActionResult> HeadOriginal(string id, CancellationToken ct)
-        => RenderAsync(id, seed: null, ct: ct);
+    public Task<IActionResult> HeadOriginal(string id, CancellationToken ct, [FromQuery(Name = "source")] string? source = null)
+        => RenderForSourceAsync(id, seed: null, sourceName: source, ct: ct);
 
     /// <summary>Named recipe or format-shortcut render with optional overrides.</summary>
     [HttpGet("media/{id}/{seed}")]
-    public Task<IActionResult> GetWithSeed(string id, string seed, CancellationToken ct)
-        => RenderAsync(id, seed, ct);
+    public Task<IActionResult> GetWithSeed(string id, string seed, CancellationToken ct, [FromQuery(Name = "source")] string? source = null)
+        => RenderForSourceAsync(id, seed, sourceName: source, ct: ct);
 
     /// <summary>Recipe result metadata with the same validators and length as GET, without a response body.</summary>
     [HttpHead("media/{id}/{seed}")]
-    public Task<IActionResult> HeadWithSeed(string id, string seed, CancellationToken ct)
-        => RenderAsync(id, seed, ct);
+    public Task<IActionResult> HeadWithSeed(string id, string seed, CancellationToken ct, [FromQuery(Name = "source")] string? source = null)
+        => RenderForSourceAsync(id, seed, sourceName: source, ct: ct);
+
+    /// <summary>Original bytes from a named <see cref="IMediaSource"/> registration.</summary>
+    [HttpGet("media/source/{source}/{id}")]
+    public Task<IActionResult> GetFromNamedSource(string source, string id, CancellationToken ct = default)
+        => RenderFromNamedSourceAsync(source, id, seed: null, ct: ct);
+
+    /// <summary>Original metadata from a named <see cref="IMediaSource"/> registration.</summary>
+    [HttpHead("media/source/{source}/{id}")]
+    public Task<IActionResult> HeadFromNamedSource(string source, string id, CancellationToken ct = default)
+        => RenderFromNamedSourceAsync(source, id, seed: null, ct: ct);
+
+    /// <summary>Recipe render from a named <see cref="IMediaSource"/> registration.</summary>
+    [HttpGet("media/source/{source}/{id}/{seed}")]
+    public Task<IActionResult> GetFromNamedSourceWithSeed(string source, string id, string seed, CancellationToken ct = default)
+        => RenderFromNamedSourceAsync(source, id, seed, ct: ct);
+
+    /// <summary>Recipe result metadata from a named <see cref="IMediaSource"/> registration.</summary>
+    [HttpHead("media/source/{source}/{id}/{seed}")]
+    public Task<IActionResult> HeadFromNamedSourceWithSeed(string source, string id, string seed, CancellationToken ct = default)
+        => RenderFromNamedSourceAsync(source, id, seed, ct: ct);
+
+    /// <summary>Original bytes for an owned <see cref="MediaRef"/> storage key.</summary>
+    [HttpGet("media/ref/{key}")]
+    public Task<IActionResult> GetRefOriginal(string key, [FromQuery(Name = "container")] string? container = null, CancellationToken ct = default)
+        => RenderRefAsync(key, seed: null, container: container, ct: ct);
+
+    /// <summary>Original metadata for an owned <see cref="MediaRef"/> storage key.</summary>
+    [HttpHead("media/ref/{key}")]
+    public Task<IActionResult> HeadRefOriginal(string key, [FromQuery(Name = "container")] string? container = null, CancellationToken ct = default)
+        => RenderRefAsync(key, seed: null, container: container, ct: ct);
+
+    /// <summary>Recipe render for an owned <see cref="MediaRef"/> storage key.</summary>
+    [HttpGet("media/ref/{key}/{seed}")]
+    public Task<IActionResult> GetRefWithSeed(string key, string seed, [FromQuery(Name = "container")] string? container = null, CancellationToken ct = default)
+        => RenderRefAsync(key, seed, container: container, ct: ct);
+
+    /// <summary>Recipe result metadata for an owned <see cref="MediaRef"/> storage key.</summary>
+    [HttpHead("media/ref/{key}/{seed}")]
+    public Task<IActionResult> HeadRefWithSeed(string key, string seed, [FromQuery(Name = "container")] string? container = null, CancellationToken ct = default)
+        => RenderRefAsync(key, seed, container: container, ct: ct);
 
     // ----- Engine -----
 
-    private async Task<IActionResult> RenderAsync(string id, string? seed, CancellationToken ct)
+    private Task<IActionResult> RenderForSourceAsync(string id, string? seed, string? sourceName, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(sourceName))
+        {
+            return RenderFromNamedSourceAsync(sourceName, id, seed, ct);
+        }
+
+        if (_source is null)
+        {
+            return Task.FromResult<IActionResult>(NotFound(new { error = $"Media '{id}' not found." }));
+        }
+
+        return RenderAsync(id, seed, _source, ct);
+    }
+
+    private Task<IActionResult> RenderFromNamedSourceAsync(string sourceName, string id, string? seed, CancellationToken ct)
+    {
+        var resolved = _sourceResolver?.Resolve(sourceName);
+        if (resolved is null)
+        {
+            return Task.FromResult<IActionResult>(NotFound(new { error = $"Media source '{sourceName}' not found." }));
+        }
+
+        return RenderAsync(id, seed, resolved, ct);
+    }
+
+    private Task<IActionResult> RenderRefAsync(string key, string? seed, string? container, CancellationToken ct)
+    {
+        var refSource = _refSource ?? _services.GetService(typeof(MediaRefSource)) as MediaRefSource;
+        if (refSource is null)
+        {
+            return Task.FromResult<IActionResult>(NotFound(new { error = "MediaRef source is not registered." }));
+        }
+
+        var unescapedKey = Uri.UnescapeDataString(key);
+        var sourceId = MediaRefSource.EncodeId(container, unescapedKey);
+        return RenderAsync(sourceId, seed, refSource, ct);
+    }
+
+    private async Task<IActionResult> RenderAsync(string id, string? seed, IMediaSource mediaSource, CancellationToken ct)
     {
         // 1) Resolve seed
         MediaRecipe? seedRecipe = null;
@@ -147,6 +232,8 @@ public sealed class MediaController : ControllerBase
 
         // Drop control params that aren't pipeline-related
         queryParams.Remove("as");
+        queryParams.Remove("source");
+        queryParams.Remove("container");
 
         var parseResult = MediaUrlParser.Parse(
             seedRecipe,
@@ -178,7 +265,7 @@ public sealed class MediaController : ControllerBase
         }
 
         // 4) Resolve source metadata (stream-free HEAD before any OpenAsync)
-        var head = await _source.HeadAsync(id, ct).ConfigureAwait(false);
+        var head = await mediaSource.HeadAsync(id, ct).ConfigureAwait(false);
         if (head is null) return NotFound(new { error = $"Media '{id}' not found." });
 
         var effectiveRecipe = parseResult.Recipe;
@@ -225,7 +312,7 @@ public sealed class MediaController : ControllerBase
                 return HeadResult(head.ContentType, rawLength, rawEtag, head.LastModified);
             }
 
-            var rawHandle = await _source.OpenAsync(id, ct).ConfigureAwait(false);
+            var rawHandle = await mediaSource.OpenAsync(id, ct).ConfigureAwait(false);
             if (rawHandle is null) return NotFound(new { error = $"Media '{id}' not found." });
             if (IsUnsatisfiedNonSeekableRange(rawHandle.Bytes))
             {
@@ -280,7 +367,7 @@ public sealed class MediaController : ControllerBase
 
         if (HttpMethods.IsHead(Request.Method))
         {
-            var derivationHead = await _source
+            var derivationHead = await mediaSource
                 .HeadDerivationAsync(id, fingerprint, ct)
                 .ConfigureAwait(false);
             if (derivationHead is { ContentLength: { } cachedLength })
@@ -295,7 +382,7 @@ public sealed class MediaController : ControllerBase
 
         // 5b) Storage-backed derivation lookup — serve a previously persisted
         // render and skip the resize/re-encode pipeline without opening the source stream.
-        var derivation = await _source
+        var derivation = await mediaSource
             .OpenDerivationAsync(id, fingerprint, ct)
             .ConfigureAwait(false);
         if (derivation is not null)
@@ -314,7 +401,7 @@ public sealed class MediaController : ControllerBase
         }
 
         // 6) Cache miss: open source bytes and run pipeline.
-        var handle = await _source.OpenAsync(id, ct).ConfigureAwait(false);
+        var handle = await mediaSource.OpenAsync(id, ct).ConfigureAwait(false);
         if (handle is null) return NotFound(new { error = $"Media '{id}' not found." });
 
         await using (handle.ConfigureAwait(false))
@@ -373,7 +460,7 @@ public sealed class MediaController : ControllerBase
                 .ToString(System.Globalization.CultureInfo.InvariantCulture);
             try
             {
-                await _source.TryStoreDerivationAsync(
+                await mediaSource.TryStoreDerivationAsync(
                     id, fingerprint, bufferedOutput, recipeName, recipeVersion, ct)
                     .ConfigureAwait(false);
             }

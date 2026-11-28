@@ -54,6 +54,8 @@ public static partial class Data<TEntity, TKey>
         string operation,
         CancellationToken ct)
     {
+        if (DataOperationHorizon.IsInMutationHorizon)
+            return ValueTask.FromResult(DataMultiOperationLease.Empty);
         if (repository is not EntityInterceptorPipeline<TEntity, TKey> { RouteBinding: { } binding })
             throw new InvalidOperationException(
                 $"The repository for '{typeof(TEntity).FullName}' is not bound to a physical Data route.");
@@ -268,6 +270,13 @@ public static partial class Data<TEntity, TKey>
         QueryDefinition query,
         CancellationToken ct)
         => (await QueryMaterialized(query, query.CountStrategy, ct).ConfigureAwait(false)).Items;
+
+    public static async Task<TEntity?> First(QueryDefinition query, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var result = await QueryWithoutCount(query.WithPagination(1, 1), ct).ConfigureAwait(false);
+        return result.Items.Count > 0 ? result.Items[0] : null;
+    }
 
     private static async Task<long> CountCore(QueryDefinition query, CountStrategy strategy, CancellationToken ct)
     {
@@ -533,6 +542,19 @@ public static partial class Data<TEntity, TKey>
     }
     public static Task<int> DeleteAll(CancellationToken ct = default) => Repo.DeleteAll(ct);
 
+    public static async Task<long> DeleteWhere(Filter? filter, string? partition = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var _ = WithPartition(partition);
+        var repo = Repo;
+        if (repo is EntityInterceptorPipeline<TEntity, TKey> pipeline)
+            return await pipeline.DeleteWhere(filter, ct).ConfigureAwait(false);
+
+        var items = await QueryItems(QueryDefinition.All.Where(filter), ct).ConfigureAwait(false);
+        if (items.Count == 0) return 0;
+        return await DeleteMany(items.Select(static e => e.Id), ct).ConfigureAwait(false);
+    }
+
     public static Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default)
         => Repo.RemoveAll(strategy, ct);
 
@@ -543,26 +565,113 @@ public static partial class Data<TEntity, TKey>
         Koan.Data.Abstractions.Instructions.PatchPayload<TKey> payload,
         CancellationToken ct = default)
     {
-        var repo = Repo;
-        await using var horizon = await EnterMutationHorizon(repo, "entity patch", ct);
-        var current = await repo.Get(payload.Id, ct);
+        ArgumentNullException.ThrowIfNull(payload);
+        var context = EntityContext.Current;
+        if (context?.Deferring is { } deferring)
+        {
+            ct.ThrowIfCancellationRequested();
+            var repo = Repo;
+            ((IDataOperationGate)repo).Demand(DataOperationEffect.Write, "deferred entity patch");
+            deferring.TrackPatch<TEntity, TKey>(payload, context);
+            return null;
+        }
+        var activeRepo = Repo;
+        await using var horizon = await EnterMutationHorizon(activeRepo, "entity patch", ct);
+        var current = await activeRepo.Get(payload.Id, ct);
         if (current is null) return null;
         Koan.Data.Core.Patch.PatchOpsExecutor.Apply<TEntity, TKey>(current, payload);
-        return await repo.Upsert(current, ct);
+        return await activeRepo.Upsert(current, ct);
     }
 
     /// <summary>
     /// Read the visible row, apply <paramref name="patch"/> to a working copy (it throws before any write when the
-    /// patch is refused) and save the copy. Read and save are two operations: last-writer-wins.
+    /// patch is refused) and save the copy. Inside a deferred transaction scope the patch is tracked for commit.
     /// </summary>
     internal static async Task<TEntity?> PatchCopy(TKey id, Func<TEntity, TEntity> patch, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(patch);
-        var repo = Repo;
-        await using var horizon = await EnterMutationHorizon(repo, "entity patch", ct);
-        var current = await repo.Get(id, ct).ConfigureAwait(false);
+        var context = EntityContext.Current;
+        if (context?.Deferring is { } deferring)
+        {
+            ct.ThrowIfCancellationRequested();
+            var repo = Repo;
+            ((IDataOperationGate)repo).Demand(DataOperationEffect.Write, "deferred entity patch");
+            deferring.TrackPatchCopy<TEntity, TKey>(id, patch, context);
+            return null;
+        }
+        var activeRepo = Repo;
+        await using var horizon = await EnterMutationHorizon(activeRepo, "entity patch", ct);
+        var current = await activeRepo.Get(id, ct).ConfigureAwait(false);
         if (current is null) return null;
-        return await repo.Upsert(patch(current), ct).ConfigureAwait(false);
+        return await activeRepo.Upsert(patch(current), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Mutate an existing entity via <see cref="Mutation.EntityMutator{TEntity}"/>: defers inside a deferred
+    /// transaction, runs inside a held transaction when supported (or reuses an open hold), or executes a bounded
+    /// <c>[Version]</c> CAS retry loop otherwise.
+    /// </summary>
+    public static async Task<TEntity?> Mutate(
+        TKey id,
+        Action<Mutation.EntityMutator<TEntity>> configure,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        var mutator = new Mutation.EntityMutator<TEntity>();
+        configure(mutator);
+
+        var context = EntityContext.Current;
+        if (context?.Deferring is { } deferring)
+        {
+            ct.ThrowIfCancellationRequested();
+            var repo = Repo;
+            ((IDataOperationGate)repo).Demand(DataOperationEffect.Write, "deferred entity mutate");
+            deferring.TrackPatchCopy<TEntity, TKey>(id, entity =>
+            {
+                mutator.Apply(entity);
+                return entity;
+            }, context);
+            return null;
+        }
+
+        if (!EntityContext.InTransaction && !DataOperationHorizon.IsInMutationHorizon && Hold("entity-mutate", ct) is { } hold)
+        {
+            using (await hold)
+            {
+                var activeRepo = Repo;
+                var current = await activeRepo.Get(id, ct).ConfigureAwait(false);
+                if (current is null) return null;
+                mutator.Apply(current);
+                var saved = await activeRepo.Upsert(current, ct).ConfigureAwait(false);
+                await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
+                return saved;
+            }
+        }
+
+        var repoInstance = Repo;
+        var hasVersion = Model.EntityShape<TEntity>.Current.VersionToken is not null;
+        const int maxAttempts = 16;
+        var attempts = hasVersion && context?.TransactionCoordinator is not { IsHeld: true } ? maxAttempts : 1;
+        for (var attempt = 0; attempt < attempts; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var current = await repoInstance.Get(id, ct).ConfigureAwait(false);
+            if (current is null) return null;
+            mutator.Apply(current);
+            try
+            {
+                return await repoInstance.Upsert(current, ct).ConfigureAwait(false);
+            }
+            catch (Commands.Refusal refusal) when (
+                attempt + 1 < attempts &&
+                refusal.Reason.Kind == Commands.ReasonKind.Conflict &&
+                string.Equals(refusal.Reason.Word, "concurrency", StringComparison.Ordinal))
+            {
+                // Bounded [Version] CAS retry on concurrency conflict.
+            }
+        }
+
+        return null;
     }
 
     public static async Task<TEntity> Upsert(TEntity model, CancellationToken ct = default)

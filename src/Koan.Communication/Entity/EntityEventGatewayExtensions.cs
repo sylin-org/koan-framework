@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Koan.Communication;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Lifecycle;
@@ -45,6 +46,81 @@ public static class EntityLifecycleEventExtensions
             return lifecycle.AfterUpsert(async ctx =>
             {
                 if (factory(ctx.Current) is { } details)
+                {
+                    await ctx.Current.Events.Raise(details, ctx.CancellationToken, channel).ConfigureAwait(false);
+                }
+            });
+        }
+
+        /// <summary>Emit a <typeparamref name="TEvent"/> built from the upsert lifecycle context after commit (returning null skips emission).</summary>
+        [OverloadResolutionPriority(1)]
+        public EntityLifecycleBuilder<TEntity> Emits<TEvent>(Func<EntityLifecycleContext<TEntity>, TEvent?> factory, string? channel = null)
+            where TEvent : class
+        {
+            ArgumentNullException.ThrowIfNull(factory);
+            return lifecycle.AfterUpsert(async ctx =>
+            {
+                if (factory(ctx) is { } details)
+                {
+                    await ctx.Current.Events.Raise(details, ctx.CancellationToken, channel).ConfigureAwait(false);
+                }
+            });
+        }
+
+        /// <summary>Emit a payloadless <typeparamref name="TEvent"/> after every committed removal of <typeparamref name="TEntity"/>.</summary>
+        public EntityLifecycleBuilder<TEntity> EmitsOnRemove<TEvent>(string? channel = null)
+            where TEvent : class
+            => lifecycle.AfterRemove(async ctx =>
+                await ctx.Current.Events.Raise<TEvent>(ctx.CancellationToken, channel).ConfigureAwait(false));
+
+        /// <summary>Emit a <typeparamref name="TEvent"/> built from the removed entity snapshot after commit (returning null skips emission).</summary>
+        public EntityLifecycleBuilder<TEntity> EmitsOnRemove<TEvent>(Func<TEntity, TEvent?> factory, string? channel = null)
+            where TEvent : class
+        {
+            ArgumentNullException.ThrowIfNull(factory);
+            return lifecycle.AfterRemove(async ctx =>
+            {
+                if (factory(ctx.Current) is { } details)
+                {
+                    await ctx.Current.Events.Raise(details, ctx.CancellationToken, channel).ConfigureAwait(false);
+                }
+            });
+        }
+
+        /// <summary>Emit a <typeparamref name="TEvent"/> built from the removal lifecycle context after commit (returning null skips emission).</summary>
+        [OverloadResolutionPriority(1)]
+        public EntityLifecycleBuilder<TEntity> EmitsOnRemove<TEvent>(Func<EntityLifecycleContext<TEntity>, TEvent?> factory, string? channel = null)
+            where TEvent : class
+        {
+            ArgumentNullException.ThrowIfNull(factory);
+            return lifecycle.AfterRemove(async ctx =>
+            {
+                if (factory(ctx) is { } details)
+                {
+                    await ctx.Current.Events.Raise(details, ctx.CancellationToken, channel).ConfigureAwait(false);
+                }
+            });
+        }
+    }
+
+    extension<TEntity, TState>(EntityTransitionRuleBuilder<TEntity, TState> rule) where TEntity : class, IEntity
+    {
+        /// <summary>Emit a payloadless <typeparamref name="TEvent"/> after commit when this transition rule fires.</summary>
+        public EntityTransitionRuleBuilder<TEntity, TState> Emits<TEvent>(string? channel = null)
+            where TEvent : class
+            => rule.AfterTransition(async ctx =>
+                await ctx.Current.Events.Raise<TEvent>(ctx.CancellationToken, channel).ConfigureAwait(false));
+
+        /// <summary>Emit a <typeparamref name="TEvent"/> built from the transition lifecycle context after commit when this transition rule fires (returning null skips emission).</summary>
+        public EntityTransitionRuleBuilder<TEntity, TState> Emits<TEvent>(
+            Func<EntityLifecycleContext<TEntity>, TEvent?> factory,
+            string? channel = null)
+            where TEvent : class
+        {
+            ArgumentNullException.ThrowIfNull(factory);
+            return rule.AfterTransition(async ctx =>
+            {
+                if (factory(ctx) is { } details)
                 {
                     await ctx.Current.Events.Raise(details, ctx.CancellationToken, channel).ConfigureAwait(false);
                 }

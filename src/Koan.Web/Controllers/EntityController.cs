@@ -257,6 +257,28 @@ public abstract class EntityReadController<TEntity> : ControllerBase
     protected virtual QueryOptions BuildOptions()
         => EntityQueryParser.Parse<TEntity>(HttpContext.Request.Query, EndpointOptions);
 
+    private protected bool TryBuildOptions(out QueryOptions options, out IActionResult? failure)
+    {
+        try
+        {
+            options = BuildOptions();
+            failure = null;
+            return true;
+        }
+        catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
+        {
+            options = default!;
+            failure = this.Refused(Reason.Invalid(ex.Field, ex.Message));
+            return false;
+        }
+        catch (NotSupportedException ex)
+        {
+            options = default!;
+            failure = this.Refused(Reason.Invalid("sort", ex.Message));
+            return false;
+        }
+    }
+
     /// <summary>
     /// Declares that <c>?q=</c> on this controller's collection and <c>POST query</c> endpoints is a provider-native
     /// query - a SQL predicate on relational connectors - run as written. Off by default.
@@ -337,15 +359,8 @@ public abstract class EntityReadController<TEntity> : ControllerBase
             _ => true
         };
 
-        QueryOptions options;
-        try
-        {
-            options = BuildOptions();
-        }
-        catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
-        {
-            return this.Refused(Reason.Invalid(ex.Field, ex.Message));
-        }
+        if (!TryBuildOptions(out var options, out var optionsFailure))
+            return optionsFailure!;
         if (!query.TryGetValue("view", out var requestedView) || string.IsNullOrWhiteSpace(requestedView))
             options.View = DefaultCollectionView;
         options.Page = applyPagination ? page : 0;
@@ -360,6 +375,10 @@ public abstract class EntityReadController<TEntity> : ControllerBase
             catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
             {
                 return this.Refused(Reason.Invalid(ex.Field, $"Invalid PaginationAttribute.DefaultSort: {ex.Message}"));
+            }
+            catch (NotSupportedException ex)
+            {
+                return this.Refused(Reason.Invalid("sort", $"Invalid PaginationAttribute.DefaultSort: {ex.Message}"));
             }
         }
 
@@ -414,15 +433,8 @@ public abstract class EntityReadController<TEntity> : ControllerBase
             && (after = SealedCursor.Open(protection, purpose, order, sealedAfter.ToString())) is null)
             return this.Refused(SealedCursor.Refusal());
 
-        QueryOptions options;
-        try
-        {
-            options = BuildOptions();
-        }
-        catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
-        {
-            return this.Refused(Reason.Invalid(ex.Field, ex.Message));
-        }
+        if (!TryBuildOptions(out var options, out var optionsFailure))
+            return optionsFailure!;
         if (!query.TryGetValue("view", out var requestedView) || string.IsNullOrWhiteSpace(requestedView))
             options.View = DefaultCollectionView;
         options.Page = 0;
@@ -480,15 +492,8 @@ public abstract class EntityReadController<TEntity> : ControllerBase
         }
 
         if (Admit(jobj, bodyIsWords: true) is { } refused) return refused;
-        QueryOptions options;
-        try
-        {
-            options = BuildOptions();
-        }
-        catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
-        {
-            return this.Refused(Reason.Invalid(ex.Field, ex.Message));
-        }
+        if (!TryBuildOptions(out var options, out var optionsFailure))
+            return optionsFailure!;
         var context = CreateRequestContext(options, ct);
         if (jobj.TryGetPropertyValue("filter", out var f) && f is not null) filterJson = f.ToJsonString();
         if (jobj.TryGetPropertyValue("page", out var pageToken) && pageToken is not null && TryCoerceQueryInt(pageToken, out var pageValue))
@@ -531,6 +536,10 @@ public abstract class EntityReadController<TEntity> : ControllerBase
                 catch (Koan.Data.Abstractions.Sorting.InvalidSortFieldException ex)
                 {
                     return this.Refused(Reason.Invalid(ex.Field, ex.Message));
+                }
+                catch (NotSupportedException ex)
+                {
+                    return this.Refused(Reason.Invalid("sort", ex.Message));
                 }
             }
         }
@@ -602,8 +611,13 @@ public abstract class EntityReadController<TEntity> : ControllerBase
         [FromQuery] double? minScore = null,
         CancellationToken ct = default)
     {
-        var provider = HttpContext.RequestServices.GetService<IEntitySemanticSearchProvider>();
-        if (provider is null || !provider.CanSearch(typeof(TEntity)))
+        var semanticProvider = HttpContext.RequestServices.GetService<IEntitySemanticSearchProvider>();
+        var canSemantic = semanticProvider is not null && semanticProvider.CanSearch(typeof(TEntity));
+        var searchProvider = canSemantic ? null : HttpContext.RequestServices.GetService<IEntitySearchProvider>();
+        var canSearch = searchProvider is not null
+            && Koan.Data.Core.SearchableMetadata.Get(typeof(TEntity)) is not null
+            && searchProvider.CanSearch(typeof(TEntity));
+        if (!canSemantic && !canSearch)
             return this.Refused(Reason.Absent(Answers.Nothing));
         if (Admit() is { } refused) return refused;
         if (string.IsNullOrWhiteSpace(q))
@@ -620,33 +634,67 @@ public abstract class EntityReadController<TEntity> : ControllerBase
             return Answers.Denied(HttpContext, denied);
 
         var set = HttpContext.Request.Query.TryGetValue(KoanWebConstants.Query.Set, out var setVal) ? setVal.ToString() : null;
-        using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(set) ? null : set);
+        var partition = string.IsNullOrWhiteSpace(set) ? null : set;
+        using var _ = EntityContext.With(partition: partition);
 
-        var hits = await provider.Search(typeof(TEntity), q, topK, minScore, ct).ConfigureAwait(false);
-
-        var accessor = HttpContext.RequestServices.GetService<EntityAccess<TEntity>>();
-        Func<TEntity, bool>? rowFilter = null;
-        if (accessor is not null)
+        var pipeline = HttpContext.RequestServices.GetService<IEntityHookPipeline<TEntity>>();
+        if (pipeline is not null)
         {
-            accessor.Bind(context);
-            var accessFilter = new AccessFilter<TEntity>();
-            accessor.Constrain(accessFilter, AccessAction.Read);
-            if (accessFilter.Filter is not null)
-                rowFilter = Koan.Data.Abstractions.Filtering.InMemoryFilterEvaluator.Compile<TEntity>(accessFilter.Filter);
+            var hookContext = pipeline.CreateContext(context);
+            if (!await pipeline.BuildOptions(hookContext, context.Options).ConfigureAwait(false))
+            {
+                if (hookContext.ShortCircuitPayload is IActionResult shortCircuit)
+                    return shortCircuit;
+                return Ok(Array.Empty<EntitySearchResultHit>());
+            }
         }
 
-        var visibleHits = new List<EntitySemanticSearchHit>(hits.Count);
-        foreach (var hit in hits)
+        if (context.Options.Filter is null)
         {
-            if (hit.Entity is not TEntity entity) continue;
-            if (rowFilter is not null && !rowFilter(entity)) continue;
-            visibleHits.Add(new EntitySemanticSearchHit(entity, hit.Score));
+            var accessor = HttpContext.RequestServices.GetService<EntityAccess<TEntity>>();
+            if (accessor is not null)
+            {
+                accessor.Bind(context);
+                var accessFilter = new AccessFilter<TEntity>();
+                accessor.Constrain(accessFilter, AccessAction.Read);
+                context.Options.Filter = accessFilter.Filter;
+            }
+        }
+
+        var rowConstraint = Koan.Data.Abstractions.Filtering.Filter.Snapshot(context.Options.Filter);
+        Func<TEntity, bool>? rowFilter = rowConstraint is not null && !Koan.Data.Abstractions.Filtering.Filter.HasCounterpart(rowConstraint)
+            ? Koan.Data.Abstractions.Filtering.InMemoryFilterEvaluator.Compile<TEntity>(rowConstraint)
+            : null;
+
+        var visibleHits = new List<EntitySearchResultHit>();
+        if (canSemantic)
+        {
+            var hits = await semanticProvider!.Search(typeof(TEntity), q, topK, minScore, rowConstraint, ct).ConfigureAwait(false);
+            foreach (var hit in hits)
+            {
+                if (hit.Entity is not TEntity entity) continue;
+                if (rowFilter is not null && !rowFilter(entity)) continue;
+                visibleHits.Add(new EntitySearchResultHit(entity, hit.Score));
+            }
+        }
+        else
+        {
+            var hits = await searchProvider!.Search(typeof(TEntity), q, topK, minScore, filter: rowConstraint, partition: partition, ct: ct).ConfigureAwait(false);
+            foreach (var hit in hits)
+            {
+                if (hit.Entity is not TEntity entity) continue;
+                if (rowFilter is not null && !rowFilter(entity)) continue;
+                visibleHits.Add(new EntitySearchResultHit(entity, hit.Score, hit.Snippet));
+            }
         }
 
         return Ok(visibleHits);
     }
 
-    private sealed record EntitySemanticSearchHit(TEntity Item, double Score);
+    private sealed record EntitySearchResultHit(
+        TEntity Item,
+        double Score,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Snippet = null);
 
     [HttpGet("{id}")]
     public virtual async Task<IActionResult> GetById([FromRoute] string id, CancellationToken ct)
@@ -1104,6 +1152,74 @@ public abstract class EntityWriteController<TEntity> : EntityReadController<TEnt
         }
 
         return await PatchNormalized(key, patch, kind, ct, writes, expectedVersion);
+    }
+
+    [NonAction]
+    public virtual async Task<IActionResult> ExecuteStateTransition([FromRoute] string id, CancellationToken ct)
+    {
+        var verb = ControllerContext?.ActionDescriptor?.Properties.TryGetValue(
+                EntityStateTransitionConvention.VerbPropertyKey, out var propVerb) == true
+            ? propVerb as string
+            : null;
+        verb ??= HttpContext?.GetEndpoint()?.Metadata.GetMetadata<StateTransitionMetadata>()?.Verb;
+
+        if (string.IsNullOrWhiteSpace(verb))
+        {
+            return this.Refused(Reason.Invalid("verb", "State transition verb metadata is missing."));
+        }
+
+        if (Admit() is { } refused) return refused;
+        if (!TryReadIfMatch(out var expectedVersion, out var ifMatchFailure)) return ifMatchFailure!;
+        var (found, key) = await Keyed(id, ct);
+        if (!found || key is null) return this.Refused(Reason.Absent(Answers.Nothing));
+
+        JsonObject? body = null;
+        if (HttpContext!.Request.ContentLength is not 0)
+        {
+            Microsoft.AspNetCore.Http.HttpRequestRewindExtensions.EnableBuffering(HttpContext.Request);
+            string raw;
+            using (var reader = new System.IO.StreamReader(HttpContext.Request.Body, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true))
+            {
+                raw = await reader.ReadToEndAsync(ct);
+                if (HttpContext.Request.Body.CanSeek) HttpContext.Request.Body.Position = 0;
+            }
+
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                try
+                {
+                    if (JsonNode.Parse(raw) is not JsonObject parsed)
+                        return this.Refused(Reason.Invalid("Request body must be a JSON object."));
+                    body = parsed;
+                }
+                catch (JsonException ex)
+                {
+                    return this.Refused(Reason.Invalid($"Invalid request body: {ex.Message}"));
+                }
+            }
+        }
+
+        var options = BuildOptions();
+        var context = CreateRequestContext(options, ct);
+        var query = HttpContext.Request.Query;
+        var set = query.TryGetValue(KoanWebConstants.Query.Set, out var setVal) ? setVal.ToString() : null;
+        using var _ = EntityContext.With(partition: string.IsNullOrWhiteSpace(set) ? null : set);
+
+        var request = new EntityTransitionRequest<TEntity>
+        {
+            Context = context,
+            Id = key,
+            Verb = verb,
+            Body = body,
+            Set = set,
+            Accept = HttpContext.Request.Headers["Accept"].ToString(),
+            ExpectedVersion = expectedVersion
+        };
+
+        var result = await EndpointService.Transition(request);
+        ApplyResponseMetadata(result);
+        if (result.IsShortCircuited) return ResolveShortCircuit(result);
+        return Answered(result, created: false);
     }
 
     private async Task<IActionResult> PatchNormalized(object id, object? patch, EntityPatchKind kind, CancellationToken ct,

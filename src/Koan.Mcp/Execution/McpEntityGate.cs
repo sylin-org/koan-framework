@@ -80,6 +80,19 @@ public static class McpEntityGate
         {
             actionGate = AccessGateParser.Parse(domainMethod.Name, methodAccess.Read, methodAccess.Write, methodAccess.Remove, methodAccess.All).For(action);
         }
+        else if (tool.TransitionVerb is not null && !string.IsNullOrWhiteSpace(tool.TransitionAccess))
+        {
+            var entityGate = gateCache.GetOrCompile(entityType).For(action);
+            if (!entityGate.IsOpen)
+            {
+                var entityDecision = AccessGateEvaluator.Evaluate(entityGate, user, ownerSatisfied: user.Identity?.IsAuthenticated == true);
+                if (entityDecision is not AuthorizeDecision.Allow)
+                {
+                    return AccessGateEvaluator.RequiresRole(entityGate) ? null : AccessGateEvaluator.Describe(entityGate);
+                }
+            }
+            actionGate = AccessGateParser.ParseValue(tool.TransitionAccess, entityType.Name, tool.TransitionVerb);
+        }
         else
         {
             actionGate = gateCache.GetOrCompile(entityType).For(action);
@@ -121,7 +134,8 @@ public static class McpEntityGate
     {
         EntityEndpointOperationKind.Upsert
             or EntityEndpointOperationKind.UpsertMany
-            or EntityEndpointOperationKind.Patch => EntityAuthorizeActions.Write,
+            or EntityEndpointOperationKind.Patch
+            or EntityEndpointOperationKind.Transition => EntityAuthorizeActions.Write,
         EntityEndpointOperationKind.Delete
             or EntityEndpointOperationKind.DeleteMany
             or EntityEndpointOperationKind.DeleteByQuery

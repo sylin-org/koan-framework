@@ -70,6 +70,8 @@
       href: AI-0043-declarative-ai-work-verbs-and-system1-system2-judge-cascade.md
     - name: AI-0044 Dual Cloud HTTP and sandboxed subscription CLI AI adapters with zero-token discovery and host-tool bridging
       href: AI-0044-dual-cloud-and-subscription-cli-adapters-with-sandboxed-attachments.md
+    - name: AI-0045 Introduce Entity.Schedule.Every(...) recurring sweeps and composable Step(...) pipelines across AiPlaybook and JobContext
+      href: AI-0045-entity-schedules-and-composable-playbook-and-job-step-pipelines.md
     - name: AI-0015 Canonical source member architecture
       href: AI-0015-canonical-source-member-architecture.md
     - name: AI-0016 LM Studio adapter for Koan AI
@@ -246,6 +248,8 @@
       href: ARCH-0147-compile-time-shapes-analyzers-and-nativeaot-readiness.md
     - name: ARCH-0148 Universal Koan:Providers configuration switchboard and capability-aware per-verb AI routing
       href: ARCH-0148-universal-koan-providers-switchboard-and-per-verb-routing.md
+    - name: ARCH-0149 Emit compile-time GeneratedEntityShape descriptors via RegistrySourceGenerator, replace string-matched traits with IEntityTraitAttribute, and add KOAN010-KOAN013
+      href: ARCH-0149-compile-time-entity-shape-registry-and-koan010-koan013.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries
@@ -478,6 +482,18 @@
       href: DATA-0171-an-entity-declares-the-transitions-a-state-member-takes.md
     - name: DATA-0172 Retire CRTP Entity<TEntity> in favor of plain Entity, Entity<TKey>, and C# 14 extension members
       href: DATA-0172-retire-crtp-entity-of-t-for-plain-entity-and-csharp-14-extensions.md
+    - name: DATA-0173 Fold field hygiene into Data.Core write stamps, honor [IgnoreStorage] in JSON documents, add [Unique] 409 refusals, and unify multi-field validation
+      href: DATA-0173-core-hygiene-stamps-unique-refusals-and-unified-validation.md
+    - name: DATA-0174 Introduce composable awaitable EntityScope<T> via Entity.Where(...) and lift bounded semantic deletion to string, Guid, int, and long keys
+      href: DATA-0174-composable-entity-scope-where-and-multi-key-bounded-remove.md
+    - name: DATA-0175 Replace [Lexical] and Entity.Lexical with [Searchable] and progressive composable Entity.Search(...)
+      href: DATA-0175-searchable-attribute-and-progressive-composable-entity-search.md
+    - name: DATA-0176 Introduce generic [Parent<TParent>] with OnDelete policies, cross-TKey relationship coercion, selective ?with= expansion, and universal [Ttl] / [ExpiresAfter]
+      href: DATA-0176-generic-parent-delete-behaviors-cross-key-edges-and-universal-ttl.md
+    - name: DATA-0177 Introduce EntityContext.Atomic, portable commands, auto-projected [Command] REST/MCP endpoints with Idempotency-Key, typed Entity.Mutate, and [SoftDelete]/[Version] hardening
+      href: DATA-0177-entity-context-atomic-portable-commands-auto-command-endpoints-and-mutate.md
+    - name: DATA-0178 Introduce Lifecycle.States declarative state machines with auto-projected REST and MCP transition verbs, commit-safe .Emits and .Enqueue bridges, and retire EntityModerationController
+      href: DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md
 - name: Web (WEB)
   items:
     - name: WEB-0010 Separate AI web surface
@@ -558,6 +574,8 @@
       href: WEB-0091-wherever-an-action-answers-get-it-answers-head.md
     - name: WEB-0092 Four-tier single-generic entity controllers, unified [StreamChanges] SSE discovery, and governed [Mcp] verbs
       href: WEB-0092-four-tier-single-generic-entity-controllers-and-governed-mcp-verbs.md
+    - name: WEB-0093 Project exact OpenAPI 3.1 request, response, field-policy, state-transition, and Problem schemas across EntityController and [Command] endpoints
+      href: WEB-0093-truthful-openapi-3-1-entity-and-command-schemas.md
 - name: Flow (FLOW)
   items:
     - name: FLOW-0070 Flow commands bus
@@ -618,6 +636,8 @@
       href: STOR-0007-storage-dx-helpers.md
     - name: STOR-0008 Storage DX – stream reads and key-first helpers
       href: STOR-0008-storage-dx-stream-and-key-first-helpers.md
+    - name: STOR-0012 Introduce owned BlobRef and MediaRef value-object properties, post-commit blob and derivation garbage collection, presign-or-route URL fallback, and multi-source /media routing
+      href: STOR-0012-owned-blobref-mediaref-auto-gc-and-multisource-media-routing.md
 - name: Media (MEDIA)
   items:
     - name: MEDIA-0001 Media pillar baseline and storage integration
@@ -662,6 +682,8 @@
       href: TEST-0001-koan-testing-platform.md
     - name: TEST-0002 Test parity migration roadmap
       href: TEST-0002-test-parity-migration-roadmap.md
+    - name: TEST-0003 Introduce KoanWebTestHost with TestServer, authenticated principal clients, FakeTimeProvider clock control, and multi-key EntityConformanceSpecs<TEntity, TKey>
+      href: TEST-0003-koan-web-test-host-controllable-clock-and-multikey-conformance.md
 - name: Developer Experience (DX)
   items:
     - name: DX-0028 Service project naming and conventions
@@ -772,3 +794,7 @@
       href: SEC-0039-a-caller-brings-its-own-credential.md
     - name: SEC-0040 A person is Koan's own, and binds the logins that arrive to it
       href: SEC-0040-a-person-is-koans-own.md
+    - name: SEC-0041 Root field sensitivity in [Privileged] with orthogonal encryption and WirePolicy enforcement across REST, SSE, MCP, AI, Vector, and Canon
+      href: SEC-0041-privileged-field-policy-hierarchy-and-wire-redaction.md
+    - name: SEC-0042 Enforce EntityAccess<T> and row-level read/write constraints uniformly across MCP domain verbs, Analytics, Vector search, SSE delete streams, and [Writes] inputs
+      href: SEC-0042-cross-surface-entity-access-parity-across-mcp-analytics-vector-and-sse.md

@@ -133,8 +133,8 @@ public static class Analytics
             recipe.ComputeColumns(),
             static (services, q, cap, values, ask, token) =>
                 AnalyticsExecution.Run((AnalyticsQuestion<TEntity>)q, services, cap, values, token, ask),
-            (services, values, token) =>
-                AnalyticsExecution.Explain<TEntity>(question, services, values, token),
+            (services, values, scope, token) =>
+                AnalyticsExecution.Explain<TEntity>(question, services, values, token, scope),
             (services, trigger, token) =>
                 AnalyticsExecution.RefreshAsync<TEntity>(question, services, token, trigger));
         AnalyticsCatalog.Register(question);
@@ -169,8 +169,8 @@ public static class Analytics
             recipe.ComputeColumns(),
             static (services, q, cap, values, ask, token) =>
                 AnalyticsExecution.Run((AnalyticsQuestion<TEntity>)q, services, cap, values, token, ask),
-            (services, values, token) =>
-                AnalyticsExecution.Explain<TEntity>(question, services, values, token),
+            (services, values, scope, token) =>
+                AnalyticsExecution.Explain<TEntity>(question, services, values, token, scope),
             (services, trigger, token) =>
                 AnalyticsExecution.RefreshAsync<TEntity>(question, services, token, trigger));
         AnalyticsCatalog.Register(question);
@@ -304,7 +304,7 @@ public readonly struct AnalyticsSurface<TEntity>
             recipe.ComputeColumns(),
             static (services, q, cap, values, ask, token) =>
                 AnalyticsExecution.Run((AnalyticsQuestion<TEntity>)q, services, cap, values, token, ask),
-            static (services, values, token) =>
+            static (services, values, scope, token) =>
                 throw new NotSupportedException("An ephemeral ask is never materialized; there is nothing to explain cold or warm — ask it."),
             static (services, trigger, token) =>
                 throw new NotSupportedException("An ephemeral ask is never materialized; there is nothing to refresh."));

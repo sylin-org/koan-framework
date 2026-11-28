@@ -10,12 +10,19 @@ internal sealed class StartupProbeService : BackgroundService
     private readonly Koan.Core.Observability.Health.IHealthAggregator _agg;
     private readonly IHealthRegistry _registry;
     private readonly ILogger<StartupProbeService>? _log;
+    private readonly HealthAggregatorOptions? _options;
 
-    public StartupProbeService(Koan.Core.Observability.Health.IHealthAggregator agg, IHealthRegistry registry, ILogger<StartupProbeService>? log = null)
-    { _agg = agg; _registry = registry; _log = log; }
+    public StartupProbeService(
+        Koan.Core.Observability.Health.IHealthAggregator agg,
+        IHealthRegistry registry,
+        ILogger<StartupProbeService>? log = null,
+        HealthAggregatorOptions? options = null)
+    { _agg = agg; _registry = registry; _log = log; _options = options; }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (_options is { Enabled: false }) return;
+
         try
         {
             _log?.LogDebug("StartupProbe: running {Count} contributors to seed snapshot", _registry.All.Count);

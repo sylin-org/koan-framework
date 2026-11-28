@@ -25,7 +25,7 @@ endpoints with no repository or endpoint mapping layer.
 | Entity HTTP conventions | `Sylin.Koan.Web` | inherit `EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, or full `EntityController<T>` and give it an attribute route |
 | Business persistence | one Entity store | the controller uses ordinary Entity semantics underneath |
 | HTML form writes (optional) | `Sylin.Koan.Web.Forms` | `_method` override, `303` Post/Redirect/Get, and `Problem.Sent` validation enrichment |
-| Richer projections (optional) | `Sylin.Koan.Web.Extensions` | shaping, audit, and moderation remain explicit opt-ins |
+| Richer projections (optional) | `Sylin.Koan.Web.Extensions` | `[RestEntity]` terse exposure and `EntityAuditController<T>` remain explicit opt-ins; state transitions use `Lifecycle.States(...)` on `EntityController<T>` |
 
 ## The constraint box
 

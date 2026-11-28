@@ -87,7 +87,7 @@ public sealed class EntityCatalogResourceProvider : IMcpResourceProvider
                 ["verbs"] = new JsonArray(verbs.Select(tool => (JsonNode?)new JsonObject
                 {
                     ["name"] = tool.Name,
-                    ["operation"] = tool.DomainMethod?.Name ?? tool.Operation.ToString(),
+                    ["operation"] = tool.DomainMethod?.Name ?? (tool.TransitionVerb is not null ? $"Transition:{tool.TransitionVerb}" : tool.Operation.ToString()),
                     ["isMutation"] = tool.IsMutation
                 }).ToArray()),
                 // AN7: the navigable graph — edges as routes (target + via field), never verbs.

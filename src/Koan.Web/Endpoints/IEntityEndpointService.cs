@@ -16,4 +16,5 @@ public interface IEntityEndpointService<TEntity>
     Task<EntityEndpointResult> DeleteByQuery(EntityDeleteByQueryRequest request);
     Task<EntityEndpointResult> DeleteAll(EntityDeleteAllRequest request);
     Task<EntityModelResult<TEntity>> Patch(EntityPatchRequest<TEntity> request);
+    Task<EntityModelResult<TEntity>> Transition(EntityTransitionRequest<TEntity> request);
 }

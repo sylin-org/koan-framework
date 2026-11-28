@@ -52,7 +52,8 @@ public sealed class ToolAttribute(string? particle = null) : Attribute, IControl
     public static bool Exposes(MethodInfo action, Type controller)
         => action.IsDefined(typeof(ToolAttribute), inherit: false)
            || (controller.IsDefined(typeof(ToolAttribute), inherit: false)
-               && (!EntityOperation.IsEntityOperation(action) || EntityOperation.IsDeclared(controller) && !EntityOperation.IsInherited(action)));
+               && (!EntityOperation.IsEntityOperation(action) || EntityOperation.IsDeclared(controller) && !EntityOperation.IsInherited(action)))
+           || (CommandEndpointRegistry.CommandTypeOf(controller) is { } commandType && commandType.IsDefined(typeof(ToolAttribute), inherit: false));
 
     void IControllerModelConvention.Apply(ControllerModel controller)
     {

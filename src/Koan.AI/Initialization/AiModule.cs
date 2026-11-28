@@ -40,8 +40,16 @@ public sealed class AiModule : KoanModule
             planBuilder.Build,
             static (collection, plan) =>
             {
-                collection.Replace(ServiceDescriptor.Singleton(plan));
-                foreach (var provider in plan.Providers)
+                var finalPlan = plan;
+                if (collection.Any(static d => d.ServiceType == typeof(InMemoryAiProviderActivator)) &&
+                    !finalPlan.Providers.Any(static p => string.Equals(p.Id, InMemoryAiAdapter.ProviderId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    finalPlan = new AiProviderPlan(finalPlan.Providers.Add(
+                        new AiProviderRegistration("Koan.AI.Testing", InMemoryAiAdapter.ProviderId, typeof(InMemoryAiProviderActivator))));
+                }
+
+                collection.Replace(ServiceDescriptor.Singleton(finalPlan));
+                foreach (var provider in finalPlan.Providers)
                 {
                     collection.TryAdd(ServiceDescriptor.Singleton(provider.ActivatorType, provider.ActivatorType));
                 }

@@ -252,15 +252,14 @@ validation:
 - Recursive object graphs reject with a correction; relationships and units of work do not leak into aggregate
   mapping. Mark relationship properties out of storage or map an intentional value subtree through a codec.
 
-## Lexical search ownership
+## Search ownership (`[Searchable]`, `Data.Search`, and `EntityScope<T>`)
 
-- `Entity.Lexical` is `LexicalStatics<T>`, a thin router over `Data<TEntity,TKey>.LexicalSearch`, `LexicalRebuild` and
-  `LexicalStatus`. `LexicalSearchQuery<TEntity>` declares one search: its page, its snippet, `AsTyped()`, which the
-  stores read from `LexicalQuery.Typing`, and `Within(predicate)`, lowered by `LinqFilterCompiler` to the scope the
-  facet takes (DATA-0159, DATA-0165).
-- The facade is the one owner of what a search may run: it negotiates `query.lexical`, refuses a scope with a residual
-  by the adapter's `FilterSupport`, since a store ranks and pages what it is told, and joins the scope to the managed
-  read scope, so a scope narrows and never widens.
+- `SearchableMetadata` compiles per-entity `[Searchable]` declarations (`Weight`, `CaseSensitive`, `Language`) once per type (falling back to public string properties for portable filter search when no explicit attribute is present).
+- `Entity.Search(...)`, `Entity.SearchScored(...)`, and `EntityScope<T>.Search(...)` / `.SearchScored(...)` (`Entity.Where(...).Search(...)`) route through `Data<TEntity, TKey>.SearchScored` across three progressive tiers (DATA-0174 / DATA-0175) and record the active tier in `koan.data.search.mode`:
+  1. `hybrid` — via `IEntityHybridSearchProvider` (when `Sylin.Koan.Data.AI` is active for the Entity);
+  2. `native-fts` — via `ILexicalSearchRepository<TEntity, TKey>` (`DataCaps.Query.Lexical`, pushing `FilterSplitter`-eligible predicates to SQLite FTS5 / PostgreSQL `tsvector` and applying residual filters before returning hits);
+  3. `portable-filter` — across all queryable stores via `FilterOperator.Contains` without blocking writes on connectors without native FTS.
+- Managed read scopes (tenancy, soft delete, access filters) and explicit `EntityScope<T>` filters AND-compose before ranking/returning hits.
 
 ## Configuration
 

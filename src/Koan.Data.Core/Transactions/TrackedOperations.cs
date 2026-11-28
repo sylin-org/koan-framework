@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Koan.Core.Context;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -78,38 +79,24 @@ internal readonly record struct CapturedCarriers(
     }
 }
 
-/// <summary>
-/// Tracked entity save operation.
-/// </summary>
-internal sealed class SaveOperation<TEntity, TKey> : ITrackedOperation
+internal abstract class TrackedOperationBase<TEntity, TKey>(
+    EntityContext.ContextState context,
+    CapturedCarriers carriers) : ITrackedOperation
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    private readonly TEntity _entity;
-    private readonly EntityContext.ContextState _context;
-    private readonly CapturedCarriers _carriers;
+    private readonly EntityContext.ContextState _context = context ?? throw new ArgumentNullException(nameof(context));
+    private readonly CapturedCarriers _carriers = carriers;
 
-    public SaveOperation(TEntity entity, EntityContext.ContextState context, CapturedCarriers carriers)
-    {
-        _entity = entity ?? throw new ArgumentNullException(nameof(entity));
-        _context = context ?? throw new ArgumentNullException(nameof(context));
-        _carriers = carriers;
-    }
+    protected IDisposable EnterOperationContext() => _carriers.Enter(_context);
 
-    public async Task Execute(CancellationToken ct)
-    {
-        using var _ = _carriers.Enter(_context);
-        await Data<TEntity, TKey>.Upsert(_entity, ct).ConfigureAwait(false);
-    }
+    public abstract Task Execute(CancellationToken ct);
 
-    public string GetAdapterHint()
-    {
-        return _context.Adapter ?? _context.Source ?? "Default";
-    }
+    public string GetAdapterHint() => _context.Adapter ?? _context.Source ?? "Default";
 
     public DataRouteBinding? ResolveDataBinding(IServiceProvider services)
     {
-        using var _ = _carriers.Enter(_context);
+        using var _ = EnterOperationContext();
         return AdapterResolver.ResolveDecisionForEntity<TEntity>(
             services,
             services.GetRequiredService<DataSourceRegistry>()).Binding;
@@ -117,53 +104,86 @@ internal sealed class SaveOperation<TEntity, TKey> : ITrackedOperation
 
     public async Task EnsureReady(CancellationToken ct)
     {
-        using var _ = _carriers.Enter(_context);
+        using var _ = EnterOperationContext();
         await Koan.Core.Hosting.App.AppHost.GetRequiredService<IDataService>("deferred transaction readiness")
             .GetRepository<TEntity, TKey>().EnsureReady(ct).ConfigureAwait(false);
     }
 }
 
 /// <summary>
-/// Tracked entity delete operation.
+/// Tracked entity save operation.
 /// </summary>
-internal sealed class DeleteOperation<TEntity, TKey> : ITrackedOperation
+internal sealed class SaveOperation<TEntity, TKey>(
+    TEntity entity,
+    EntityContext.ContextState context,
+    CapturedCarriers carriers) : TrackedOperationBase<TEntity, TKey>(context, carriers)
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    private readonly TKey _id;
-    private readonly EntityContext.ContextState _context;
-    private readonly CapturedCarriers _carriers;
+    private readonly TEntity _entity = entity ?? throw new ArgumentNullException(nameof(entity));
 
-    public DeleteOperation(TKey id, EntityContext.ContextState context, CapturedCarriers carriers)
+    public override async Task Execute(CancellationToken ct)
     {
-        _id = id ?? throw new ArgumentNullException(nameof(id));
-        _context = context ?? throw new ArgumentNullException(nameof(context));
-        _carriers = carriers;
+        using var _ = EnterOperationContext();
+        await Data<TEntity, TKey>.Upsert(_entity, ct).ConfigureAwait(false);
     }
+}
 
-    public async Task Execute(CancellationToken ct)
+/// <summary>
+/// Tracked entity delete operation.
+/// </summary>
+internal sealed class DeleteOperation<TEntity, TKey>(
+    TKey id,
+    EntityContext.ContextState context,
+    CapturedCarriers carriers) : TrackedOperationBase<TEntity, TKey>(context, carriers)
+    where TEntity : class, IEntity<TKey>
+    where TKey : notnull
+{
+    private readonly TKey _id = id ?? throw new ArgumentNullException(nameof(id));
+
+    public override async Task Execute(CancellationToken ct)
     {
-        using var _ = _carriers.Enter(_context);
+        using var _ = EnterOperationContext();
         await Data<TEntity, TKey>.Delete(_id, ct).ConfigureAwait(false);
     }
+}
 
-    public string GetAdapterHint()
+/// <summary>
+/// Tracked RFC 6902 entity patch operation.
+/// </summary>
+internal sealed class PatchOperation<TEntity, TKey>(
+    PatchPayload<TKey> payload,
+    EntityContext.ContextState context,
+    CapturedCarriers carriers) : TrackedOperationBase<TEntity, TKey>(context, carriers)
+    where TEntity : class, IEntity<TKey>
+    where TKey : notnull
+{
+    private readonly PatchPayload<TKey> _payload = payload ?? throw new ArgumentNullException(nameof(payload));
+
+    public override async Task Execute(CancellationToken ct)
     {
-        return _context.Adapter ?? _context.Source ?? "Default";
+        using var _ = EnterOperationContext();
+        await Data<TEntity, TKey>.Patch(_payload, ct).ConfigureAwait(false);
     }
+}
 
-    public DataRouteBinding? ResolveDataBinding(IServiceProvider services)
-    {
-        using var _ = _carriers.Enter(_context);
-        return AdapterResolver.ResolveDecisionForEntity<TEntity>(
-            services,
-            services.GetRequiredService<DataSourceRegistry>()).Binding;
-    }
+/// <summary>
+/// Tracked copy-based entity patch or typed mutation operation.
+/// </summary>
+internal sealed class PatchCopyOperation<TEntity, TKey>(
+    TKey id,
+    Func<TEntity, TEntity> patch,
+    EntityContext.ContextState context,
+    CapturedCarriers carriers) : TrackedOperationBase<TEntity, TKey>(context, carriers)
+    where TEntity : class, IEntity<TKey>
+    where TKey : notnull
+{
+    private readonly TKey _id = id ?? throw new ArgumentNullException(nameof(id));
+    private readonly Func<TEntity, TEntity> _patch = patch ?? throw new ArgumentNullException(nameof(patch));
 
-    public async Task EnsureReady(CancellationToken ct)
+    public override async Task Execute(CancellationToken ct)
     {
-        using var _ = _carriers.Enter(_context);
-        await Koan.Core.Hosting.App.AppHost.GetRequiredService<IDataService>("deferred transaction readiness")
-            .GetRepository<TEntity, TKey>().EnsureReady(ct).ConfigureAwait(false);
+        using var _ = EnterOperationContext();
+        await Data<TEntity, TKey>.PatchCopy(_id, _patch, ct).ConfigureAwait(false);
     }
 }

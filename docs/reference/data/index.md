@@ -77,7 +77,7 @@ candidate settings without changing the active source.
 | Replace the revision the caller observed | `entity.ReplaceIf(stored => stored.Revision == expected, ct: ct)` | Qualified native conditional replacement; never creates a missing row |
 | Delete | `entity.Remove(ct)` | One logical removal |
 | A finite batch | `Todo.UpsertMany(items, ct)` | Atomicity depends on the provider capability |
-| The rows whose declared text holds these words, ranked | `Post.Lexical.Search(text, s => s.Top(20), ct)` | Store-kept index; SQLite and PostgreSQL |
+| The rows whose declared text holds these words, ranked | `Post.Search("copper lantern", limit: 20, ct: ct)` or `Post.Where(...).Search(...)` | Progressive 3-tier search (`hybrid` / `native-fts` / `portable-filter`); writes never blocked |
 
 Use `Entity<TKey>` solely for explicit/non-string key types (for example `Entity<int>` or
 `Entity<Guid>`); plain `Entity` defaults to an automatic GUID v7 string key. The lower-level
@@ -100,40 +100,28 @@ supported providers, deferred route restoration, and completion-failure limits, 
 
 ## Search declared text
 
-Mark the string properties whose words should be found, and the store that holds the entity keeps the index in step
-with every write — SQLite through an FTS5 table, PostgreSQL through a `tsvector` column under a GIN index:
+Mark the string properties whose words should be found with `[Searchable]` (`Weight`, `CaseSensitive`, `Language`), then query with `Entity.Search(...)`, `Entity.SearchScored(...)`, or scope first with `EntityScope<T>` (`Entity.Where(...).Search(...)`):
 
 ```csharp
 public class Post : Entity
 {
-    [Lexical] public string Title { get; set; } = "";
-    [Lexical] public string Body { get; set; } = "";
+    [Searchable(Weight = 2.0)] public string Title { get; set; } = "";
+    [Searchable(Language = "english")] public string Body { get; set; } = "";
+    public string TangentId { get; set; } = "";
 }
 
-var matches = await Post.Lexical.Search("copper lantern", s => s.Top(20).Snippet(), ct);   // ids, scores, excerpts
-var posts = await Post.Lexical.Find("copper lantern", s => s.Page(2, 20), ct);              // entities in rank order
-var typed = await Post.Lexical.Search("copper lant", s => s.Top(5).AsTyped(), ct);          // the last word by its start
-var mine = await Post.Lexical.Search("copper", s => s.Top(20).Within(post => tangents.Contains(post.TangentId)), ct);
-var next = await Post.Lexical.Search("copper", s => s.Page(2, 20).OneMore(), ct);           // 21 answered: a page 3 holds some
+var posts = await Post.Search("copper lantern", limit: 20, ct: ct);                        // ranked entities
+var hits = await Post.SearchScored("copper lantern", limit: 20, minScore: 0.2, ct: ct);    // EntitySearchHit<Post> (Entity, Score, Snippet)
+var scoped = await Post.Where(p => tangents.Contains(p.TangentId)).Search("copper", limit: 20, ct: ct);
 ```
 
-Every word is optional and a row holding more of them ranks higher. `AsTyped()` reads the text as still being typed:
-the word it ends in also matches as the start of a word, unless a space or punctuation ended it. A stemming language
-stems the partial word first, so one whose stem is not the start of the stored one, such as "runnin" for "running",
-finds nothing until it is whole. `Within(predicate)` searches only the rows a predicate holds for: the store applies it
-before it ranks and pages, so a page is full where such rows remain and says nothing of any other row, and a predicate
-the store cannot run is refused. `OneMore()` answers one match past the page as well, so the one search says whether a next
-page holds any. A search is bounded by construction: the
-declaration names `Top(size)` or `Page(page, size)`, a page holds at most 1,000 matches, and a snippet window holds at
-most 64 words. Rows written before the declaration are indexed by `Post.Lexical.Rebuild(ct)`; `Post.Lexical.Status(ct)`
-says exactly whether the index covers every row, and the `data:lexical` readiness report says what it last measured,
-at most once per `DataRuntimeOptions.LexicalReadinessInterval` (five minutes) per entity, so a probe never counts a
-whole table. A tenant-scoped entity's index is the tenant's to measure, so the report names it unmeasured and reads
-Unknown rather than Degraded; `Status` inside the tenant measures it. A store that cannot keep the index refuses the entity's first write, naming `query.lexical` and the
-correction; a route whose DDL policy did not build it refuses the search, naming the missing structure and the policy. This is search by the words a row holds;
-[semantic search](../../capabilities/ai/semantic-search.md) is search by meaning. See
-[DATA-0159](../../decisions/DATA-0159-lexical-search-over-declared-entity-text.md) and
-[DATA-0165](../../decisions/DATA-0165-a-lexical-search-reads-a-word-being-typed-and-takes-a-scope.md).
+`Data.Search` routes progressively across three tiers (DATA-0174 / DATA-0175) and records the chosen tier in the `koan.data.search.mode` diagnostic fact:
+
+1. **`hybrid`** — when `Sylin.Koan.Data.AI` and an `IEntityHybridSearchProvider` are active for the Entity, fuses semantic and full-text ranking.
+2. **`native-fts`** — when explicit `[Searchable]` properties sit on a store advertising `DataCaps.Query.Lexical` (SQLite FTS5 or PostgreSQL `tsvector` with a GIN index), pushes supported filters to the store before ranking and paging.
+3. **`portable-filter`** — across every other queryable store (or Entities without explicit `[Searchable]` markers, scanning public string properties), lowers terms into portable `FilterOperator.Contains` queries so `Search` works everywhere without failing writes.
+
+Unlike store-coupled index assertions, writes are never blocked on connectors without native FTS, and `EntityScope<T>` (`Post.Where(...)`, `.Sort(...)`, `.InPartition(...)`, `.Include(...)`) composes filtering, paging, counting, streaming, and search from one fluent expression. When `Sylin.Koan.Web` is active, `EntityController<T>` exposes `GET /api/.../search?q=...` and `Sylin.Koan.Mcp` projects `{entity}_search` automatically. For pure meaning-based retrieval, see [semantic search](../../capabilities/ai/semantic-search.md).
 
 ## Hold a transaction across a scope
 

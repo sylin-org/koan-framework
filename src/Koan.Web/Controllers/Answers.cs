@@ -87,8 +87,14 @@ public static class Answers
     {
         ArgumentNullException.ThrowIfNull(reason);
         var detail = reason.Kind == ReasonKind.Absent ? Nothing : reason.Text;
-        return new Problem(Status(reader, reason), detail, reason.Word,
-            reason.Field is { } field ? new Dictionary<string, string[]> { [field] = [detail] } : null).ToResult();
+        var errors = reason.Kind == ReasonKind.Absent
+            ? null
+            : reason.Errors is { Count: > 0 }
+                ? reason.Errors
+                : reason.Field is { } field
+                    ? new Dictionary<string, string[]> { [field] = [detail] }
+                    : null;
+        return new Problem(Status(reader, reason), detail, reason.Word, errors).ToResult();
     }
 
     /// <summary>A lifecycle handler's cancellation, which refuses the row as it stands: a conflict, with the handler's code as its word.</summary>

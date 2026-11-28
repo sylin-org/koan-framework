@@ -58,6 +58,9 @@ internal sealed class ScopedStorageService(IStorageService inner, StorageIdentit
     public Task<Uri> PresignRead(string profile, string container, string key, TimeSpan expiry, CancellationToken ct = default)
         => _inner.PresignRead(profile, container, _identity.Bind(key, "Storage presign read").PhysicalKey, expiry, ct);
 
+    public Task<Uri?> TryPresignRead(string profile, string container, string key, TimeSpan expiry, CancellationToken ct = default)
+        => _inner.TryPresignRead(profile, container, _identity.Bind(key, "Storage presign read").PhysicalKey, expiry, ct);
+
     public Task<Uri> PresignWrite(string profile, string container, string key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
         => _inner.PresignWrite(profile, container, _identity.Bind(key, "Storage presign write").PhysicalKey, expiry, contentType, ct);
 

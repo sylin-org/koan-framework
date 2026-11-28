@@ -238,8 +238,8 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
     private sealed class EntityStreamHandler<TEntity>(SseEntityChangeHub changeHub) : IEntityStreamHandler
         where TEntity : class
     {
-        private static readonly Func<MemberInfo, bool> ExcludeClassified =
-            static member => member.IsDefined(typeof(ClassifiedAttribute), inherit: true);
+        private static readonly Func<MemberInfo, bool> ExcludePrivileged =
+            static member => member.IsDefined(typeof(PrivilegedAttribute), inherit: true);
 
         public async Task Handle(HttpContext httpContext)
         {
@@ -291,11 +291,23 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
 
                     return;
                 }
+            }
 
-                if (queryOptions.Filter is not null)
+            var effectiveFilter = Filter.And(queryOptions.Filter, Koan.Web.Context.WebContext.CurrentReadFilter(typeof(TEntity)));
+            if (effectiveFilter is not null)
+            {
+                try
                 {
-                    Filter.RequireRowOnly(queryOptions.Filter, "SSE entity change filtering");
-                    rowFilter = InMemoryFilterEvaluator.Compile<TEntity>(queryOptions.Filter);
+                    Filter.RequireRowOnly(effectiveFilter, "SSE entity change filtering");
+                    rowFilter = InMemoryFilterEvaluator.Compile<TEntity>(effectiveFilter);
+                }
+                catch (NotSupportedException ex)
+                {
+                    await WriteProblem(
+                        httpContext,
+                        new Problem(StatusCodes.Status403Forbidden, ex.Message),
+                        ct).ConfigureAwait(false);
+                    return;
                 }
             }
 
@@ -319,7 +331,7 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
                 services,
                 requestContext.User,
                 ct,
-                excludeOutput: ExcludeClassified).ConfigureAwait(false);
+                excludeOutput: ExcludePrivileged).ConfigureAwait(false);
             var baseEntityJsonOptions = baseFieldAccess.CreateSerializerOptions(KoanJson.WireOptions);
             var subtypeOptionsCache = new ConcurrentDictionary<Type, JsonSerializerOptions>();
             subtypeOptionsCache[typeof(TEntity)] = baseEntityJsonOptions;
@@ -393,7 +405,7 @@ internal sealed class StreamChangesEndpointContributor : IKoanEndpointContributo
                             services,
                             principal,
                             ct,
-                            excludeOutput: ExcludeClassified).ConfigureAwait(false);
+                            excludeOutput: ExcludePrivileged).ConfigureAwait(false);
                         jsonOptions = access.CreateSerializerOptions(KoanJson.WireOptions);
                         optionsCache[runtimeType] = jsonOptions;
                     }

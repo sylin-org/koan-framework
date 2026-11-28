@@ -61,7 +61,18 @@ public sealed class AccessGateCache : IAccessGateCache
     public static AccessGate Compile(MethodInfo verb)
     {
         var gate = AccessGate.Open;
-        foreach (MemberInfo member in verb.ReflectedType is { } owner ? new MemberInfo[] { owner, verb } : [verb])
+        var members = new List<MemberInfo>(3);
+        if (verb.ReflectedType is { } owner)
+        {
+            members.Add(owner);
+            if (Controllers.CommandEndpointRegistry.CommandTypeOf(owner) is { } commandType)
+            {
+                members.Add(commandType);
+            }
+        }
+        members.Add(verb);
+
+        foreach (var member in members)
         {
             if (member.GetCustomAttribute<AccessAttribute>(inherit: true) is { } access)
                 gate = Both(gate, AccessGateParser.Parse(member.Name, access.Read, access.Write, access.Remove, access.All));

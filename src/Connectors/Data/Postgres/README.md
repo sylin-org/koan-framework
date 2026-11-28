@@ -11,7 +11,7 @@ PostgreSQL provider for Koan managed entities and existing relational data.
 - JSON projection, filter, and paging pushdowns where supported
 - Schema helpers (create table/index) via Koan.Data.Relational
 - Provider-bounded Entity streams through `DataCaps.Query.ProviderBoundedPaging`
-- Ranked word search over `[Lexical]` properties through a stored `tsvector` column and a GIN index (`DataCaps.Query.Lexical`)
+- Native full-text search over `[Searchable]` properties through a stored `tsvector` column and a GIN index (`DataCaps.Query.Lexical`), powering `Entity.Search` / `Entity.SearchScored` (`native-fts` tier)
 - Compact flat, structured, nested-path, composite-key, and generated-key maps
 - Read-only fail-fast safety and non-creating `StorageLifecycle.External`
 - Provider-neutral container inspection and bounded record sampling
@@ -83,14 +83,15 @@ Mark the string properties to search and PostgreSQL keeps the index itself, comp
 ```csharp
 public sealed class Post : Entity<Post>
 {
-    [Lexical] public string Title { get; set; } = "";
-    [Lexical] public string Body { get; set; } = "";
+    [Searchable] public string Title { get; set; } = "";
+    [Searchable] public string Body { get; set; } = "";
 }
 
-var matches = await Post.Lexical.Search("copper lantern", s => s.Top(20).Snippet(), ct);
+var matches = await Post.Search("copper lantern", limit: 20, ct: ct);
+var scored = await Post.SearchScored("copper lantern", limit: 20, ct: ct);
 ```
 
-See [DATA-0159](../../../../docs/decisions/DATA-0159-lexical-search-over-declared-entity-text.md).
+See [DATA-0159](../../../../docs/decisions/DATA-0159-lexical-search-over-declared-entity-text.md) and DATA-0175 (`[Searchable]` / `Entity.Search`).
 
 ## Usage - safe snippets
 

@@ -64,12 +64,12 @@ Named routes use the standard `Koan:Data:Sources:<name>` configuration. Secrets 
 - Offset paging is not snapshot isolation and does not provide mutation-safe traversal, resume tokens,
   or a public cursor.
 
-## Lexical index
+## Full-text search index (`[Searchable]`)
 
-An entity's `[Lexical]` properties are served by one stored generated column `__koan_lexical tsvector`
+An entity's `[Searchable]` properties are served by one stored generated column `__koan_lexical tsvector`
 (`to_tsvector('<language>'::regconfig, coalesce(<field>, '') || ' ' || ...)`, each field read the way a filter reads it)
 and a GIN index `LX_<table>`, fitted to 63 bytes like every index name
-([DATA-0159](../../../../docs/decisions/DATA-0159-lexical-search-over-declared-entity-text.md)). The server computes
+([DATA-0159](../../../../docs/decisions/DATA-0159-lexical-search-over-declared-entity-text.md), DATA-0175). The server computes
 the column on every write and for every row the table already holds, so the index is current as soon as it exists and
 `Rebuild` answers the row count without re-deriving anything. The column's recipe is recorded as its comment; a changed
 declaration drops and re-adds the column and its index. A search or a rebuild first confirms, once per table, that

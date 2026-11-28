@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using Cronos;
+using Koan.Core.Hosting.App;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -23,12 +25,16 @@ internal sealed class JobScheduler
     private readonly TimeProvider _clock;
     private readonly ILogger<JobScheduler> _logger;
     private readonly JobScheduleCatalog _schedules;
+    private readonly EntityScheduleCatalog _entitySchedules;
+    private readonly IServiceScopeFactory? _scopes;
     private readonly Dictionary<(string Type, string Action), DateTimeOffset> _lastRun = new();
     private readonly Dictionary<(string Type, string Action), string> _continuousRun = new();
+    private readonly Dictionary<string, DateTimeOffset> _entityLastRun = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CronExpression?> _cronCache = new(StringComparer.Ordinal);
 
     public JobScheduler(IJobCoordinator coordinator, IJobLedger ledger, JobTypeRegistry registry, JobOrchestrator orchestrator,
-        IOptions<JobsOptions> options, TimeProvider clock, ILogger<JobScheduler> logger, JobScheduleCatalog? schedules = null)
+        IOptions<JobsOptions> options, TimeProvider clock, ILogger<JobScheduler> logger,
+        JobScheduleCatalog? schedules = null, EntityScheduleCatalog? entitySchedules = null, IServiceScopeFactory? scopes = null)
     {
         _coordinator = coordinator;
         _ledger = ledger;
@@ -38,6 +44,8 @@ internal sealed class JobScheduler
         _clock = clock;
         _logger = logger;
         _schedules = schedules ?? JobScheduleRegistry.Current();
+        _entitySchedules = entitySchedules ?? EntityScheduleRegistry.Current();
+        _scopes = scopes;
     }
 
     /// <summary>Reclaim Running jobs whose lease lapsed (the reaper).</summary>
@@ -55,6 +63,10 @@ internal sealed class JobScheduler
             foreach (var (_, action, schedule) in ScheduledFor(binding))
                 if (ParseSchedule(schedule).Kind == ScheduleKind.Boot)
                     await _coordinator.TriggerAsync(binding.WorkType, action, ct);
+
+        foreach (var entry in _entitySchedules.All())
+            if (ParseSchedule(entry.Schedule).Kind == ScheduleKind.Boot)
+                await ExecuteEntityScheduleAsync(entry, ct);
     }
 
     /// <summary>Submit a fresh job for every scheduled action whose cadence is due. The worker calls this each tick;
@@ -67,6 +79,9 @@ internal sealed class JobScheduler
         foreach (var binding in _registry.All)
             foreach (var (_, action, schedule) in ScheduledFor(binding))
                 await FireIfDueAsync(binding, action, schedule, now, ct);
+
+        foreach (var entry in _entitySchedules.All())
+            await FireEntityScheduleIfDueAsync(entry, now, ct);
     }
 
     /// <summary>Attribute-declared schedules plus code-first gateway registrations for one job type.</summary>
@@ -117,6 +132,55 @@ internal sealed class JobScheduler
         if (_lastRun.TryGetValue(key, out var last) && now - last < interval) return;
         _lastRun[key] = now;
         await _coordinator.TriggerAsync(binding.WorkType, action, ct);
+    }
+
+    private async Task FireEntityScheduleIfDueAsync(EntityScheduleEntry entry, DateTimeOffset now, CancellationToken ct)
+    {
+        var (kind, interval) = ParseSchedule(entry.Schedule);
+        if (kind is ScheduleKind.Boot or ScheduleKind.None) return;
+
+        if (kind is ScheduleKind.Cron)
+        {
+            var cron = GetCron(entry.Schedule);
+            if (cron is null)
+            {
+                _logger.LogWarning("Invalid cron schedule '{Schedule}' on {Type}.Schedule; skipping.",
+                    entry.Schedule, entry.EntityType.Name);
+                return;
+            }
+
+            if (!_entityLastRun.TryGetValue(entry.Id, out var lastCron))
+            {
+                _entityLastRun[entry.Id] = now;
+                return;
+            }
+
+            var next = cron.GetNextOccurrence(lastCron.UtcDateTime);
+            if (next is not { } occurrence || now.UtcDateTime < occurrence) return;
+            _entityLastRun[entry.Id] = now;
+            await ExecuteEntityScheduleAsync(entry, ct);
+            return;
+        }
+
+        if (_entityLastRun.TryGetValue(entry.Id, out var last) && now - last < interval) return;
+        _entityLastRun[entry.Id] = now;
+        await ExecuteEntityScheduleAsync(entry, ct);
+    }
+
+    private async Task ExecuteEntityScheduleAsync(EntityScheduleEntry entry, CancellationToken ct)
+    {
+        var scopeFactory = _scopes ?? AppHost.Current?.GetService<IServiceScopeFactory>();
+        if (scopeFactory is not null)
+        {
+            using var scope = scopeFactory.CreateScope();
+            using var hostScope = AppHost.PushScope(scope.ServiceProvider);
+            await entry.ExecuteAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var fallbackServices = AppHost.Current
+            ?? throw new InvalidOperationException("Entity.Schedule requires an active Koan host service provider.");
+        await entry.ExecuteAsync(fallbackServices, ct).ConfigureAwait(false);
     }
 
     private CronExpression? GetCron(string schedule)

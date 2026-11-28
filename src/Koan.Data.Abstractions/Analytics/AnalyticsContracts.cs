@@ -64,6 +64,12 @@ public sealed class AnalyticsAskOptions
     /// older computes live (labeled so). Null means the declared <c>ServeWithin</c> governs.
     /// </summary>
     public TimeSpan? MaxAge { get; init; }
+
+    /// <summary>
+    /// Optional caller row scope (for example an HTTP/MCP <c>EntityAccess</c> filter) ANDed into the
+    /// composed ask. Non-null bypasses shared materialized projections and computes live under scope.
+    /// </summary>
+    public Filter? Filter { get; init; }
 }
 
 /// <summary>
@@ -153,6 +159,19 @@ public abstract class AnalyticsQuestion
         IServiceProvider services,
         IReadOnlyDictionary<string, object?>? parameterValues,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Compose without executing under an explicit caller <paramref name="callerScope"/>.
+    /// </summary>
+    public virtual Task<AnalyticsExplanation> ExplainAsync(
+        IServiceProvider services,
+        IReadOnlyDictionary<string, object?>? parameterValues,
+        Filter? callerScope,
+        CancellationToken cancellationToken) =>
+        callerScope is null
+            ? ExplainAsync(services, parameterValues, cancellationToken)
+            : throw new NotSupportedException(
+                $"Question '{Name}' does not support explaining under an explicit caller scope.");
 
     /// <summary>
     /// Re-materialize a projection: compute over the record store, replace the engine's rows, stamp the
@@ -388,6 +407,21 @@ public interface IAnalyticsQueryExecutor<TEntity>
         IReadOnlyDictionary<string, object?>? parameterValues,
         int? rowLimit,
         CancellationToken ct);
+
+    /// <summary>
+    /// Compose and run the question under one guarded read, folding <paramref name="scope"/> with the
+    /// ambient read scope.
+    /// </summary>
+    Task<object?> ExecuteAnalytics(
+        AnalyticsQuestion question,
+        IReadOnlyDictionary<string, object?>? parameterValues,
+        int? rowLimit,
+        Filter? scope,
+        CancellationToken ct)
+        => scope is null
+            ? ExecuteAnalytics(question, parameterValues, rowLimit, ct)
+            : throw new NotSupportedException(
+                $"Question '{question.Name}' runs under an explicit caller scope that '{GetType().Name}' cannot apply.");
 
     /// <summary>
     /// Enter one read or refresh of a materialized projection of this entity: the source policy and the operation

@@ -70,13 +70,24 @@ public class SupportTriage : AiPlaybook<Ticket, TriageResolution>
             return ticket.Resolution;
         }
 
-        var rawNotes = await OpsInvestigator.Ask(ticket, ct: ct).ConfigureAwait(false);
-        var notes = TryParseInvestigationNotes(rawNotes)
-            ?? await Ai.Understand<InvestigationNotes>(rawNotes, ct: ct).ConfigureAwait(false);
-        var draft = await ticket.Understand<DraftReply>(ct: ct).ConfigureAwait(false);
-        var grounded = await draft.CustomerMessage.Verify(
-            against: $"{ticket.Body}\n{notes.RootCause}",
-            ct: ct).ConfigureAwait(false);
+        var notes = await AiPlaybook.Step("Investigate", async token =>
+        {
+            var rawNotes = await OpsInvestigator.Ask(ticket, ct: token).ConfigureAwait(false);
+            return TryParseInvestigationNotes(rawNotes)
+                ?? await Ai.Understand<InvestigationNotes>(rawNotes, ct: token).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+
+        var draft = await AiPlaybook.Step(
+            "DraftReply",
+            token => ticket.Understand<DraftReply>(ct: token),
+            ct).ConfigureAwait(false);
+
+        var grounded = await AiPlaybook.Step(
+            "VerifyGrounding",
+            token => draft.CustomerMessage.Verify(
+                against: $"{ticket.Body}\n{notes.RootCause}",
+                ct: token),
+            ct).ConfigureAwait(false);
 
         ticket.Priority = draft.SuggestedPriority;
         ticket.Status = grounded.Passed ? TicketStatus.Triaged : TicketStatus.NeedsHumanReview;

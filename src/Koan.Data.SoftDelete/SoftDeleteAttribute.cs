@@ -1,3 +1,5 @@
+using Koan.Data.Abstractions.Annotations;
+
 namespace Koan.Data.SoftDelete;
 
 /// <summary>
@@ -8,4 +10,7 @@ namespace Koan.Data.SoftDelete;
 /// <c>Koan.Data.SoftDelete</c> wires the contributors; this attribute is the per-entity opt-in.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
-public sealed class SoftDeleteAttribute : Attribute;
+public sealed class SoftDeleteAttribute : Attribute, IEntityTraitAttribute
+{
+    public EntityTraitKind Traits => EntityTraitKind.SoftDelete;
+}

@@ -1,10 +1,5 @@
-using System.Security.Cryptography;
 using Koan.Data.Core;
-using Koan.Data.Core.Model;
-using Koan.Media;
-using Koan.Media.Abstractions.Model;
 using Koan.Media.Abstractions.Recipes;
-using Koan.Storage.Model;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -12,26 +7,8 @@ namespace Koan.Media.Web.Routing;
 
 /// <summary>
 /// The default <see cref="IMediaSource"/> for a <see cref="MediaEntity"/>-derived
-/// content type. This is the one meaningful part an app needs to serve its media recipes: it
-/// resolves a media id <b>through the entity layer</b> (<c>Data&lt;TEntity, string&gt;.Get</c>),
-/// not through raw storage — so <b>every active read predicate applies to media serving structurally,
-/// not per-endpoint</b>:
-/// <list type="bullet">
-///   <item>tenant isolation (the request's ambient tenant scopes the lookup), and</item>
-///   <item>request context contributed through <c>IWebContextContributor</c> (for example, a validated
-///   share link can contribute the gallery predicate once for every downstream entity read).</item>
-/// </list>
-/// A request whose contributed context/tenant can't see the entity gets a <c>null</c> handle, and the
-/// <see cref="Controllers.MediaController"/> returns 404. Because the controller calls
-/// <see cref="OpenAsync"/> <i>before</i> any derivation-cache lookup, even a cached recipe render
-/// is gated by this resolve — the access check can't be bypassed by a warm cache.
-///
-/// <para>The bytes stream from the single stored original; recipes transform it on demand.
-/// Register it for an app's media type with one line —
-/// <c>services.AddSingleton&lt;IMediaSource, MediaEntitySource&lt;PhotoAsset&gt;&gt;()</c> — or
-/// subclass it (<c>sealed class PhotoMedia : MediaEntitySource&lt;PhotoAsset&gt;;</c>). Apps with
-/// several media types register one per type behind their own routing; the framework does not
-/// guess which type a bare <c>/media/{id}</c> id belongs to.</para>
+/// content type. Resolves media ids through the entity layer (<c>Data&lt;TEntity, string&gt;.Get</c>)
+/// so active read predicates (tenant isolation and Web-contributed context) apply structurally.
 /// </summary>
 /// <typeparam name="TEntity">The app's <see cref="MediaEntity"/>-derived content type.</typeparam>
 public class MediaEntitySource<TEntity> : IMediaSource
@@ -42,8 +19,6 @@ public class MediaEntitySource<TEntity> : IMediaSource
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
 
-        // Entity-layer resolve. EntityInterceptorPipeline folds in every active read predicate (tenant +
-        // Web-contributed context): a gated-out request yields null here → 404 upstream.
         var entity = await Data<TEntity, string>.Get(id, ct).ConfigureAwait(false);
         if (entity is null) return null;
 
@@ -80,17 +55,11 @@ public class MediaEntitySource<TEntity> : IMediaSource
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
 
-        // Entity-layer resolve. EntityInterceptorPipeline folds in every active read predicate (tenant +
-        // Web-contributed context): a gated-out request yields null here → 404 upstream.
         var entity = await Data<TEntity, string>.Get(id, ct).ConfigureAwait(false);
         if (entity is null) return null;
 
-        // Instance OpenRead is tenant-scoped (STOR-0011 StorageScope) and streams the stored
-        // original — no full-buffer allocation on the raw-original fast path.
         var bytes = await entity.OpenRead(ct).ConfigureAwait(false);
 
-        // ContentHashHex is the source-side half of the recipe cache key and the ETag. Prefer the
-        // stored content hash; fall back to the (immutable) storage key, then the id.
         var hash = !string.IsNullOrEmpty(entity.ContentHash) ? entity.ContentHash!
                  : !string.IsNullOrEmpty(entity.Key) ? entity.Key!
                  : id;
@@ -99,90 +68,251 @@ public class MediaEntitySource<TEntity> : IMediaSource
             Id: id,
             Bytes: bytes,
             ContentHashHex: hash,
-            // Emit Last-Modified (MEDIA-0003 canon) from the entity's own timestamps. Safe as a validator:
-            // the stored bytes are immutable per key, so the timestamp only ever moves forward on a re-store.
             LastModified: entity.UpdatedAt ?? entity.CreatedAt,
             ContentType: string.IsNullOrEmpty(entity.ContentType) ? "application/octet-stream" : entity.ContentType!);
     }
 
-    // ----- Derivation cache (MEDIA-0007): persist recipe renders so repeat requests skip the pipeline. -----
-    // The controller calls OpenAsync (the access gate) BEFORE OpenDerivationAsync, so a cached render is only
-    // ever served to a caller who already resolved the source — the cache cannot bypass access scoping.
-
     /// <inheritdoc />
-    public async Task<MediaDerivationHead?> HeadDerivationAsync(
+    public Task<MediaDerivationHead?> HeadDerivationAsync(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-    {
-        var row = await MediaDerivation
-            .Get(MediaDerivation.KeyFor(sourceId, recipeFingerprint), ct).ConfigureAwait(false);
-        if (row is null) return null;
-
-        long? contentLength = row.Size > 0 ? row.Size : null;
-        if (!contentLength.HasValue)
-        {
-            var stat = await row.Head(ct).ConfigureAwait(false);
-            contentLength = stat?.Length;
-        }
-
-        return new MediaDerivationHead(
-            ContentLength: contentLength,
-            ContentType: string.IsNullOrEmpty(row.ContentType) ? "application/octet-stream" : row.ContentType!);
-    }
+        => MediaDerivationStore.HeadAsync(sourceId, recipeFingerprint, ct);
 
     /// <inheritdoc />
-    public async Task<MediaDerivationHandle?> OpenDerivationAsync(
+    public Task<MediaDerivationHandle?> OpenDerivationAsync(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-    {
-        var row = await MediaDerivation
-            .Get(MediaDerivation.KeyFor(sourceId, recipeFingerprint), ct).ConfigureAwait(false);
-        if (row is null) return null;
-        var bytes = await row.OpenRead(ct).ConfigureAwait(false);
-        return new MediaDerivationHandle(
-            bytes, string.IsNullOrEmpty(row.ContentType) ? "application/octet-stream" : row.ContentType!);
-    }
+        => MediaDerivationStore.OpenAsync(sourceId, recipeFingerprint, ct);
 
     /// <inheritdoc />
-    public async Task TryStoreDerivationAsync(
+    public Task TryStoreDerivationAsync(
         string sourceId, string recipeFingerprint, MediaOutput output,
         string? recipeName, string? recipeVersion, CancellationToken ct = default)
+        => MediaDerivationStore.TryStoreAsync(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct);
+}
+
+/// <summary>Describes one registered media source participating in <see cref="IMediaSourceResolver"/>.</summary>
+public sealed class MediaSourceRegistration
+{
+    public MediaSourceRegistration(
+        string name,
+        Type? entityType,
+        Func<IServiceProvider, IMediaSource> factory,
+        bool isExplicit = false)
     {
-        var rowId = MediaDerivation.KeyFor(sourceId, recipeFingerprint);
-        // Idempotent: the fingerprint pins an immutable render, so a present row is already correct.
-        if (await MediaDerivation.Get(rowId, ct).ConfigureAwait(false) is not null) return;
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        Name = name;
+        EntityType = entityType;
+        Factory = factory ?? throw new ArgumentNullException(nameof(factory));
+        IsExplicit = isExplicit;
+    }
 
-        // Materialize the render bytes via the streaming terminal (not the obsolete MediaOutput.Bytes).
-        using var buffer = new MemoryStream();
-        await output.WriteToAsync(buffer, ct).ConfigureAwait(false);
-        var bytes = buffer.ToArray();
+    public string Name { get; }
+    public Type? EntityType { get; }
+    public Func<IServiceProvider, IMediaSource> Factory { get; }
+    public bool IsExplicit { get; }
+}
 
-        // Content-addressed blob key: filesystem-safe hex + dedups byte-identical renders.
-        var blobKey = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        var row = await MediaDerivation.Onboard(blobKey, new MemoryStream(bytes), output.ContentType, ct)
-            .ConfigureAwait(false);
-        row.Id = rowId;
-        row.SourceMediaId = sourceId;
-        row.DerivationKey = recipeFingerprint;
-        row.RecipeName = recipeName;
-        row.RecipeVersion = recipeVersion;
-        await row.Save(ct).ConfigureAwait(false);
+/// <summary>Resolves registered <see cref="IMediaSource"/> instances by source name or <see cref="MediaEntity"/> CLR type.</summary>
+public interface IMediaSourceResolver
+{
+    IReadOnlyList<MediaSourceRegistration> Registrations { get; }
+    IMediaSource? Resolve(string name);
+    IMediaSource? ResolveForEntity(Type entityType);
+}
+
+internal sealed class MediaSourceResolver : IMediaSourceResolver
+{
+    private readonly IServiceProvider _services;
+    private readonly MediaSourceRegistration[] _registrations;
+
+    public MediaSourceResolver(IServiceProvider services, IEnumerable<MediaSourceRegistration> registrations)
+    {
+        _services = services ?? throw new ArgumentNullException(nameof(services));
+        _registrations = registrations?.ToArray() ?? [];
+    }
+
+    public IReadOnlyList<MediaSourceRegistration> Registrations => _registrations;
+
+    public IMediaSource? Resolve(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+
+        for (var i = 0; i < _registrations.Length; i++)
+        {
+            if (string.Equals(_registrations[i].Name, name, StringComparison.OrdinalIgnoreCase))
+                return _registrations[i].Factory(_services);
+        }
+
+        for (var i = 0; i < _registrations.Length; i++)
+        {
+            if (_registrations[i].EntityType is { FullName: { } fullName }
+                && string.Equals(fullName, name, StringComparison.OrdinalIgnoreCase))
+                return _registrations[i].Factory(_services);
+        }
+
+        return null;
+    }
+
+    public IMediaSource? ResolveForEntity(Type entityType)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        for (var i = 0; i < _registrations.Length; i++)
+        {
+            if (_registrations[i].EntityType == entityType)
+                return _registrations[i].Factory(_services);
+        }
+
+        return null;
     }
 }
 
-/// <summary>Registration verb for the media serving source.</summary>
+internal sealed class CompositeMediaSource : IMediaSource
+{
+    private readonly IServiceProvider _services;
+    private readonly IMediaSourceResolver _resolver;
+
+    public CompositeMediaSource(IServiceProvider services, IMediaSourceResolver resolver)
+    {
+        _services = services ?? throw new ArgumentNullException(nameof(services));
+        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+    }
+
+    public async Task<MediaSourceHead?> HeadAsync(string id, CancellationToken ct = default)
+    {
+        foreach (var reg in _resolver.Registrations)
+        {
+            var source = reg.Factory(_services);
+            var head = await source.HeadAsync(id, ct).ConfigureAwait(false);
+            if (head is not null) return head;
+        }
+
+        return null;
+    }
+
+    public async Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
+    {
+        foreach (var reg in _resolver.Registrations)
+        {
+            var source = reg.Factory(_services);
+            var handle = await source.OpenAsync(id, ct).ConfigureAwait(false);
+            if (handle is not null) return handle;
+        }
+
+        return null;
+    }
+
+    public async Task<MediaDerivationHead?> HeadDerivationAsync(
+        string sourceId,
+        string recipeFingerprint,
+        CancellationToken ct = default)
+    {
+        foreach (var reg in _resolver.Registrations)
+        {
+            var source = reg.Factory(_services);
+            var head = await source.HeadDerivationAsync(sourceId, recipeFingerprint, ct).ConfigureAwait(false);
+            if (head is not null) return head;
+        }
+
+        return null;
+    }
+
+    public async Task<MediaDerivationHandle?> OpenDerivationAsync(
+        string sourceId,
+        string recipeFingerprint,
+        CancellationToken ct = default)
+    {
+        foreach (var reg in _resolver.Registrations)
+        {
+            var source = reg.Factory(_services);
+            var handle = await source.OpenDerivationAsync(sourceId, recipeFingerprint, ct).ConfigureAwait(false);
+            if (handle is not null) return handle;
+        }
+
+        return null;
+    }
+
+    public async Task TryStoreDerivationAsync(
+        string sourceId,
+        string recipeFingerprint,
+        MediaOutput output,
+        string? recipeName,
+        string? recipeVersion,
+        CancellationToken ct = default)
+    {
+        foreach (var reg in _resolver.Registrations)
+        {
+            var source = reg.Factory(_services);
+            if (await source.HeadAsync(sourceId, ct).ConfigureAwait(false) is not null)
+            {
+                await source.TryStoreDerivationAsync(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct)
+                    .ConfigureAwait(false);
+                return;
+            }
+        }
+
+        if (_resolver.Registrations.Count > 0)
+        {
+            var fallback = _resolver.Registrations[0].Factory(_services);
+            await fallback.TryStoreDerivationAsync(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct)
+                .ConfigureAwait(false);
+        }
+    }
+}
+
+/// <summary>Registration verbs for additive multi-source media serving.</summary>
 public static class MediaSourceServiceCollectionExtensions
 {
     /// <summary>
-    /// Register the app's <see cref="MediaEntity"/>-derived content type as the source the recipe
-    /// controller serves — the one line that makes <c>GET /media/{id}[/{recipe}]</c> resolve through current Entity read context,
-    /// from that type's stored originals. Named + generic-constrained so the intent is greppable and the
-    /// wrong type can't be registered. The framework does not auto-pick a type (a bare <c>/media/{id}</c>
-    /// carries no discriminator); an app with several media types registers one per type behind its own routing.
+    /// Registers <typeparamref name="TEntity"/> additively as a media source for <c>/media/{id}</c>
+    /// and <c>/media/source/{source}/{id}</c> without clobbering previously registered sources.
     /// </summary>
-    public static IServiceCollection AddMediaSource<TEntity>(this IServiceCollection services)
+    public static IServiceCollection AddMediaSource<TEntity>(this IServiceCollection services, string? name = null)
         where TEntity : MediaEntity
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.Replace(ServiceDescriptor.Singleton<IMediaSource, MediaEntitySource<TEntity>>());
+
+        var sourceName = string.IsNullOrWhiteSpace(name) ? typeof(TEntity).Name : name.Trim();
+        services.TryAddSingleton<MediaEntitySource<TEntity>>();
+
+        var alreadyRegistered = services.Any(d =>
+            d.ServiceType == typeof(MediaSourceRegistration)
+            && d.ImplementationInstance is MediaSourceRegistration reg
+            && reg.EntityType == typeof(TEntity)
+            && string.Equals(reg.Name, sourceName, StringComparison.OrdinalIgnoreCase));
+
+        if (!alreadyRegistered)
+        {
+            services.AddSingleton(new MediaSourceRegistration(
+                sourceName,
+                typeof(TEntity),
+                static sp => sp.GetRequiredService<MediaEntitySource<TEntity>>(),
+                isExplicit: true));
+        }
+
+        EnsureMultiSourceInfrastructure(services);
         return services;
+    }
+
+    internal static void EnsureMultiSourceInfrastructure(IServiceCollection services)
+    {
+        services.TryAddSingleton<MediaRefSource>();
+        services.TryAddSingleton<IMediaSourceResolver, MediaSourceResolver>();
+        services.TryAddSingleton<IMediaUrlFormatter, MediaWebUrlFormatter>();
+
+        var registrationCount = services.Count(static d => d.ServiceType == typeof(MediaSourceRegistration));
+        var existing = services.FirstOrDefault(static d => d.ServiceType == typeof(IMediaSource));
+        if (existing is null)
+        {
+            services.AddSingleton<IMediaSource, CompositeMediaSource>();
+        }
+        else if (registrationCount > 1 && IsSingleEntitySourceDescriptor(existing))
+        {
+            services.Replace(ServiceDescriptor.Singleton<IMediaSource, CompositeMediaSource>());
+        }
+    }
+
+    private static bool IsSingleEntitySourceDescriptor(ServiceDescriptor descriptor)
+    {
+        var type = descriptor.ImplementationType ?? descriptor.ImplementationInstance?.GetType();
+        return type is not null && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(MediaEntitySource<>);
     }
 }

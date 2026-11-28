@@ -9,4 +9,7 @@ public sealed record IndexSpec(
     bool IsPrimaryKey,
     bool IsImplicit,
     bool Ttl = false
-);
+)
+{
+    public bool FallbackPlainIndex { get; init; }
+}

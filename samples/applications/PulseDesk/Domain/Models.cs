@@ -61,10 +61,10 @@ public class Customer : CanonEntity
 [Mcp("Customer support ticket", Name = "ticket")]
 public class Ticket : Entity, IConfiguredEntity
 {
-    [Required, MaxLength(180)]
+    [Required, MaxLength(180), Searchable(Weight = 2.0)]
     public string Subject { get; set; } = "";
 
-    [Required, MaxLength(4000)]
+    [Required, MaxLength(4000), Searchable]
     public string Body { get; set; } = "";
 
     public string CustomerEmail { get; set; } = "";

@@ -1,4 +1,5 @@
 using System;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 
 namespace Koan.Web.Authorization;
@@ -31,6 +32,7 @@ public sealed class AgentAction : Entity
 /// entity writes one audit row; reads are never audited. Inherited so a base type can audit a whole hierarchy.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
-public sealed class AuditAttribute : Attribute
+public sealed class AuditAttribute : Attribute, IEntityTraitAttribute
 {
+    public EntityTraitKind Traits => EntityTraitKind.Audited;
 }

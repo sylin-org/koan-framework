@@ -4,6 +4,7 @@ using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Analytics;
 using Koan.Data.Analytics.Recipes;
 using Koan.Data.Analytics.Runtime;
+using Koan.Web.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +35,10 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
     [HttpGet("recipes")]
     public IActionResult Recipes()
     {
+        if (AnalyticsAccessGuard.AuthorizeActionAsync(HttpContext, typeof(TEntity), EntityAuthorizeActions.Read, CancellationToken.None)
+            .GetAwaiter().GetResult() is { } denied)
+            return denied;
+
         var recipes = RecipesForEntity().Select(static question => new
         {
             question.Name,
@@ -59,6 +64,8 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
     {
         n = Math.Clamp(n, 1, MaxResults);
         if (!TryGetQuestion(recipe, out var question, out var notFound)) return notFound;
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync<TEntity>(HttpContext, ct);
+        if (denied is not null) return denied;
 
         TimeSpan? tolerance = null;
         if (maxAge is not null)
@@ -81,9 +88,11 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
         var parameterValues = Request.Query
             .Where(static pair => pair.Key is not ("n" or "format" or "maxAge"))
             .ToDictionary(static pair => pair.Key.TrimStart('@', '$'), static pair => (object?)pair.Value.ToString(), StringComparer.Ordinal);
+        var askOptions = tolerance is null && scopeFilter is null
+            ? null
+            : new AnalyticsAskOptions { MaxAge = tolerance, Filter = scopeFilter };
         var answer = await question.ExecuteAsync(
-            HttpContext.RequestServices, n, parameterValues,
-            tolerance is null ? null : new AnalyticsAskOptions { MaxAge = tolerance }, ct);
+            HttpContext.RequestServices, n, parameterValues, askOptions, ct);
 
         if (answer.ServedFrom == "materialization" && answer.MaterializedUtc is { } materializedUtc)
         {
@@ -120,10 +129,12 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
     public async Task<IActionResult> Explain(string recipe, CancellationToken ct = default)
     {
         if (!TryGetQuestion(recipe, out var question, out var notFound)) return notFound;
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync<TEntity>(HttpContext, ct);
+        if (denied is not null) return denied;
         var parameterValues = Request.Query
             .Where(static pair => pair.Key is not ("n" or "format" or "maxAge"))
             .ToDictionary(static pair => pair.Key.TrimStart('@', '$'), static pair => (object?)pair.Value.ToString(), StringComparer.Ordinal);
-        return Ok(await question.ExplainAsync(HttpContext.RequestServices, parameterValues, ct));
+        return Ok(await question.ExplainAsync(HttpContext.RequestServices, parameterValues, scopeFilter, ct));
     }
 
     /// <summary>
@@ -135,11 +146,13 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
     public async Task<IActionResult> History(string recipe, [FromQuery] int take = 20, CancellationToken ct = default)
     {
         if (!TryGetQuestion(recipe, out var question, out var notFound)) return notFound;
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync<TEntity>(HttpContext, ct);
+        if (denied is not null) return denied;
         if (question.Projection is null)
             return BadRequest(new { Error = "not-materialized", Message = $"Question '{recipe}' is an on-demand question; it has never refreshed and never will — history reads materializations." });
         try
         {
-            return Ok(await Analytics.History(recipe, take, ct));
+            return Ok(await AnalyticsExecution.ReadHistoryAsync(recipe, take, ct, scopeFilter));
         }
         catch (NotSupportedException refusal)
         {
@@ -155,6 +168,9 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
     public IActionResult Shape(string recipe)
     {
         if (!TryGetQuestion(recipe, out var question, out var notFound)) return notFound;
+        if (AnalyticsAccessGuard.AuthorizeActionAsync(HttpContext, typeof(TEntity), EntityAuthorizeActions.Read, CancellationToken.None)
+            .GetAwaiter().GetResult() is { } denied)
+            return denied;
         return Ok(Analytics.Shape(question.Name));
     }
 
@@ -169,6 +185,8 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
         limit = Math.Clamp(limit, 1, MaxResults);
         offset = Math.Max(0, offset);
         if (!TryGetQuestion(recipe, out var question, out var notFound)) return notFound;
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync<TEntity>(HttpContext, ct);
+        if (denied is not null) return denied;
         if (question.Projection is null)
             return BadRequest(new { Error = "not-materialized", Message = $"Question '{recipe}' is an on-demand question; run it instead — it has no materialized rows." });
 
@@ -176,7 +194,7 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
         IAsyncDisposable projection;
         try
         {
-            projection = await AnalyticsExecution.EnterProjection(question, "analytics rows door", ct);
+            projection = await AnalyticsExecution.EnterProjection(question, "analytics rows door", ct, scopeFilter);
         }
         catch (NotSupportedException refusal)
         {
@@ -250,12 +268,14 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
                 Message = "The facets door needs ?by=column — a declared column of the materialization."
             });
         if (!TryGetQuestion(recipe, out var question, out var notFound)) return notFound;
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync<TEntity>(HttpContext, ct);
+        if (denied is not null) return denied;
         if (question.Projection is null)
             return BadRequest(new { Error = "not-materialized", Message = $"Question '{recipe}' is an on-demand question; facets read materializations — run it instead." });
 
         try
         {
-            return Ok(await Analytics.Facets(recipe, by, since, limit, ct));
+            return Ok(await AnalyticsExecution.ReadFacetsAsync(recipe, by, since, limit, ct, scopeFilter));
         }
         catch (NotSupportedException refusal)
         {
@@ -273,12 +293,14 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
         [FromQuery] int limit = 100, CancellationToken ct = default)
     {
         if (!TryGetQuestion(recipe, out var question, out var notFound)) return notFound;
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync<TEntity>(HttpContext, ct);
+        if (denied is not null) return denied;
         if (question.Projection is null)
             return BadRequest(new { Error = "not-materialized", Message = $"Question '{recipe}' is an on-demand question; deltas read materializations — run it instead." });
 
         try
         {
-            return Ok(await Analytics.Delta(recipe, since, limit, ct));
+            return Ok(await AnalyticsExecution.ReadDeltaAsync(recipe, since, limit, ct, scopeFilter));
         }
         catch (NotSupportedException refusal)
         {
@@ -295,6 +317,9 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
     public async Task<IActionResult> Refresh(string recipe, [FromServices] AnalyticsProjectionRefresher refresher,
         [FromServices] IOptions<AnalyticsOptions> options, CancellationToken ct)
     {
+        if (await AnalyticsAccessGuard.AuthorizeActionAsync(HttpContext, typeof(TEntity), EntityAuthorizeActions.Write, ct) is { } denied)
+            return denied;
+
         if (!options.Value.AllowHttpRefreshTrigger)
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
@@ -306,6 +331,11 @@ public abstract class AnalyticsController<TEntity> : ControllerBase
         if (!TryGetQuestion(recipe, out var question, out var notFound)) return notFound;
         if (question.Projection is null)
             return BadRequest(new { Error = "not-materialized", Message = $"Question '{recipe}' is an on-demand question; it computes live and has nothing to refresh." });
+
+        var (shortCircuit, scopeFilter) = await AnalyticsAccessGuard.ResolveReadScopeAsync<TEntity>(HttpContext, ct: ct);
+        if (shortCircuit is not null) return shortCircuit;
+        if (scopeFilter is not null)
+            return BadRequest(new { Error = "refresh-refused", Message = AnalyticsExecution.ScopedProjection(question).Message });
 
         try
         {

@@ -158,7 +158,7 @@ public class AiAnalysis
 [Mcp("Studio photo asset", Name = "photo")]
 public class PhotoAsset : MediaEntity, IConfiguredEntity
 {
-    [Parent(typeof(Event))]
+    [Parent<Event>]
     public string EventId { get; set; } = "";
 
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
@@ -179,7 +179,7 @@ public class PhotoAsset : MediaEntity, IConfiguredEntity
     public string SearchKeywords { get; set; } = "";
     public AiAnalysis? AiAnalysis { get; set; }
 
-    [Parent(typeof(AnalysisStyle))]
+    [Parent<AnalysisStyle>]
     public string? InferredStyleId { get; set; }
 
     public DateTime? InferredAt { get; set; }
@@ -231,31 +231,10 @@ public class PhotoAsset : MediaEntity, IConfiguredEntity
             }
         }
 
-        if (!string.IsNullOrEmpty(ctx.Current.Key))
-        {
-            await Try(() => ctx.Current.Delete(ct), "blob");
-        }
-
         if (Vector<PhotoAsset>.IsAvailable)
         {
             await Try(() => Vector<PhotoAsset>.Delete(id, ct), "vector");
         }
-
-        await Try(async () =>
-        {
-            foreach (var d in await MediaDerivation.Query(d => d.SourceMediaId == id, ct))
-            {
-                try
-                {
-                    await d.Delete(ct);
-                }
-                catch
-                {
-                }
-
-                await d.Remove(ct);
-            }
-        }, "derivations");
 
         await Try(async () =>
         {
@@ -340,10 +319,10 @@ public class PhotoSetSession : Entity
         var count = def.Context switch
         {
             "all-photos" => (int)await PhotoAsset.Count.Exact(ct),
-            "favorites" => (int)await PhotoAsset.Count.Where(p => p.IsFavorite, ct: ct),
-            "event" when !string.IsNullOrEmpty(def.EventId) => (int)await PhotoAsset.Count.Where(p => p.EventId == def.EventId, ct: ct),
+            "favorites" => (int)await PhotoAsset.Where(p => p.IsFavorite).Count.Optimized(ct),
+            "event" when !string.IsNullOrEmpty(def.EventId) => (int)await PhotoAsset.Where(p => p.EventId == def.EventId).Count.Optimized(ct),
             "collection" when !string.IsNullOrEmpty(def.CollectionId) => (await Collection.Get(def.CollectionId!, ct) ?? throw new KeyNotFoundException($"Collection {def.CollectionId} not found")).PhotoIds is { Count: > 0 } ids
-                ? (int)await PhotoAsset.Count.Where(p => ids.Contains(p.Id), ct: ct)
+                ? (int)await PhotoAsset.Where(p => ids.Contains(p.Id)).Count.Optimized(ct)
                 : 0,
             "search" when !string.IsNullOrEmpty(def.SearchQuery) => (await PhotoWorkloads.HybridSearch(def.SearchQuery!, def.EventId, def.SearchAlpha ?? 0.5, 200, ct)).Count,
             "event" or "collection" or "search" => throw new ArgumentException($"{def.Context} target parameter is required"),

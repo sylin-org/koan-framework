@@ -99,16 +99,16 @@ var open = await Todo.Query(x => !x.Done, ct);
 await new[] { new Todo { Title = "Compose" }, new Todo { Title = "Prove" } }.Save(ct);
 ```
 
-One Entity can acquire semantic indexing (`[Embed]`), store-maintained lexical search (`[Lexical]`), an agent surface (`[Mcp]`, including domain-verb methods), and HTTP projection as additive capabilities — `[Embed]` + `EntityController<T>` automatically exposes `GET /api/knowledge/search?q=...` and `{entity}_semantic_search` in MCP without a hand-rolled search controller:
+One Entity can acquire semantic indexing (`[Embed]`), progressive full-text/hybrid search (`[Searchable]`), an agent surface (`[Mcp]`, including domain-verb methods), and HTTP projection as additive capabilities — `[Embed]`/`[Searchable]` + `EntityController<T>` automatically exposes `GET /api/knowledge/search?q=...` and `{entity}_semantic_search`/`{entity}_search` in MCP without a hand-rolled search controller:
 
 ```csharp
 [Embed("{Title}. {Summary}")]
 [Mcp("Curated knowledge", Name = "knowledge")]
 public class KnowledgeItem : Entity
 {
-    [Lexical]
+    [Searchable]
     public string Title { get; set; } = "";
-    [Lexical]
+    [Searchable]
     public string Summary { get; set; } = "";
 
     [Mcp("Approve this knowledge item")]
@@ -119,7 +119,8 @@ public class KnowledgeItem : Entity
 public class KnowledgeController : EntityController<KnowledgeItem>;
 
 var semanticHits = await KnowledgeItem.Ai.Search("provider-neutral composition", s => s.Top(5), ct);
-var lexicalHits = await KnowledgeItem.Lexical.Find("provider-neutral", s => s.Top(5), ct);
+var textHits = await KnowledgeItem.Search("provider-neutral", limit: 5, ct: ct);
+var scopedHits = await KnowledgeItem.Where(k => k.Title != "").Search("provider-neutral", limit: 5, ct: ct);
 var summary = await Ai.Understand<SummaryDto>("Summarize today's knowledge.", ct: ct);
 var verdict = await summary.Headline.Verify(sourceText, ct: ct);
 ```
@@ -203,11 +204,11 @@ matched to whatever they have described. Depth without changes belongs to `$koan
 
 Keep the full application story visible while adding only the pieces required now:
 
-- **Data:** JSON, InMemory, SQLite, MongoDB, PostgreSQL, SQL Server, Redis, Couchbase, and CockroachDB stores behind the same Entity vocabulary, `[Lexical]` FTS5/`tsvector` term search, recoverable deletion, and verified default-store cutover as additive pieces.
-- **Web:** 4-tier Entity controllers (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, `EntityController<T>`), opt-in `Sylin.Koan.Web.Forms`, `[Version]` `ETag`/`If-Match`, `[StreamChanges]` SSE, OpenAPI, link-preview cards, and auto-projected `GET .../search?q=` when `[Embed]` is active.
-- **Trust and isolation:** authentication (including zero-config `/auth/dev` Dev Persona login in `Development`, disabled in `Production`), `[Access]` rules, tenancy, and field classification/protection.
-- **Work and integration:** Jobs for durable or scheduled work; Communication for occurrences, snapshots, and transports.
-- **State and content:** `[Cacheable]` cache, Entity-owned storage, and media recipes/derivatives.
+- **Data:** JSON, InMemory, SQLite, MongoDB, PostgreSQL, SQL Server, Redis, Couchbase, and CockroachDB stores behind the same Entity vocabulary, `[Searchable]` progressive search (`Entity.Search(...)` / `Entity.Where(...).Search(...)` across `hybrid` / `native-fts` / `portable-filter`), built-in `[Trim]`/`[Lowercase]`/`[Uppercase]` write hygiene, `[Unique]` indexes, `[Parent<T>(OnDelete = ...)]` relationship cascades/restrictions, `[Ttl, ExpiresAfter(...)]` expiry, `Lifecycle.States(...)` state machines (auto-projecting REST `POST {id}/{verb}` & MCP `{entity}_{verb}`), `EntityContext.Atomic` transactions, recoverable deletion, and verified default-store cutover as additive pieces.
+- **Web:** 4-tier Entity controllers (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, `EntityController<T>`), `[RestEntity]` terse exposure, `[Command("...")]` `ICommand<TResult>` endpoints, opt-in `Sylin.Koan.Web.Forms`, `[Version]` `ETag`/`If-Match`, `[StreamChanges]` SSE, OpenAPI, link-preview cards, and auto-projected `GET .../search?q=` when `[Embed]` or `[Searchable]` is active.
+- **Trust and isolation:** authentication (including zero-config `/auth/dev` Dev Persona login in `Development`, disabled in `Production`), `[Access]` rules, tenancy, and `[Privileged]` / `[Secret]` (`WirePolicy.WriteOnly`) / `[Classified]` field protection.
+- **Work and integration:** Jobs for durable or scheduled work (`IKoanJob<T>`, `Entity.Schedule.Every(...)`); Communication for occurrences, snapshots, and transports.
+- **State and content:** `[Cacheable]` cache, Entity-owned storage (`StorageEntity` and `BlobRef` properties), and media recipes/derivatives (`MediaEntity` and `MediaRef` properties).
 - **Intelligence:** `Ai` facade (`Understand<T>`, `Verify` System-1/2 cascade, `AiImage`, `AiAgent` + `InSession`, `AiPlaybook`), dual Cloud API and zero-key subscription CLI connectors (`claude`, `codex`, `agy`/`gemini`), `Koan:Providers` routing (`Data`, `Vector`, `Storage`, `Ai`, `Ai.Imagine`), `[Embed]` embeddings, and vector search across local, dedicated, or search-engine providers.
 - **Agent surfaces:** `[Mcp]` tools (Entity CRUD, `[Mcp]` domain-verb methods, `AiPlaybook`/`AiAgent` tools, and auto-projected `{entity}_semantic_search` for `[Embed]` Entities), resources, transports, and application self-description governed by the same rules as HTTP.
 - **Trusted records:** Canon for reconciling imperfect arrivals into explainable Entities.

@@ -2,10 +2,13 @@
 id: WEB-0048
 slug: entity-moderation-controller-standard-flow
 domain: Web
-status: accepted
+status: Superseded
+superseded_by: DATA-0178
 date: 2025-08-29
 title: Entity moderation controller with standard flow, two-generic base, and Before/After hooks
 ---
+
+> **Superseded by [DATA-0178](DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md):** `EntityModerationController` and `StandardModerationFlow` are retired in favor of declarative `Lifecycle.States(...)` state machines with auto-projected REST and MCP transition verbs.
 
 ## Context
 

@@ -10,6 +10,7 @@ using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Koan.Core.Json;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core.Polymorphism;
@@ -53,7 +54,9 @@ public sealed class FieldAccess
 
     /// <summary>Whether the prepared typed contract contains conditional properties.</summary>
     public bool HasRestrictions => _decisions.Count != 0 || _types.SelectMany(type => Describe(type).Members)
-        .Any(member => _excludeInput?.Invoke(member) == true || _excludeOutput?.Invoke(member) == true);
+        .Any(member => _excludeInput?.Invoke(member) == true
+            || _excludeOutput?.Invoke(member) == true
+            || FieldPolicy.Resolve(member).IsWireReadDenied);
 
     /// <summary>Unknown declared runtime types need the same guarded serializer as known conditional members.</summary>
     public bool RequiresGuardedSerialization => HasRestrictions || _types.Any(IsUnresolved);
@@ -85,7 +88,8 @@ public sealed class FieldAccess
             type = Nullable.GetUnderlyingType(type) ?? type;
             if (!visited.Add(type)) continue;
             var metadata = Describe(type);
-            if (metadata.Members.Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null))
+            if (metadata.Members.Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null
+                || FieldPolicy.Resolve(member).IsWireReadDenied))
                 throw new NotSupportedException("Conditional fields require a request-bound serializer. Use the governed endpoint or custom tool operation.");
             foreach (var child in metadata.Children) pending.Push(child);
         }
@@ -117,19 +121,30 @@ public sealed class FieldAccess
                 foreach (var (_, parent) in relationships.GetParentRelationships(entity)) pending.Push(parent);
                 foreach (var (_, child) in relationships.GetChildRelationships(entity)) pending.Push(child);
             }
-            foreach (var member in metadata.Members.OfType<PropertyInfo>().Where(member => member.GetCustomAttribute<AccessAttribute>(true) is not null))
+            foreach (var member in metadata.Members.OfType<PropertyInfo>())
             {
-                if (cache is null)
+                var hasAccess = member.GetCustomAttribute<AccessAttribute>(true) is not null;
+                var policy = FieldPolicy.Resolve(member);
+                if (!hasAccess && !policy.IsWireReadDenied) continue;
+
+                var readAllowed = !policy.IsWireReadDenied;
+                var writeAllowed = true;
+                if (hasAccess)
                 {
-                    cache = services.GetRequiredService<IAccessGateCache>();
-                    grants = services.GetService<IAgentGrantStore>();
+                    if (cache is null)
+                    {
+                        cache = services.GetRequiredService<IAccessGateCache>();
+                        grants = services.GetService<IAgentGrantStore>();
+                    }
+                    var gate = cache.GetOrCompile(member);
+                    var read = await EntityFloorAuthorizationProvider.EvaluateGate(gate.For(EntityAuthorizeActions.Read),
+                        type, subject, grants, ct).ConfigureAwait(false);
+                    var write = await EntityFloorAuthorizationProvider.EvaluateGate(gate.For(EntityAuthorizeActions.Write),
+                        type, subject, grants, ct).ConfigureAwait(false);
+                    readAllowed = readAllowed && read is AuthorizeDecision.Allow;
+                    writeAllowed = write is AuthorizeDecision.Allow;
                 }
-                var gate = cache.GetOrCompile(member);
-                var read = await EntityFloorAuthorizationProvider.EvaluateGate(gate.For(EntityAuthorizeActions.Read),
-                    type, subject, grants, ct).ConfigureAwait(false);
-                var write = await EntityFloorAuthorizationProvider.EvaluateGate(gate.For(EntityAuthorizeActions.Write),
-                    type, subject, grants, ct).ConfigureAwait(false);
-                access._decisions[(type, member)] = (read is AuthorizeDecision.Allow, write is AuthorizeDecision.Allow);
+                access._decisions[(type, member)] = (readAllowed, writeAllowed);
             }
             foreach (var child in metadata.Children) pending.Push(child);
         }
@@ -167,9 +182,11 @@ public sealed class FieldAccess
 
     private (bool Read, bool Write) Decision(MemberInfo member, Type containingType)
     {
+        var policy = FieldPolicy.Resolve(member);
         if (member is not PropertyInfo property || property.GetCustomAttribute<AccessAttribute>(true) is null)
-            return (true, true);
-        if (_decisions.TryGetValue((containingType, property), out var decision)) return decision;
+            return (!policy.IsWireReadDenied, true);
+        if (_decisions.TryGetValue((containingType, property), out var decision))
+            return (decision.Read && !policy.IsWireReadDenied, decision.Write);
         throw new NotSupportedException($"Conditional field access for {property.DeclaringType?.Name}.{property.Name} was not prepared. Return a concrete typed contract instead of a polymorphic or dynamic governed value.");
     }
 
@@ -322,6 +339,7 @@ public sealed class FieldAccess
                     var member = Member(property);
                     if (HasCustomPropertyConverter(member)
                         && (member?.GetCustomAttribute<AccessAttribute>(true) is not null
+                            || (member is not null && FieldPolicy.Resolve(member).IsWireReadDenied)
                             || ContainsRestriction(property.PropertyType, [])))
                     {
                         throw new NotSupportedException($"A custom property converter on {type.Name} bypasses conditional field access.");
@@ -448,6 +466,7 @@ public sealed class FieldAccess
         if (!visited.Add(type)) return false;
         var metadata = Describe(type);
         return IsUnresolved(type) || metadata.Members.Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null
+                || FieldPolicy.Resolve(member).IsWireReadDenied
                 || _excludeInput?.Invoke(member) == true || _excludeOutput?.Invoke(member) == true)
             || metadata.Children.Any(child => ContainsRestriction(child, visited));
     }
@@ -516,7 +535,8 @@ public sealed class FieldAccess
             || typeof(System.Runtime.Serialization.ISerializable).IsAssignableFrom(type))
         {
             if (type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-                .Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null))
+                .Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null
+                    || FieldPolicy.Resolve(member).IsWireReadDenied))
             {
                 throw new NotSupportedException($"Conditional members on {type.Name} require a standard System.Text.Json object contract; custom serialization cannot bypass their gates.");
             }
@@ -525,7 +545,8 @@ public sealed class FieldAccess
 
         var typeInfo = MetadataOptions.GetTypeInfo(type);
         if (typeInfo.Kind != JsonTypeInfoKind.Object && type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-            .Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null))
+            .Any(member => member.GetCustomAttribute<AccessAttribute>(true) is not null
+                || FieldPolicy.Resolve(member).IsWireReadDenied))
         {
             throw new NotSupportedException($"Conditional members on {type.Name} require a standard System.Text.Json object contract; custom serialization cannot bypass their gates.");
         }
@@ -551,7 +572,7 @@ public sealed class FieldAccess
                 foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
                 {
                     if (prop.GetIndexParameters().Length != 0) continue;
-                    if (prop.GetCustomAttribute<AccessAttribute>(true) is not null && seen.Add(prop))
+                    if ((prop.GetCustomAttribute<AccessAttribute>(true) is not null || FieldPolicy.Resolve(prop).IsWireReadDenied) && seen.Add(prop))
                     {
                         members.Add(prop);
                         children.Add(prop.PropertyType);

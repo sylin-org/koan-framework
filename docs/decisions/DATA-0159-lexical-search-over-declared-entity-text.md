@@ -2,7 +2,8 @@
 id: DATA-0159
 slug: lexical-search-over-declared-entity-text
 domain: Data
-status: Accepted
+status: Superseded
+superseded_by: DATA-0175
 date: 2026-10-29
 title: An entity's declared text is indexed lexically by the store that holds it
 related:
@@ -14,6 +15,8 @@ related:
 ---
 
 # DATA-0159: An entity's declared text is indexed lexically by the store that holds it
+
+> **Superseded by [DATA-0175](DATA-0175-searchable-attribute-and-progressive-composable-entity-search.md):** `[Lexical]` and `Entity.Lexical` (along with write-blocking `_lexicalRefusal`) are replaced by `[Searchable]` and progressive composable `Entity.Search(...)` / `Entity.Where(...).Search(...)`.
 
 Amends [DATA-0119](DATA-0119-adapters-express-grammar-the-framework-owns-guarantees.md): the relational schema
 orchestrator plans one more structure, the lexical index, beside the keyed indexes. Extends the accessor inventory of

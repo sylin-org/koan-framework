@@ -81,6 +81,12 @@ public static class ServiceCollectionExtensions
         // Pipeline.IReadFilterContributor; the facade AND-folds the union. Absent every axis ⇒ the registry is empty
         // ⇒ this contributor returns null ⇒ the read fold is a no-op (structural absence).
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Pipeline.IReadFilterContributor, Pipeline.ManagedEqualityReadContributor>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Pipeline.IReadFilterContributor, Pipeline.TtlReadFilterContributor>());
+        services.AddKoanOptions<Pipeline.TtlPurgeOptions>("Koan:Data:TtlPurge");
+        services.TryAddSingleton<Pipeline.TtlPurgeService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Pipeline.TtlPurgeService>(sp =>
+            sp.GetRequiredService<Pipeline.TtlPurgeService>()));
+        services.TryAddSingleton<IEntitySearchProvider, Search.DefaultEntitySearchProvider>();
         services.TryAddSingleton<Pipeline.StorageFieldTransformPlan>();
         services.TryAddSingleton<Pipeline.StorageWritePlanCache>();
         services.TryAddSingleton<Koan.Data.Abstractions.Pipeline.IFieldTransformInspector>(sp =>

@@ -16,7 +16,7 @@ public sealed class UppercaseAttribute : Attribute;
 
 /// <summary>Single owner of what these annotations mean when read back out of the declaration: trim first,
 /// then lowercase XOR uppercase, invariant culture, empty strings passing through untouched. Every lifecycle
-/// that interprets them goes through this one method — persistence transforms (<c>Sylin.Koan.Data.Hygiene</c>)
+/// that interprets them goes through this one method — built-in <c>Koan.Data.Core</c> write-stamp normalization
 /// and arrival normalization alike — so tiers can never diverge on identity-token preparation.</summary>
 public static class HygieneTransform
 {

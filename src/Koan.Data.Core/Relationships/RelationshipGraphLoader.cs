@@ -15,9 +15,18 @@ internal sealed class RelationshipGraphLoader(
 {
     private static readonly MethodInfo LoadChildEdgeMethod = GetGenericMethod(nameof(LoadChildEdge));
 
-    public async IAsyncEnumerable<RelationshipGraph<TEntity>> Load<TEntity, TKey>(
+    public IAsyncEnumerable<RelationshipGraph<TEntity>> Load<TEntity, TKey>(
         IAsyncEnumerable<TEntity> entities,
         RelationshipQueryPolicy? policy = null,
+        CancellationToken ct = default)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+        => Load<TEntity, TKey>(entities, policy, includedEdges: null, ct);
+
+    public async IAsyncEnumerable<RelationshipGraph<TEntity>> Load<TEntity, TKey>(
+        IAsyncEnumerable<TEntity> entities,
+        RelationshipQueryPolicy? policy,
+        IReadOnlySet<string>? includedEdges,
         [EnumeratorCancellation] CancellationToken ct = default)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
@@ -35,7 +44,7 @@ internal sealed class RelationshipGraphLoader(
                 continue;
             }
 
-            foreach (var graph in await LoadBatch<TEntity, TKey>(batch, policy, ct).ConfigureAwait(false))
+            foreach (var graph in await LoadBatch<TEntity, TKey>(batch, policy, includedEdges, ct).ConfigureAwait(false))
             {
                 yield return graph;
             }
@@ -48,7 +57,7 @@ internal sealed class RelationshipGraphLoader(
             yield break;
         }
 
-        foreach (var graph in await LoadBatch<TEntity, TKey>(batch, policy, ct).ConfigureAwait(false))
+        foreach (var graph in await LoadBatch<TEntity, TKey>(batch, policy, includedEdges, ct).ConfigureAwait(false))
         {
             yield return graph;
         }
@@ -57,6 +66,7 @@ internal sealed class RelationshipGraphLoader(
     private async Task<IReadOnlyList<RelationshipGraph<TEntity>>> LoadBatch<TEntity, TKey>(
         IReadOnlyList<TEntity> entities,
         RelationshipQueryPolicy policy,
+        IReadOnlySet<string>? includedEdges,
         CancellationToken ct)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
@@ -68,25 +78,27 @@ internal sealed class RelationshipGraphLoader(
             Children = new Dictionary<string, Dictionary<string, IReadOnlyList<object>>>()
         }).ToArray();
 
+        var filterEdges = includedEdges is { Count: > 0 };
         var shape = EntityShape<TEntity>.Current;
         foreach (var edge in shape.ParentEdges)
         {
-            EnsureKeyType(edge.ParentType, typeof(TKey));
+            if (filterEdges &&
+                !includedEdges!.Contains(edge.PropertyName) &&
+                !includedEdges.Contains(edge.ParentType.Name))
+            {
+                continue;
+            }
+
+            var parentShape = EntityShape.For(edge.ParentType);
             var keys = new List<object>(entities.Count);
             var rowKeys = new object?[entities.Count];
             for (var index = 0; index < entities.Count; index++)
             {
                 var value = edge.GetKeyBoxed(entities[index]);
                 if (value is null) continue;
-                if (value is not TKey typedKey)
-                {
-                    throw new InvalidOperationException(
-                        $"Relationship property '{typeof(TEntity).Name}.{edge.PropertyName}' has key type " +
-                        $"'{value.GetType().Name}', but {typeof(TEntity).Name} uses '{typeof(TKey).Name}'. " +
-                        "Use the same key type for both sides of a Koan relationship.");
-                }
-                rowKeys[index] = typedKey;
-                keys.Add(typedKey);
+                var coerced = parentShape.CoerceKeyObject(value);
+                rowKeys[index] = coerced;
+                keys.Add(coerced);
             }
 
             var parents = keys.Count == 0
@@ -105,13 +117,21 @@ internal sealed class RelationshipGraphLoader(
         var entityIds = entities.Select(static entity => entity.Id).Distinct().ToArray();
         foreach (var (referenceProperty, childType) in metadata.GetChildRelationships(typeof(TEntity)))
         {
+            var childTypeName = childType.Name;
+            if (filterEdges &&
+                !includedEdges!.Contains(childTypeName) &&
+                !includedEdges.Contains(referenceProperty) &&
+                !includedEdges.Contains($"{childTypeName}.{referenceProperty}"))
+            {
+                continue;
+            }
+
             var children = await InvokeChildEdge<TEntity, TKey>(
                 childType,
                 entityIds,
                 referenceProperty,
                 policy,
                 ct).ConfigureAwait(false);
-            var childTypeName = childType.Name;
 
             for (var index = 0; index < entities.Count; index++)
             {
@@ -140,23 +160,24 @@ internal sealed class RelationshipGraphLoader(
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        EnsureKeyType(childType, typeof(TKey));
+        var childKeyType = EntityShape.For(childType).KeyType;
         var task = (Task<IReadOnlyDictionary<TKey, IReadOnlyList<object>>>)LoadChildEdgeMethod
-            .MakeGenericMethod(typeof(TEntity), childType, typeof(TKey))
+            .MakeGenericMethod(typeof(TEntity), typeof(TKey), childType, childKeyType)
             .Invoke(this, [parentIds, referenceProperty, policy, ct])!;
         return await task.ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyDictionary<TKey, IReadOnlyList<object>>> LoadChildEdge<TParent, TChild, TKey>(
-        IReadOnlyCollection<TKey> parentIds,
+    private async Task<IReadOnlyDictionary<TParentKey, IReadOnlyList<object>>> LoadChildEdge<TParent, TParentKey, TChild, TChildKey>(
+        IReadOnlyCollection<TParentKey> parentIds,
         string referenceProperty,
         RelationshipQueryPolicy policy,
         CancellationToken ct)
-        where TParent : class, IEntity<TKey>
-        where TChild : class, IEntity<TKey>
-        where TKey : notnull
+        where TParent : class, IEntity<TParentKey>
+        where TParentKey : notnull
+        where TChild : class, IEntity<TChildKey>
+        where TChildKey : notnull
     {
-        var result = await executor.LoadChildren<TParent, TChild, TKey>(
+        var result = await executor.LoadChildren<TParent, TParentKey, TChild, TChildKey>(
             parentIds,
             referenceProperty,
             policy: policy,
@@ -169,18 +190,4 @@ internal sealed class RelationshipGraphLoader(
     private static MethodInfo GetGenericMethod(string name)
         => typeof(RelationshipGraphLoader).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
            ?? throw new MissingMethodException(typeof(RelationshipGraphLoader).FullName, name);
-
-    private static void EnsureKeyType(Type relatedType, Type keyType)
-    {
-        var matches = relatedType.GetInterfaces().Any(contract =>
-            contract.IsGenericType
-            && contract.GetGenericTypeDefinition() == typeof(IEntity<>)
-            && contract.GetGenericArguments()[0] == keyType);
-        if (!matches)
-        {
-            throw new InvalidOperationException(
-                $"Relationship entity '{relatedType.Name}' does not use the source key type '{keyType.Name}'. " +
-                "Koan direct relationships currently require the same key type on both sides.");
-        }
-    }
 }

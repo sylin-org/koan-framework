@@ -29,7 +29,15 @@ public sealed class ResponseTranslator
         var diagnostics = new JsonObject
         {
             ["entity"] = registration.DisplayName,
-            ["operation"] = tool.IsSemanticSearch ? "SemanticSearch" : tool.DomainMethod is not null ? tool.DomainMethod.Name : tool.Operation.ToString(),
+            ["operation"] = tool.IsSemanticSearch
+                ? "SemanticSearch"
+                : tool.IsSearch
+                    ? "Search"
+                    : tool.DomainMethod is not null
+                        ? tool.DomainMethod.Name
+                        : tool.TransitionVerb is not null
+                            ? $"Transition:{tool.TransitionVerb}"
+                            : tool.Operation.ToString(),
             ["shortCircuited"] = result.IsShortCircuited
         };
 
@@ -188,7 +196,7 @@ public sealed class ResponseTranslator
         var gates = result.Context.Services.GetService<IAccessGateCache>();
         var needs = gates is null || challenged
             ? null
-            : McpEntityGate.DoorNeeds(gates, registration.EntityType, tool.Operation, result.Context.User);
+            : McpEntityGate.DoorNeeds(gates, registration.EntityType, tool, result.Context.User);
         if (needs is not null) rendered["needs"] = needs;
 
         diagnostics["shortCircuitStatusCode"] = status;

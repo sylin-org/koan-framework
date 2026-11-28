@@ -249,6 +249,64 @@ public sealed class StreamChangesSseSpec
         }
     }
 
+    [Fact]
+    public async Task StreamChanges_delivers_deleted_events_to_authorized_owner_and_withholds_from_other_users()
+    {
+        var dbRoot = CreateTempDbRoot();
+        try
+        {
+            using var host = await StartTestHostAsync(
+                dbRoot,
+                services => services.AddScoped<EntityAccess<GuardedStreamDocument>, GuardedStreamDocumentAccess>());
+            using var scope = AppHost.PushScope(host.Services);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+            var bobDoc = await new GuardedStreamDocument
+            {
+                OwnerId = "bob",
+                Title = "bob-doc",
+                Email = "bob@example.com",
+                AdminNote = "bob-admin"
+            }.Save(cts.Token);
+
+            var aliceDoc = await new GuardedStreamDocument
+            {
+                OwnerId = "alice",
+                Title = "alice-doc",
+                Email = "alice@example.com",
+                AdminNote = "alice-admin"
+            }.Save(cts.Token);
+
+            using var aliceClient = host.GetTestClient();
+            aliceClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Test", "alice");
+            using var aliceResponse = await aliceClient.GetAsync("/sse/guarded-docs", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            aliceResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+            await using var stream = await aliceResponse.Content.ReadAsStreamAsync(cts.Token);
+            using var reader = new StreamReader(stream);
+
+            // Deleting Bob's doc must NOT be delivered to Alice.
+            await bobDoc.Remove(cts.Token);
+
+            // Deleting Alice's doc MUST be delivered to Alice as a "deleted" event.
+            await aliceDoc.Remove(cts.Token);
+
+            var deletedEvent = await ReadNextSseEventAsync(reader, cts.Token);
+            deletedEvent.Event.Should().Be("deleted");
+            using (var doc = JsonDocument.Parse(deletedEvent.Data))
+            {
+                doc.RootElement.GetProperty("kind").GetString().Should().Be("deleted");
+                doc.RootElement.GetProperty("key").GetString().Should().Be(aliceDoc.Id);
+            }
+
+            await host.StopAsync(CancellationToken.None);
+        }
+        finally
+        {
+            CleanupTempDir(dbRoot);
+        }
+    }
+
     private static async Task<IHost> StartTestHostAsync(
         string dbRoot,
         Action<IServiceCollection>? configureExtraServices = null)

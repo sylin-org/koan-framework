@@ -25,4 +25,17 @@ public interface IEntitySemanticSearchProvider
         int topK,
         double? minScore,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Executes semantic search against <paramref name="entityType"/> with an optional pre-topK row
+    /// <paramref name="filter"/> and returns matching entities with similarity scores.
+    /// </summary>
+    Task<IReadOnlyList<EntitySemanticHit>> Search(
+        Type entityType,
+        string query,
+        int topK,
+        double? minScore,
+        Filtering.Filter? filter,
+        CancellationToken ct = default)
+        => Search(entityType, query, topK, minScore, ct);
 }

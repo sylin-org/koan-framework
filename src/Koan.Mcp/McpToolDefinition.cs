@@ -16,5 +16,8 @@ public sealed record McpToolDefinition(
     bool IsSemanticSearch = false,
     MethodInfo? ControllerAction = null,
     EntityOperation? ControllerOperation = null,
-    MethodInfo? DomainMethod = null
+    MethodInfo? DomainMethod = null,
+    bool IsSearch = false,
+    string? TransitionVerb = null,
+    string? TransitionAccess = null
 );

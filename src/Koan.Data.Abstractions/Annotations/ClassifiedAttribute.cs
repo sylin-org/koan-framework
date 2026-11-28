@@ -8,7 +8,7 @@ namespace Koan.Data.Abstractions.Annotations;
 /// <see cref="PciAttribute"/> / <see cref="SecretAttribute"/> are sugar over this extensible primitive. ARCH-0098 §2.
 /// </summary>
 [AttributeUsage(AttributeTargets.Property, AllowMultiple = false)]
-public class ClassifiedAttribute : Attribute
+public class ClassifiedAttribute : PrivilegedAttribute
 {
     /// <summary>Declares the property's classification category by its stable token (e.g. <c>"pii"</c>).</summary>
     public ClassifiedAttribute(string category)
@@ -17,6 +17,9 @@ public class ClassifiedAttribute : Attribute
             throw new ArgumentException("A classification category must be a non-empty string.", nameof(category));
         Category = new ClassificationCategory(category);
     }
+
+    /// <summary>Classification values are encrypted at rest when <c>Koan.Classification</c> is active.</summary>
+    public override bool EncryptAtRest => true;
 
     /// <summary>The declared category fact.</summary>
     public ClassificationCategory Category { get; }
@@ -41,8 +44,11 @@ public sealed class PciAttribute : ClassifiedAttribute
     public PciAttribute() : base("pci") { }
 }
 
-/// <summary>Sugar for <c>[Classified("secret")]</c> — a secret value.</summary>
+/// <summary>Sugar for <c>[Classified("secret")]</c> — a write-only secret value.</summary>
 public sealed class SecretAttribute : ClassifiedAttribute
 {
-    public SecretAttribute() : base("secret") { }
+    public SecretAttribute() : base("secret")
+    {
+        Wire = WirePolicy.WriteOnly;
+    }
 }

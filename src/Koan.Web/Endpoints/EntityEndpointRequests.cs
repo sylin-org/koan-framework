@@ -191,3 +191,15 @@ public sealed class EntityPatchRequest<TEntity> where TEntity : class
     /// <summary>Expected optimistic concurrency token parsed from HTTP <c>If-Match</c>, when supplied.</summary>
     public object? ExpectedVersion { get; init; }
 }
+
+public sealed class EntityTransitionRequest<TEntity> where TEntity : class
+{
+    public required EntityRequestContext Context { get; init; }
+    public required object Id { get; init; }
+    public required string Verb { get; init; }
+    public System.Text.Json.Nodes.JsonObject? Body { get; init; }
+    public string? Set { get; init; }
+    public string? Accept { get; init; }
+    public bool DryRun { get; init; }
+    public object? ExpectedVersion { get; init; }
+}

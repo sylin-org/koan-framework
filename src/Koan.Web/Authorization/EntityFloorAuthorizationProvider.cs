@@ -43,7 +43,7 @@ public sealed class EntityFloorAuthorizationProvider : IAuthorizationProvider
         var (gate, entityType) = request.Resource switch
         {
             Type type => (_cache.GetOrCompile(type), type),
-            MethodInfo { DeclaringType: { } declaring } verb => (_cache.GetOrCompile(verb), declaring),
+            MethodInfo { DeclaringType: { } declaring } verb => (_cache.GetOrCompile(verb), Controllers.CommandEndpointRegistry.CommandTypeOf(declaring) ?? declaring),
             _ => (null, null),
         };
         if (gate is null || entityType is null) return null;

@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Lexical;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Core.Lexical;
+
+internal readonly record struct LexicalProbeResult(bool KeepsNativeIndex, LexicalIndexStatus? Status);
 
 /// <summary>
 /// Reaches the typed Data surface for an entity known only as a <see cref="Type"/>: the facts projector and the health
@@ -14,7 +17,7 @@ namespace Koan.Data.Core.Lexical;
 internal static class LexicalRoutes
 {
     private static readonly ConcurrentDictionary<Type, Func<IServiceProvider, DataSourceRegistry, string>> Providers = new();
-    private static readonly ConcurrentDictionary<Type, Func<IServiceProvider, CancellationToken, Task<LexicalIndexStatus?>>> Statuses = new();
+    private static readonly ConcurrentDictionary<Type, Func<IServiceProvider, CancellationToken, Task<LexicalProbeResult>>> Probes = new();
 
     /// <summary>The provider the entity's route elects under the ambient context.</summary>
     public static string ResolveProvider(Type entityType, IServiceProvider services, DataSourceRegistry registry) =>
@@ -28,38 +31,43 @@ internal static class LexicalRoutes
         })(services, registry);
 
     /// <summary>
-    /// The lexical status the entity's routed repository reports, or <see langword="null"/> when the route does not
-    /// keep a lexical index.
+    /// Probes whether the entity's routed repository advertises <see cref="DataCaps.Query.Lexical"/> and, if so,
+    /// reads its native full-text index status.
     /// </summary>
-    public static Task<LexicalIndexStatus?> Status(Type entityType, IServiceProvider services, CancellationToken ct) =>
-        Statuses.GetOrAdd(entityType, static type =>
+    public static Task<LexicalProbeResult> Probe(Type entityType, IServiceProvider services, CancellationToken ct) =>
+        Probes.GetOrAdd(entityType, static type =>
         {
             var key = KeyTypeOf(type);
             var method = typeof(LexicalRoutes)
-                .GetMethod(nameof(StatusOf), BindingFlags.NonPublic | BindingFlags.Static)!
+                .GetMethod(nameof(ProbeOf), BindingFlags.NonPublic | BindingFlags.Static)!
                 .MakeGenericMethod(type, key);
-            return (Func<IServiceProvider, CancellationToken, Task<LexicalIndexStatus?>>)Delegate.CreateDelegate(
-                typeof(Func<IServiceProvider, CancellationToken, Task<LexicalIndexStatus?>>), method);
+            return (Func<IServiceProvider, CancellationToken, Task<LexicalProbeResult>>)Delegate.CreateDelegate(
+                typeof(Func<IServiceProvider, CancellationToken, Task<LexicalProbeResult>>), method);
         })(services, ct);
 
     private static string ResolveProviderOf<TEntity>(IServiceProvider services, DataSourceRegistry registry)
         where TEntity : class =>
         AdapterResolver.ResolveForEntity<TEntity>(services, registry).Adapter;
 
-    private static async Task<LexicalIndexStatus?> StatusOf<TEntity, TKey>(IServiceProvider services, CancellationToken ct)
+    private static async Task<LexicalProbeResult> ProbeOf<TEntity, TKey>(IServiceProvider services, CancellationToken ct)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
         var repository = services.GetRequiredService<IDataService>().GetRepository<TEntity, TKey>();
-        if (repository is not ILexicalSearchRepository<TEntity, TKey> lexical) return null;
+        if (!DataCaps.Describe(repository, repository.GetType().Name).Has(DataCaps.Query.Lexical) ||
+            repository is not ILexicalSearchRepository<TEntity, TKey> lexical)
+        {
+            return new LexicalProbeResult(KeepsNativeIndex: false, Status: null);
+        }
+
         try
         {
-            return await lexical.Status(ct).ConfigureAwait(false);
+            var status = await lexical.Status(ct).ConfigureAwait(false);
+            return new LexicalProbeResult(KeepsNativeIndex: true, Status: status);
         }
         catch (NotSupportedException)
         {
-            // The route cannot keep the index; the entity's first write already says so.
-            return null;
+            return new LexicalProbeResult(KeepsNativeIndex: false, Status: null);
         }
     }
 

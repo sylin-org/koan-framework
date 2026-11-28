@@ -155,10 +155,10 @@ unit runs in a savepoint of it, so a failure leaves nothing of that operation an
 until the native commit begins. A named read on a lane keeps its own connection and sees committed state. An in-memory database has no WAL:
 a reader on another connection waits for the hold.
 
-## Lexical index
+## Full-text search index (`[Searchable]`)
 
-An entity's `[Lexical]` properties are served by one FTS5 external-content table per table
-([DATA-0159](../../../../docs/decisions/DATA-0159-lexical-search-over-declared-entity-text.md)): a view
+An entity's `[Searchable]` properties are served by one FTS5 external-content table per table
+([DATA-0159](../../../../docs/decisions/DATA-0159-lexical-search-over-declared-entity-text.md), DATA-0175): a view
 `<table>__koan_lexical_source` reads each declared value out of the document with the same `json_extract` a filter
 emits, the virtual table `<table>__koan_lexical` (`content=` that view, `content_rowid=koan_rowid`, tokenizer
 `porter unicode61` for `english`, `unicode61` for any other language) indexes it, and three triggers

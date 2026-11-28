@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using Koan.Cache.Abstractions.Policies;
 using Koan.Core;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Analytics;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -28,7 +29,7 @@ public class TodoItem : Entity
     public bool IsCompleted { get; set; }
     [Range(1, 5)] public int Priority { get; set; } = 1;
 
-    [Parent(typeof(Todo))]
+    [Parent<Todo>(OnDelete = DeleteBehavior.Cascade)]
     public string TodoId { get; set; } = string.Empty;
 }
 
@@ -38,10 +39,10 @@ public class Todo : Entity, IConfiguredEntity
     [MaxLength(500)] public string Description { get; set; } = string.Empty;
     public bool IsCompleted { get; set; }
 
-    [Parent(typeof(User))]
+    [Parent<User>]
     public string UserId { get; set; } = string.Empty;
 
-    [Parent(typeof(Category))]
+    [Parent<Category>]
     public string CategoryId { get; set; } = string.Empty;
 
     public static void Configure() =>

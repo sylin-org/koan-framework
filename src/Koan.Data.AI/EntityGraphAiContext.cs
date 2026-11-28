@@ -21,9 +21,11 @@ public readonly struct EntityGraphAiContext<TEntity>
     }
 
     /// <summary>
-    /// Loads the entity's direct relationship graph inside the ambient scope, scrubs <c>[Classified]</c>
-    /// (<c>[Pii]</c>, <c>[Phi]</c>, <c>[Pci]</c>, <c>[Secret]</c>), <c>[IgnoreStorage]</c>, and <c>[NotMapped]</c>
-    /// properties across the root entity and all loaded parents and children, and extracts <typeparamref name="TOut"/>.
+    /// Loads the entity's direct relationship graph inside the ambient scope, scrubs <c>[Privileged]</c>
+    /// and <c>[Classified]</c> (<c>[Pii]</c>, <c>[Phi]</c>, <c>[Pci]</c>, <c>[Secret]</c>) properties
+    /// unless opted in via <c>[AllowClassifiedAi]</c> (except write-only/<c>[Secret]</c> which are always scrubbed),
+    /// as well as <c>[IgnoreStorage]</c> and <c>[NotMapped]</c> properties across the root entity and all loaded
+    /// parents and children, and extracts <typeparamref name="TOut"/>.
     /// </summary>
     public async Task<TOut> Understand<TOut>(
         string? instruction = null,

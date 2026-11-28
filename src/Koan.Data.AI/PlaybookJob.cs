@@ -252,6 +252,9 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
 
         private Task ReportStep(string kind, string? model)
         {
+            if (ctx.HasStructuredSteps)
+                return Task.CompletedTask;
+
             var step = Interlocked.Increment(ref _stepCount);
             var fraction = 0.15 + 0.80 * (step / (double)(step + 2));
             var label = string.IsNullOrWhiteSpace(model) ? kind : $"{kind} ({model})";

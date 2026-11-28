@@ -1,6 +1,6 @@
 ﻿# Sylin.Koan.Web.Extensions
 
-Add terse Entity REST exposure or explicit moderation and audit HTTP capabilities without writing
+Add terse Entity REST exposure or explicit audit HTTP capabilities without writing
 framework hosting code.
 
 ## Install
@@ -28,16 +28,18 @@ public sealed class Todo : Entity<Todo>;
 `Todo` now has full Entity CRUD at `/api/todo`. Supply `[RestEntity("api/todos")]` when the route is a business
 decision. A concrete `EntityController<Todo>` takes precedence automatically when the API needs custom behavior.
 
-Use an explicit capability controller when the business surface needs more than CRUD:
+For governed approval/moderation workflows, declare `Lifecycle.States(...)` on `Entity<T>` and expose `EntityController<Todo>`
+(which automatically projects `POST {id}/{verb}` transition endpoints and governed MCP tools). Use `EntityAuditController<Todo>`
+when an explicit partition-backed audit snapshot surface is needed:
 
 ```csharp
 [Route("api/todos")]
-public sealed class TodoModerationController : EntityModerationController<Todo>;
+public sealed class TodoAuditController : EntityAuditController<Todo>;
 ```
 
-An equivalent base exists for audit. The declaration is the opt-in; the package does not expose those
-surfaces for every Entity merely because it is referenced. The declaration opens no authority either: every action
-answers 403, naming what to map, until a policy is mapped for it (see below).
+The declaration is the opt-in; the package does not expose audit surfaces for every Entity merely because it is
+referenced. The declaration opens no authority either: every action answers 403, naming what to map, until a
+policy is mapped for it (see below).
 
 ## Guarantees and boundaries
 
@@ -46,7 +48,7 @@ answers 403, naming what to map, until a policy is mapped for it (see below).
   controller when multiple route projections are genuinely required.
 - `[RestEntity]` declares exposure only. Entity `[Access(...)]`, `EntityAccess<T>`, authentication, and configured
   capability policies remain the authorization authority shared by REST and MCP.
-- Audit and moderation are partition-backed Entity workflows. They do not promise cross-partition
+- Audit is a partition-backed Entity workflow. It does not promise cross-partition
   transactions, immutable compliance logging, legal retention, or a universal workflow engine.
 - List operations are explicitly paged. This package does not turn an adapter's unsupported query or streaming
   capability into a supported one.
@@ -54,13 +56,12 @@ answers 403, naming what to map, until a policy is mapped for it (see below).
   deletion inherit its Data-axis semantics; recycle-bin HTTP workflows remain explicit application controllers.
 
 Use `AddKoanAuthorization(...)` or `AddCapabilityAuthorization(...)` to map capability actions to named ASP.NET
-policies; a moderation or audit controller needs them, because an action with no policy is denied:
+policies; an audit controller needs them, because an action with no policy is denied:
 
 ```csharp
 builder.Services.AddCapabilityAuthorization(caps =>
 {
     caps.Defaults.Audit.List = "can-audit";
-    caps.Entities["Todo"] = new CapabilityPolicy { Moderation = { Approve = "is-editor" } };
 });
 ```
 

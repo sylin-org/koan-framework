@@ -44,7 +44,6 @@ if (Test-Path $scratchRoot) {
 $packages = @(
     'Sylin.Koan.App',
     'Sylin.Koan.Data.AI',
-    'Sylin.Koan.Data.Hygiene',
     'Sylin.Koan.Jobs',
     'Sylin.Koan.Canon',
     'Sylin.Koan.Canon.Web',
@@ -58,7 +57,6 @@ $packages = @(
 $treeProjects = @{
     'Sylin.Koan.App'                               = 'src/Koan.App/Koan.App.csproj'
     'Sylin.Koan.Data.AI'                           = 'src/Koan.Data.AI/Koan.Data.AI.csproj'
-    'Sylin.Koan.Data.Hygiene'                      = 'src/Koan.Data.Hygiene/Koan.Data.Hygiene.csproj'
     'Sylin.Koan.Jobs'                              = 'src/Koan.Jobs/Koan.Jobs.csproj'
     'Sylin.Koan.Canon'                             = 'src/Koan.Canon/Koan.Canon.csproj'
     'Sylin.Koan.Canon.Web'                         = 'src/Koan.Canon.Web/Koan.Canon.Web.csproj'
@@ -77,7 +75,6 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.AI;
 using Koan.Data.AI.Attributes;
-using Koan.Data.Hygiene;
 using Koan.Jobs;
 using Koan.Canon;
 using Koan.Data.Vector;

@@ -50,22 +50,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         return await lexical.Status(ct);
     }
 
-    /// <summary>
-    /// The refusal a write or a search meets when the entity declares a lexical index its route cannot keep, computed
-    /// once per pipeline because both sides of it are type-plane constants: the declaration is a property of the type and
-    /// the token is a property of the provider.
-    /// </summary>
-    private string? LexicalRefusal()
-    {
-        if (LexicalMetadata.Get(typeof(TEntity)) is null) return null;
-        if (DataCaps.Describe(_inner, _inner.GetType().Name).Has(DataCaps.Query.Lexical) &&
-            _inner is ILexicalSearchRepository<TEntity, TKey>)
-            return null;
-        return $"{typeof(TEntity).Name} declares [Lexical] properties, but route '{_sourcePlan.Source}' on provider " +
-               $"'{_sourcePlan.Adapter}' does not declare '{DataCaps.Query.Lexical.Id}'. Route the entity to a provider that " +
-               "keeps a lexical index (SQLite and PostgreSQL declare it), or remove the [Lexical] declaration.";
-    }
-
     /// <summary>What the store can run of a search's scope: the adapter's own filter support, a type-plane constant read
     /// once, since the pipeline's scope support is only inspected for an entity a managed scope could reach.</summary>
     private FilterSupport LexicalScopeSupport() =>
@@ -75,9 +59,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     {
         if (LexicalMetadata.Get(typeof(TEntity)) is null)
             throw new NotSupportedException(
-                $"{typeof(TEntity).Name} declares no [Lexical] property. Place [Lexical] on the string properties to search.");
-        if (_lexicalRefusal is not null) throw new NotSupportedException(_lexicalRefusal);
-        return (ILexicalSearchRepository<TEntity, TKey>)_inner;
+                $"{typeof(TEntity).Name} declares no [Searchable] property. Place [Searchable] on the entity or string properties to search.");
+        if (!DataCaps.Describe(_inner, _inner.GetType().Name).Has(DataCaps.Query.Lexical) ||
+            _inner is not ILexicalSearchRepository<TEntity, TKey> lexical)
+            throw new NotSupportedException(
+                $"{typeof(TEntity).Name} declares [Searchable] properties, but route '{_sourcePlan.Source}' on provider " +
+                $"'{_sourcePlan.Adapter}' does not declare '{DataCaps.Query.Lexical.Id}'.");
+        return lexical;
     }
 
     // --- transfer rows (DATA-0155) ---
@@ -183,7 +171,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     // --- analytics (DATA-0128): an aggregate is a read, so it carries the same read scope as Query ---
 
     /// <summary>
-    /// Compose what <see cref="IAnalyticsQueryExecutor{TEntity}.ExecuteAnalytics"/> would run now: the adapter that owns the mapping and dialect writes
+    /// Compose what <see cref="IAnalyticsQueryExecutor{TEntity}.ExecuteAnalytics(AnalyticsQuestion, IReadOnlyDictionary{string, object?}?, int?, Filter?, CancellationToken)"/> would run now: the adapter that owns the mapping and dialect writes
     /// the SQL, and the caller's folded read scope (segmentation, managed equality, read-filter contributors such as
     /// soft delete, data axes and Web row filters) is ANDed into its predicate. The pipeline adds no words of its own.
     /// </summary>
@@ -192,21 +180,45 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         IReadOnlyDictionary<string, object?>? parameterValues,
         out AnalyticsSql sql,
         out string? corrective)
+        => ((IAnalyticsQueryComposer<TEntity>)this).TryCompose(question, parameterValues, scope: null, out sql, out corrective);
+
+    bool IAnalyticsQueryComposer<TEntity>.TryCompose(
+        AnalyticsQuestion question,
+        IReadOnlyDictionary<string, object?>? parameterValues,
+        Filter? scope,
+        out AnalyticsSql sql,
+        out string? corrective)
     {
         _sourcePlan.Demand(DataOperationEffect.Read, "entity analytics compose");
-        var scope = ReadScopeFilter(_scope.Bind("entity analytics compose"));
-        return TryComposeScoped(question, parameterValues, scope, out sql, out corrective);
+        var effective = Filter.And(ReadScopeFilter(_scope.Bind("entity analytics compose")), scope);
+        return TryComposeScoped(question, parameterValues, effective, out sql, out corrective);
     }
 
-    async Task<object?> IAnalyticsQueryExecutor<TEntity>.ExecuteAnalytics(
+    Task<object?> IAnalyticsQueryExecutor<TEntity>.ExecuteAnalytics(
         AnalyticsQuestion question,
         IReadOnlyDictionary<string, object?>? parameterValues,
         int? rowLimit,
         CancellationToken ct)
+        => ExecuteAnalyticsCore(question, parameterValues, rowLimit, callerScope: null, ct);
+
+    Task<object?> IAnalyticsQueryExecutor<TEntity>.ExecuteAnalytics(
+        AnalyticsQuestion question,
+        IReadOnlyDictionary<string, object?>? parameterValues,
+        int? rowLimit,
+        Filter? scope,
+        CancellationToken ct)
+        => ExecuteAnalyticsCore(question, parameterValues, rowLimit, scope, ct);
+
+    private async Task<object?> ExecuteAnalyticsCore(
+        AnalyticsQuestion question,
+        IReadOnlyDictionary<string, object?>? parameterValues,
+        int? rowLimit,
+        Filter? callerScope,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(question);
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity analytics", ct);
-        var scope = ReadScopeFilter(operationScope.Scope);
+        var scope = Filter.And(ReadScopeFilter(operationScope.Scope), callerScope);
         if (!TryComposeScoped(question, parameterValues, scope, out var sql, out var corrective))
             throw new NotSupportedException(corrective ?? "The store cannot answer this question honestly.");
         if (_inner is not IInstructionExecutor<TEntity> executor)

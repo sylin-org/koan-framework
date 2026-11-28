@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Koan.Core;
+using Koan.Data.Abstractions.Annotations;
 using TimestampAttribute = Koan.Data.Abstractions.Annotations.TimestampAttribute;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -16,8 +17,8 @@ public enum PublicationChannel { Preview, Documents, Relational }
 [Mcp("Developer portal article", Name = "article")]
 public class Article : Entity, IConfiguredEntity
 {
-    [Required, MaxLength(140)] public string Title { get; set; } = string.Empty;
-    [MaxLength(500)] public string Summary { get; set; } = string.Empty;
+    [Required, MaxLength(140), Searchable(Weight = 2.0)] public string Title { get; set; } = string.Empty;
+    [MaxLength(500), Searchable] public string Summary { get; set; } = string.Empty;
     public ArticleStatus Status { get; set; } = ArticleStatus.Draft;
     [Timestamp(OnSave = true)] public DateTimeOffset UpdatedAt { get; set; }
 
@@ -29,15 +30,13 @@ public class Article : Entity, IConfiguredEntity
             .Url(article => $"/articles/{article.Id}")
             .Type("article");
 
-        Article.Lifecycle.Transitions(a => a.Status, (ArticleStatus.Draft, ArticleStatus.Approved));
+        Article.Lifecycle.States(a => a.Status, s =>
+            s.On("approve", ArticleStatus.Draft, ArticleStatus.Approved));
     }
 
     [Mcp("Approve a draft article for publication")]
-    public async Task Approve(CancellationToken ct = default)
-    {
-        Status = ArticleStatus.Approved;
-        await this.Save(ct);
-    }
+    public Task Approve(CancellationToken ct = default)
+        => this.Transition("approve", ct: ct);
 
     public static Task<TransferResult> PublishApproved(
         PublicationChannel channel,

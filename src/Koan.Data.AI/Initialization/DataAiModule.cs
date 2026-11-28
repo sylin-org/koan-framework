@@ -22,6 +22,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Koan.AI.Initialization;
 using Koan.Core.Ordering;
 using Koan.Data.Core;  // For .Save() extension method
+using Koan.Data.Core.Transactions;
 using Koan.Jobs;
 
 namespace Koan.Data.AI.Initialization;
@@ -64,6 +65,7 @@ public sealed class DataAiModule : KoanModule
 
         services.TryAddSingleton<MeasuredEmbeddingWidths>();
         services.TryAddSingleton<Koan.Data.Abstractions.IEntitySemanticSearchProvider, EntitySemanticSearchProvider>();
+        services.TryAddSingleton<Koan.Data.Abstractions.IEntityHybridSearchProvider, EntityHybridSearchProvider>();
 
         // Register EmbeddingWorker as a hosted service (background worker)
         services.AddHostedService<Workers.EmbeddingWorker>();
@@ -589,15 +591,8 @@ public sealed class DataAiModule : KoanModule
 
         if (EntityContext.UncommittedScope is { } uncommitted)
         {
-            var registry = AppHost.Current?.GetService(typeof(KoanContextCarrierRegistry)) as KoanContextCarrierRegistry;
-            var captured = registry?.Capture();
-            uncommitted.AfterCommit(async token =>
-            {
-                using var scope = captured is { Count: > 0 } && registry is not null
-                    ? registry.Restore(captured, ContextIngressTrust.HostTrusted)
-                    : null;
-                await EmbeddingWriter.Write(entity, metadata, content, ct: token).ConfigureAwait(false);
-            });
+            uncommitted.AfterCommitWithContext(async token =>
+                await EmbeddingWriter.Write(entity, metadata, content, ct: token).ConfigureAwait(false));
             return;
         }
 

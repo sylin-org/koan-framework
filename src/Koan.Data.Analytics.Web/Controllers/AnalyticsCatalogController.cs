@@ -1,8 +1,13 @@
 using System.ComponentModel;
 using System.Text.Json;
+using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Analytics;
+using Koan.Data.Analytics.Runtime;
 using Koan.Web.Attributes;
+using Koan.Web.Authorization;
+using Koan.Web.Hooks;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Analytics.Web.Controllers;
 
@@ -19,21 +24,30 @@ public sealed class AnalyticsCatalogController : ControllerBase
     [Description("List the analytics questions this application has declared, with each question's measure, grouping, and bounds.")]
     public IActionResult Catalog()
     {
-        var entries = AnalyticsCatalog.All().Select(static question => new
-        {
-            question.Name,
-            Entity = question.EntityType.Name,
-            question.MeasureKind,
-            MeasureMember = question.MeasureMember,
-            GroupMember = question.GroupMember,
-            Materialized = question.Projection is not null,
-            question.RowCap,
-            Links = new Dictionary<string, string>(StringComparer.Ordinal)
+        var context = AnalyticsAccessGuard.BuildContext(HttpContext, CancellationToken.None);
+        if (context.AuthenticationRejected)
+            return AnalyticsAccessGuard.DeniedResult(HttpContext, AuthorizeDecision.Challenged());
+
+        var authorize = HttpContext.RequestServices.GetService<IAuthorize>();
+        var entries = AnalyticsCatalog.All()
+            .Where(question => EntityAuthorization.Decide(
+                authorize, context.User, EntityAuthorizeActions.Read, question.EntityType, CancellationToken.None)
+                .GetAwaiter().GetResult() is null)
+            .Select(static question => new
             {
-                ["recipes"] = $"/analytics/{question.EntityType.Name}/recipes",
-                ["results"] = $"/analytics/{question.EntityType.Name}/{question.Name}"
-            }
-        }).ToArray();
+                question.Name,
+                Entity = question.EntityType.Name,
+                question.MeasureKind,
+                MeasureMember = question.MeasureMember,
+                GroupMember = question.GroupMember,
+                Materialized = question.Projection is not null,
+                question.RowCap,
+                Links = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["recipes"] = $"/analytics/{question.EntityType.Name}/recipes",
+                    ["results"] = $"/analytics/{question.EntityType.Name}/{question.Name}"
+                }
+            }).ToArray();
         return Ok(new { Count = entries.Length, Questions = entries });
     }
 
@@ -52,6 +66,9 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync(HttpContext, question.EntityType, cancellationToken);
+        if (denied is not null) return denied;
+
         var (error, bound) = BindParameters(parametersJson);
         if (error is not null)
             return BadRequest(new { Error = "invalid-parameters", Message = error });
@@ -60,6 +77,7 @@ public sealed class AnalyticsCatalogController : ControllerBase
             HttpContext.RequestServices,
             rowCap ?? question.RowCap,
             bound ?? new Dictionary<string, object?>(StringComparer.Ordinal),
+            scopeFilter is null ? null : new AnalyticsAskOptions { Filter = scopeFilter },
             cancellationToken);
         return Ok(answer);
     }
@@ -74,15 +92,18 @@ public sealed class AnalyticsCatalogController : ControllerBase
         [FromQuery] int limit = 100,
         CancellationToken cancellationToken = default)
     {
-        if (!AnalyticsCatalog.TryGet(name, out _))
+        if (!AnalyticsCatalog.TryGet(name, out var question))
         {
             AnalyticsGapLog.Record(name);
             return NotFound(UnknownQuestion(name));
         }
 
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync(HttpContext, question.EntityType, cancellationToken);
+        if (denied is not null) return denied;
+
         try
         {
-            return Ok(await Analytics.Facets(name, by, since, limit, cancellationToken));
+            return Ok(await AnalyticsExecution.ReadFacetsAsync(name, by, since, limit, cancellationToken, scopeFilter));
         }
         catch (NotSupportedException refusal)
         {
@@ -99,15 +120,18 @@ public sealed class AnalyticsCatalogController : ControllerBase
         [FromQuery] int limit = 100,
         CancellationToken cancellationToken = default)
     {
-        if (!AnalyticsCatalog.TryGet(name, out _))
+        if (!AnalyticsCatalog.TryGet(name, out var question))
         {
             AnalyticsGapLog.Record(name);
             return NotFound(UnknownQuestion(name));
         }
 
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync(HttpContext, question.EntityType, cancellationToken);
+        if (denied is not null) return denied;
+
         try
         {
-            return Ok(await Analytics.Delta(name, since, limit, cancellationToken));
+            return Ok(await AnalyticsExecution.ReadDeltaAsync(name, since, limit, cancellationToken, scopeFilter));
         }
         catch (NotSupportedException refusal)
         {
@@ -129,11 +153,14 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync(HttpContext, question.EntityType, cancellationToken);
+        if (denied is not null) return denied;
+
         var (error, values) = BindParameters(parametersJson);
         if (error is not null)
             return BadRequest(new { Error = "invalid-parameters", Message = error });
 
-        return Ok(await question.ExplainAsync(HttpContext.RequestServices, values, cancellationToken));
+        return Ok(await question.ExplainAsync(HttpContext.RequestServices, values, scopeFilter, cancellationToken));
     }
 
     [HttpGet("history/{name}")]
@@ -150,12 +177,15 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync(HttpContext, question.EntityType, cancellationToken);
+        if (denied is not null) return denied;
+
         if (question.Projection is null)
             return BadRequest(new { Error = "not-materialized", Message = $"Question '{name}' is an on-demand question; it has never refreshed and never will." });
 
         try
         {
-            return Ok(await Analytics.History(name, take, cancellationToken));
+            return Ok(await AnalyticsExecution.ReadHistoryAsync(name, take, cancellationToken, scopeFilter));
         }
         catch (NotSupportedException refusal)
         {
@@ -168,11 +198,15 @@ public sealed class AnalyticsCatalogController : ControllerBase
     [Description("A declared analytics question's answer shape — output columns, parameters, bounds, and materialization posture.")]
     public IActionResult Shape(string name)
     {
-        if (!AnalyticsCatalog.TryGet(name, out _))
+        if (!AnalyticsCatalog.TryGet(name, out var question))
         {
             AnalyticsGapLog.Record(name);
             return NotFound(UnknownQuestion(name));
         }
+
+        if (AnalyticsAccessGuard.AuthorizeActionAsync(HttpContext, question.EntityType, EntityAuthorizeActions.Read, CancellationToken.None)
+            .GetAwaiter().GetResult() is { } denied)
+            return denied;
 
         return Ok(Analytics.Shape(name));
     }

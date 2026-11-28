@@ -136,7 +136,7 @@ public sealed class DataService : IDataService
         // constrained sources require adapter-earned non-creating readiness.
         var guards = _sp.GetServices<Pipeline.IStorageGuard>().ToArray();
         var readContributors = _sp.GetServices<Pipeline.IReadFilterContributor>().ToArray();
-        var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity>>();
+        var lifecycle = ResolveLifecyclePlan<TEntity>();
         var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
         var changeSinks = _sp.GetServices<Pipeline.IEntityChangeSink>().ToArray();
@@ -197,7 +197,7 @@ public sealed class DataService : IDataService
         var repo = factory.Create<TEntity, TKey>(_sp, source);
         var guards = _sp.GetServices<Pipeline.IStorageGuard>().ToArray();
         var readContributors = _sp.GetServices<Pipeline.IReadFilterContributor>().ToArray();
-        var lifecycle = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity>>();
+        var lifecycle = ResolveLifecyclePlan<TEntity>();
         var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
         return new EntityInterceptorPipeline<TEntity, TKey>(
@@ -227,6 +227,22 @@ public sealed class DataService : IDataService
         var sourceRegistry = _sp.GetRequiredService<DataSourceRegistry>();
         var decision = AdapterResolver.ResolveDecisionForEntity<TEntity>(_sp, sourceRegistry);
         sourceRegistry.GetPlan(decision.Source, decision.Adapter).Demand(effect, operation);
+    }
+
+    private Lifecycle.EntityLifecyclePlan<TEntity>? ResolveLifecyclePlan<TEntity>()
+        where TEntity : class
+    {
+        var plan = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity>>();
+        var contributors = _sp.GetServices<Lifecycle.IEntityLifecycleContributor>();
+        Lifecycle.EntityLifecyclePlan<TEntity>? merged = null;
+        foreach (var contributor in contributors)
+        {
+            if (!contributor.AppliesTo(typeof(TEntity))) continue;
+            merged ??= Lifecycle.EntityLifecyclePlan<TEntity>.CloneOrNew(plan);
+            contributor.Configure(new Lifecycle.EntityLifecycleBuilder<TEntity>(merged));
+        }
+
+        return merged ?? plan;
     }
 
     private static IDataRepository<TEntity, TKey> ApplyDecorators<TEntity, TKey>(

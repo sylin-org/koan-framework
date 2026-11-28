@@ -152,9 +152,9 @@ using Koan.Data.Vector;
 
 public class Media : Entity
 {
-    [Lexical]
+    [Searchable]
     public string Title { get; set; } = "";
-    [Lexical]
+    [Searchable]
     public string Synopsis { get; set; } = "";
     public string[] Genres { get; set; } = Array.Empty<string>();
 }
@@ -280,8 +280,8 @@ The declaration lambda carries `Top`, `Threshold`, and `Partition`; omit it for 
 automatically, so queries and indexing stay on the same model by construction. Convention-first:
 `Search` works even without the attribute.
 
-For store-maintained keyword search alongside semantic vectors, add `[Lexical]` on string
-properties and query `Media.Lexical.Search("...", s => s.Top(20), ct)` or `Media.Lexical.Find(...)`.
+For progressive keyword and hybrid search alongside semantic vectors, add `[Searchable]` on string
+properties and query `Media.Search("...", limit: 20, ct: ct)`, `Media.SearchScored("...", limit: 20, ct: ct)`, or `Media.Where(...).Search("...", limit: 20, ct: ct)`.
 
 > Published packages 1.0.13–1.0.23 spell this `Media.AI.Search("sunset beach", limit: 20)` with
 > a static `Media.AI.Similar(media)`; from **1.0.24** the `.Ai` spelling and the instance

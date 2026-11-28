@@ -35,7 +35,7 @@ public static class OperationOverrideRegistry
 
     public static void ResetForTesting()
     {
-        if (AppHost.Current?.GetService(typeof(OperationOverrideCatalog)) is OperationOverrideCatalog hostCatalog)
+        if (TryGetHostCatalog(out var hostCatalog))
         {
             hostCatalog.Reset();
             return;
@@ -68,11 +68,29 @@ public static class OperationOverrideRegistry
 
     private static OperationOverrideCatalog? Current()
     {
-        if (AppHost.Current?.GetService(typeof(OperationOverrideCatalog)) is OperationOverrideCatalog hostCatalog)
+        if (TryGetHostCatalog(out var hostCatalog))
             return hostCatalog;
         if (KoanCompositionScope.TryGetServices(out var services))
             return FindAttached(services);
         return FallbackCatalog;
+    }
+
+    private static bool TryGetHostCatalog(out OperationOverrideCatalog hostCatalog)
+    {
+        try
+        {
+            if (AppHost.Current?.GetService(typeof(OperationOverrideCatalog)) is OperationOverrideCatalog catalog)
+            {
+                hostCatalog = catalog;
+                return true;
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // A previous test or stopped host may still sit in AppHost.Current after disposal.
+        }
+        hostCatalog = null!;
+        return false;
     }
 
     internal sealed class OperationOverrideCatalog

@@ -124,7 +124,7 @@ Additive data behavior:
 | Move the active default store, verifiably | `Sylin.Koan.Data.Cutover` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.Cutover/README.md) · [Guide](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/data/default-route-cutover.md) |
 | Continue a list from where its last page ended, in a declared order, counting nothing (`Keyset<T>`, `Entity.Page(order, after, size)`) | `Sylin.Koan.Data.Core` | `Sylin.Koan.Web` to seal the cursor and serve a declared collection | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/index.md#the-application-vocabulary) |
 | Let a state member change only by the transitions its Entity declares, whoever saves (`Entity.Lifecycle.Transitions`) | `Sylin.Koan.Data.Core` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/entity-lifecycle.md#declared-transitions) |
-| Ranked word search over an Entity's declared text (`[Lexical]`, `Entity.Lexical.Search`) | `Sylin.Koan.Data.Core` | **SQLite or PostgreSQL** as the Entity's store | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/index.md#search-declared-text) |
+| Search over an Entity's declared text (`[Searchable]`, `Entity.Search`, `Entity.Where(...).Search`) — progressive 3-tier `hybrid` / `native-fts` / `portable-filter` (writes never blocked) | `Sylin.Koan.Data.Core` | **optional** `Sylin.Koan.Data.AI` (**not assessed**) + vector store for `hybrid`, or SQLite / PostgreSQL for `native-fts`; portable fallback runs on all queryable stores | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/index.md#search-declared-text) |
 
 Do not hand-roll a deleted flag, a restore endpoint, or a copy script when the owning package exists.
 
@@ -166,7 +166,7 @@ Do not hand-roll a deleted flag, a restore endpoint, or a copy script when the o
 | Tenant operator console | `Sylin.Koan.Tenancy.Web` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Tenancy.Web/README.md) |
 | Identity-bound tenancy | `Sylin.Koan.Identity.Tenancy` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Identity.Tenancy/README.md) |
 | Field-at-rest classification | `Sylin.Koan.Classification` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Classification/README.md) |
-| Field hygiene (trim/casing on write) | `Sylin.Koan.Data.Hygiene` **not assessed** | [capability node](../capabilities/data/field-hygiene.md) | - |
+| Field hygiene (trim/casing on write via `[Trim]`, `[Lowercase]`, `[Uppercase]`) | `Sylin.Koan.Data.Core` | — | [Capability node](../capabilities/data/field-hygiene.md) |
 
 ## Work and integration
 

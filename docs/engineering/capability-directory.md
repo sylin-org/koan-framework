@@ -67,7 +67,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Relationship expansion | `?with=...` | direct edges; 422 fail-closed; 413 caps | assessed |
 | Context contributors | `IWebContextContributor` (`context.Where<Photo>(...)`) | AND-composed predicates flow into Data reads | assessed |
 | Hook pipeline | `IModelHook` · `ICollectionHook` · `IRequestOptionsHook` · `IEmitHook` · `IEntityEnricher` · `IEntityTransformer<T,TShape>` | ordered, same-shape, content-negotiated | assessed |
-| Terse CRUD/audit/moderation | `Sylin.Koan.Web.Extensions` (`[RestEntity]`) | explicit realizations only | not assessed |
+| Terse CRUD & audit | `Sylin.Koan.Web.Extensions` (`[RestEntity]`, `EntityAuditController<T>`) | explicit realizations only; state transitions live on `Lifecycle.States(...)` + `EntityController<T>` | not assessed |
 | OpenAPI | `Sylin.Koan.Web.OpenApi` → `/openapi/v1.json` | swagger UI dev-only by default | shipped? |
 | Server-sent events | `Sse.Stream(values)` | typed JSON/text/envelopes; replay NOT implied | shipped? |
 | Admin surface | `Koan.Web.Admin` | — | shipped? |

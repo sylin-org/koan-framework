@@ -65,11 +65,46 @@ public sealed class IndexAttribute : Attribute
     /// When class-level, returns the provided Fields[], and refuses a declaration that names none.
     /// </summary>
     public static IReadOnlyList<string> ResolveFieldsFor(Type entityType, IndexAttribute index, string? anchoredPropertyName)
+        => ResolveFieldsFor(entityType, index.Name, index.Group, index.Fields, anchoredPropertyName);
+
+    /// <summary>
+    /// Shared field-resolution helper for <see cref="IndexAttribute"/> and <see cref="UniqueAttribute"/>: returns the anchored
+    /// property when property-level, or validates and returns <paramref name="fields"/> when class-level.
+    /// </summary>
+    public static IReadOnlyList<string> ResolveFieldsFor(
+        Type entityType,
+        string? indexName,
+        string? group,
+        string[]? fields,
+        string? anchoredPropertyName)
     {
         if (!string.IsNullOrWhiteSpace(anchoredPropertyName)) return new[] { anchoredPropertyName };
-        if (index.Fields is { Length: > 0 }) return index.Fields;
+        if (fields is { Length: > 0 }) return fields;
         throw new InvalidOperationException(
-            $"Index '{index.Name ?? index.Group ?? "<unnamed>"}' on '{entityType.FullName}' is declared on the class and names no properties, so it would build nothing. " +
-            "Put [Index] on each property it covers, or name them with Fields.");
+            $"Index '{indexName ?? group ?? "<unnamed>"}' on '{entityType.FullName}' is declared on the class and names no properties, so it would build nothing. " +
+            "Put [Index] or [Unique] on each property it covers, or name them with Fields.");
     }
+}
+
+/// <summary>
+/// Declares a unique index on a property or composite properties of an entity (DATA-0173).
+/// Equivalent to <see cref="IndexAttribute"/> with <see cref="IndexAttribute.Unique"/> set to <see langword="true"/>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Property, AllowMultiple = true, Inherited = true)]
+public sealed class UniqueAttribute : Attribute
+{
+    /// <inheritdoc cref="IndexAttribute.Name"/>
+    public string? Name { get; init; }
+
+    /// <inheritdoc cref="IndexAttribute.Group"/>
+    public string? Group { get; init; }
+
+    /// <inheritdoc cref="IndexAttribute.Order"/>
+    public int Order { get; init; }
+
+    /// <inheritdoc cref="IndexAttribute.Fields"/>
+    public string[]? Fields { get; init; }
+
+    /// <inheritdoc cref="IndexAttribute.Required"/>
+    public bool Required { get; init; }
 }

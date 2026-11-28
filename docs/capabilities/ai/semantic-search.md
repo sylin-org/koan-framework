@@ -9,14 +9,13 @@ framework_version: v1.0.0
 validation:
   date_last_tested: 2026-11-27
   status: passed
-  scope: docs/capabilities/ai/semantic-search.md - [Embed], provider-derived vector dimensions, Entity.Ai, and [Lexical]
+  scope: docs/capabilities/ai/semantic-search.md - [Embed], provider-derived vector dimensions, Entity.Ai, and [Searchable]
 ---
 
 # Semantic search
 
 Index entities by what they *mean* and query them by intent - "something quick before the game"
-finds the right chores without a keyword in common. (For ranked word/phrase search on SQLite or
-PostgreSQL without an embedding model, use `[Lexical]` and `Entity.Lexical.Search(...)` from
+finds the right chores without a keyword in common. (For progressive keyword and hybrid search without requiring an external vector store, use `[Searchable]` and `Entity.Search(...)` / `Entity.Where(...).Search(...)` from
 `Sylin.Koan.Data.Core`.)
 
 ## You need

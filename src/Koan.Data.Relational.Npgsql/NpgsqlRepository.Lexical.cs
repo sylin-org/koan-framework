@@ -105,7 +105,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> : ILexicalSearchRepo
         if (!await Ddl((NpgsqlConnection)session.Connection, (NpgsqlTransaction?)session.Transaction)
                 .HasLexicalIndex(schema.Table, lexical, ct).ConfigureAwait(false))
             throw new NotSupportedException(
-                $"{typeof(TEntity).Name} declares [Lexical] properties, but route '{_options.Source}' on provider " +
+                $"{typeof(TEntity).Name} declares [Searchable] properties, but route '{_options.Source}' on provider " +
                 $"'{_options.ProviderName}' does not hold its lexical index '{lexical.Name}' (the generated column " +
                 $"'{NpgsqlLexical.ColumnName}' and the index '{NpgsqlLexical.IndexName(schema.Table)}'). Allow DDL on the route " +
                 "(DdlPolicy=AutoCreate) so the next use creates them, or create the column and the index yourself.");
@@ -114,5 +114,5 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> : ILexicalSearchRepo
 
     private RelationalLexicalDefinition RequireLexical(NpgsqlEntityPlan<TEntity, TKey> plan) =>
         Schema.Plan(plan.Mapping, _features, SchemaPolicy).Lexical ?? throw new NotSupportedException(
-            $"{typeof(TEntity).Name} declares no [Lexical] property. Place [Lexical] on the string properties to search.");
+            $"{typeof(TEntity).Name} declares no [Searchable] property. Place [Searchable] on the string properties to search.");
 }

@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using Koan.Data.Abstractions.Annotations;
-using Koan.Data.Core.Lexical;
 using Koan.Data.Core.Transactions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,7 +58,7 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
     public sealed class Memo : Entity
     {
         [Index(Name = "ix_partition_memo_topic")] public string Topic { get; set; } = "";
-        [Lexical] public string Title { get; set; } = "";
+        [Searchable] public string Title { get; set; } = "";
     }
 
     [Fact]
@@ -241,11 +240,11 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
         var kept = await new Memo { Id = "memo-1", Topic = "root", Title = "copper lantern" }.Save();
         await Data<Memo, string>.Upsert(new Memo { Id = "memo-1#v1", Topic = "root", Title = "copper kettle" }, Audit);
 
-        (await Memo.Lexical.Search("copper", s => s.Top(10))).Should().ContainSingle().Which.Id.Should().Be(kept.Id);
+        (await Memo.Search("copper", 10)).Should().ContainSingle().Which.Id.Should().Be(kept.Id);
         using (EntityContext.Partition(Audit))
         {
-            (await Memo.Lexical.Search("copper", s => s.Top(10))).Should().ContainSingle().Which.Id.Should().Be("memo-1#v1");
-            (await Memo.Lexical.Search("lantern", s => s.Top(10))).Should().BeEmpty("the partition indexes only its own rows");
+            (await Memo.Search("copper", 10)).Should().ContainSingle().Which.Id.Should().Be("memo-1#v1");
+            (await Memo.Search("lantern", 10)).Should().BeEmpty("the partition indexes only its own rows");
         }
     }
 

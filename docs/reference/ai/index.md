@@ -87,8 +87,8 @@ correctively rather than faking support.
 
 For Entity-aware embeddings and nearest-neighbor retrieval, continue to
 [Vector search](vector.md). `[Embed]` adds automatic vector synchronization to Entity saves,
-`Entity.Ai` provides type-scoped `Search`, `SearchScored`, and `Embed`, and `[Lexical]` /
-`Entity.Lexical.Search` provides keyword ranking on SQLite and PostgreSQL.
+`Entity.Ai` provides type-scoped `Search`, `SearchScored`, and `Embed`, and `[Searchable]` /
+`Entity.Search` (`Entity.Where(...).Search`) provides progressive full-text and hybrid search.
 
 ## Sandboxed multimodal attachments (`AiAttachment`)
 
