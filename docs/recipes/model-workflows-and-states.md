@@ -68,10 +68,11 @@ public class CaseTicket : Entity, IConfiguredEntity
 
     public static void Configure()
     {
-        Lifecycle.Rule(t => !string.IsNullOrWhiteSpace(t.Title), "Title is required.");
+        CaseTicket.Lifecycle.Rule(t => !string.IsNullOrWhiteSpace(t.Title), "Title is required.");
 
-        Lifecycle.States(t => t.Stage, sm => sm
+        CaseTicket.Lifecycle.States(t => t.Stage, sm => sm
             .Initial(TicketStage.Open)
+            .Word(stage => stage.ToString().ToLowerInvariant())
             .On("resolve", TicketStage.Open, TicketStage.Resolved,
                 access: "is:steward",
                 guard: t => !string.IsNullOrWhiteSpace(t.Resolution),
@@ -134,7 +135,7 @@ using Koan.Web.Attributes;
 
 [Command("POST /api/tickets/{TicketId}/escalate")]
 [Mcp("Escalate a ticket to an on-call steward")]
-public sealed class EscalateTicket : IPortableCommand<string>
+public class EscalateTicket : IPortableCommand<string>
 {
     public string TicketId { get; set; } = "";
     public string Note { get; set; } = "";
@@ -146,6 +147,29 @@ public sealed class EscalateTicket : IPortableCommand<string>
         await ticket.Transition("escalate", t => t.Resolution = Note, ct);
         return new Outcome<string>.Done(ticket.Id);
     }
+}
+
+// Execute in-process via SendPortable(ct) (or strict Send(ct) when StrictHold = true is required):
+var outcome = await new EscalateTicket { TicketId = ticket.Id, Note = "Paged steward" }
+    .SendPortable(ct);
+
+// Set StrictHold = true on [Command(..., StrictHold = true)] or call .Send(ct) directly on an
+// ICommand<T> when the store must guarantee a held transaction (writes refuse without Hold support).
+```
+
+Configure the transactional outbox behavior (`Auto` | `Enabled` | `Disabled`) under `Koan:Data:Outbox`:
+
+```json
+{
+  "Koan": {
+    "Data": {
+      "Outbox": {
+        "Mode": "Auto",
+        "SweepInterval": "00:00:15",
+        "MaxAttempts": 8
+      }
+    }
+  }
 }
 ```
 
@@ -160,17 +184,21 @@ Depth: [Entity Lifecycle reference](../reference/data/entity-lifecycle.md) ·
 
 1. **Behavior** — walk a record through its valid transitions via `POST /api/.../{id}/{verb}` and
    through MCP `{entity}_{verb}`, verifying `stamp` fields and `AllowedFor` match.
-2. **Composition** — assert `.Emits(...)` / `.Enqueue<TJob>(...)` fire after commit and do **not**
-   fire when an enclosing `EntityContext.Atomic(...)` rolls back; replay a `[Command]` request with
-   the same `Idempotency-Key` and assert single execution.
+2. **Composition** — assert `.Emits(...)` / `.Enqueue<TJob>(...)` fire after commit, do **not**
+   fire when an enclosing `EntityContext.Atomic(...)` rolls back, and recover pending
+   `KoanOutboxEntry` rows via `await outboxProcessor.FlushPendingAsync(ct)` after a simulated crash;
+   replay a `[Command]` request with the same `Idempotency-Key` and assert single execution.
 3. **Correction** — attempt an invalid transition (wrong source state), a failed `guard`, and a
    caller missing the `access` gate; assert each refuses at the owning boundary (HTTP `409`/`403` and
    MCP structured refusal) with the stored state untouched.
 
 ## Boundaries
 
-- `Lifecycle.States` governs persistence and projected transition verbs; external side effects still
-  require idempotent consumers if a process crashes right after database commit.
+- Inside a held database transaction (`EntityContext.Hold` / `Atomic` on durable stores), `.Emits(...)`,
+  `.EmitsOnRemove(...)`, and `.Enqueue<TJob>(...)` enlist `KoanOutboxEntry` rows in the same DB
+  transaction so side effects survive process crashes after commit; on non-held floors (or
+  `OutboxMode.Disabled`), Koan defers dispatch via `AfterCommitWithContext` in memory, so external
+  consumers should still remain idempotent.
 - Auto-projected `POST {id}/{verb}` routes appear on non-`[Declared]` / non-`[ExplicitEndpoints]`
   write controllers; `[Declared]` controllers explicitly control every action they expose.
 

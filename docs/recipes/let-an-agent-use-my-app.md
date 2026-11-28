@@ -52,23 +52,55 @@ it is a way around every check you wrote.
 
 ## Assembly
 
+Scaffold a complete agent-ready starter directly from `Sylin.Koan.Templates` with `dotnet new koan-agent -o AgentDesk`, or add `Sylin.Koan.Mcp` to an existing application:
+
+```powershell
+dotnet new install Sylin.Koan.Templates
+dotnet new koan-agent -o AgentDesk
+```
+
 ```powershell
 dotnet add package Sylin.Koan.Mcp
 ```
 
 ```csharp
-[Mcp("Work the team intends to finish")]
-public class Todo : Entity
-{
-    public string Title { get; set; } = "";
-    public bool Done { get; set; }
+using System.Linq.Expressions;
+using Koan.Core;
+using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Core;
+using Koan.Data.Core.Commands;
+using Koan.Data.Core.Model;
+using Koan.Mcp;
+using Koan.Web.Authorization;
+using Koan.Web.Endpoints;
 
-    [Mcp("Mark this todo complete")]
-    public Task Complete(CancellationToken ct = default)
-    {
-        Done = true;
-        return Save(ct);
-    }
+public enum TicketStatus { Open, Resolved }
+
+[Mcp("Support tickets")]
+[Searchable] // auto-projects {entity}_search MCP tool
+public class Ticket : Entity, IConfiguredEntity
+{
+    [Searchable(Weight = 2.0)]
+    public string Subject { get; set; } = "";
+    public string OwnerId { get; set; } = "";
+    public TicketStatus Status { get; set; } = TicketStatus.Open;
+
+    public static void Configure() => Lifecycle.States(t => t.Status, s => s
+        .Initial(TicketStatus.Open)
+        .On("resolve", from: TicketStatus.Open, to: TicketStatus.Resolved, access: "role:agent")); // projects ticket_resolve
+}
+
+[Command("POST /api/tickets/{TicketId}/escalate"), Access(write: "authenticated"), Mcp("Escalate a ticket")]
+public record EscalateTicket(string TicketId, string Reason) : ICommand<Ticket>
+{
+    public async Task<Outcome<Ticket>> Run(CancellationToken ct) { /* ... */ throw new NotImplementedException(); }
+}
+
+public class TicketAccess : EntityAccess<Ticket>
+{
+    protected override Expression<Func<Ticket, bool>>? Owner => t => t.OwnerId == CurrentUserId;
+    public override IAccessFilter<Ticket> Constrain(IAccessFilter<Ticket> q, AccessAction a)
+        => Principal.IsInRole("agent") ? q : q.Where(Owner);
 }
 ```
 
@@ -76,12 +108,13 @@ The same model already exposed over HTTP becomes agent-visible; the governance t
 `[Mcp]` on an `Entity` exposes Entity tools, `[Mcp]` on an instance method projects that domain
 verb as `{entity}_{method}`, `Lifecycle.States(...)` transitions automatically project `{entity}_{verb}`
 tools, `[Command("POST /api/..."), Mcp("...")]` projects idempotent write commands as MCP tools,
-and `AiPlaybook<TIn, TOut>` / `AiAgent` types decorated with `[Mcp]` also project directly.
+and `AiPlaybook<TIn, TOut>` / `AiAgent` types decorated with `[Mcp]` also project directly (see
+[build durable AI workflows](build-durable-ai-workflows.md)).
 `koan://facts`, `koan://entities`, and `koan://self` describe the application to whatever connects;
 any `[Embed]` Entity gains `{entity}_semantic_search` (`Sylin.Koan.Data.AI`) and any `[Searchable]`
-Entity gains `{entity}_search` automatically. `[Privileged]` and `[Secret]` fields are stripped from
-all MCP tool outputs, and `EntityAccess<T>` row constraints apply equally to domain verbs and
-pre-Top-K semantic/full-text search.
+Entity gains `{entity}_search` automatically (see [search by keyword](search-by-keyword.md)).
+`[Privileged]` and `[Secret]` fields are stripped from all MCP tool outputs, and `EntityAccess<T>`
+row constraints apply equally to domain verbs and pre-Top-K semantic/full-text search.
 
 Two facts that bite when you skip them:
 

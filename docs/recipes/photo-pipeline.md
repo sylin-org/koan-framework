@@ -47,6 +47,7 @@ The Entity owns its media and declares where the bytes live and what represents 
 
 ```csharp
 [StorageBinding(Profile = "cold", Container = "photos")]
+[MediaAnalysis(Analysis = MediaAnalysis.Describe | MediaAnalysis.Ocr, Async = true)] // Sylin.Koan.Data.AI
 [Embed(
     Policy = EmbeddingPolicy.AllStrings,
     Async = true,
@@ -58,17 +59,20 @@ public class PhotoAsset : MediaEntity
     public string OriginalFileName { get; set; } = "";
     public List<string> AutoTags { get; set; } = new();
     public string MoodDescription { get; set; } = "";
+    public List<MediaRef> Variants { get; set; } = []; // automatic post-commit GC on remove/replace
     public float[]? Embedding { get; set; }   // Koan recognizes float[] as the search vector
 }
 ```
 
-`MediaEntity` rather than `Entity` makes the row itself media-owning (served at `/media/{id}/{name}`
-or `/media/source/{source}/{id}/{name}` when multiple media sources exist). Alternatively, attach
-`MediaRef` properties on any `Entity` via `MediaRef.Upload<TOwner>(...)`, resolve delivery URLs with
-`await photo.Media.Url("masonry", ct: ct)` (`TryPresignRead` with `/media/ref/{key}` fallback), and
-rely on automatic post-commit blob and derivation GC when rows or references are removed. `Async = true` moves embedding
-off the save. `Version` matters: stored and query embeddings must share one vector space, so bumping
-the model means bumping the version and re-embedding.
+`MediaEntity` rather than `Entity` makes the row itself media-owning (served at `/media/{id}/{name}`,
+or `/media/source/{source}/{id}/{name}` when multiple media sources are registered via
+`builder.Services.AddMediaSource<PhotoAsset>()`). Alternatively, attach `MediaRef` or
+`List<MediaRef>` properties on any `Entity` via `MediaRef.Upload<TOwner>(...)`, resolve delivery
+URLs with `await photo.Media.Url("masonry", ct: ct)` (`TryPresignRead` with `/media/ref/{key}`
+fallback), and rely on automatic post-commit blob and derivation GC when rows or references are
+removed. `[MediaAnalysis]` (`Sylin.Koan.Data.AI`) automates description/OCR extraction before
+embedding, `Async = true` moves analysis and embedding off the save, and `Version` ensures stored
+and query embeddings share one vector space when the model changes.
 
 Derivatives are declared once and discovered automatically:
 
@@ -99,11 +103,11 @@ public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
         switch (ctx.Action)
         {
             case Ingest:
-                await ctx.Step("extract-and-embed", async token =>
+                var prepared = await ctx.Step("extract-and-embed", async token =>
                 {
                     await using var raw = await UploadStaging.OpenRead(job.StagingKey, token);
-                    await service.ProcessUpload(raw, (f, stage) => ctx.Progress(f, stage), token);
-                }, ct);
+                    return await service.ProcessUpload(raw, (f, stage) => ctx.Progress(f, stage), token);
+                }, durable: true, ct: ct); // persisted on JobRecord.StepCheckpoints
                 await UploadStaging.Get(job.StagingKey).Delete(ct);   // only after success
                 break;
         }

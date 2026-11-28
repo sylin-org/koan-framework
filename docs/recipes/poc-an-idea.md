@@ -40,6 +40,8 @@ must feel great when they do? Everything else can wait.
 ```powershell
 dotnet new install Sylin.Koan.Templates
 dotnet new koan-web -o KitchenPrep
+# Or start directly with an agentic starter ([Mcp], Lifecycle.States, AiPlaybook):
+# dotnet new koan-agent -o KitchenAgent
 ```
 
 Three code files, two references. Entities become classes, flows become controller methods or agent
@@ -136,8 +138,12 @@ document column in that same relational shell instead of reaching for a second e
 capability map carries this guidance as a table; cite it, choose once, move on.
 
 Seed a handful of realistic records through ordinary saves so the first look shows a lived-in
-application rather than an empty grid, then read `/.well-known/Koan/facts` together: which store was
-elected, which embedder joined, what the composition locked in.
+application rather than an empty grid. Because `PrepTask` already declares `[Searchable, Trim]`,
+keyword search works immediately on both code and HTTP (`await PrepTask.Search("sauce", limit: 10, ct: ct)`
+and `GET /api/preptasks/search?q=sauce`). For a zero-build browser UI, import `koan` from `/_koan/client.mjs`
+(`koan.preptasks.live(items => render(items))` for live SSE sync), then inspect runtime composition
+at `/.well-known/Koan/facts` or (with `Sylin.Koan.Web.Admin`) in the Unified Development Studio at `GET /_koan`:
+which store was elected, which embedder joined, what the composition locked in.
 
 ## Copy, do not invent
 

@@ -36,6 +36,18 @@ application and say what each would cost, rather than naming a package.
 
 [Open the recipe](accept-and-serve-files.md)
 
+## Build crash-resumable AI workflows and agents
+
+**Gets you** — Typed structured extraction, claim verification and System-1/System-2 evaluation gates, bounded tool-calling agents, and crash-resumable multi-step playbooks with live SSE traces.
+
+**Works if** — Your application runs multi-step LLM work (triage, extraction, verification, tool use) that must survive crashes, stream progress, and stay deterministically testable offline.
+
+**Costs** — Hosted frontier providers (OpenAI, Anthropic, Gemini) require API keys and per-token spend; local Ollama or in-process ONNX runs free of API charges for RAM and disk; durable checkpoints use the Entity store you already run.
+
+**Needs** — Ai.Understand<T>, AiJudge<T>, .Verify, AiAgent, AiPlaybook<TIn, TOut>, and AiPlaybook.RunDurable · AI model runtime, user's choice (one or more) · PlaybookRunRecord durable checkpoint store · this.StreamAiTrace(...) SSE progress endpoint (optional) · JobContext.Step(..., durable: true) background execution (optional) · [Tools<...>] governed entity tools and [Mcp] playbook exposure (optional) · InMemoryAi offline test harness and KoanWebTestHost (optional)
+
+[Open the recipe](build-durable-ai-workflows.md)
+
 ## Control who can do what
 
 **Gets you** — One rule about who may read or change a thing, enforced everywhere that thing is exposed.
@@ -44,7 +56,7 @@ application and say what each would cost, rather than naming a package.
 
 **Costs** — Adds no service. Adds a decision you must make per operation, which is the work.
 
-**Needs** — HTTP conventions and EntityController · authentication and authorization · durable rows the rules protect - without a store there is no Entity to govern · shaping and projection add-ons (optional)
+**Needs** — HTTP conventions and EntityController · authentication and authorization · durable rows the rules protect - without a store there is no Entity to govern · shaping and projection add-ons (optional) · live SSE change stream with delete access parity (optional)
 
 [Open the recipe](control-who-can-do-what.md)
 
@@ -59,6 +71,18 @@ application and say what each would cost, rather than naming a package.
 **Needs** — declared questions, catalog, and the analytics grammar · HTTP catalog, read-model door, and agent tools · elected analytics engine (materialization store) · the record store the entities live on
 
 [Open the recipe](entity-analytics.md)
+
+## Expire temporary records and evolve entity schemas
+
+**Gets you** — Millisecond-accurate [Ttl] record expiration across all 14 stores, plus zero-downtime property renames with [RenamedFrom] and bounded TEntity.Schema.Backfill.
+
+**Works if** — Your Entities hold expiring sessions, tokens, or staging rows, or you need to rename persisted properties without breaking live reads and queries.
+
+**Costs** — Nothing extra to operate. Non-native TTL stores run an in-process background purge sweep; [RenamedFrom] adds zero runtime cost to unaliased Entities.
+
+**Needs** — [Ttl], [ExpiresAfter], [RenamedFrom], TEntity.Schema.Backfill, and KOAN014/KOAN016 · entity store, user's choice (native TTL on MongoDB/Redis; portable read-filter + purge on SQL and all other stores) · deterministic FakeTimeProvider clock testing via KoanWebTestHost.AdvanceTime(...) (optional)
+
+[Open the recipe](expire-and-evolve-records.md)
 
 ## Harden for production and scale
 
@@ -92,7 +116,7 @@ application and say what each would cost, rather than naming a package.
 
 **Costs** — Facts and health cost nothing. Container-backed tests need a container runtime on the machine running them.
 
-**Needs** — tests through a real host · real backing services in tests (optional) · OpenTelemetry export (optional)
+**Needs** — tests through a real host · real backing services in tests (optional) · OpenTelemetry export (optional) · Development Studio at GET /_koan and admin status (optional)
 
 [Open the recipe](know-it-works.md)
 
@@ -192,6 +216,18 @@ application and say what each would cost, rather than naming a package.
 
 [Open the recipe](protect-sensitive-fields.md)
 
+## Publish OpenAPI contracts and typed clients
+
+**Gets you** — Wire-faithful OpenAPI 3.1 specs and Swagger UI, a zero-build live ES module + TypeScript client at /_koan/client.mjs, a typed C# KoanEntityClient<TEntity>, and the unified /_koan Development Studio.
+
+**Works if** — Your application serves HTTP Entities or [Command] routes to browsers, TypeScript frontends, external SDK generators, or other .NET services.
+
+**Costs** — Nothing extra to operate. OpenAPI, Swagger UI, /_koan/client.mjs, and /_koan Studio run inside your web host and stay disabled or auth-gated outside Development by default.
+
+**Needs** — EntityController<T>, /_koan/client.mjs, /_koan/client.d.ts, and KoanEntityClient<TEntity> · wire-faithful OpenAPI 3.1 (/openapi/v1.json) and Swagger UI (/swagger) (optional) · unified Development Studio (GET /_koan) with live client and facts explorer (optional) · real-time [StreamChanges] SSE feed consumed by koan.<entities>.live(...) (optional)
+
+[Open the recipe](publish-api-contracts-and-clients.md)
+
 ## Publish approved records to a separate store
 
 **Gets you** — A second, named store that only receives what you approved — without a second model or a copy job.
@@ -240,6 +276,18 @@ application and say what each would cost, rather than naming a package.
 
 [Open the recipe](run-work-in-background.md)
 
+## Search text by keyword, phrase, and relevance
+
+**Gets you** — Ranked, scoped keyword and phrase search across every store — with BM25 scoring, highlighted snippets, automatic HTTP and MCP search surfaces, and zero-blocking writes.
+
+**Works if** — Your Entities hold text fields (titles, descriptions, codes, notes) that users or agents search by words, prefixes, or exact phrases.
+
+**Costs** — Nothing extra to operate. SQLite FTS5, PostgreSQL tsvector, MySQL FULLTEXT, and MongoDB text indexes run inside the store you already have; other stores use portable in-app BM25 filtering.
+
+**Needs** — [Searchable], Entity.Search, Entity.SearchScored, and Entity.Where(...).Search(...) · entity store, user's choice (native FTS on Sqlite, Postgres, MySql, Mongo; portable BM25 on all 14 stores) · GET /api/{entities}/search?q=... HTTP projection (optional) · {entity}_search MCP tool projection (optional) · Tier 1 hybrid vector + keyword fusion when paired with [Embed] (optional)
+
+[Open the recipe](search-by-keyword.md)
+
 ## Search by meaning
 
 **Gets you** — Find Entities similar to a phrase, not a keyword.
@@ -260,7 +308,7 @@ application and say what each would cost, rather than naming a package.
 
 **Costs** — Embedded static files cost nothing. A client build adds a node toolchain to every build and CI. CDN scripts add a runtime network dependency and third-party script running on your origin.
 
-**Needs** — the web layer this UI talks to · durable rows behind the API - without it every Entity call fails with \"Koan Data has no provider candidates. Reference a Data connector and call AddKoan().\" · entity-owned files behind upload UIs (optional)
+**Needs** — the web layer this UI talks to · durable rows behind the API - without it every Entity call fails with \"Koan Data has no provider candidates. Reference a Data connector and call AddKoan().\" · entity-owned files behind upload UIs (optional) · OpenAPI 3.1 contract and Swagger UI (optional) · Development Studio at GET /_koan and admin status (optional) · HTML form posts with _method override and 303 Post/Redirect/Get (optional) · live SSE change streams powering live() sync (optional)
 
 [Open the recipe](serve-a-web-frontend.md)
 

@@ -84,4 +84,6 @@ Reset paths matter when seeds exist: wiping the SQLite file restores the demo st
 - This is exposure, not hardening: secrets belong in user-secrets rather than literals, but key
   rotation, backups, and audit trails are production destinations.
 - Public tunnels make your dev logs semi-public adjacent - mind what the facts endpoint exposes
-  and who holds the URL.
+  and who holds the URL. If you expose `GET /_koan` Studio (`Sylin.Koan.Web.Admin`, gated out of
+  non-Development by default) or `GET /_koan/client.mjs` (`Koan:Web:ExposeTypedClient`), verify those
+  gates match who holds the shared URL.

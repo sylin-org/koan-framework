@@ -44,7 +44,7 @@ The decisions worth making deliberately:
 ## Assembly
 
 ```csharp
-using Koan.Data.Abstractions.Annotations; // DeleteBehavior, [Ttl], [ExpiresAfter]
+using Koan.Data.Abstractions.Annotations; // DeleteBehavior
 using Koan.Data.Core.Model;               // Entity
 using Koan.Data.Core.Relationships;       // [Parent<T>]
 
@@ -61,9 +61,6 @@ public class Todo : Entity
 
     [Parent<Category>(OnDelete = DeleteBehavior.SetNull)]
     public int? CategoryId { get; set; }  // cross-TKey edge (Category : Entity<int>); nullable for SetNull
-
-    [Ttl, ExpiresAfter("24h")]
-    public DateTimeOffset? ExpiresAt { get; set; }
 }
 ```
 
@@ -71,22 +68,41 @@ Two parents on one Entity is fine; naming the type at the call site is what keep
 Child and parent Entities may use different `Entity<TKey>` key types (for example a `string` `Todo`
 referencing an `int` `Category`).
 
-### Delete policies, selective loading, and expiry
+### Navigating parents, children, and delete policies
+
+Navigate edges in either direction in C#, or expand only the edges a caller needs:
+
+```csharp
+using Koan.Data.Core.Relationships;
+
+public class Customer : Entity { public string Name { get; set; } = ""; }
+public class Order : Entity
+{
+    [Parent<Customer>(OnDelete = DeleteBehavior.Restrict)]
+    public string CustomerId { get; set; } = "";
+
+    [Parent<Category>(OnDelete = DeleteBehavior.SetNull)]
+    public int? CategoryId { get; set; }
+}
+
+// Single-hop typed parent & child navigation:
+Customer? customer = await order.GetParent<Customer>(ct);
+IReadOnlyList<Order> orders = await customer!.GetChildren<Order>(ct);
+
+// Selective edge expansion (typed .Include avoids materializing Customer when only Category is needed):
+var graphs = await Order.Where(o => o.CategoryId != null)
+    .Include(o => o.CategoryId)
+    .Relatives(ct);
+```
 
 - **`OnDelete` policy on `[Parent<TParent>]`:** choose `DeleteBehavior.None` (default),
-  `DeleteBehavior.Restrict` (refuses parent delete with `409` when children exist),
-  `DeleteBehavior.Cascade` (deletes children in the same unit), or `DeleteBehavior.SetNull` (clears
-  the foreign key on children; analyzer `KOAN015` warns if the property is not nullable).
-- **Selective edge expansion and fluent scopes:** pass `?with=customer,orders` over HTTP or chain
-  `.Where(...)`, `.Select(...)`, inline scalar aggregates (`.Exists()`, `.Sum(...)`, `.Avg(...)`, `.Min(...)`, `.Max(...)`),
-  and `.Include(...)` on `EntityScope<T>` (`await Todo.Where(t => !t.Done).Include("Category").Relatives(ct)`)
-  so only requested columns or relationships are materialized.
-- **Zero-ceremony schema evolution (`[RenamedFrom]`):** decorate a renamed property with
-  `[RenamedFrom("OldName")]` (verified by `KOAN016`) so reads resolve legacy names seamlessly and
-  `await Todo.Schema.Backfill(batchSize: 500, ct)` migrates existing rows in batches.
-- **Automatic expiry (`[Ttl, ExpiresAfter("24h")]`):** stamp a TTL property declaratively with
-  `ExpiresAfter` (`"30s"`, `"24h"`, `"7d"`); adapters declaring `DataCaps.Retention.TtlIndex` expire
-  rows natively.
+  `DeleteBehavior.Restrict` (refuses parent delete with `409 Conflict` `has-children` when children
+  exist), `DeleteBehavior.Cascade` (deletes children in the same unit), or `DeleteBehavior.SetNull`
+  (clears the foreign key on children; analyzer `KOAN015` warns if the property is not nullable).
+- **HTTP edge expansion:** pass `?with=customer,category` on `EntityController<Order>` reads to
+  expand only the requested parent edges instead of hydrating every relationship.
+- **Record expiry and schema renames:** for `[Ttl]` / `[ExpiresAfter]` and `[RenamedFrom]`
+  evolution, see [expire and evolve records](expire-and-evolve-records.md).
 
 Bound the reads at the projection rather than trusting callers:
 
@@ -118,12 +134,17 @@ Depth: [read and stream Entities](../guides/data/entity-access-and-streaming.md)
 
 ## Prove it
 
-1. **Behavior** — create a parent and children; read one child, a page of children, and a stream of
-   them, asserting the relationship holds in each.
-2. **Composition** — assert pagination is actually applied: every list read returns a bounded page
+1. **Behavior** — create a parent and children; read with `GetParent<Customer>()`,
+   `GetChildren<Order>()`, a page of children, a stream of them, and `GET /api/orders?with=customer,category`,
+   asserting only the requested edges expand and the relationship holds in each.
+2. **Delete policies** — delete a `Restrict` parent while children exist and assert `409 Conflict`
+   (`has-children`); delete a `Cascade` parent and assert children vanish; delete a `SetNull` parent
+   and assert child foreign keys become `null` (and that non-nullable `[Parent]` with `SetNull`
+   triggers compiler warning `KOAN015`).
+3. **Composition** — assert pagination is actually applied: every list read returns a bounded page
    with paging headers, and an oversized page size comes back clamped to `MaxSize` (`X-Page-Size`
    reports the applied bound). An unbounded read that quietly works is the defect.
-3. **Correction** — request a child of a parent that does not exist and assert it fails or reports
+4. **Correction** — request a child of a parent that does not exist and assert it fails or reports
    empty usefully rather than returning everything.
 
 Test with enough children that a full read would be obviously wrong. Ten rows prove nothing.

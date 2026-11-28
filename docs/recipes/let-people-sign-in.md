@@ -19,7 +19,7 @@ works_if: "The application serves HTTP."
 costs: "Adds a credential to hold and rotate per provider, and a callback URL per environment."
 ingredients:
   - "one | authentication runtime | Sylin.Koan.Web.Auth"
-  - "one-or-more | identity provider, user's choice | Sylin.Koan.Web.Auth.Connector.Google, Sylin.Koan.Web.Auth.Connector.Microsoft, Sylin.Koan.Web.Auth.Connector.Discord, Sylin.Koan.Web.Auth.Connector.Test"
+  - "one-or-more | identity provider, user's choice | Sylin.Koan.Web.Auth.Connector.Google, Sylin.Koan.Web.Auth.Connector.Microsoft, Sylin.Koan.Web.Auth.Connector.Discord, Sylin.Koan.Web.Auth.Connector.Atproto, Sylin.Koan.Web.Auth.Connector.Test"
   - "optional | issue tokens from this application instead | Sylin.Koan.Web.Auth.Server"
   - "optional | a durable person that survives provider changes | Sylin.Koan.Identity, Sylin.Koan.Identity.Web"
   - "optional | trust tokens minted elsewhere | Sylin.Koan.Security.Trust"
@@ -36,6 +36,11 @@ The branch that matters is **who owns the identity**, and it is worth asking dir
 
 - **Someone else already does.** Their users have Google, Microsoft, or Discord accounts. Reference
   that connector — it brings the auth runtime transitively, so it is the only package to add.
+- **Users sign in with AT Protocol / Bluesky handles or DIDs.** Reference `Sylin.Koan.Web.Auth.Connector.Atproto`
+  (`supported-extension`): it runs the public-client DPoP/PKCE OAuth flow, keeps encrypted sessions in
+  your application's own store (using `Koan:Web:KeyRingDirectory`), writes to the user's PDS repo
+  via `IAtprotoRepository` / `AtprotoSessions`, and verifies inbound service-auth tokens via
+  `AtprotoServiceAuth`.
 - **A provider exists but has no connector.** Any compliant OIDC/OAuth2 provider works as
   **configuration only** — set its type, endpoints, and credentials. **No connector package is needed**,
   and reaching for one that does not exist is the common wrong turn here.

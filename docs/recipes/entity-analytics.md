@@ -38,6 +38,16 @@ them without ever handing one a SQL string.
 it — the framework is not in the way); genuinely ad-hoc free-form queries from end users (no
 governed vocabulary exists for that here, by design).
 
+### Inline `EntityScope<T>` scalar aggregates vs `Analytics.Question<T>`
+
+Before adding `Sylin.Koan.Data.Analytics` and DuckDB, check whether the answer is a single scalar
+number rather than a grouped breakdown or dashboard projection:
+
+| Need | Use | Packages required |
+|---|---|---|
+| Single ungrouped scalar (`Exists`, `Sum`, `Avg`, `Min`, `Max`) | Inline `EntityScope<T>` (`await Order.Where(o => o.Paid).Sum(o => o.Total, ct)`, `.Avg(...)`, `.Min(...)`, `.Max(...)`, `.Exists(ct)`) | `Sylin.Koan.Data.Core` only — works across all 14 Data stores with no DuckDB |
+| Grouped dimensions (`.By(o => o.Region)`), materialized freshness SLAs, HTTP catalog (`GET /analytics/...`), CSV export, or MCP tools | `Analytics.Question<T>` | `Sylin.Koan.Data.Analytics` + `Sylin.Koan.Data.Analytics.Web` + `DuckDb` |
+
 ## Assembly
 
 Reference the grammar, the web surface, an engine, and the record store:
@@ -88,7 +98,8 @@ The host refuses to start if questions are declared but no engine is elected —
   enforce `EntityAuthorization.Decide` and fold `EntityAccess<T>` read constraints into
   `AnalyticsAskOptions.Filter` (bypassing shared materialized projections whenever a caller-specific
   row filter is active). Plaintext `[Privileged]` fields remain aggregatable in analytics, while
-  encrypted `[Classified]` / `[Secret]` fields are excluded.
+  encrypted `[Classified]` / `[Secret]` fields are excluded — see
+  [protect sensitive fields](protect-sensitive-fields.md).
 
 ## Serve it everywhere
 

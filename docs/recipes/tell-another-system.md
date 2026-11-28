@@ -57,9 +57,11 @@ await order.Transport.Send(ct);
 ```
 
 When events belong to an Entity's lifecycle or state transitions, declare them directly on
-`Lifecycle` inside `IConfiguredEntity.Configure()` or `AddKoan(() => ...)` so they enlist into an
-active durable DB transaction via the transactional outbox (`KoanOutboxEntry`, `OutboxOptions`
-`Koan:Data:Outbox`, dispatched post-commit and recoverable via `IKoanOutboxProcessor.FlushPendingAsync`):
+`Lifecycle` inside `IConfiguredEntity.Configure()` or `AddKoan(() => ...)`. Inside an active
+durable DB transaction (`EntityContext.Hold` or `EntityContext.Atomic` on a held-transaction store),
+Koan enlists `KoanOutboxEntry` rows atomically in the same DB transaction before post-commit
+dispatch; on non-held floors (or when `OutboxMode.Disabled`), it falls back to
+`AfterCommitWithContext` in memory:
 
 ```csharp
 Order.Lifecycle
@@ -70,6 +72,22 @@ Order.Lifecycle
             .Emits(ctx => new OrderApproved(ctx.Current.Id)));
 ```
 
+Configure `OutboxOptions` under `Koan:Data:Outbox` (`Mode`: `Auto` | `Enabled` | `Disabled`):
+
+```json
+{
+  "Koan": {
+    "Data": {
+      "Outbox": {
+        "Mode": "Auto",
+        "SweepInterval": "00:00:15",
+        "MaxAttempts": 8
+      }
+    }
+  }
+}
+```
+
 The event carries meaning; the transport carries state. Add a broker connector only when a second
 process must receive it — the calls above do not change when you do.
 
@@ -78,8 +96,9 @@ Depth: [communication reference](https://github.com/sylin-org/koan-framework/blo
 ## Prove it
 
 1. **Behavior** — raising reaches the subscriber; sending delivers the expected snapshot.
-2. **Composition** — assert whether the in-process floor or a broker actually carried it. These look
-   identical from application code, which is the point and also the risk.
+2. **Composition** — assert whether the in-process floor or a broker actually carried it, and verify
+   that a committed `KoanOutboxEntry` left pending by a simulated post-commit crash is recovered by
+   `await outboxProcessor.FlushPendingAsync(ct)` (while a rolled-back transaction emits nothing).
 3. **Correction** — assert duplicate delivery, cancellation, and a broker outage behave as promised.
    Distinguish accepted from settled in the assertion, not just in the prose.
 

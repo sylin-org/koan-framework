@@ -44,7 +44,8 @@ The decisions worth settling, in this order:
 3. **Does one person belong to several tenants?** If yes, a durable person identity is worth adding at
    the same time — otherwise identity is pinned to a tenant and switching becomes a migration.
 4. **Do specific fields need protection beyond isolation?** Isolation keeps customers apart;
-   classification protects a field at rest even inside one tenant. Different problems.
+   classification protects a field at rest even inside one tenant — see
+   [protect sensitive fields](protect-sensitive-fields.md) (`Sylin.Koan.Classification`). Different problems.
 
 ## Assembly
 
@@ -112,7 +113,13 @@ error messages, and search relevance all leak.
 ## Interacts with
 
 **Background work.** Work that leaves the request thread must carry the tenant across the async hop,
-or it reads nothing and silently does nothing — a failure that looks like success.
+or it reads nothing and silently does nothing — a failure that looks like success. Framework-owned
+durable work — `KoanOutboxEntry` dispatch, `PlaybookRunRecord` (`AiPlaybook.RunDurable`),
+`BlobRef`/`MediaRef` post-commit GC, and `TtlPurgeService` — preserves tenant isolation automatically.
+
+**Field protection.** Tenancy isolates rows by customer; combine it with
+[protect sensitive fields](protect-sensitive-fields.md) (`Sylin.Koan.Classification`) when `[Secret]`,
+`[Pii]`, or `[Privileged]` fields also need encryption at rest or wire redaction inside a tenant.
 
 **AI and vector search.** Retrieval must be tenant-scoped at the vector query, not only at the Entity
 query, or one customer's question is answered from another's documents.

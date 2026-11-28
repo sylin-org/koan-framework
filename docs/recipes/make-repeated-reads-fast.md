@@ -55,7 +55,35 @@ Add an adapter only for the reason that earns it: durability across restarts, or
 nodes. Configure the tier, TTL, and invalidation posture explicitly rather than accepting whatever a
 default gives you. When `Sylin.Koan.Cache` is active, `[Command]` endpoints also use `ICacheClient`
 for distributed `Idempotency-Key` replay snapshots, and `EntityConformanceSpecs<TEntity, TKey>`
-automatically verifies that deleting a `[Cacheable]` Entity invalidates cached reads.
+automatically verifies that deleting a `[Cacheable]` Entity invalidates cached reads. Built-in
+write hygiene (`[Trim]`, `[Lowercase]`, `[Uppercase]`) runs via in-place `HygieneWriteStamp` rather
+than a stored-field transform, so decorated Entities remain fully eligible for L2 caching.
+
+### Shared L2 cache across nodes (`Sylin.Koan.Cache.Adapter.Redis`)
+
+```powershell
+dotnet add package Sylin.Koan.Cache.Adapter.Redis
+```
+
+`Sylin.Koan.Cache.Adapter.Redis` adds Redis as the distributed L2 tier over the shared
+`Sylin.Koan.Redis` backend (`ConnectionStrings:Redis` / `Koan:Redis`, with cache prefixes and
+channel settings under `Cache:Redis`), supporting tag invalidation, sliding expiration, and
+automatic L1 peer invalidation broadcasts across nodes:
+
+```json
+{
+  "ConnectionStrings": {
+    "Redis": "localhost:6379"
+  },
+  "Koan": {
+    "Redis": { "DisableAutoDetection": false }
+  },
+  "Cache": {
+    "DefaultTtlSeconds": 300,
+    "Redis": { "KeyPrefix": "app:", "TagPrefix": "tag:" }
+  }
+}
+```
 
 Depth: [cache reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/cache.md).
 

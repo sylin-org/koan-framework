@@ -58,9 +58,10 @@ The Entity is the receipt: its fields carry status and result, and the same reco
 returns and what the handler updates. No parallel job table.
 
 One Entity can own several named actions, each with its own timeout and retry budget, dispatched on
-`ctx.Action`. Wrap multi-stage handlers in crash-resumable `ctx.Step(..., durable: true)` (persisting
-`JobRecord.StepCheckpoints` so restarted attempts skip completed steps and keep AI trace spans aligned
-across `AiPlaybook.RunDurable` / `PlaybookRunRecord`), or declare recurring Entity sweeps with
+`ctx.Action`. Wrap multi-stage handlers in typed crash-resumable `ctx.Step<T>(..., durable: true)`
+(persisting `JobRecord.StepCheckpoints` so restarted attempts skip completed steps and return the
+checkpointed value; for AI playbooks, see `AiPlaybook.RunDurable` in
+[build durable AI workflows](build-durable-ai-workflows.md)), or declare recurring Entity sweeps with
 `TEntity.Schedule.Every(...)` and transactional-outbox triggers with `Lifecycle...Enqueue<TJob>(...)`
 (`KoanOutboxEntry`, `Koan:Data:Outbox`):
 
@@ -74,20 +75,50 @@ public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
         switch (ctx.Action)
         {
             case Ingest:
-                await ctx.Step("process-upload", token => service.Process(job, token), ct);
+                var parsed = await ctx.Step("parse", token => service.Parse(job, token), durable: true, ct: ct);
+                await ctx.Step("process-upload", token => service.Process(job, parsed, token), durable: true, ct: ct);
                 break;
         }
     }
 }
+```
 
-// Recurring sweep & commit-safe lifecycle enqueue (inside IConfiguredEntity.Configure or AddKoan):
+### Recurring schedules (`TEntity.Schedule.Every`) and outbox triggers
+
+`Order` below is a **plain `Entity`** — no `IKoanJob<T>` implementation is required to schedule
+sweeps with `TimeSpan` or cron expressions (`"0 2 * * *"`). Call `Order.Schedule.ResetSchedules()`
+in test setup for clean isolation between runs:
+
+```csharp
+// Inside IConfiguredEntity.Configure() or AddKoan():
 Order.Schedule.Every(TimeSpan.FromHours(1),
     o => o.Status == OrderStatus.Pending && o.UpdatedAt < DateTimeOffset.UtcNow.AddDays(-7),
     (o, ct) => o.Transition("expire", ct: ct));
 
+Order.Schedule.Every("0 2 * * *",
+    o => o.Status == OrderStatus.Archived && o.UpdatedAt < DateTimeOffset.UtcNow.AddDays(-90),
+    (o, ct) => o.Remove(ct));
+
 Order.Lifecycle.States(o => o.Status, sm => sm
     .On("approve", OrderStatus.Pending, OrderStatus.Approved)
         .Enqueue(ctx => new FulfillmentJob { OrderId = ctx.Current.Id }));
+```
+
+Configure the transactional outbox under `Koan:Data:Outbox` (`OutboxOptions`: `Auto` | `Enabled` |
+`Disabled`):
+
+```json
+{
+  "Koan": {
+    "Data": {
+      "Outbox": {
+        "Mode": "Auto",
+        "SweepInterval": "00:00:15",
+        "MaxAttempts": 8
+      }
+    }
+  }
+}
 ```
 
 For deterministic time-dependent tests (delayed jobs, cron sweeps, backoff), use `KoanWebTestHost`
@@ -113,8 +144,11 @@ Depth: [jobs how-to](../guides/jobs-howto.md).
 ## Prove it
 
 1. **Behavior** — submit, get a receipt immediately, and assert the work completes and the receipt
-   reflects it.
-2. **Composition** — assert the job ledger you intended is the one in use.
+   reflects it; for multi-step jobs, verify `JobRecord.StepCheckpoints` skips already-completed steps
+   after a simulated crash.
+2. **Composition** — assert the job ledger you intended is the one in use, and verify committed
+   `.Enqueue<TJob>(...)` outbox entries recover via `await outboxProcessor.FlushPendingAsync(ct)`
+   while rolled-back scopes enqueue nothing.
 3. **Correction** — assert retry, duplicate submission, cancellation, and permanent failure each behave
    as promised, and that a failed job is *visible* rather than merely absent.
 

@@ -35,8 +35,11 @@ the input.
 
 This is a specific and often-misdiagnosed problem. Reach for it when **the same real thing arrives
 repeatedly from sources that disagree** and someone must be able to explain why the surviving record
-looks the way it does. If arrivals are simply *dirty* rather than *conflicting*, ordinary validation is
-the cheaper answer — do not bring reconciliation to a validation problem.
+looks the way it does. If arrivals come from a single source and only need whitespace/casing
+normalization, uniqueness, or field validation (`[Trim]`, `[Lowercase]`, `[Uppercase]`, `[Unique]`,
+`ValidationAttribute` + `Lifecycle.Rule(...)`), built-in Entity write hygiene in
+[store and expose](store-and-expose.md) is the cheaper answer — do not bring multi-source
+`CanonEntity` reconciliation to a single-source hygiene or validation problem.
 
 The questions that decide the design:
 

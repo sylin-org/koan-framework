@@ -85,11 +85,14 @@ so this is configuration, not construction.
   zero-config, production backed by your key provider. Enforce `EntityAccess<T>` across REST, MCP
   domain verbs, Analytics, pre-Top-K Vector search, and SSE deletes.
 - Observability exports traces and meters over OTLP; health endpoints describe external topology.
+- Schema renames and backfill are reconciled: `[RenamedFrom]` aliases are declared, `await Entity.Schema.Backfill()` has drained legacy rows, and `koan.data.schema.drift` facts in `/.well-known/Koan/facts` are clean.
+- Transactional outbox settings (`OutboxOptions` under `Koan:Data:Outbox`) are configured for production sweep intervals, leases, and retry backoff alongside `IKoanOutboxProcessor.FlushPendingAsync`.
+- Non-Development exposure gates are verified: confirm `Koan:Admin:StudioEnabled` (`GET /_koan`), `Koan:Web:ExposeTypedClient` (`/_koan/client.mjs`), and `Koan:OpenApi:RequireAuthenticationOutsideDevelopment` (kept `true` if `/swagger` is enabled) match your production posture.
 
 ## Publish shape
 
 Single-file publish works, NativeAOT works where packages allow, and embedded static assets ride
-along. The repository's scheduled AOT lane proves win-x64 and linux-x64 binaries start and map
+along. The repository's scheduled AOT lane proves `win-x64` binaries start and map
 entities - reuse that lane rather than trusting a fresh idea.
 
 ## The hardening receipt
