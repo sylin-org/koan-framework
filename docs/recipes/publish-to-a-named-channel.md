@@ -4,9 +4,9 @@ recipe: publish-to-a-named-channel
 title: "Publish approved records to a separate store"
 domain: data
 status: current
-last_updated: 2026-08-19
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: source-verified
   scope: snippets copied from samples/applications/DevPortal, which compiles and runs
@@ -57,7 +57,9 @@ using (EntityContext.Source(channel.ToString()))
 
 The scope is disposable and nestable, so the exceptional route is visible at the exact place it
 applies and restores itself afterwards. Ordinary reads and writes elsewhere in the application are
-untouched and still hit the default store.
+untouched and still hit the default store. Pair with `Lifecycle.States(...)` + `.Emits(...)` when
+publishing is triggered by an explicit approval transition, and `EntityContext.Atomic(...)` when
+updates inside a single store must commit or roll back together.
 
 DevPortal does this with two local SQLite files under `.koan/` — `Default` for editorial, `Preview` for
 the channel — so the whole pattern runs with no container and no external service.

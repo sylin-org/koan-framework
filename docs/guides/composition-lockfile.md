@@ -4,10 +4,10 @@ domain: core
 title: "Composition Lockfile How-To"
 audience: [developers, architects]
 status: current
-last_updated: 2026-07-15
+last_updated: 2026-11-28
 framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-15
+  date_last_tested: 2026-11-28
   status: verified
   scope: build-time emitter + resolved twin + comparer + supported live application matches
 ---

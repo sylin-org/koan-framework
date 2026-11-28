@@ -4,12 +4,12 @@ domain: operations
 title: "Production hardening"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-27
+  date_last_tested: 2026-11-28
   status: passed
-  scope: claims-validated by an external agent against live dev-branch content and nuget.org - all links resolve, all five named packages exist under exact ids, and the cutover/backup/field-protection/observability/soft-delete posture claims agree with their linked contracts
+  scope: claims-validated by an external agent against live dev-branch content and nuget.org - all links resolve, all named packages exist under exact ids, and the cutover/backup/field-protection/OpenAPI/observability/soft-delete posture claims agree with their linked contracts
 ---
 
 # Production hardening
@@ -38,7 +38,7 @@ recovery, and publish postures, then record what evidence still does not exist.
 | Step | Evidence before moving on |
 |---|---|
 | Graduate the store | cutover plan, verified receipt, and conformance on the real target engine |
-| Close trust posture | no development identity, unscoped tenant work, or unowned production key custody |
+| Close trust posture | no development identity, unscoped tenant work, or unowned production key custody; verify `[Secret]` (`WirePolicy.WriteOnly`), `[Privileged]` redaction, `EntityAccess<T>` cross-surface parity, and `Koan:OpenApi` auth posture |
 | Move secrets | no literals or user-secrets in the shipped deployment |
 | Export observability | OTLP reaches an owned destination and readiness describes external topology |
 | Set publish shape | published artifact starts and serves the meaningful Entity journey |

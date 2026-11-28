@@ -4,10 +4,10 @@ domain: data
 title: "Entity stores"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-24
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-24
+  date_last_tested: 2026-11-28
   status: passed
   scope: docs/capabilities/data/entity-stores.md - cold-executed via store-and-expose on the
     SQLite path: template scaffold, save/query over HTTP, restart survival, sqlite election in
@@ -19,8 +19,7 @@ validation:
 Persist business state as an `Entity` and keep using the same Entity verbs as the application
 moves from a local file to a service-backed store.
 
-Verified against: `Sylin.Koan.App` 1.0.7 or newer, `Sylin.Koan.Data.Connector.Sqlite` 1.0.12 or
-newer, `Sylin.Koan.Templates` 1.0.13 or newer (patch releases compatible).
+Verified against the Koan 2.0 release line (`Sylin.Koan.App`, `Sylin.Koan.Data.Connector.Sqlite`, `Sylin.Koan.Templates`). Across every connector below, `[Unique]` compiles to a unique index (`409` on conflict), `[Ttl]`/`[ExpiresAfter]` enforces portable row expiration (native TTL on MongoDB/Redis; read-filter + background purge elsewhere), and `[Searchable]` degrades gracefully from native FTS5/`tsvector` to portable filter search without blocking writes.
 
 Persistence is only the floor. For relationships, lifecycle, contexts, HTTP, Jobs, Events, AI,
 storage, and agent projections that attach to the same type, start at

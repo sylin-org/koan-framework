@@ -4,8 +4,8 @@ domain: framework
 title: "Koan Capability Map"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-19
   status: verified
@@ -74,7 +74,9 @@ without one — they are installable and documented, but nothing has been promis
 | `Sylin.Koan.Cache.Adapter.Redis` — **not assessed** | The only shared cache; the durable local adapter is assessed |
 | `Sylin.Koan.Data.AI` — **not assessed** | Owns `[Embed]` / `[Embedding]` and the `Entity.Ai` gateway — type-scoped semantic search and embed — which the search-by-meaning recipe teaches as the shortest path to vector indexing |
 | `Sylin.Koan.Data.Vector.Connector.PgVector` — **not assessed** | Reuses an application's PostgreSQL service for exact vector search when the `vector` extension is available |
+| `Sylin.Koan.Data.Vector.Connector.RedisVector` — **not assessed** | Reuses an application's Redis Stack / Search deployment for vector search; plain Redis is insufficient |
 | `Sylin.Koan.Data.Vector.Connector.MongoAtlasVector` — **not assessed** | Reuses an application's Atlas deployment for exact vector search without adding another service |
+| `Sylin.Koan.Web.Auth.Connector.Atproto` — **not assessed** | Sign-in via AT Protocol; Google, Microsoft, Discord, and Test connectors are assessed |
 
 Recommend one only when the outcome needs it, and say plainly that it is not assessed. The complete
 picture is in the
@@ -123,7 +125,10 @@ Additive data behavior:
 | Recoverable deletion (restore removed Entities) | `Sylin.Koan.Data.SoftDelete` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.SoftDelete/README.md) |
 | Move the active default store, verifiably | `Sylin.Koan.Data.Cutover` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Data.Cutover/README.md) · [Guide](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/data/default-route-cutover.md) |
 | Continue a list from where its last page ended, in a declared order, counting nothing (`Keyset<T>`, `Entity.Page(order, after, size)`) | `Sylin.Koan.Data.Core` | `Sylin.Koan.Web` to seal the cursor and serve a declared collection | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/index.md#the-application-vocabulary) |
-| Let a state member change only by the transitions its Entity declares, whoever saves (`Entity.Lifecycle.Transitions`) | `Sylin.Koan.Data.Core` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/entity-lifecycle.md#declared-transitions) |
+| Compose filters, sorts, partitions, includes, paging, streaming, search, and bounded multi-key `Remove` (`EntityScope<T>`) | `Sylin.Koan.Data.Core` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/index.md#composable-entityscopet) |
+| Enforce typed state machines (`Lifecycle.States`, `TEntity.States`), stateless `Lifecycle.Rule` checks, and commit-safe side-effect hooks | `Sylin.Koan.Data.Core` | optional `Sylin.Koan.Communication` (`.Emits` / `.EmitsOnRemove`) or `Sylin.Koan.Jobs` (`.Enqueue<TJob>`) | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/entity-lifecycle.md#declarative-state-machines-lifecyclestates-and-rules-lifecyclerule) |
+| Enforce referential delete behavior across keys (`[Parent<T>(OnDelete = ...)]`), universal row expiration (`[Ttl]` / `[ExpiresAfter]`), and `[Unique]` conflicts | `Sylin.Koan.Data.Core` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/index.md#relationships-stay-in-the-model) |
+| Coordinate atomic multi-entity commits (`EntityContext.Atomic`), multi-store commands (`IPortableCommand<T>` / `SendPortable`), and contended `Entity.Mutate` | `Sylin.Koan.Data.Core` | a provider with `DataCaps.Write.AtomicCommit` for `EntityContext.Atomic` | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/index.md#hold-a-transaction-or-atomic-commit-across-a-scope) |
 | Search over an Entity's declared text (`[Searchable]`, `Entity.Search`, `Entity.Where(...).Search`) — progressive 3-tier `hybrid` / `native-fts` / `portable-filter` (writes never blocked) | `Sylin.Koan.Data.Core` | **optional** `Sylin.Koan.Data.AI` (**not assessed**) + vector store for `hybrid`, or SQLite / PostgreSQL for `native-fts`; portable fallback runs on all queryable stores | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/index.md#search-declared-text) |
 
 Do not hand-roll a deleted flag, a restore endpoint, or a copy script when the owning package exists.
@@ -135,17 +140,18 @@ Do not hand-roll a deleted flag, a restore endpoint, or a copy script when the o
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| HTTP conventions and 4-tier Entity controllers (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, `EntityController<T>`), `ETag`/`If-Match` via `[Version]`, every read answering `HEAD` | `Sylin.Koan.Web` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/web/index.md) |
+| HTTP conventions and 4-tier Entity controllers (`EntityReadController<T>`, `EntityWriteController<T>`, `EntityBulkController<T>`, `EntityController<T>`), `GET /search?q=...`, `POST /{id}/{verb}`, selective `?with=...`, `ETag`/`If-Match` via `[Version]`, every read answering `HEAD` | `Sylin.Koan.Web` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/web/index.md) |
+| Project `ICommand<T>` / `IPortableCommand<T>` directly as HTTP endpoints (`[Command("POST /api/...")]` with `Idempotency-Key`, `StrictHold`, and `Outcome<T>` mapping) | `Sylin.Koan.Web` | optional `Sylin.Koan.Mcp` with `[Tool]`/`[Mcp]` to expose the same command as a tool | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/web/index.md#project-commands-directly-command) |
 | An entity write and what its hooks write commit as one, and a hook's refusal answers as a command's | `Sylin.Koan.Web` | a store that declares held transactions (SQLite) for the one commit | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#an-entity-write-commits-as-one) |
-| Serve only the entity operations a controller overrides, each writing the members and taking the input it declares, with its own hooks, each told the operation it serves | `Sylin.Koan.Web` | `Sylin.Koan.Mcp` for the overrides as tools | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#a-declared-entity-controller) |
+| Serve only the entity operations a controller overrides, each writing the members (`[Writes]`) and taking the input it declares, with its own hooks, each told the operation it serves | `Sylin.Koan.Web` | `Sylin.Koan.Mcp` for the overrides as tools | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#a-declared-entity-controller) |
 | Write an entity from an HTML `<form>` (`_method` override, `303` Post/Redirect/Get, and `Problem.Sent` validation enrichment) | `Sylin.Koan.Web.Forms` | `Sylin.Koan.Web` and a `[Declared]` entity controller for form writes | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.Forms/README.md) |
 | Run at one public URL, under a path, behind declared proxies | `Sylin.Koan.Web` | `Koan:Web:ApplicationUrl`, and `Koan:Web:TrustedProxies` behind a proxy | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#public-url-and-proxy) |
 | Answer a request of the application in process, as its reader or as nobody | `Sylin.Koan.Web` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#a-request-answered-in-process) |
 | Judge a route once before binding by your own declaration, and hand the action what the judgement found | `Sylin.Koan.Web` | an `IAuthorizationProvider` of yours | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#who-may-reach-a-route) |
 | Keep sign-in cookies and protected sessions across a rebuilt container | `Sylin.Koan.Web` | `Koan:Web:KeyRingDirectory` on persistent storage | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/README.md#key-ring) |
 | Shaping, hooks, and projection add-ons | `Sylin.Koan.Web.Extensions` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.Extensions/README.md) |
-| OpenAPI description | `Sylin.Koan.Web.OpenApi` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.Extensions/README.md) |
-| Server-sent events | `Sylin.Koan.Web.Sse` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.Extensions/README.md) |
+| Truthful OpenAPI 3.1 descriptions (`EntityOperationOpenApiTransformer` & `EntitySchemaTransformer`: `[Writes]`, Patch, `ETag`, transitions, `[Command]`, `WirePolicy`) | `Sylin.Koan.Web.OpenApi` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.OpenApi/README.md) |
+| Server-sent events (`Sse.Stream`, `SseHub<T>`, `[StreamChanges]`) | `Sylin.Koan.Web.Sse` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.Sse/README.md) |
 | Social/link preview cards | `Sylin.Koan.Web.OpenGraph` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.OpenGraph/README.md) |
 | Authenticated development diagnostics | `Sylin.Koan.Web.Admin` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web.Admin/README.md) |
 
@@ -165,16 +171,17 @@ Do not hand-roll a deleted flag, a restore endpoint, or a copy script when the o
 | Tenant isolation | `Sylin.Koan.Tenancy` | — | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/tenancy-howto.md) · [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Tenancy/README.md) |
 | Tenant operator console | `Sylin.Koan.Tenancy.Web` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Tenancy.Web/README.md) |
 | Identity-bound tenancy | `Sylin.Koan.Identity.Tenancy` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Identity.Tenancy/README.md) |
-| Field-at-rest classification | `Sylin.Koan.Classification` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Classification/README.md) |
+| Field sensitivity, wire redaction, AI opt-in, and cross-surface `EntityAccess<T>` parity (`[Privileged]`, `WirePolicy`, `[AllowClassifiedAi]`, `KOAN006`/`KOAN012`/`KOAN013`) | `Sylin.Koan.Data.Core` | `Sylin.Koan.Classification` when fields also require AES-GCM encryption at rest | [Field classification & access](identity/field-classification-and-access.md) |
+| Field-at-rest classification (`[Classified]`, `[Pii]`, `[Phi]`, `[Pci]`, `[Secret]`) | `Sylin.Koan.Classification` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Classification/README.md) · [Field classification & access](identity/field-classification-and-access.md) |
 | Field hygiene (trim/casing on write via `[Trim]`, `[Lowercase]`, `[Uppercase]`) | `Sylin.Koan.Data.Core` | — | [Capability node](../capabilities/data/field-hygiene.md) |
 
 ## Work and integration
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| Durable and scheduled work | `Sylin.Koan.Jobs` | — | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/jobs-howto.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/jobs/index.md) |
+| Durable and scheduled work (`IKoanJob<T>`, `TEntity.Schedule.Every(...)`, `Lifecycle.Enqueue<TJob>`, `JobContext.Step`) | `Sylin.Koan.Jobs` | — | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/jobs-howto.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/jobs/index.md) |
 | Deterministic Job tests | `Sylin.Koan.Jobs.Testing` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/jobs/index.md) |
-| Entity events and snapshot transport | `Sylin.Koan.Communication` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Communication/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/communication/index.md) |
+| Entity events and snapshot transport (including commit-safe `Lifecycle.Emits` / `EmitsOnRemove`) | `Sylin.Koan.Communication` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Communication/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/communication/index.md) |
 | RabbitMQ carriage | `Sylin.Koan.Communication.Connector.RabbitMq` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Communication/RabbitMq/README.md) |
 
 ## State and content
@@ -184,9 +191,9 @@ Do not hand-roll a deleted flag, a restore endpoint, or a copy script when the o
 | Cache and derived state | `Sylin.Koan.Cache` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Cache/README.md) |
 | Durable local cache | `Sylin.Koan.Cache.Adapter.Sqlite` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Cache.Adapter.Sqlite/README.md) |
 | Shared Redis cache | `Sylin.Koan.Cache.Adapter.Redis` — **not assessed** | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Cache.Adapter.Redis/README.md) |
-| Entity-owned files | `Sylin.Koan.Storage` · `Sylin.Koan.Storage.Connector.Local` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Storage/Local/README.md) |
+| Entity-owned files (`StorageEntity`, inline/collection `BlobRef` properties with `StorageBlobGcContributor` post-commit GC, and `IStorageService.TryPresignRead`) | `Sylin.Koan.Storage` · `Sylin.Koan.Storage.Connector.Local` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Storage/Local/README.md) · [Reference](storage/index.md) |
 | Remote object storage | `Sylin.Koan.Storage.Connector.S3` — **not assessed** (shelved) | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Storage/S3/README.md) |
-| Media recipes and derivatives | `Sylin.Koan.Media.Core` · `Sylin.Koan.Media.Web` | **a Storage connector** — Storage itself arrives with Media, but the bytes still need somewhere to live | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/media-recipes-howto.md) · [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Media.Core/README.md) |
+| Media recipes, `MediaRef` (`SKCodec` probe + `.Url()` presign/route fallback), `MediaDerivationGcContributor` GC, and multi-source `AddMediaSource<T>()` (`/media/source/...`, `/media/ref/...`) | `Sylin.Koan.Media.Core` · `Sylin.Koan.Media.Web` | **a Storage connector** — Storage itself arrives with Media, but the bytes still need somewhere to live | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/media-recipes-howto.md) · [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Media.Core/README.md) · [Reference](media/index.md) |
 
 Prefer the local Storage path and the durable local cache. S3 is shelved and neither it nor the Redis
 cache adapter is assessed; recommend either only when the developer asks, and say so plainly.
@@ -200,7 +207,7 @@ LM Studio, ONNX, llama.cpp, ComfyUI) and hosted frontier providers (OpenAI, Anth
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| Model operations (`Ai` facade, `AiAgent`, `AiPlaybook`, `AiJudge`, `AiImage`) | `Sylin.Koan.AI` | **one AI connector** from the rows below | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/ai/index.md) |
+| Model operations (`Ai` facade, `AiAgent`, `AiPlaybook` + `AiPlaybook.Step`, `AiJudge`, `AiImage`) | `Sylin.Koan.AI` | **one AI connector** from the rows below | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.AI/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/ai/index.md) |
 | Ollama | `Sylin.Koan.AI.Connector.Ollama` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Ollama/README.md) |
 | LM Studio | `Sylin.Koan.AI.Connector.LMStudio` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/LMStudio/README.md) |
 | ONNX (in-process embeddings, System-1 `Judge`, `Rerank`) | `Sylin.Koan.AI.Connector.Onnx` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Onnx/README.md) |
@@ -234,7 +241,7 @@ not supply it on their own. Pin default or per-verb providers through `Koan:Prov
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| MCP tools and resources over Entities, domain-verb methods, and `AiPlaybook`/`AiAgent` (`[Mcp]`) | `Sylin.Koan.Mcp` | — | [Agent-native recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/mcp-agent-native-howto.md) · [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Mcp/README.md) |
+| MCP tools and resources over Entities, `{entity}_search`, `{entity}_{verb}` transitions, domain-verb methods, `[Command]` + `[Tool]`/`[Mcp]` tools, and `AiPlaybook`/`AiAgent` (with `EntityAccess<T>` and `[Privileged]`/`[Secret]` stripping) | `Sylin.Koan.Mcp` | — | [Agent-native recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/mcp-agent-native-howto.md) · [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Mcp/README.md) |
 | Remote HTTP/SSE transport | `Sylin.Koan.Mcp` | — | [HTTP/SSE recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/mcp-http-sse-howto.md) |
 | An agent reads any address of the application as itself, and every failure is one `Problem` | `Sylin.Koan.Mcp` | `Sylin.Koan.Web` | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Mcp/README.md#reading-by-address) |
 | Human MCP console | `Sylin.Koan.Mcp.Explorer` | — | [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/agents/index.md) |
@@ -252,7 +259,7 @@ not supply it on their own. Pin default or per-verb providers through `Koan:Prov
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| Application tests through a real host (`KoanTestHost.StartAsync()` / `KoanIntegrationHost`) | `Sylin.Koan.Testing` · `Sylin.Koan.Testing.Hosting` | — | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/testing-your-app.md) |
+| Application tests through a real host (`KoanTestHost.StartAsync()`, `KoanIntegrationHost`, `KoanWebTestHost` with `FakeTimeProvider`/`.AsUser()`, and multi-key `EntityConformanceSpecs<TEntity, TKey>`) | `Sylin.Koan.Testing` · `Sylin.Koan.Testing.Hosting` | — | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/testing-your-app.md) · [Reference](operations/index.md) |
 | Real backing services in tests | `Sylin.Koan.Testing.Containers` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Testing.Containers/README.md) |
 | OpenTelemetry export | `Sylin.Koan.Observability` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Observability/README.md) |
 

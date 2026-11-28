@@ -4,10 +4,10 @@ domain: data
 title: "Move the active Entity store"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-27
+  date_last_tested: 2026-11-28
   status: passed
   scope: cold-executed by an external agent on a SQLite-to-SQLite envelope against published packages (Cutover) - digest-verified copy of the default store into an empty target, durable activation pointer honored after restart, nonempty target visibly rejected with the old default left active
 ---
@@ -39,7 +39,7 @@ target while ordinary Entity calls remain unchanged.
 | SQLite, MongoDB, or PostgreSQL route inside the documented envelope | plan, inspect blockers, then run |
 | External writers cannot stop | **does not fit** - establish an application-owned synchronization design |
 | Target already contains data | **does not fit** - empty or reprovision it before cutover |
-| Segmentation, transforms, custom filters, or unsupported route shape are present | `Plan()` must reject and name the correction |
+| Segmentation, read-mutating transforms, custom filters, or unsupported route shape are present | `Plan()` must reject and name the correction (built-in `HygieneWriteStamp` and `TtlWriteStamp` remain cutover-compatible) |
 
 ## Leaves
 

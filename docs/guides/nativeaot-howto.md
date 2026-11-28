@@ -4,10 +4,10 @@ domain: orchestration
 title: "Publishing a Koan app with NativeAOT"
 audience: [developers, architects]
 status: current
-last_updated: 2026-08-24
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-24
+  date_last_tested: 2026-11-28
   status: verified
   scope: win-x64 publish and run of GardenCoop Chapter 1 (SQLite + Web) and of AotRelational against SQLite, PostgreSQL, CockroachDB, MySQL and SQL Server containers
 related_guides:
@@ -22,8 +22,7 @@ every capability it uses is AOT-compatible. The deployment is a directory: the n
 travel with application assets and connector-native libraries. The framework wiring for AOT is decided in
 [ARCH-0093](../decisions/ARCH-0093-nativeaot-substrate.md); this guide is the operational recipe.
 
-> **Current boundary:** NativeAOT sits outside Koan's 1.x compatibility guarantee, and what it does deliver is
-> measured rather than assumed. `.github/workflows/aot-verify.yml` republishes and re-runs the proof nightly, so
+> **Current boundary:** NativeAOT support is measured per RID and connector rather than assumed. `.github/workflows/aot-verify.yml` republishes and re-runs the proof nightly, so
 > the claim below decays loudly rather than quietly.
 > Verified 2026-08-21 on the pinned .NET 10.0.302 SDK with 10.0.10 runtime packs, on **win-x64 only**:
 > [GardenCoop Chapter 1](../../samples/journeys/GardenCoop/01-GardenJournal/) (SQLite + Web) publishes to a native
@@ -74,9 +73,7 @@ mandatory under AOT: ILC starts reachability at your entry point, so a Reference
 is deliberate because Koan discovery is reflection-deep (registrars are built via
 `Activator.CreateInstance`).
 
-You do **not** hand-maintain a trim-roots file for the framework. You only root your **own** entity
-and controller types — typically via a small `NativeAotRoots.xml` `TrimmerRootDescriptor` (so
-Newtonsoft can serialize them via late-bound reflection):
+You do **not** hand-maintain a trim-roots file for the framework, and Koan's source generator emits compile-time `EntityShapeRegistry` metadata (`GeneratedEntityShapeSpec<TEntity>`) for every concrete `Entity` automatically ([ARCH-0149](../decisions/ARCH-0149-compile-time-entity-shape-registry-and-koan010-koan013.md)). You only root your **own** reflection-reached types (such as custom DTOs without a `JsonSerializerContext` or custom controllers) via a small `NativeAotRoots.xml` `TrimmerRootDescriptor`:
 
 ```xml
 <ItemGroup>
@@ -140,10 +137,7 @@ sudo apt-get install -y clang zlib1g-dev binutils libicu-dev   # Debian/Ubuntu
 
 ## 4. Constraints baked into the floor (so AOT just works)
 
-- **Serialization is Newtonsoft.** `System.Text.Json`'s reflection serializer is disabled by default
-  under AOT; Koan's canonical serializer is Newtonsoft, which falls back to late-bound reflection
-  (no IL emit). Root your serialized entity types (step 2). MVC responses are serialized by
-  Koan.Web's Newtonsoft pipeline.
+- **Serialization is `System.Text.Json` (`KoanJson`).** Koan's canonical wire, admission, and document serializer is `System.Text.Json` configured via `Koan.Core.Json.KoanJson` (`KoanJson.WireOptions`, `KoanJson.CreateWireOptions()`, `KoanJson.CreateAdmissionOptions()`). Under NativeAOT, pair `KoanJson` with a source-generated `JsonSerializerContext` (or trim roots on your DTOs/entities, step 2) so `System.Text.Json` never needs late-bound reflection.
 - **The relational tier is Dapper-free — all of it.** Dapper emitted IL at runtime
   (`PlatformNotSupportedException` under AOT), which once split the adapters into an AOT floor and a
   server tier. It is gone: every relational adapter (SQLite, PostgreSQL/CockroachDB, SQL Server, MySQL)
@@ -186,20 +180,26 @@ Resolve such paths against `AppContext.BaseDirectory` (the exe's directory), nev
   steps, `-r linux-arm64`); cross-compiling from x64 needs the aarch64 cross toolchain or a
   `buildx`/arm64 builder.
 
-- **Compiled Entity and AI shapes.** Koan's source generator emits compiled `EntityShape<T>` metadata and registers `AiAgent`/`AiJudge`/`AiPlaybook` descriptors into `AiWorkRegistry` at module initialization so NativeAOT runs Entity operations, prompts, and `[Tools<T>]` bindings without late-bound attribute scanning.
-- **Compile-time diagnostics (`KOAN001`–`KOAN009`).** Roslyn analyzers validate Entity and AI declarations before publish, catching trimming and composition hazards early:
+- **Compiled Entity and AI shapes (`EntityShapeRegistry`).** Koan's `RegistrySourceGenerator` emits compile-time `GeneratedEntityShapeSpec<TEntity>` descriptors via `EntityShapeRegistry.Register<TEntity, TKey>(...)` at `[ModuleInitializer]` ([ARCH-0149](../decisions/ARCH-0149-compile-time-entity-shape-registry-and-koan010-koan013.md)), supplying static delegates for `Id` accessors, property lookups, storage bindings, and traits (`IEntityTraitAttribute`) without `MakeGenericType`, `Activator.CreateInstance`, or `Expression.Compile()`. It also registers `AiAgent`/`AiJudge`/`AiPlaybook` descriptors into `AiWorkRegistry` so NativeAOT runs Entity operations, prompts, and `[Tools<T>]` bindings without late-bound attribute scanning.
+- **Compile-time diagnostics (`KOAN001`–`KOAN015`).** Roslyn analyzers (`EntityAnnotationAnalyzer`) validate Entity, classification, TTL, concurrency, and AI declarations before publish, catching trimming and composition hazards early:
   - `KOAN001`: `[Index]` and `[Searchable]` cannot be applied to `[Classified]`, `[IgnoreStorage]`, or `[NotMapped]` properties.
   - `KOAN002`: `[Classified]` requires a readable and writable non-`init` `string` property.
-  - `KOAN003`: `[Parent]` target type must implement `IEntity`.
+  - `KOAN003`: `[Parent]` target type must implement `Koan.Data.Abstractions.IEntity`.
   - `KOAN004`: `[Timestamp]` and `[Parent]` cannot be combined with `[IgnoreStorage]`, `[NotMapped]`, or `[Classified]`.
   - `KOAN005`: `[Understand<T>]` requires an accessible writable non-`init` property assignable from `T`.
   - `KOAN006`: `[Classified]` properties cannot be referenced in `[Prompt]` templates or prompt interpolations without `[AllowClassifiedAi]`.
   - `KOAN007`: `[Understand<T>]` cannot target `object`/`dynamic` or declare public readable `object`/`dynamic` properties.
-  - `KOAN008`: `[Tools<T>]` target entities implementing `IEntity` must carry `[Mcp]` (or `[McpEntity]`).
+  - `KOAN008`: `[Tools<T>]` target entities implementing `IEntity` must carry `[Mcp]` or `[McpEntity]`.
   - `KOAN009`: `[Prompt]` and `[Embed]`/`[Embedding]` templates must reference valid public readable properties on their target type.
+  - `KOAN010`: `[Version]`/`[ConcurrencyToken]`/`[ConcurrencyCheck]` allows at most one property of type `long`, `int`, or `string` with both getter and setter.
+  - `KOAN011`: Entities cannot declare `__koan_type` or public properties differing only by case.
+  - `KOAN012`: `[Embedding]`/`[Embed]` `Template` and `Properties` cannot reference `[Privileged]`/`[Classified]` without `[AllowClassifiedAi]`, or `[Secret]` unconditionally.
+  - `KOAN013`: Properties cannot combine `[Privileged]` directly with `[Classified]`, or `[Classified]` with `[IgnoreStorage]`/`[NotMapped]`.
+  - `KOAN014`: `[Ttl]` requires a property of type `DateTimeOffset`, `DateTimeOffset?`, `DateTime`, or `DateTime?`.
+  - `KOAN015`: `[Parent]` with `OnDelete = DeleteBehavior.SetNull` requires a nullable foreign key property.
 
 (All four `[Embed]` text strategies — `Template`, `Properties`/`AllStrings`, and `FullJson` —
-are AOT-clean: text is built over compiled shape metadata + string ops, and `FullJson` uses Newtonsoft.)
+are AOT-clean: text is built over compiled shape metadata + string ops, and `FullJson` uses `System.Text.Json` via `KoanJson`.)
 
 ## 6. Reproduce and verify
 
@@ -263,10 +263,9 @@ connection-string variable for each. Verify the row landed in the store itself r
 | Boot throws missing-controller/entity `InvalidOperationException` | A reflection-reached type was trimmed — add it to `NativeAotRoots.xml` or `[DynamicDependency]` (§2). Koan modules are auto-rooted; this is for **your** types. |
 | Every Entity request 500s in the published binary with `IsConvertibleType is not initialized ... IsEnhancedModelMetadataSupported ... false` | The MVC model-metadata pin is missing - your `Sylin.Koan.Core` predates it. Set `<MvcEnhancedModelMetadataSupport>true</MvcEnhancedModelMetadataSupport>` and republish (2). |
 | `DllNotFoundException: e_sqlite3` | The native library was not published beside the executable. AOT is self-contained by default—do not force `--no-self-contained`; the connector's native bits travel with it. |
-| `Reflection-based serialization has been disabled` | Something serialized via `System.Text.Json`. The floor is Newtonsoft (§4); for an MVC app ensure Koan.Web's Newtonsoft pipeline is active. |
+| `Reflection-based serialization has been disabled` | A type was serialized via `System.Text.Json` without a source-generated `JsonSerializerContext` or trim roots (§2, §4). Register a `JsonSerializerContext` or root the type in `NativeAotRoots.xml`. |
 | Need a stack trace from the native binary | Publish with `-p:StripSymbols=false` (or `-p:IlcGenerateCompleteDebugInfo=true`) to keep symbols. |
 
-Expect `IL2026`/`IL3050` trim/AOT warnings from ASP.NET Core MVC, Newtonsoft, and the reflection-based
-relationship/config paths. Those warnings remain separate from the current fatal ILC analyzer exception.
+Expect `IL2026`/`IL3050` trim/AOT warnings from ASP.NET Core MVC and dynamic/fallback reflection paths. Those warnings remain separate from the current fatal ILC analyzer exception.
 
 

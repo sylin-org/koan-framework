@@ -4,9 +4,9 @@ recipe: ship-a-single-binary
 title: "Ship a runtime-self-contained artifact"
 domain: platform
 status: current
-last_updated: 2026-08-19
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: source-verified
   scope: snippets copied from samples/journeys/GardenCoop/01-GardenJournal, which compiles and publishes AOT
@@ -89,12 +89,15 @@ Declare what the trimmer must keep:
 </linker>
 ```
 
-Koan emits a trim-root descriptor for its own composition when a trimming or AOT publish is configured,
+Koan emits a trim-root descriptor for its own composition (and generated semantic module activation)
+when a trimming or AOT publish is configured,
 so what you declare here is your application's reflection surface, not the framework's. The same build
 assets pin MVC's model-metadata switch for the publish — without it, ASP.NET Core's binder throws on
 every parameterized controller action inside the artifact (see the NativeAOT how-to). On current
 `Sylin.Koan.Core` packages this is automatic; older ones need
 `<MvcEnhancedModelMetadataSupport>true</MvcEnhancedModelMetadataSupport>` declared alongside `PublishAot`.
+SQLite (`IHeldTransactionProvider`), `BlobRef`/`MediaRef`, and `EntityScope<T>` all run AOT-clean in
+single-binary deployments.
 
 Depth: [NativeAOT how-to](../guides/nativeaot-howto.md).
 

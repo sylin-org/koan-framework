@@ -4,8 +4,8 @@ domain: jobs
 title: "Background work and communication"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-07-22
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-07-22
   status: verified
@@ -22,7 +22,9 @@ details contributed by referenced packages.
 
 | Need | Application expression | Owner |
 |---|---|---|
-| Run retryable or scheduled work | `job.Job.Submit()` | [Jobs](../jobs/index.md) |
+| Run retryable or scheduled work | `job.Job.Submit()` or `TEntity.Schedule.Every(...)` | [Jobs](../jobs/index.md) |
+| Enqueue a job or emit an event only after commit | `Lifecycle.Enqueue<TJob>(...)`, `Lifecycle.Emits(ctx => ...)`, `EmitsOnRemove<TEvent>` | [Lifecycle](../data/entity-lifecycle.md) |
+| Coordinate progress and traces across nested steps | `JobContext.Step(...)` and `AiPlaybook.Step(...)` (`AmbientStepBridge`) | [Jobs](../jobs/index.md) |
 | State that a typed business occurrence happened | `entity.Events.Raise<TEvent>()` | [Communication](../communication/index.md) |
 | Distribute the Entity snapshot currently held | `entity.Transport.Send()` | [Communication](../communication/index.md) |
 | Change physical reach | reference a qualifying connector | connector package README |

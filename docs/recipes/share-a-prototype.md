@@ -4,9 +4,9 @@ recipe: share-a-prototype
 title: "Let people outside your machine test it"
 domain: web
 status: current
-last_updated: 2026-08-22
+last_updated: 2026-11-28
 audience: [developers, ai-agents]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-23
   status: passed
@@ -45,8 +45,11 @@ theoretical:
 public class PrepTask : Entity;
 ```
 
-These are the same rules MCP tools and jobs will inherit later - declaring them now is the
-cheapest governance you will ever buy.
+These are the same rules MCP tools, Analytics, pre-Top-K Vector search, SSE delete streams, and
+jobs will inherit later (`EntityAccess<T>` cross-surface parity) — declaring them now is the
+cheapest governance you will ever buy. Mark write-only secrets `[Secret]` (`WirePolicy.WriteOnly`)
+and internal metrics `[Privileged]` so they never echo back to browsers or agents, and verify
+anonymous/allowed/forbidden callers with `KoanWebTestHost.AsUser(...)`.
 
 ## Pick an exposure path
 

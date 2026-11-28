@@ -4,10 +4,10 @@ domain: web
 title: "Embedded OAuth 2.1 Authorization Server"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-03
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-18
+  date_last_tested: 2026-11-28
   status: verified
   scope: end-to-end against Koan.Web.Auth.Server.IntegrationTests (50 specs)
   notes: "The full Authorization Code + PKCE, Device, refresh, discovery, and DCR flows are exercised by the real-host AS integration suite."

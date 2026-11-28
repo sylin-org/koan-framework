@@ -4,9 +4,9 @@ recipe: run-work-in-background
 title: "Return quickly and finish the work reliably"
 domain: jobs
 status: current
-last_updated: 2026-08-19
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-23
   status: passed
@@ -58,7 +58,9 @@ The Entity is the receipt: its fields carry status and result, and the same reco
 returns and what the handler updates. No parallel job table.
 
 One Entity can own several named actions, each with its own timeout and retry budget, dispatched on
-`ctx.Action`. Report progress into the ledger so a caller can watch it:
+`ctx.Action`. Wrap multi-stage handlers in `ctx.Step(...)` so durable asymptotic progress and AI
+trace spans stay aligned, or declare recurring Entity sweeps with `TEntity.Schedule.Every(...)`
+and commit-safe triggers with `Lifecycle...Enqueue<TJob>(...)`:
 
 ```csharp
 [JobAction(Ingest, Timeout = "00:15:00", MaxAttempts = 3)]
@@ -70,12 +72,25 @@ public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
         switch (ctx.Action)
         {
             case Ingest:
-                await service.Process(job, (fraction, stage) => ctx.Progress(fraction, stage), ct);
+                await ctx.Step("process-upload", token => service.Process(job, token), ct);
                 break;
         }
     }
 }
+
+// Recurring sweep & commit-safe lifecycle enqueue (inside IConfiguredEntity.Configure or AddKoan):
+Order.Schedule.Every(TimeSpan.FromHours(1),
+    o => o.Status == OrderStatus.Pending && o.UpdatedAt < DateTimeOffset.UtcNow.AddDays(-7),
+    (o, ct) => o.Transition("expire", ct: ct));
+
+Order.Lifecycle.States(o => o.Status, sm => sm
+    .On("approve", OrderStatus.Pending, OrderStatus.Approved)
+        .Enqueue(ctx => new FulfillmentJob { OrderId = ctx.Current.Id }));
 ```
+
+For deterministic time-dependent tests (delayed jobs, cron sweeps, backoff), use `KoanWebTestHost`
+(`Sylin.Koan.Testing.Hosting`) and advance its `FakeTimeProvider` via `host.Time` /
+`host.AdvanceTime(...)` alongside `Sylin.Koan.Jobs.Testing`.
 
 The caller side needs its own usings - the two that are easy to miss:
 

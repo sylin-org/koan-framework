@@ -4,9 +4,9 @@ recipe: model-things-that-relate
 title: "Model things that belong to other things"
 domain: data
 status: current
-last_updated: 2026-08-19
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: source-verified
   scope: snippets copied from samples/fundamentals/TaskGraph, which compiles and runs
@@ -44,26 +44,45 @@ The decisions worth making deliberately:
 ## Assembly
 
 ```csharp
-using Koan.Data.Core.Model;            // Entity
-using Koan.Data.Core.Relationships;    // Parent
+using Koan.Data.Abstractions.Annotations; // DeleteBehavior, [Ttl], [ExpiresAfter]
+using Koan.Data.Core.Model;               // Entity
+using Koan.Data.Core.Relationships;       // [Parent<T>]
 
 public class TodoItem : Entity
 {
-    [Parent(typeof(Todo))]
+    [Parent<Todo>(OnDelete = DeleteBehavior.Cascade)]
     public string TodoId { get; set; } = "";
 }
 
 public class Todo : Entity
 {
-    [Parent(typeof(User))]
+    [Parent<User>(OnDelete = DeleteBehavior.Restrict)]
     public string UserId { get; set; } = "";
 
-    [Parent(typeof(Category))]
-    public string CategoryId { get; set; } = "";
+    [Parent<Category>(OnDelete = DeleteBehavior.SetNull)]
+    public int? CategoryId { get; set; }  // cross-TKey edge (Category : Entity<int>); nullable for SetNull
+
+    [Ttl, ExpiresAfter("24h")]
+    public DateTimeOffset? ExpiresAt { get; set; }
 }
 ```
 
 Two parents on one Entity is fine; naming the type at the call site is what keeps it unambiguous.
+Child and parent Entities may use different `Entity<TKey>` key types (for example a `string` `Todo`
+referencing an `int` `Category`).
+
+### Delete policies, selective loading, and expiry
+
+- **`OnDelete` policy on `[Parent<TParent>]`:** choose `DeleteBehavior.None` (default),
+  `DeleteBehavior.Restrict` (refuses parent delete with `409` when children exist),
+  `DeleteBehavior.Cascade` (deletes children in the same unit), or `DeleteBehavior.SetNull` (clears
+  the foreign key on children; analyzer `KOAN015` warns if the property is not nullable).
+- **Selective edge expansion and fluent scopes:** pass `?with=customer,orders` over HTTP or chain
+  `.Where(...)` and `.Include(...)` on `EntityScope<T>` (`await Todo.Where(t => !t.Done).Include("Category").Relatives(ct)`)
+  so only requested relationships are materialized.
+- **Automatic expiry (`[Ttl, ExpiresAfter("24h")]`):** stamp a TTL property declaratively with
+  `ExpiresAfter` (`"30s"`, `"24h"`, `"7d"`); adapters declaring `DataCaps.Retention.TtlIndex` expire
+  rows natively.
 
 Bound the reads at the projection rather than trusting callers:
 
@@ -107,8 +126,8 @@ Test with enough children that a full read would be obviously wrong. Ten rows pr
 
 ## Boundaries
 
-- A relationship is not a foreign-key constraint. Deleting a parent does not clean up children unless
-  the application says so.
+- Relationship delete behavior only runs when `OnDelete` is declared (`Restrict`, `Cascade`, or
+  `SetNull`); the default `DeleteBehavior.None` leaves children untouched when a parent is removed.
 - Same syntax across stores does not mean the same performance; check the adapter for what it supports.
 - Paging is not authorization. A bounded read of data someone may not see is still a leak.
 

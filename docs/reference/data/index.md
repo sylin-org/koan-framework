@@ -4,8 +4,8 @@ domain: data
 title: "Persist and query business state"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-06
   status: verified
@@ -68,21 +68,47 @@ candidate settings without changing the active source.
 | Need | Use | Cost signal |
 |---|---|---|
 | One known Entity | `Todo.Get(id, ct)` | Keyed lookup |
-| A filtered, bounded result | `Todo.Query(predicate, ct)` | Materialized result; provider execution varies |
+| A filtered, sorted, or partitioned scope | `Todo.Where(...).Sort("-dueAt").InPartition("inbox")` (`EntityScope<T>`) | Composes `Where`, `InPartition`, `Sort`, `Include`, `Relatives`, `Page`, `FirstPage`, `Stream`, `First`, `Count`, `Search`, `SearchScored`, and `Remove` without allocating until awaited |
 | One UI or API page | `Todo.FirstPage(size, ct)` or `Todo.Page(number, size, ct)` | Caller supplies the bound |
 | A list a reader continues, page after page | `Todo.Page(Keyset<Todo>.By(o => o.OrderByDescending(t => t.DueAt)), after, size, ct)` → `Items`, `Next` | One range of the order per page; nothing counted; refused where the store cannot compare it ([DATA-0170](../../decisions/DATA-0170-a-list-continues-from-one-sealed-keyset-cursor.md)) |
-| A large sequential workload | `Todo.AllStream(...)` or `Todo.QueryStream(...)` | Only on a provider that proves bounded paging |
+| A large sequential workload | `Todo.AllStream(...)`, `Todo.QueryStream(...)`, or `Todo.Where(...).Stream(...)` | Only on a provider that proves bounded paging |
 | Create or update | `entity.Save(ct)` | One logical write |
 | Create without replacing an existing identity | `entity.Insert(ct: ct)` | Qualified native insertion; conflict leaves the stored row unchanged |
 | Replace the revision the caller observed | `entity.ReplaceIf(stored => stored.Revision == expected, ct: ct)` | Qualified native conditional replacement; never creates a missing row |
-| Delete | `entity.Remove(ct)` | One logical removal |
-| A finite batch | `Todo.UpsertMany(items, ct)` | Atomicity depends on the provider capability |
+| Read-modify-write under contention | `Todo.Mutate(id, m => m.Set(t => t.Count, t => t.Count + 1), ct)` | Hold or `[Version]` CAS retry loop |
+| Delete one, a key set, or a scope | `entity.Remove(ct)`, `Todo.Remove(ids, ct)`, or `Todo.Where(...).Remove(ct)` | Bounded multi-key removal across `string`/`Guid`/`int`/`long` keys (`DATA-0174`) |
+| A finite batch | `Todo.UpsertMany(items, ct)` or `Todo.Batch()...` | Atomicity depends on the provider capability; `[Version]` advances natively on initial inserts and runs CAS verification on updates |
 | The rows whose declared text holds these words, ranked | `Post.Search("copper lantern", limit: 20, ct: ct)` or `Post.Where(...).Search(...)` | Progressive 3-tier search (`hybrid` / `native-fts` / `portable-filter`); writes never blocked |
 
 Use `Entity<TKey>` solely for explicit/non-string key types (for example `Entity<int>` or
 `Entity<Guid>`); plain `Entity` defaults to an automatic GUID v7 string key. The lower-level
 `Data<TEntity, TKey>` facade, direct provider instructions, and raw access are expert escape hatches,
 not an application architecture requirement.
+
+### Composable `EntityScope<T>`
+
+`Entity.Where(...)`, `Entity.InPartition(...)`, `Entity.Sort(...)`, and `Entity.Include(...)` return a
+value-type `EntityScope<T>` builder that accumulates predicates (LINQ expressions, JSON filter strings,
+or `Filter`), sort specifications (`.Sort("-createdAt,id")` or `.Sort(s => s.Descending(x => x.CreatedAt))`),
+partition scope, and relationship edges before terminating in `.ToList(ct)`, `.WithCount(...)`,
+`.First(ct)`, `.Page(...)`, `.FirstPage(size, ct)`, `.Stream(batchSize?, ct)`, `.Count` (`.Exact`, `.Fast`,
+`.Optimized`), `.Relatives(...)`, `.Search(...)`, `.SearchScored(...)`, or bounded `.Remove(ct)`
+([DATA-0174](../../decisions/DATA-0174-composable-entity-scope-where-and-multi-key-bounded-remove.md)).
+
+### Hygiene, uniqueness, validation, and storage exclusions
+
+- **Field hygiene (`[Trim]`, `[Lowercase]`, `[Uppercase]`):** Built into `Sylin.Koan.Data.Core` via
+  `HygieneWriteStamp` (`IWriteStamp`), normalizing string values on write without disabling L2 caching
+  ([DATA-0173](../../decisions/DATA-0173-core-hygiene-stamps-unique-refusals-and-unified-validation.md)).
+- **Uniqueness (`[Unique]`):** Duplicate values throw `UniqueValueConflictException` (`unique-value`,
+  mapped to HTTP `409 Conflict`).
+- **Validation (`ValidationAttribute`, `IValidatableObject`, `Lifecycle.Rule`):** Evaluated uniformly on
+  every persistence path (`Save`, `Insert`, `ReplaceIf`, `UpsertMany`, `Batch`) with member-aware errors.
+- **Transient fields (`[IgnoreStorage]` / `[NotMapped]`):** Excluded from persistence across relational,
+  document, and JSON stores alike, and kept residual by `FilterSplitter`.
+- **Soft delete (`[SoftDelete]`) and concurrency (`[Version]`):** `DeleteIf` and `Batch().Delete(...)`
+  honor `[SoftDelete]` (routing through the soft-delete override and ANDing the active read scope on
+  conditional deletes), while `UpsertMany` and `Batch` enforce `[Version]` CAS on updates.
 
 ## Preserve representation and write intent
 
@@ -100,12 +126,15 @@ supported providers, deferred route restoration, and completion-failure limits, 
 
 ## Search declared text
 
-Mark the string properties whose words should be found with `[Searchable]` (`Weight`, `CaseSensitive`, `Language`), then query with `Entity.Search(...)`, `Entity.SearchScored(...)`, or scope first with `EntityScope<T>` (`Entity.Where(...).Search(...)`):
+Mark the string properties whose words should be found with `[Searchable(Weight, CaseSensitive, Language)]`
+(or `[Searchable]` on the class), then query with `Entity.Search(...)`, `Entity.SearchScored(...)`, or
+scope first with `EntityScope<T>` (`Entity.Where(...).Search(...)`). `KOAN001` warns at compile time if
+`[Searchable]` or `[Index]` is combined with `[Classified]`, `[IgnoreStorage]`, or `[NotMapped]`.
 
 ```csharp
 public class Post : Entity
 {
-    [Searchable(Weight = 2.0)] public string Title { get; set; } = "";
+    [Searchable(Weight = 2.0, CaseSensitive = false)] public string Title { get; set; } = "";
     [Searchable(Language = "english")] public string Body { get; set; } = "";
     public string TangentId { get; set; } = "";
 }
@@ -115,15 +144,16 @@ var hits = await Post.SearchScored("copper lantern", limit: 20, minScore: 0.2, c
 var scoped = await Post.Where(p => tangents.Contains(p.TangentId)).Search("copper", limit: 20, ct: ct);
 ```
 
-`Data.Search` routes progressively across three tiers (DATA-0174 / DATA-0175) and records the chosen tier in the `koan.data.search.mode` diagnostic fact:
+`Data.Search` routes progressively across three tiers ([DATA-0175](../../decisions/DATA-0175-searchable-attribute-and-progressive-composable-entity-search.md))
+and records the chosen tier in the `koan.data.search.mode` diagnostic fact:
 
 1. **`hybrid`** — when `Sylin.Koan.Data.AI` and an `IEntityHybridSearchProvider` are active for the Entity, fuses semantic and full-text ranking.
-2. **`native-fts`** — when explicit `[Searchable]` properties sit on a store advertising `DataCaps.Query.Lexical` (SQLite FTS5 or PostgreSQL `tsvector` with a GIN index), pushes supported filters to the store before ranking and paging.
+2. **`native-fts`** — when explicit `[Searchable]` properties sit on a store advertising `DataCaps.Query.Lexical` (`"query.lexical"`, alias `DataCaps.Query.FullText`; SQLite FTS5 or PostgreSQL `tsvector` with a GIN index), pushes supported filters to the store before ranking and paging.
 3. **`portable-filter`** — across every other queryable store (or Entities without explicit `[Searchable]` markers, scanning public string properties), lowers terms into portable `FilterOperator.Contains` queries so `Search` works everywhere without failing writes.
 
 Unlike store-coupled index assertions, writes are never blocked on connectors without native FTS, and `EntityScope<T>` (`Post.Where(...)`, `.Sort(...)`, `.InPartition(...)`, `.Include(...)`) composes filtering, paging, counting, streaming, and search from one fluent expression. When `Sylin.Koan.Web` is active, `EntityController<T>` exposes `GET /api/.../search?q=...` and `Sylin.Koan.Mcp` projects `{entity}_search` automatically. For pure meaning-based retrieval, see [semantic search](../../capabilities/ai/semantic-search.md).
 
-## Hold a transaction across a scope
+## Hold a transaction or atomic commit across a scope
 
 `await EntityContext.Hold("name", ct)` holds one native transaction from the start of its scope on a route that declares
 `write.heldTransaction` (SQLite) and refuses elsewhere: reads see the scope's writes, a write acts when it is issued, and
@@ -133,12 +163,23 @@ any other writer waits, in another process too, for at most the store's busy tim
 that route cannot hold, so the caller runs without one; an entity write, a role change and an audit append hold this way
 ([WEB-0086](../../decisions/WEB-0086-an-entity-write-commits-as-one-and-refuses-like-a-command.md)).
 
+When multiple entity types on one source must commit or roll back together without holding an interactive
+connection across reads, use `await EntityContext.Atomic(async token => { ... }, ct)`. It opens a deferred
+commit scope backed by `DataCaps.Write.AtomicCommit` (`write.atomicCommit`) and fails closed when the
+selected provider does not support atomic multi-entity commit ([DATA-0177](../../decisions/DATA-0177-entity-context-atomic-portable-commands-auto-command-endpoints-and-mutate.md)).
+
 ## Send a write as a value
 
 `await new Reply(...).Send(ct)` runs an `ICommand<TResult>` in a hold of its own, in the sender's flow, taking its turn with other writers, and
 answers with an `Outcome<TResult>`: `Done`, `Refused` with a `Reason` that declares its kind, or `Failed`, which says what landed. `Sequence.Of<T>(column)`
 numbers a uniquely indexed column with no gap in what commits. See
 [DATA-0167](../../decisions/DATA-0167-an-application-sends-a-write-as-a-value.md).
+
+When a command coordinates writes across multiple stores or sources (where no single-store hold exists),
+implement `IPortableCommand<TResult>` and dispatch it with `await command.SendPortable(ct)`
+([DATA-0177](../../decisions/DATA-0177-entity-context-atomic-portable-commands-auto-command-endpoints-and-mutate.md)).
+Both `ICommand<TResult>` and `IPortableCommand<TResult>` can be projected directly as HTTP endpoints and MCP
+tools with `[Command("POST /api/...")]`.
 
 `await Event.Log.Head(ct)` is the highest number that has committed, with none missing below it, raised by each hold of this host before its sender is
 answered; `await Event.Log.WaitPast(seen, bound, ct)` waits for it to pass `seen` for at most `bound`, and at its bound reads the store, so another
@@ -287,26 +328,68 @@ operator sequence; the [package companion](../../../src/Koan.Data.Cutover/README
 
 ## Relationships stay in the model
 
-Declare a direct edge with `[Parent]`, then navigate it without introducing a repository layer:
+Declare a direct edge with `[Parent<TParent>]` (or `[Parent(typeof(TParent))]`), including across
+different `TKey` types (for example a `Guid`-keyed child referencing a `string`- or `int`-keyed
+parent), and optionally declare referential delete behavior (`OnDelete`)
+([DATA-0176](../../decisions/DATA-0176-generic-parent-delete-behaviors-cross-key-edges-and-universal-ttl.md)):
 
 ```csharp
-using Koan.Data.Core.Model;          // Entity
-using Koan.Data.Core.Relationships;  // Parent, GetParent, GetChildren
-using Koan.Data.Core;                // Save
+using Koan.Data.Abstractions.Annotations; // DeleteBehavior
+using Koan.Data.Core.Model;               // Entity
+using Koan.Data.Core.Relationships;       // Parent<T>, GetParent, GetChildren
+using Koan.Data.Core;                     // Save
 
-public class Order : Entity
+public class Order : Entity<Guid>
 {
-    [Parent(typeof(Customer))]
+    [Parent<Customer>(OnDelete = DeleteBehavior.Restrict)]
     public string CustomerId { get; set; } = "";
 }
 
 var customer = await order.GetParent<Customer>(ct);
 var orders = await customer.GetChildren<Order>(ct);
+var selective = await Order.Where(o => o.CustomerId == customer.Id).Include(o => o.CustomerId).Relatives(ct);
 ```
+
+- `DeleteBehavior.Restrict` refuses parent deletion with `Refusal` (`has-children` / HTTP `409 Conflict`)
+  when any child references that parent.
+- `DeleteBehavior.Cascade` deletes dependent children after the parent delete.
+- `DeleteBehavior.SetNull` clears the foreign-key property on children (`KOAN015` warns at compile time if
+  declared on a non-nullable value type).
+- Selective `?with=customer,items` on HTTP reads and `.Include(...)` on `EntityScope<T>` expand only the
+  requested relationship edges rather than loading every edge.
 
 Koan rejects an unbounded scan-backed relationship unless the call explicitly supplies a finite
 candidate/result budget. Direct-edge navigation is not recursive graph traversal or snapshot
 isolation.
+
+## Universal TTL retention (`[Ttl]` and `[ExpiresAfter]`)
+
+Expire transient records across every Data connector — whether or not the store declares native
+`DataCaps.Retention.TtlIndex` — using `[Ttl]` and `[ExpiresAfter]`:
+
+```csharp
+[ExpiresAfter("24h")]
+public class InviteToken : Entity
+{
+    [Ttl]
+    public DateTimeOffset? ExpiresAt { get; set; }
+}
+```
+
+- `TtlWriteStamp` (`IWriteStamp`) automatically stamps the `[Ttl]` property from `[ExpiresAfter]`
+  (`seconds` or compact duration string like `"30s"`, `"15m"`, `"24h"`, `"7d"`) using `EntityContext.Clock`.
+- `TtlReadFilterContributor` (`IReadFilterContributor`) filters out expired rows uniformly on every query
+  and keyed read.
+- `TtlPurgeService` periodically deletes expired rows on stores that do not natively expire them.
+- `KOAN014` warns at compile time if `[Ttl]` is applied to a property whose type is not `DateTimeOffset`,
+  `DateTimeOffset?`, `DateTime`, or `DateTime?`.
+
+## Compile-time entity shapes and analyzers
+
+`RegistrySourceGenerator` emits `EntityShapeRegistry` registrations (`GeneratedEntityShapeSpec<T>`) for
+discovered `IEntity` types so `EntityShape<T>` initializes without runtime reflection under NativeAOT,
+paired with Roslyn analyzers `KOAN001`–`KOAN015` (plus module/contribution diagnostics `KOAN0002`–`KOAN0005`).
+See [NativeAOT deployment boundary](../operations/native-aot.md) for the complete diagnostic table.
 
 ## Add write policy only when the business needs it
 
@@ -373,8 +456,7 @@ contract for availability, participation, health, route identity, and redaction.
 - `Sylin.Koan.Data.SoftDelete` keeps ordinary `Remove()` grammar while adding explicit recycle-bin,
   restore, and purge behavior for opted-in Entities.
 
-The package owns its complete API and limitations in its README and technical companion. Data Backup
-carries no product claim, so it does not belong in the application path above.
+The package owns its complete API and limitations in its README and technical companion.
 
 ## Continue by task
 

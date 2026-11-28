@@ -4,10 +4,10 @@ domain: data
 title: "Data Schema Provisioning and Adapter Readiness"
 audience: [developers, module-authors, operators, ai-agents]
 status: current
-last_updated: 2026-07-17
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-17
+  date_last_tested: 2026-11-28
   status: verified
   scope: Core readiness lifecycle, Data.Core document operation boundary, SQLite configuration and health tests
 ---

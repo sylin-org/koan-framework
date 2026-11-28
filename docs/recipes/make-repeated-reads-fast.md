@@ -4,9 +4,9 @@ recipe: make-repeated-reads-fast
 title: "Make repeated reads fast"
 domain: data
 status: current
-last_updated: 2026-08-19
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/recipes/make-repeated-reads-fast.md
@@ -53,7 +53,9 @@ dotnet add package Sylin.Koan.Cache
 
 Add an adapter only for the reason that earns it: durability across restarts, or coherence across
 nodes. Configure the tier, TTL, and invalidation posture explicitly rather than accepting whatever a
-default gives you.
+default gives you. When `Sylin.Koan.Cache` is active, `[Command]` endpoints also use `ICacheClient`
+for distributed `Idempotency-Key` replay snapshots, and `EntityConformanceSpecs<TEntity, TKey>`
+automatically verifies that deleting a `[Cacheable]` Entity invalidates cached reads.
 
 Depth: [cache reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/cache.md).
 

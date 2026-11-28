@@ -4,9 +4,9 @@ recipe: reconcile-messy-arrivals
 title: "Turn inconsistent arrivals into one trusted record"
 domain: canon
 status: current
-last_updated: 2026-08-24
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-24
   status: passed
@@ -58,7 +58,8 @@ dotnet add package Sylin.Koan.Canon
 
 Keep the raw arrival, the identity of its source, the matching rule, and the provenance of each
 committed field. The provenance is what makes the record defensible later — without it you have a
-merged row nobody can explain.
+merged row nobody can explain. Any field marked `[Privileged]`, `[Classified]`, or `[Secret]` is
+excluded from Canon audit footprints automatically (`SEC-0041`).
 
 Depth: [Canon how-to](../guides/canon-capabilities-howto.md).
 

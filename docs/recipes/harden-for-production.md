@@ -4,9 +4,9 @@ recipe: harden-for-production
 title: "Harden for production and scale"
 domain: operations
 status: current
-last_updated: 2026-08-22
+last_updated: 2026-11-28
 audience: [developers, ai-agents]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/recipes/harden-for-production.md
@@ -53,9 +53,10 @@ starts clean - cutover will not decide for you.
 ## Prove against the real engine
 
 Suites built on SQLite prove SQLite. Before calling it production-ready, run the inherited
-conformance specs against a container-backed instance of the real engine - round trips, paging,
-pushdown versus the reference oracle, partition isolation. The testing kit boots those hosts so
-this is configuration, not construction.
+conformance specs (`EntityConformanceSpecs<TEntity, TKey>`) against a container-backed instance of
+the real engine — round trips, paging, pushdown versus the reference oracle, partition isolation.
+The testing kit (`KoanWebTestHost` with `FakeTimeProvider` and `.AsUser(...)`) boots those hosts
+so this is configuration, not construction.
 
 ## Declare the posture
 
@@ -78,8 +79,11 @@ this is configuration, not construction.
 - Security headers are on by default; when the proxy emits them instead, say so (`IsProxiedApi`) so
   they are emitted exactly once.
 - Tenancy posture closes: unscoped operations fail instead of resolving a development tenant.
-- Sensitive string fields take classification attributes - encrypted at rest, keys scoped by
-  segmentation, Development zero-config, production backed by your key provider.
+- Sensitive fields take `[Privileged]` (plaintext, SQL-queryable, stripped from MCP/SSE/AI),
+  `[Pii]`/`[Phi]`/`[Pci]` (encrypted at rest), or `[Secret]` (`WirePolicy.WriteOnly`, encrypted at
+  rest and never echoed on REST or sent to AI) — keys scoped by segmentation, Development
+  zero-config, production backed by your key provider. Enforce `EntityAccess<T>` across REST, MCP
+  domain verbs, Analytics, pre-Top-K Vector search, and SSE deletes.
 - Observability exports traces and meters over OTLP; health endpoints describe external topology.
 
 ## Publish shape

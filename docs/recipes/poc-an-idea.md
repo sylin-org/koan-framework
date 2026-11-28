@@ -4,9 +4,9 @@ recipe: poc-an-idea
 title: "Turn an idea into a running application"
 domain: core
 status: current
-last_updated: 2026-08-22
+last_updated: 2026-11-28
 audience: [developers, ai-agents]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-23
   status: passed
@@ -73,7 +73,7 @@ namespace KitchenPrep;
 [Embed("{Title}. {Notes}")]
 public class PrepTask : Entity
 {
-    [Searchable]
+    [Searchable, Trim]
     public string Title { get; set; } = "";
     [Searchable]
     public string Notes { get; set; } = "";

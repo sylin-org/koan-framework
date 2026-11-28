@@ -19,12 +19,20 @@
     - name: Data
       href: reference/data/index.md
       items:
+        - name: Entity lifecycle and state machines
+          href: reference/data/entity-lifecycle.md
         - name: Discover and test installed providers
           href: reference/data/provider-setup.md
     - name: HTTP APIs
       href: reference/web/index.md
+      items:
+        - name: Pagination
+          href: reference/web/pagination.md
     - name: Identity and tenancy
       href: reference/identity/index.md
+      items:
+        - name: Field classification and access parity
+          href: reference/identity/field-classification-and-access.md
     - name: Jobs, events, and messages
       href: reference/work/index.md
       items:
@@ -64,6 +72,10 @@
   items:
     - name: Read and stream Entities
       href: guides/data/entity-access-and-streaming.md
+    - name: Model Entity capabilities
+      href: guides/entity-capabilities-howto.md
+    - name: Generate OpenAPI 3.1 contracts and clients
+      href: guides/openapi-and-clients.md
     - name: Change the default database
       href: guides/data/default-route-cutover.md
     - name: Add sign-in

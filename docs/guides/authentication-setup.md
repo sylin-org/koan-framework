@@ -4,10 +4,10 @@ domain: web
 title: "Authentication Setup with Koan"
 audience: [developers, security-engineers, ai-agents]
 status: current
-last_updated: 2026-09-10
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-09-09
+  date_last_tested: 2026-11-28
   status: verified
   scope: provider-plan and scheme unit tests, local OAuth/OIDC HTTP tests, synthetic custom-protocol HTTP composition tests
 related_guides:

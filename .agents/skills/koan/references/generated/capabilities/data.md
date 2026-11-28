@@ -4,10 +4,10 @@ domain: data
 title: "Data"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-09-10
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-23
+  date_last_tested: 2026-11-28
   status: passed
   scope: docs/capabilities/data.md - route table verified against leaf targets
 ---
@@ -23,13 +23,15 @@ keeps saying `Recipe` while everything underneath changes.
 | The request says | Fetch |
 |---|---|
 | "where should data live?" - first store, or a change | [entity stores](data/entity-stores.md) |
-| "orders belong to customers" - things owned by things | [relationships](data/relationships.md) |
+| "orders belong to customers" - things owned by things & delete policies | [relationships](data/relationships.md) |
 | "publish approved records to another audience" | [named sources](data/named-sources.md) |
 | "we outgrew SQLite" - move without rewriting verbs | [store cutover](data/store-cutover.md) |
 | "users delete things by accident" - undo | [recoverable deletion](data/recoverable-deletion.md) |
-| "emails/keys/regions keep arriving dirty" - trim and casing | [field hygiene](data/field-hygiene.md) |
-| "search by meaning" | [semantic search](ai/semantic-search.md) |
-| "find records by the words they contain" - ranked, with excerpts | [lexical search](../reference/data/index.md#search-declared-text) |
+| "emails/keys/regions keep arriving dirty, or must stay unique" | [field hygiene](data/field-hygiene.md) |
+| "find records by words they contain" - `[Searchable]` 3-tier ranked search | [progressive search](data/search.md) |
+| "search by meaning" - `[Embed]` vector similarity | [semantic search](ai/semantic-search.md) |
+| "enforce state transitions, guards, and post-commit events or jobs" | [state machines](data/state-machines.md) |
+| "run multi-step atomic scopes, CAS mutations, or `[Command]` endpoints" | [commands and atomicity](data/commands-and-atomicity.md) |
 | "what can an `Entity` become?" - the full hook map | [Entity capability hooks](data/entities.md) |
 | "create only if absent, or replace only the revision I read" | [Data write contracts](../../src/Koan.Data.Core/README.md) |
 | "change a few fields and preserve the rest" | [PATCH an Entity](../guides/patch-capabilities-howto.md) |

@@ -4,8 +4,8 @@ domain: performance
 title: "Performance Optimization with Koan"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-07-15
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/guides/performance.md
@@ -27,11 +27,19 @@ related_guides:
 var todos = await Todo.All();
 var active = await Todo.Query(t => !t.IsCompleted);
 
-// ✅ Large datasets - stream in batches
+// ✅ Large datasets - stream in batches (via AllStream or composable EntityScope<T>.Stream)
 await foreach (var todo in Todo.AllStream(batchSize: 1000))
 {
     await ProcessTodo(todo);
 }
+
+await foreach (var open in Todo.Where(t => !t.IsCompleted).Sort("Title").Stream(batchSize: 500, ct))
+{
+    await ProcessTodo(open);
+}
+
+// ✅ Bounded semantic bulk removal across string, Guid, int, and long keys
+var purged = await Todo.Where(t => t.IsCompleted).Remove(ct);
 
 // ✅ UI pagination - explicit pages
 var page = await Todo.FirstPage(size: 50);
@@ -292,7 +300,9 @@ await product.Save();                  // cache state follows the write
 
 A hand-rolled dictionary around `Product.Get` looks equivalent and is not: nothing invalidates it when
 something else saves that product, so it serves a stale row until its TTL expires. Cache policy sits on
-the Entity precisely so the write path can be the thing that maintains it.
+the Entity precisely so the write path can be the thing that maintains it. Built-in `[Trim]`, `[Lowercase]`,
+and `[Uppercase]` run as in-place write stamps (`DATA-0173`), so `[Cacheable]` L2 caching stays active on
+normalized entities.
 
 ### Query Result Caching
 

@@ -3,8 +3,8 @@ type: REFERENCE
 domain: media
 title: "Serve named media derivatives"
 audience: [developers, architects, support-engineers, ai-agents]
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 status: current
 validation:
   date_last_tested: 2026-07-18
@@ -62,9 +62,9 @@ source; no application registration helper, rendering controller, or recipe loop
 `Sylin.Koan.Media.Web` brings `Sylin.Koan.Media.Core` transitively. Applications still reference concrete Data
 and Storage providers appropriate to their environment.
 
-## Entity-backed originals
+## Entity-backed originals and owned `MediaRef` properties
 
-`MediaEntity` composes Koan Data and Storage:
+`MediaEntity` composes Koan Data and Storage for standalone media entities:
 
 ```csharp
 var uploaded = await Photo.Upload(stream, "original.jpg", "image/jpeg", ct: ct);
@@ -77,6 +77,27 @@ await using var original = await Photo.OpenRead(uploaded.Key, ct);
 - the stream overload of `Store` currently buffers the complete source to hash it.
 - tenancy, access, and storage placement come from the active Data/Storage axes, not from Media-specific
   controller code.
+
+When an ordinary `Entity` owns images inline or in a collection (for example `Product.Thumbnail` or
+`Product.Gallery`), embed `MediaRef` (`MediaRef : BlobRef`) instead of creating a separate `MediaEntity`:
+
+```csharp
+public class Product : Entity
+{
+    public MediaRef? Thumbnail { get; set; }
+    public List<MediaRef> Gallery { get; set; } = [];
+}
+
+var image = await MediaRef.Upload(stream, "hero.png", "image/png", ct: ct); // probes Width & Height via SKCodec
+Uri cardUrl = await image.Url("card", ct: ct);          // -> /media/ref/{key}/card
+Uri rawUrl = await image.Url(ttl: TimeSpan.FromMinutes(10), ct: ct); // TryPresignRead or /media/ref/{key}
+```
+
+`MediaRef.Upload` (and `MediaRef.Upload<TOwner>`) probes image dimensions (`Width`, `Height`) from the
+stream header via `SKCodec` before writing to storage. `.Url(recipe?, ttl?)` uses
+`IStorageService.TryPresignRead` when no recipe is requested and the active storage provider supports
+presigned URLs; otherwise it returns `/media/ref/{key}` or `/media/ref/{key}/{recipe}` (preserving
+`?container=` when specified). See [STOR-0012](../../decisions/STOR-0012-owned-blobref-mediaref-auto-gc-and-multisource-media-routing.md).
 
 ## Recipes
 
@@ -181,9 +202,13 @@ the version (see [MEDIA-0010](../../decisions/MEDIA-0010-media-engine-on-skiasha
 
 | Route | Result |
 |---|---|
-| `GET /media/{id}` | original bytes |
-| `GET /media/{id}/{seed}` | named recipe, or a producible format shortcut while `AllowAdHoc` is on |
-| `GET /media/{id}/{seed}?w=...&q=...` | recipe plus allowlisted request overrides |
+| `GET` / `HEAD /media/{id}` | original bytes (or headers) from the default/composite source (optional `?source=`) |
+| `GET` / `HEAD /media/{id}/{seed}` | named recipe or format shortcut from the default/composite source (optional `?source=`) |
+| `GET` / `HEAD /media/{id}/{seed}?w=...&q=...` | recipe plus allowlisted request overrides |
+| `GET` / `HEAD /media/source/{source}/{id}` | original bytes (or headers) from a named `IMediaSource` registration |
+| `GET` / `HEAD /media/source/{source}/{id}/{seed}` | named recipe or format shortcut from a named `IMediaSource` registration |
+| `GET` / `HEAD /media/ref/{key}` | original bytes (or headers) for an owned `MediaRef` storage key (`?container=`) |
+| `GET` / `HEAD /media/ref/{key}/{seed}` | named recipe or format shortcut for an owned `MediaRef` storage key (`?container=`) |
 | `GET /media/recipes` | recipes, shortcuts, aliases, and ad-hoc grammar |
 | `GET /media/recipes/{name}` | one canonical recipe |
 | `GET /media/recipes/{name}?as=appsettings` | paste-ready configuration |
@@ -211,15 +236,30 @@ Routes are currently fixed under `/media`.
 
 ## Source and derivative behavior
 
-Exactly one concrete `MediaEntity` is selected automatically for the bare route. With several media Entity types,
-`AddMediaSource<Photo>()` expresses the required choice; a custom `IMediaSource` owns non-Entity routing. Zero or
-several candidates without an override reject host startup with that correction. `MediaEntitySource<TEntity>` resolves
-through `Data<TEntity, string>.Get` before derivative lookup; warm results cannot bypass active tenant or access
-filters.
+Exactly one concrete `MediaEntity` is selected automatically for `/media/{id}`. When an application
+owns multiple media Entity types, register each additively without clobbering earlier sources:
+
+```csharp
+builder.Services.AddMediaSource<Photo>();           // source name "Photo"
+builder.Services.AddMediaSource<Avatar>("avatars"); // explicit source name "avatars"
+```
+
+`IMediaSourceResolver` resolves sources by explicit name or `MediaEntity` CLR type for
+`/media/source/{source}/{id}[/{seed}]` (and `?source=`), while the composite `IMediaSource` queries
+registered sources in order for bare `/media/{id}` routes. Multiple `MediaEntity` candidates without
+`AddMediaSource<T>()` fail host startup with a corrective message; `MediaRef` routes under
+`/media/ref/{key}` resolve through `MediaRefSource` automatically. `MediaEntitySource<TEntity>`
+resolves through `Data<TEntity, string>.Get` before derivative lookup, so warm results cannot bypass
+active tenant or access filters.
 
 The default source persists completed derivatives as separate framework-owned `MediaDerivation` records keyed
-by source id and recipe fingerprint. Persistence is best-effort. A source implementation may decline derivative
-storage by relying on the default `IMediaSource` methods; requests then render every time.
+by source id and recipe fingerprint. `MediaDerivationGcContributor` automatically reclaims orphaned
+`MediaDerivation` records post-commit (deferred through `EntityContext.UncommittedScope` when inside a
+hold or transaction) whenever a non-`[SoftDelete]` `MediaEntity` is removed or when `MediaRef` properties
+on an `Entity` are replaced or removed; deleting those `MediaDerivation` records triggers
+`StorageBlobGcContributor` to delete the derived physical blobs. Soft-deleted entities preserve their
+derivatives until physical purge. Persistence of derivatives remains best-effort; a custom `IMediaSource`
+that declines derivative storage renders on every request.
 
 ## Startup and inspection
 
@@ -236,15 +276,9 @@ The HTTP recipe endpoints read the same registry.
 ## Unsupported today
 
 - upload-time or scheduled prewarming;
-- automatic orphan-derivative reclamation;
-- automatic routing across several media Entity types;
-- signed or content-addressed Media routes;
+- HMAC-signed or content-addressed `/media/{id}@{hash}` Media routes (raw `MediaRef.Url()` presigns via `IStorageService.TryPresignRead` only when the storage provider supports it);
 - configurable route prefixes; and
 - a generic scalar/set/stream Entity Media facet.
-
-Source deletion makes an orphan derivative unreachable because the source gate runs first, but does not reclaim
-its storage. Applications that own deletion currently perform targeted derivative cleanup. Koan will not ship a
-context-free sweep: it cannot safely infer source absence across every tenant/access axis.
 
 ## Evidence
 

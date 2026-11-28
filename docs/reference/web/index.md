@@ -4,8 +4,8 @@ domain: web
 title: "Expose Entities through HTTP"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-10-19
   status: tested
@@ -61,7 +61,12 @@ application only owns explicit pipeline mapping when it disables that default.
   realizations. For approval/moderation state transitions, declare `Lifecycle.States(...)` on `Entity<T>` and expose
   `EntityController<T>` (auto-projecting `POST {id}/{verb}`). Generic controller declarations stay host-owned; package
   presence does not expose audit controllers automatically.
-- `Sylin.Koan.Web.OpenApi` publishes `/openapi/v1.json` from the existing `AddKoan()` composition. Its interactive UI
+- `Sylin.Koan.Web.OpenApi` publishes `/openapi/v1.json` (OpenAPI 3.1) from the existing `AddKoan()`
+  composition using `EntityOperationOpenApiTransformer` and `EntitySchemaTransformer`
+  ([WEB-0093](../../decisions/WEB-0093-truthful-openapi-3-1-entity-and-command-schemas.md)): exact
+  `TEntity` response and `ProblemDetails` schemas, `[Writes]`-narrowed request bodies, JSON Patch /
+  Merge Patch media types, `ETag`/`If-Match`, `Lifecycle.States` `409` responses, `[Command]` bodies
+  with `Idempotency-Key`, and `WirePolicy` (`writeOnly` / `readOnly` / redaction). Its interactive UI
   defaults to `/swagger` in Development only and fails closed for unauthenticated callers when explicitly enabled in
   another environment.
 - `Sylin.Koan.Web.Sse` lets a controller return `Sse.Stream(asyncValues)`. One `SseResult` handles typed JSON, raw text,
@@ -81,12 +86,14 @@ route.
 | Route | Purpose |
 | --- | --- |
 | `GET /` | the collection, paged and filtered |
+| `GET /search?q=...` | progressive `[Searchable]` / hybrid / portable-filter text search |
 | `POST /query` | the same read with the filter in the body |
 | `GET /new` | an unsaved instance carrying the model's defaults |
 | `GET /{id}` | one entity |
 | `POST /` | create or replace one |
 | `POST /bulk` | create or replace many |
-| `PATCH /{id}` | apply a JSON Patch document |
+| `POST /{id}/{verb}` | execute a declared `Lifecycle.States` transition (`access` + `If-Match`) |
+| `PATCH /{id}` | apply a JSON Patch or Merge Patch document |
 | `DELETE /{id}` | remove one |
 | `DELETE /bulk` | remove the listed ids |
 | `DELETE /?q=` | remove what the JSON filter in `q` matches |
@@ -229,17 +236,43 @@ must establish or re-resolve their own application authority.
 Hooks are ordered application policy. Keep storage rules in the Data/domain layer and transport-only
 translation in Web.
 
-## Authorization and relationships
+## Project commands directly (`[Command]`)
+
+Decorate an `ICommand<TResult>` or `IPortableCommand<TResult>` with `[Command("POST /api/...")]` to
+project it as an HTTP endpoint (and an MCP tool when paired with `[Tool]`, `[Mcp]`, `[McpEntity]`, or
+`[McpTool]`) without writing a controller action:
+
+```csharp
+[Command("POST /api/orders/{OrderId}/refund", IdempotencyTtlSeconds = 3600)]
+public sealed record RefundOrder(string OrderId, decimal Amount) : ICommand<RefundReceipt>;
+```
+
+- Supports `POST` (default), `PUT`, `PATCH`, and `DELETE`; route parameters bind from the path while
+  remaining properties bind from JSON.
+- Honors the `Idempotency-Key` request header (default 24-hour TTL via `IdempotencyTtlSeconds`).
+- Executes via `SendPortable(ct)` by default, or `Send(ct)` (strict single-store hold) when
+  `StrictHold = true`.
+- Maps `Outcome<TResult>` directly: `Done` returns `SuccessStatusCode` (`200` by default) with
+  `TResult`; `Refused` / `Failed` map to `409 Conflict` or typed `ProblemDetails` (`400`/`403`/`404`).
+
+## Authorization, field policy, and relationships
 
 - Base Entity operations use the shared authorization seam. Declare standard
   `[Authorize]`/`[AllowAnonymous]` and Koan scope requirements on the entity or applicable surface,
   and the same decision holds wherever that entity is read — REST and MCP alike. On an entity,
   `[Authorize]` carries roles or `Policy = "scope:<scope>"` only; any other named policy, or
   `AuthenticationSchemes`, stops boot because the entity gate cannot enforce it (SEC-0012).
+- `WirePolicy` (`Authorized`, `WriteOnly` for `[Secret]`, `Redact`) controls wire visibility and query
+  eligibility: `WriteOnly` and `Redact` fields are accepted on input when permitted, stripped from REST
+  responses and OpenAPI read schemas, and refused in caller `?filter=` / `?sort=` queries.
+- On `[Declared]` controllers, `[Writes(nameof(Entity.Prop), ...)]` on `Upsert` or `Patch` restricts
+  writable fields, narrows route-tool and OpenAPI request schemas, and limits member-level `[Access]`
+  evaluation to the fields the request body actually names.
 - `?access=true` opts a REST collection into the per-row capability sidecar when configured.
-- `?with=...` expands declared direct relationships through the governed relationship executor.
-  Native or resident execution is accepted by default; bounded fallback requires an explicit finite
-  policy. Unsupported scans fail closed (422), and exceeded safety limits return 413.
+- `?with=...` selectively expands only the requested declared direct relationships (for example
+  `?with=customer,orders`) through the governed relationship executor. Native or resident execution is
+  accepted by default; bounded fallback requires an explicit finite policy. Unsupported scans fail
+  closed (422), and exceeded safety limits return 413.
 - This contract covers direct edges. It does not promise arbitrary recursive graph traversal.
 
 ## Operator-facing behavior

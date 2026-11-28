@@ -4,8 +4,8 @@ domain: web
 title: "PATCH Formats and Normalization"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-09-10
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   status: reviewed
   scope: source-aligned with EntityController.Patch dispatch, EntityEndpointService.Patch, and Data.Core typed patch applicators; no runtime tests executed
@@ -28,15 +28,24 @@ shaped by the same hooks and transformers as any other write.
 The formats do not share one executor.
 
 JSON Patch is op-driven. Property admission walks each op's pointer: `test` reads `path`, `copy`
-reads `from` and writes `path`, `move` writes both, and `add`/`replace`/`remove` write `path`. The
-engine then applies the document to a working copy of the loaded row.
+reads `from` and writes `path`, `move` writes both, and `add`/`replace`/`remove` write `path`. Under
+`SEC-0041`, `[Secret]` (`WirePolicy.WriteOnly`) and `WirePolicy.Redact` properties deny `CanRead`
+unconditionally — refusing JSON Patch `copy`, `move`, and `test` on those paths while still allowing
+authorized writes. On `[Declared]` controllers carrying `[Writes(...)]` (`SEC-0042`), `FieldAccessMvcOptions.Input`
+validates `DemandWritePath` only on the declared writable members so non-admin callers can patch allowed
+fields even when the entity also declares admin-only properties. The engine then applies the document
+to a working copy of the loaded row.
 
 Merge-patch and partial JSON are whole-value documents for admission. Permission to write every
 protected member is required before the body applies. The typed applicators never edit the stored row
 in place: they merge the body into the Entity's serialized document and restore a typed working copy
-through the same serialization persistence reads, so additive collections, sibling members, private
-stored state, and family shape survive a patch. A private setter the restorer can write is not
-permission for a caller to assign it.
+through the same serialization persistence reads (`KoanJson`, `System.Text.Json`), so additive collections,
+sibling members, private stored state, and family shape survive a patch. A private setter the restorer can
+write is not permission for a caller to assign it.
+
+`Sylin.Koan.Web.OpenApi` (`WEB-0093`) projects these exact media types (`application/merge-patch+json`,
+`application/json-patch+json`, `application/json`) and narrowed `[Declared]` `[Writes(...)]` request
+schemas into `/openapi/v1.json`.
 
 A dry-run request applies and validates the working copy and persists nothing.
 
@@ -46,10 +55,10 @@ A dry-run request applies and validates the working copy and persists nothing.
 |---|---|
 | Body cannot be parsed for the declared Content-Type | `400` |
 | Payload `id` disagrees with the route id | `400` `web.patch.idMismatch` |
-| Known member denied by property access | `403` `web.fieldAccess.denied` |
+| Known member denied by property access or `WirePolicy.WriteOnly` read (`copy`/`move`/`test`) | `403` `web.fieldAccess.denied` |
 | Unsupported caller field intent | `400` `web.fieldAccess.unsupported` |
 | Unknown id, or a row outside applicable update constraints | `404` (existence-hiding) |
-| Patched `id` differs from the route id | `409` |
+| Patched `id` differs from the route id, `[Unique]` violation (`unique-value`), or invalid `Lifecycle.States` transition (`transition`) | `409` |
 | Typed merge/partial refusal | `422` with the applicator's message |
 
 Typed refusals cover identity and family-discriminator edits, members repeated with names that differ
@@ -85,8 +94,10 @@ shape.
 ## Canonical ops are a Data instruction, not the HTTP path
 
 The canonical `PatchPayload`/`PatchOp` model still exists for application code: `PatchNormalizer`
-builds it from RFC 6902, RFC 7386, or partial JSON, and `Data.Patch(payload)` applies it through
-`PatchOpsExecutor` with get, apply, and upsert semantics. The HTTP surface does not use it. The
+builds it from RFC 6902, RFC 7386, or partial JSON, and `Data.Patch(payload)` / `Data.PatchCopy` apply it
+through `PatchOpsExecutor` with get, apply, and upsert semantics (including inside deferred
+`EntityContext.Transaction` scopes via `TrackPatch` / `TrackPatchCopy`, `DATA-0177`, and enforcing
+`Lifecycle.States` transitions, `DATA-0178`). The HTTP surface does not use it. The
 governed endpoint applies patches in process and saves through the ordinary upsert, because the
 Data-layer instruction bypasses Web endpoint gates, member admission, row constraints, stamps, hooks,
 and audit, and belongs to internal or application-composed use. Its facade upsert still runs Data

@@ -4,10 +4,10 @@ domain: data
 title: "Koan Data Adapter Development Primer"
 audience: [developers, architects, maintainers, ai-agents]
 status: current
-last_updated: 2026-07-29
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-29
+  date_last_tested: 2026-11-28
   status: reviewed
   scope: application ergonomics, adapter authoring workflow, behavioral conformance, and implementation change paths
 ---
@@ -398,7 +398,7 @@ dotnet add package Sylin.Koan.Data.Connector.Sqlite
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddKoan();
 
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity
 {
     public string Title { get; set; } = "";
     public bool Done { get; set; }
@@ -406,7 +406,7 @@ public sealed class Todo : Entity<Todo>
 
 var todo = await new Todo { Title = "Ship the adapter" }.Save(ct);
 var same = await Todo.Get(todo.Id, ct);
-var open = await Todo.Query(item => !item.Done, ct);
+var open = await Todo.Where(item => !item.Done).ToList(ct);
 await todo.Remove(ct);
 ```
 

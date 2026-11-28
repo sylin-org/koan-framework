@@ -4,8 +4,8 @@ domain: data
 title: "Discover and test installed data providers"
 audience: [developers, architects]
 status: current
-last_updated: 2026-09-26
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-09-26
   status: verified
@@ -41,10 +41,14 @@ var result = await Data.Providers.Probe(
 ```
 
 Each candidate carries its canonical provider ID, display name, aliases, setup fields, declared Data
-capability IDs, and whether it implements a live probe. `DataCaps.Persistency` means the adapter can
+capability IDs (`DataCaps`), and whether it implements a live probe. `DataCaps.Persistency` means the adapter can
 store records across application restarts when its target is configured for durable storage; it does
 not prove that the submitted deployment, volume, or endpoint is durable. In-memory and Redis do not
-declare this capability: Redis's current probe does not verify persistence configuration. Field keys
+declare this capability: Redis's current probe does not verify persistence configuration. Similarly,
+`DataCaps.Query.Lexical` (`"query.lexical"`, alias `DataCaps.Query.FullText`) distinguishes stores with
+native full-text indexes (while `koan.data.search.mode` reports `hybrid`, `native-fts`, or `portable-filter`),
+and `DataCaps.Retention.TtlIndex` distinguishes stores that expire `[Ttl]` rows natively from stores
+served by universal `TtlWriteStamp`, `TtlReadFilterContributor`, and `TtlPurgeService`. Field keys
 are the source-setting keys accepted beneath
 `Koan:Data:Sources:{name}`. Secret fields are marked so a caller can use a protected input and avoid
 persisting them in clear text.

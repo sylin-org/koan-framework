@@ -4,8 +4,8 @@ domain: communication
 title: "Raise occurrences and send Entity snapshots"
 audience: [developers, architects, operators, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-07-16
   status: verified
@@ -145,6 +145,20 @@ Must be called **before the host starts** (composition time), so the binding pip
 registration. Handlers receive the Entity snapshot, occurrence metadata, and the strongly-typed
 event details. A lambda that throws is a handler failure: its delivery settles as failed, and the
 process-local runtime does not retry it.
+
+### Commit-safe lifecycle emission (`Emits` and `EmitsOnRemove`)
+
+When `Sylin.Koan.Communication` is referenced, `EntityLifecycleBuilder<T>` and `Lifecycle.States(...)`
+transitions gain commit-safe event helpers that accept `EntityLifecycleContext<T>` (with `Prior` and
+`Current`) and defer emission through `EntityContext.UncommittedScope` until an enclosing hold or
+transaction commits ([DATA-0178](../../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
+
+```csharp
+builder.Services.AddKoan(() =>
+    Order.Lifecycle
+        .Emits(ctx => new OrderSaved(ctx.Current.Id, ctx.Prior?.Status))
+        .EmitsOnRemove(ctx => new OrderRemoved(ctx.Current.Id)));
+```
 
 ## Guarantees
 

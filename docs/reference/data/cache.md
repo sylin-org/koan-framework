@@ -3,8 +3,8 @@ type: REFERENCE
 domain: cache
 audience: [developers, architects]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-06
   status: reviewed
@@ -70,6 +70,9 @@ public class HotKey : Entity;
 
 The default policy is layered, read-through, partition-aware, tagged by Entity type, and configured to
 publish peer invalidations after writes. When no L2 exists, the effective topology is local-only.
+Built-in `[Trim]`, `[Lowercase]`, and `[Uppercase]` field hygiene attributes execute as an `IWriteStamp`
+(`HygieneWriteStamp`) rather than a `BeforeUpsert` lifecycle handler, so entities carrying hygiene
+attributes keep L2 caching enabled (`DATA-0173`).
 
 L1 expiry never exceeds L2 expiry. With no explicit L1 TTL, Koan derives a shorter L1 lifetime; this is
 the bounded-staleness fallback when a best-effort invalidation is lost. Invalid `L1 > L2` policies fail boot.

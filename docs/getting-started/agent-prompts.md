@@ -4,10 +4,10 @@ domain: core
 title: "Get started with Koan agent prompts"
 audience: [developers, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: passed
   scope: skill activation paths (Claude Code plugin, Codex, Cursor, Gemini CLI), recipe-index routing, and the semantic-search walkthrough against a fresh koan-web template
 ---
@@ -88,9 +88,10 @@ Same pattern, different capabilities. Each row is a real route through the recip
 
 | You say | You get |
 |---|---|
-| `$koan add photo uploads, and give me a little gallery page` | Entity-owned originals in storage, resize recipes served over HTTP, an embedded static gallery - the frontend topology chosen deliberately |
+| `$koan add photo uploads, and give me a little gallery page` | `MediaRef` / `BlobRef` properties or `MediaEntity` storage with auto-GC, resize recipes served over HTTP, an embedded static gallery - the frontend topology chosen deliberately |
 | `$koan add soft delete to Todo` | Recoverable deletion: hidden removal, recycle bin, restore and purge verbs |
-| `$koan add background cleanup that runs nightly` | A job entity owning its own execution - durable, retried, inspectable |
+| `$koan add background cleanup that runs nightly` | A job entity or `TEntity.Schedule.Every(...)` cadence - durable, retried, inspectable |
+| `$koan add an approval workflow and searchable notes` | `Lifecycle.States(...)` transitions + `[Searchable]` progressive search projected across REST and MCP |
 | `$koan let Claude work these todos` | MCP tools over the same entities, under the same access rules as HTTP |
 | `$koan make this multi-tenant for acme and globex` | Ambient tenant segmentation across data, cache, storage and events |
 

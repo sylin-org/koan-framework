@@ -24,6 +24,7 @@ inherits the specs. Record pass counts and any reasoned skip per spec.
 | Filter convergence | same kit, `FilterConvergence` | Every filter in the shared corpus converges with the in-memory oracle through the real adapter |
 | Sort oracle | same kit, `SortPushdownConvergence` | Scalar orders converge with the CLR oracle and the receipt claims them; pages are real windows |
 | Temporal convergence | same kit, `TemporalConvergence` | DateTimeOffset/TimeSpan/DateOnly/TimeOnly round-trip and order per DATA-0100 |
+| Entity-level multi-key conformance | `src/Koan.Testing/EntityConformanceSpecs.cs` (`EntityConformanceSpecs<TEntity, TKey>`) | Consumer-facing round-trip, paging, filter pushdown vs. oracle, partition isolation, cache invalidation, and embedding across string and non-string keys |
 | Capability truth | exemplar `*CapabilityTruthSpec` | The declared capability set matches what the store can honor — over-claim is the defect this locks out |
 
 ### Hosting truth the primer does not tell you
@@ -150,9 +151,15 @@ honor a different one).
 Implement `IDataRepository<TEntity,TKey>` + `IQueryRepository<TEntity,TKey>`, plus the earned
 interfaces the exemplar carries: `IRawQueryRepository`, `IOptimizedDataRepository`,
 `IConditionalWriteRepository`, `IInstructionExecutor`, `IDescribesCapabilities`, `IBulkUpsert<TKey>`,
-`IBulkDelete<TKey>`. (`IBoundedQueryRepository` + the `ProviderBoundedPaging` token are earned
-streaming — an adapter that does not announce streaming fails closed automatically, which the AODB
-suite proves.) The substrate consumes — copy the exemplar's wiring, do not reinvent it:
+`IBulkDelete<TKey>`, `IHeldTransactionProvider` (`DataCaps.Write.HeldTransaction` on the factory
+when the store holds one native transaction across awaited calls), and
+`ILexicalSearchRepository<TEntity, TKey>` (`IFullTextSearchRepository` in DATA-0175, paired with
+`DataCaps.Query.FullText` / `DataCaps.Query.Lexical` when the store maintains a synchronous
+full-text index over `[Searchable]` properties). (`IBoundedQueryRepository` + the
+`ProviderBoundedPaging` token are earned streaming — an adapter that does not announce streaming
+fails closed automatically, which the AODB suite proves.) Declare `DataCaps.Retention.TtlIndex` only
+when the store natively expires `[Ttl]` / `[ExpiresAfter]` / `[Index(Ttl = true)]` rows. The
+substrate consumes — copy the exemplar's wiring, do not reinvent it:
 
 - `RelationalManagedMapping.Compile<TEntity>(source, StorageAddress)` — the compiled mapping plan;
   the default table shape is `(Id, Json)` (see "The mapping reality");

@@ -4,10 +4,10 @@ domain: data
 title: "Entity Semantics Contract"
 audience: [architects, developers, framework-authors, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: reviewed
   scope: normative Entity language, capability lifting, context, Lifecycle, Events, Transport, and inspectability rules
 ---
@@ -49,7 +49,7 @@ Every application-facing capability has one primary location.
 |---|---|---|
 | Entity instance | identity, state, invariants, and operations whose receiver is essential | `order.Approve()`, `await order.Save()`, `await photo.Url()` |
 | Entity type/set | reads, queries, set policy, and type-wide entity capabilities | `Order.Get(id)`, `Order.Ai.Search(...)`, `Order.Cache.Flush()` |
-| Entity operation context | transaction, logical scope, typed ambient policy, cancellation, and deliberate execution override | `using var tx = EntityContext.Transaction("approve-order")` |
+| Entity operation context | transaction, logical scope, typed ambient policy, cancellation, and deliberate execution override | `await EntityContext.Atomic(async ct => ...)` or `using var tx = EntityContext.Transaction("approve-order")` |
 | Application workflow | a business use case coordinating multiple entities, people, services, or systems | `await FulfillOrder.Execute(orderId, ct)` |
 | Framework/operator control plane | provider administration, migrations, backup catalogs, topology, health, elections, and diagnostics | an explicit module service/tool/CLI, never a misleading entity instance verb |
 
@@ -222,14 +222,17 @@ configuration, environment, or host lifecycle.
 ### Transaction and operation boundaries
 
 One Entity write is atomic to the degree declared by the selected provider. Multi-operation atomicity
-uses an explicit Data transaction or documented host boundary and never implies cross-provider
-atomicity.
+uses `EntityContext.Atomic(...)` (which opens a native `Hold` when the route supports
+`write.heldTransaction` and coordinates a deferred scope otherwise), `EntityContext.Hold(...)`,
+`EntityContext.Transaction(...)`, `Entity.Mutate(...)`, or `ICommand<T>` / `IPortableCommand<T>`
+(`Send()` / `SendPortable()`), and never implies cross-provider atomicity.
 
 Events and Transport do not inspect a Data transaction coordinator. The base contract treats their
-acceptance independently from persistence. A later Save-plus-signal guarantee must use one neutral
-Core operation-completion seam in which Data and Communication enlist independently. Process
-after-commit, durable outbox, inbox, saga, and compensation guarantees are named and negotiated rather
-than inferred from a concise API.
+acceptance independently from persistence, while commit-safe lifecycle bridges (`Lifecycle.Emits(...)`,
+`Lifecycle.EmitsOnRemove(...)`, and `Lifecycle.Enqueue<TJob>(...)`) enlist in
+`AfterCommitWithContext` when an uncommitted scope is active. Process after-commit, durable outbox,
+inbox, saga, and compensation guarantees remain named and negotiated rather than inferred from a
+concise API.
 
 ## Lifecycle, Events, and Transport contract
 
@@ -472,22 +475,21 @@ Every module contributing Entity language must add compilation and runtime evide
     and later settlement observation are asserted for lifted side effects; and
 11. XML documentation and agent schema describe the same effects and limits.
 
-## Change policy inside 1.x
+## Change policy inside 2.0
 
-Koan 1.x is the stabilization line ([BUILD-0073](../decisions/BUILD-0073-compatibility-posture-before-announcement.md)).
-A current API, package, sample, or document is evidence to assess, not a compatibility anchor. When
-it conflicts with the coherent contract, the owning work item classifies it as:
+Koan 2.0 is the stable .NET 10 release train; packages advance independently within the 2.x
+compatibility line. A current API, package, sample, or document must remain coherent with this
+contract. When a surface needs adjustment within the line, the owning work item classifies it as:
 
 - keep and harden in place;
 - move behind the correct facet or layer;
 - absorb into a smaller shared mechanism;
 - rebuild under the canonical intent; or
-- delete.
+- deprecate with an explicit replacement path.
 
 Compatibility aliases are not automatic. A forwarding period is justified only by demonstrated public
 adoption and only when it does not leave two plausible common paths. False-success, unsafe, invented,
-or semantically misleading surfaces are removed in the same coherent change that introduces their
-replacement.
+or semantically misleading surfaces are removed or retired cleanly alongside their replacement.
 
 Changes proceed as meaningful vertical slices. Each slice leaves a useful application state, proves a
 faithful local capability before adding network breadth, and removes any mechanism it replaces. An

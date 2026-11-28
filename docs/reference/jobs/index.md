@@ -4,8 +4,8 @@ domain: jobs
 title: "Run retryable background work"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-07-22
   status: verified
@@ -94,9 +94,29 @@ Inspect the elected regime through `jobs:dispatch` in startup facts or `/.well-k
 | Serialize work sharing a scarce resource | `[JobGate(...)]` or `[JobPool(...)]` |
 | Require durable execution | `[JobPersistence(JobPersistenceMode.DataStore)]` |
 | Permit independent actions on one instance | `[ParallelSafe]` |
+| Entity-first recurring schedule | `Order.Schedule.Every("0 * * * *", ...)` or `TimeSpan` |
+| Commit-safe job trigger on save/transition | `Order.Lifecycle.Enqueue<TJob>(ctx => ...)` |
 
 Jobs are at-least-once. Make externally visible effects idempotent even when a coalesce key is used.
 Durable mode rejects at composition when no referenced provider can honor it.
+
+```csharp
+builder.Services.AddKoan(() =>
+{
+    Order.Schedule.Every(TimeSpan.FromMinutes(15),
+        where: o => o.Status == OrderStatus.Stale,
+        action: async (order, sp, ct) => await order.Cancel(ct));
+
+    Order.Lifecycle.AfterUpsert(_ => { }) // or directly:
+        .Enqueue(ctx => ctx.Current.NeedsSync ? new SyncOrderJob { OrderId = ctx.Current.Id } : null);
+});
+```
+
+`TEntity.Schedule.Every(...)` declares entity-scoped or host-scoped recurring work on a `TimeSpan`
+or cron expression at composition time. `Lifecycle.Enqueue<TJob>(...)` (available on both
+`EntityLifecycleBuilder<TEntity>` and `Lifecycle.States` transition rules) defers submission via
+`EntityContext.UncommittedScope` until an enclosing hold or transaction commits
+([DATA-0178](../../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)).
 
 ## Submit one, many, or later
 
@@ -120,17 +140,29 @@ growth; model an explicit work window for very large sources.
 
 ## Steer a running attempt
 
-`JobContext` can report progress, reschedule, back off a shared resource, continue a chain, or stop a
-chain. Use at most one terminal control decision per execution. Throwing is a failed attempt; a normal
-return is success. A handler that reschedules or backs off keeps what it changed on its item, as a completed
-run does; one that throws `RescheduleException` keeps nothing, as after any throw.
+`JobContext` can report progress, execute named steps (`context.Step(...)`), reschedule, back off a
+shared resource, continue a chain, or stop a chain. Use at most one terminal control decision per
+execution. Throwing is a failed attempt; a normal return is success. A handler that reschedules or
+backs off keeps what it changed on its item, as a completed run does; one that throws
+`RescheduleException` keeps nothing, as after any throw.
 
 ```csharp
+await context.Step("fetch-balances", async token =>
+{
+    // Updates asymptotic durable Progress and forwards step events via AmbientStepBridge
+    // to any enclosing AI trace scope; inner AiPlaybook.Step(...) calls update job progress.
+    await SyncBalances(job.AccountId, token);
+}, ct);
+
 if (await IsRateLimited(job.AccountId, ct))
     context.Backoff(TimeSpan.FromMinutes(2), key: job.AccountId);
 else
     await context.Progress(0.5, "halfway");
 ```
+
+`JobContext.Step(...)` connects bidirectionally with `AiPlaybook.Step(...)` via Core's
+`AmbientStepBridge`, keeping Jobs and AI decoupled while preserving unified step progress and live
+AI trace visibility.
 
 ## Observe the lifecycle
 

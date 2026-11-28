@@ -4,9 +4,9 @@ recipe: let-an-agent-use-my-app
 title: "Let an outside agent use my application"
 domain: mcp
 status: current
-last_updated: 2026-08-24
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-24
   status: passed
@@ -73,7 +73,15 @@ public class Todo : Entity
 ```
 
 The same model already exposed over HTTP becomes agent-visible; the governance travels with it.
-`[Mcp]` on an `Entity` exposes Entity tools (and `[Mcp]` on an instance method projects that domain verb as `{entity}_{method}`, loading the instance by `id` and obeying `[Access]` and `AllowMutations`). `AiPlaybook<TIn, TOut>` and `AiAgent` types decorated with `[Mcp]` also project directly as MCP tools. `koan://facts`, `koan://entities`, and `koan://self` describe the application to whatever connects, and any `[Embed]` Entity also gains `{entity}_semantic_search` automatically when `Sylin.Koan.Data.AI` is referenced.
+`[Mcp]` on an `Entity` exposes Entity tools, `[Mcp]` on an instance method projects that domain
+verb as `{entity}_{method}`, `Lifecycle.States(...)` transitions automatically project `{entity}_{verb}`
+tools, `[Command("POST /api/..."), Mcp("...")]` projects idempotent write commands as MCP tools,
+and `AiPlaybook<TIn, TOut>` / `AiAgent` types decorated with `[Mcp]` also project directly.
+`koan://facts`, `koan://entities`, and `koan://self` describe the application to whatever connects;
+any `[Embed]` Entity gains `{entity}_semantic_search` (`Sylin.Koan.Data.AI`) and any `[Searchable]`
+Entity gains `{entity}_search` automatically. `[Privileged]` and `[Secret]` fields are stripped from
+all MCP tool outputs, and `EntityAccess<T>` row constraints apply equally to domain verbs and
+pre-Top-K semantic/full-text search.
 
 Two facts that bite when you skip them:
 

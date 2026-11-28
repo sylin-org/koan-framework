@@ -4,10 +4,10 @@ domain: media
 title: "Media Recipes How-To"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-07-16
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-16
+  date_last_tested: 2026-11-28
   status: verified
   scope: direct pipeline, Entity source, named/config recipes, HTTP rendering, and inspection
 related_guides:
@@ -63,7 +63,34 @@ Useful intent verbs include:
 - media/text overlays;
 - `Strip`, `PreserveFormat`, `EncodeAs`, and `FlattenTo`.
 
-## 3. Make the original an Entity
+## 3. Attach `MediaRef` / `BlobRef` properties or inherit `MediaEntity`
+
+Any `Entity` can own zero, one, or many typed attachments directly using `BlobRef` (`Koan.Storage.Model`) or `MediaRef` (`Koan.Media`, which extends `BlobRef` with probed image `Width`/`Height` and `.Url(recipe?, ttl?)`) ([STOR-0012](../decisions/STOR-0012-owned-blobref-mediaref-auto-gc-and-multisource-media-routing.md)):
+
+```csharp
+using Koan.Data.Core.Model;
+using Koan.Media;
+using Koan.Storage.Model;
+
+public class UserProfile : Entity
+{
+    public string DisplayName { get; set; } = "";
+    public MediaRef? Avatar { get; set; }
+    public BlobRef? ResumePdf { get; set; }
+}
+
+var profile = new UserProfile
+{
+    DisplayName = "Ada",
+    Avatar = await MediaRef.Upload(stream, "avatar.jpg", "image/jpeg", ct: ct),
+    ResumePdf = await BlobRef.Store(pdfStream, "resume.pdf", "application/pdf", ct: ct)
+};
+await profile.Save(ct);
+
+Uri cardUrl = await profile.Avatar.Url("card", ct: ct);   // "/media/ref/{encodedKey}/card"
+```
+
+When the entity itself *is* the asset, inherit `MediaEntity`:
 
 ```csharp
 using Koan.Media;
@@ -132,6 +159,8 @@ GET /media/{photoId}
 GET /media/{photoId}/card
 GET /media/{photoId}/card?w=480&q=85
 GET /media/{photoId}/webp
+GET /media/source/{source}/{photoId}/card
+GET /media/ref/{encodedKey}/card
 ```
 
 Named recipes accept only their declared mutator classes. A format shortcut pins the output format; ordinary
@@ -140,9 +169,15 @@ named recipes may negotiate among their allowed/producible formats.
 `MediaEntitySource<Photo>` resolves the source through the Entity data path before derivative lookup. Active
 tenant and access restrictions therefore gate both a cold render and a stored warm result.
 
-One concrete `MediaEntity` is selected automatically. If the application defines several media Entity types,
-select the owner of the bare route with `builder.Services.AddMediaSource<Photo>()`; a custom `IMediaSource` is the
-equivalent non-Entity override.
+Register multiple `MediaEntity` types cleanly with `builder.Services.AddMediaSource<Photo>()` and
+`builder.Services.AddMediaSource<Banner>()` — registrations accumulate in `IMediaSourceResolver` alongside
+`MediaRefSource` without clobbering each other, serving both `/media/source/{source}/{id}[/{seed}]` and
+`/media/ref/{key}[/{seed}]`.
+
+For URL generation, `.Url(recipe?, ttl?)` calls `IStorageService.TryPresignRead` when no transform recipe
+is requested and the storage provider advertises `StorageCaps.PresignedRead` (e.g., S3/MinIO); otherwise
+(local disk or recipe transforms), it falls back cleanly to `/media/{id}[/{recipe}]` or
+`/media/ref/{encodedKey}[/{recipe}]`.
 
 ## 6. Let operations override a recipe
 
@@ -186,23 +221,27 @@ mutators, and output posture. That gives developers, operators, reviewers, and c
 Rendered responses include ETag/cache semantics and `X-Koan-Media-*` diagnostics, including recipe identity,
 fingerprint, formats, frame count, ignored parameters, and cache hit/miss posture where applicable.
 
-## 8. Know the lifecycle boundary
+## 8. Know the lifecycle and automatic garbage collection
 
-The default Entity source persists completed derivatives on first use. It does not schedule prewarming or a
-generic orphan sweep. When source deletion belongs to your application, perform targeted derivative cleanup in
-the same source-lifecycle path. A leftover derivative is not served—the source gate runs first—but it occupies
-storage until reclaimed.
+The default Entity and `MediaRef` sources persist completed derivatives on first use. When a `StorageEntity`
+or `MediaEntity` is removed (without `[SoftDelete]`), or when a `BlobRef` / `MediaRef` (or `IEnumerable<BlobRef>`)
+property on any `Entity` is replaced or removed:
 
-If upload latency or a first-request budget justifies explicit generation, call the pipeline or
+- `StorageBlobGcContributor` (`StorageModule`) automatically deletes orphaned physical blobs after transaction commit
+  (`UncommittedScope.AfterCommit` with restored `KoanContextCarrierRegistry` and `StorageScope`, checking that no
+  sibling row shares a content-addressed `Key`).
+- `MediaDerivationGcContributor` (`MediaWebModule`) automatically removes associated `MediaDerivation` rows (and
+  their derived blobs) after commit.
+
+If upload latency or a first-request budget justifies explicit prewarming, call the pipeline or
 `MaterializeAsync` from your own durable job. That is application-owned work today, not an effect of the recipe
 declaration.
 
 Other current limits:
 
-- one bare route selects one `IMediaSource`;
+- one bare `/media/{id}` route maps to the primary `IMediaSource` (use `/media/source/{source}/{id}` for additional sources and `/media/ref/{key}` for `MediaRef` properties);
 - routes are fixed under `/media`;
-- signed/content-addressed route forms are not shipped; and
-- there is no generic scalar/set/stream Entity Media facet.
+- signed/content-addressed route forms on `/media` are not shipped (raw reads without recipes use `TryPresignRead` when the storage provider supports it).
 
 For every option, route, and unsupported scenario, see the
 [Media pillar reference](../reference/media/index.md).

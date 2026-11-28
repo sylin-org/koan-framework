@@ -4,10 +4,10 @@ domain: framework
 title: "Small code. Serious architecture."
 audience: [architects, developers, technical-leads, ai-agents]
 status: current
-last_updated: 2026-11-27
+last_updated: 2026-11-28
 framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: reviewed
   scope: architect fit, human and agent ergonomics, landscape comparison, NativeAOT, brownfield adoption, and production ownership
 ---
@@ -42,18 +42,23 @@ can explain the rest.**
    compiled `Entity` spine so both human reviewers and coding agents reason over domain intent on one
    screen.
 2. **References declare availability; `AddKoan()` compiles once.** Add a `Sylin.Koan.*` package and
-   `RegistrySourceGenerator` emits its `KoanModule`, `EntityShape<T>`, and `AiWorkRegistry` metadata
-   at build time. `AddKoan()` compiles the host topology once into immutable runtime plans—no runtime
-   assembly scanning on hot paths.
-3. **One `Entity` spine, two governed doors.** HTTP (`EntityController<T>`) and MCP (`[Mcp]`) project
-   from the same shape. `[Access]`, `[CurrentTenant]`, `[Version]`, and `[Classified]` redaction are
-   declared once and enforced identically across REST, MCP tools, and `AiAgent` tool calls.
-4. **Compile-time guardrails (`KOAN001`–`KOAN009`).** Roslyn analyzers enforce invariants as you type:
-   `KOAN006` blocks `[Classified]` properties from leaking into `[Prompt]` templates, `KOAN008` rejects
-   `[Tools<T>]` on Entities missing `[Mcp]`, and `KOAN009` catches broken `{Property}` placeholders in
-   `[Prompt]` and `[Embed]` templates before the app even runs.
+   `RegistrySourceGenerator` emits its `KoanModule`, `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`),
+   and `AiWorkRegistry` metadata at build time. `AddKoan()` compiles the host topology once into
+   immutable runtime plans—no runtime assembly scanning on hot paths.
+3. **One `Entity` spine, two governed doors.** HTTP (`EntityController<T>`, `[Command]`, and
+   truthful OpenAPI 3.1) and MCP (`[Mcp]`) project from the same shape. `[Access]`, `EntityAccess<T>`
+   row parity (across REST, MCP domain verbs, Analytics, Vector, and SSE), `[CurrentTenant]`,
+   `[Version]`, `Lifecycle.States(...)`, and `[Privileged]` / `[Classified]` (`[Pii]`, `[Secret]`)
+   wire policies are declared once and enforced everywhere.
+4. **Compile-time guardrails (`KOAN001`–`KOAN015`).** Roslyn analyzers enforce invariants as you
+   type: `KOAN006` and `KOAN012` block `[Privileged]` / `[Classified]` properties from leaking into
+   `[Prompt]` or `[Embed]` templates without `[AllowClassifiedAi]` (and unconditionally forbid `[Secret]`),
+   `KOAN008` rejects `[Tools<T>]` on Entities missing `[Mcp]`, `KOAN009` catches broken `{Property}`
+   placeholders, `KOAN013` rejects conflicting sensitivity/exclusion attributes, `KOAN014` enforces
+   temporal types on `[Ttl]`, and `KOAN015` guards nullable keys on `DeleteBehavior.SetNull`.
 5. **Conventions have exits.** Drop down to ordinary ASP.NET Core controllers, services, provider SDKs,
-   or `Koan:Providers` configuration overrides wherever a default is not the right shape.
+   `EntityContext.Atomic(...)`, or `Koan:Providers` configuration overrides wherever a default is not
+   the right shape.
 
 ## The sovereign-to-cloud continuum and NativeAOT
 
@@ -67,9 +72,10 @@ switchboard (`Data`, `Vector`, `Storage`, `Cache`, `Ai`, `Ai.Imagine`):
   `Postgres` / `Mongo` / `SqlServer`, `Qdrant` / `Milvus`, `RabbitMQ`, and Cloud HTTP LLMs (`Anthropic`,
   `OpenAI`, `Gemini`)—while System-1 `ONNX` continues handling clear `Passed`/`Rejected` verdicts locally
   and escalating only `Uncertain` cases to System-2 frontier models.
-- **NativeAOT supported and verified:** Because `EntityShape<T>`, `AiWorkRegistry`, `KoanModule`
-  activation, and `KOAN001`–`KOAN009` compile structural metadata ahead of time, NativeAOT publishes
-  and runs cleanly without runtime JIT code generation. See the
+- **NativeAOT supported and verified:** Because `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`),
+  `AiWorkRegistry`, `KoanModule` activation, and `KOAN001`–`KOAN015` compile structural metadata
+  ahead of time, NativeAOT publishes and runs cleanly without runtime JIT code generation, while
+  `KoanWebTestHost` exercises the full HTTP and data stack in milliseconds. See the
   [NativeAOT deployment boundary](../reference/operations/native-aot.md) for the nightly-verified
   connector and platform matrix.
 

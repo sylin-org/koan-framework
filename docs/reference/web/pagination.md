@@ -4,8 +4,8 @@ domain: web
 title: "Pagination"
 audience: [developers, architects]
 status: current
-last_updated: 2026-09-26
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-09-26
   status: verified
@@ -94,9 +94,14 @@ public class EventsController : EntityController<Event>;
 
 `DefaultSort` uses the same grammar as the `?sort=` parameter: comma-separated fields, `-` for
 descending, `+` or nothing for ascending. Fields resolve against the entity, and one that does not
-resolve is rejected — an unknown `?sort=` field answers `400`, and an unresolvable `DefaultSort`
+resolve — or carries `[Secret]` (`WirePolicy.WriteOnly`) or `WirePolicy.Redact` — is rejected: an
+unknown or wire-denied `?sort=` or `?filter=` field answers `400`, and an unresolvable `DefaultSort`
 answers `400` naming `PaginationAttribute.DefaultSort`. A client `?sort=` replaces `DefaultSort`
 rather than appending to it.
+
+For cursor-stable server/application paging that counts nothing, compose `Keyset<T>` via
+`Entity.Page(order, after, size, ct)` or `EntityScope<T>.Page(...)`
+([Data reference](../data/index.md#the-application-vocabulary)).
 
 ## Safety bounds
 

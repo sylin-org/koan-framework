@@ -4,9 +4,9 @@ recipe: let-people-sign-in
 title: "Let people sign in"
 domain: identity
 status: current
-last_updated: 2026-08-24
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-24
   status: passed
@@ -47,8 +47,11 @@ Then, separately: **should a person outlive their login?** If a user might chang
 providers, or the organization might switch tenants, a durable person identity is much cheaper to add
 now than to retrofit once rows reference a provider-specific subject.
 
-For local development and deterministic tests, the Test connector avoids standing up a real provider.
-Never let it reach an environment that matters.
+For local development and deterministic tests, `Sylin.Koan.Web.Auth` exposes zero-config Dev
+Persona endpoints (`/auth/dev`, `/auth/dev/login`, `/auth/dev/logout`) automatically in
+`Development` (returning `404` in `Production`), the Test connector simulates OAuth/OIDC flows, and
+`KoanWebTestHost.AsUser("alice", roles: [...], tenantId: ...)` binds per-caller test principals in
+integration suites. Never let development identities reach an environment that matters.
 
 ## Assembly
 

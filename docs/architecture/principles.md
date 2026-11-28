@@ -4,10 +4,10 @@ domain: framework
 title: "Koan framework architecture principles"
 audience: [architects, developers, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: reviewed
   scope: current product constitution, Entity semantics, semantic composition kernel, and public architecture
 ---
@@ -41,15 +41,17 @@ deliberate override.
 ## Entity is the center of gravity
 
 `Entity` (and `Entity<TKey>` for custom key types) owns common persistence and genuinely
-Entity-centered semantics through compiled `EntityShape<T>` metadata. The same model can gain cache,
-lifecycle, jobs, embeddings (`[Embed]`), search (`[Searchable]`), authorization (`[Access]`),
-tenancy (`[CurrentTenant]`), events, transport, HTTP, and MCP (`[Mcp]`) behavior from the modules the
-application references.
+Entity-centered semantics through compiled `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`)
+metadata. The same model can gain cache, lifecycle (`Lifecycle.Rule`, `Lifecycle.States`), jobs
+(`Entity.Schedule`), embeddings (`[Embed]`), progressive search (`[Searchable]`), authorization
+(`[Access]`, `EntityAccess<T>`), field protection (`[Privileged]`, `[Classified]`, `[Secret]`),
+tenancy (`[CurrentTenant]`), events, transport, HTTP (`EntityController<T>`, `[Command]`), and MCP
+(`[Mcp]`) behavior from the modules the application references.
 
 ```csharp
 var todo = await new Todo { Title = "Ship" }.Save();
 var same = await Todo.Get(todo.Id);
-var open = await Todo.Query(item => !item.Done);
+var open = await Todo.Where(item => !item.Done);
 await todo.Remove();
 ```
 

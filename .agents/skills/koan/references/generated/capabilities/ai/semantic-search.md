@@ -4,12 +4,12 @@ domain: ai
 title: "Semantic search"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: passed
-  scope: docs/capabilities/ai/semantic-search.md - [Embed], provider-derived vector dimensions, Entity.Ai, and [Searchable]
+  scope: docs/capabilities/ai/semantic-search.md - [Embed], provider-derived vector dimensions, Entity.Ai, pre-Top-K EntityAccess<T> pushdown, [Searchable], and [AllowClassifiedAi]
 ---
 
 # Semantic search
@@ -22,12 +22,12 @@ finds the right chores without a keyword in common. (For progressive keyword and
 
 | Piece | Package | Note |
 |---|---|---|
-| `[Embed]` (or `[Embedding]`) and save-time indexing | `Sylin.Koan.Data.AI` | nothing else brings it in |
+| `[Embed]` (or `[Embedding]`) and save-time indexing | `Sylin.Koan.Data.AI` (**not assessed**) | nothing else brings it in; also activates Tier 1 `hybrid` for `Entity.Search` |
 | One embedding AI connector | `Sylin.Koan.AI.Connector.Onnx` (portable in-process), `Sylin.Koan.AI.Connector.Ollama` (local model server), `Sylin.Koan.AI.Connector.OpenAI`, or `Sylin.Koan.AI.Connector.Gemini` | produces embeddings; without it, first save throws "No source found with capability 'Embedding'" |
 | One vector store connector | `Sylin.Koan.Data.Vector.Connector.SqliteVec` (durable local), `Sylin.Koan.Data.Vector.Connector.InMemory` (ephemeral), or an external vector connector | stores vectors; without it, first save throws "No vector adapter is available" |
 
 Verified against: `Sylin.Koan.Data.AI`, `Sylin.Koan.Data.Vector.Connector.SqliteVec`,
-`Sylin.Koan.AI.Connector.Onnx`, and `Sylin.Koan.AI.Connector.Ollama` on the 1.x release line.
+`Sylin.Koan.AI.Connector.Onnx`, and `Sylin.Koan.AI.Connector.Ollama` on the Koan 2.0 release line.
 
 > **Discovery fails soft at boot, hard at first save.** If the model runtime is unreachable during
 > startup, composition logs a warning and continues; the wall appears at your first Entity save as
@@ -109,10 +109,15 @@ construction. `Search` is convention-first (works without the attribute); `[Embe
 authority for save-time indexing.
 
 When `Sylin.Koan.Web` is present, `EntityController<T>` also automatically exposes `GET /api/.../search?q=...&topK=10`
-(enforcing `[Access]` read rules on every hit), and when `Sylin.Koan.Mcp` is present, `[Mcp]` Entities
-automatically project `{entity}_semantic_search` for agents.
+(pushing `[Access]` and `EntityAccess<T>` row constraints into vector search prior to Top-K so
+authorized matches are never starved by other owners' results), and when `Sylin.Koan.Mcp` is present,
+`[Mcp]` Entities automatically project `{entity}_semantic_search` and `{entity}_search` for agents.
+`[Privileged]` / `[Classified]` members are excluded from embeddings and vector metadata by default
+(`KOAN012`; opt in with `[AllowClassifiedAi]`, except `[Secret]` which is forbidden unconditionally).
 
 ## Leaves
+
+- **Progressive search:** [progressive Entity search](../data/search.md) — `[Searchable]` and `Where(...).Search(...)` across hybrid, FTS, and portable filter tiers
 
 - **Pasteable build:** [search-by-meaning](../../recipes/search-by-meaning.md) - install, attribute,
   query endpoint, provider limits

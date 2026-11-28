@@ -4,10 +4,10 @@ domain: core
 title: "Adopt Koan in an existing application"
 audience: [developers, architects, technical-leads, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: reviewed
   scope: incremental ASP.NET Core adoption, coexistence, inspection, and rollback
 ---
@@ -59,7 +59,7 @@ Use Entity operations inside an ordinary ASP.NET Core controller:
 public class TodosController : ControllerBase
 {
     [HttpGet]
-    public Task<IReadOnlyList<Todo>> Get(CancellationToken ct) => Todo.All(ct);
+    public Task<IReadOnlyList<Todo>> Get(CancellationToken ct) => Todo.Where(t => !t.Done).ToList(ct);
 }
 ```
 

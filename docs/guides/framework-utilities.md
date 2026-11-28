@@ -4,10 +4,10 @@ domain: core
 title: "Framework Utilities Guide"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-09-12
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-17
+  date_last_tested: 2026-11-28
   status: verified
   scope: module declaration verified by downstream generated/trim-shaped packaging proof; other sections retain prior evidence
 related_guides:
@@ -403,13 +403,12 @@ var results = await Todo.Query(x => x.IsComplete == false);
 var newTodo = new Todo { Title = "Buy milk" };
 await newTodo.Save();
 
-// Update
-var todo = await Todo.Get(id);
-todo.Title = "Buy organic milk";
-await todo.Save();
+// Composable scope & race-safe mutation
+var open = await Todo.Where(t => !t.IsComplete).Sort("Title");
+await Todo.Mutate(newTodo.Id, m => m.Set(t => t.Title, "Buy organic milk"));
 
 // Remove
-await todo.Remove();
+await newTodo.Remove();
 ```
 
 #### When to Use
@@ -496,14 +495,15 @@ await mailbatch.Submit();                  // batch (IEnumerable<T>)
 | Surface | What it does |
 |---|---|
 | `IKoanJob<TSelf>` + `static Execute(...)` | the job contract; auto-discovered |
-| `.Job` / `.Jobs` accessors | `Submit` / `Trigger` / `Cancel` / `Where` / `Status` (C# 14 extension members) |
+| `.Job` / `.Jobs` / `.Schedule` accessors | `Submit` / `Trigger` / `Cancel` / `Where` / `Status` / `TEntity.Schedule.Every(...)` (C# 14 extension members) |
+| `Lifecycle...Enqueue<TJob>(...)` | commit-safe job enqueue from entity writes and `Lifecycle.States` transitions |
 | `[JobAction(action, Timeout/MaxAttempts/OnFailure/Lane/MaxConcurrency/Schedule/Deadline/MaxReschedules)]` | per-action policy |
 | `[JobChain(a,b,c)]` | linear pipeline (auto-advance, one ledger entry per stage) |
 | `[JobIdempotent(keys)]` | collapse concurrent / duplicate submits |
 | `[JobGate(member)]` | shared resource gate for cooperative backoff; `member` is a property **or** an async resolver method `Task<string?>(IServiceProvider, CancellationToken)` for runtime-derived keys (§18) |
 | `[JobPersistence(Auto\|InMemory\|DataStore)]` | per-type durability intent; `DataStore` rejects when no durable provider can honor it |
 | `[ParallelSafe]` | opt out of per-entity serialization (default: jobs for one entity run one at a time) |
-| `JobContext` verbs | `Reschedule(after\|until)` (defer, no retry consumed), `Backoff(after, key)` (cross-node gate), `ContinueWith` / `StopChain`, `Progress` |
+| `JobContext` verbs | `Reschedule(after\|until)` (defer, no retry consumed), `Backoff(after, key)` (cross-node gate), `ContinueWith` / `StopChain`, `Progress`, `Step` |
 
 #### Work-item write safety (ADR §17)
 

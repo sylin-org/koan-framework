@@ -4,9 +4,9 @@ recipe: serve-a-web-frontend
 title: "Give the application a web frontend"
 domain: web
 status: current
-last_updated: 2026-08-22
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/recipes/serve-a-web-frontend.md
@@ -56,7 +56,10 @@ itself is a product.
 This is the default and needs no wiring. When `KoanWebOptions.EnableStaticFiles` is set (it is,
 by default) and a `wwwroot` folder exists, Koan Web applies default-files and static-file
 middleware during startup - see `KoanWebStartupFilter`. Same origin means cookies, Server-Sent
-Events, and `[Access]` authorization apply to UI calls with no CORS decision ever made.
+Events, and `[Access]` authorization apply to UI calls with no CORS decision ever made. Add
+`Sylin.Koan.Web.Forms` when serving HTML `<form>` posts (`_method` override and `303`
+Post/Redirect/Get), `Sylin.Koan.Web.OpenApi` for OpenAPI 3.1 API documentation, and `MediaRef.Url(...)`
+for Entity-owned media URLs (`/media/ref/{key}` or presigned reads).
 
 SnapVault demonstrates the whole story with hand-authored multi-page HTML and design-token CSS -
 no package.json anywhere: [samples/applications/SnapVault](../../samples/applications/SnapVault/).

@@ -4,10 +4,10 @@ domain: canon
 title: "Build a trusted canonical Entity"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-08-25
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-25
+  date_last_tested: 2026-11-28
   status: passed
   scope: cold-executed against published packages (Sylin.Koan.Canon 1.0.7): create / merge /
     replay-idempotent / 422-refusal journey over HTTP plus code-read of runtime, matching,
@@ -86,8 +86,7 @@ public class Customer : CanonEntity
 
 ## 3. Prepare arrivals — `OnIntake`
 
-Trimming, casing, defaults: override one virtual on the model. It runs first in Validation — before
-user validators and before match keys are evaluated — so identity always sees prepared values:
+Trims and casing attributes (`[Trim]`, `[Lowercase]`, `[Uppercase]`) also run in place automatically on ordinary `Entity` writes via `Koan.Data.Core` (`DATA-0173`). Override `OnIntake` when normalization spans multiple properties or custom rules:
 
 ```csharp
 public class Customer : CanonEntity
@@ -209,6 +208,7 @@ a fix is a hypothesis, not a pass.
 - Canon Web generates model and inspection routes only. Headless rebuild is an application operation;
   replay, admin, rebuild, and value-object routes are not generated.
 - The host's normal ASP.NET authentication and authorization policy applies to generated routes.
+- `[Privileged]` and `[Classified]` (`[Pii]`, `[Phi]`, `[Pci]`, `[Secret]`) fields are automatically redacted from Canon reconciliation audit logs (`ReconcileContributor`, `SEC-0041`).
 
 The complete runnable example is [CustomerCanon](../../samples/applications/CustomerCanon/README.md).
 For all supported surfaces and limits, see the [Canon pillar reference](../reference/canon/index.md)

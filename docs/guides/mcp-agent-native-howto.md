@@ -4,10 +4,10 @@ domain: mcp
 title: "Agent-native MCP — from one attribute to governed access"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-07-19
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-19
+  date_last_tested: 2026-11-28
   status: verified
   scope: patterns-exercised
   notes: "Every layer below is exercised end-to-end by tests/Suites/Mcp/Koan.Mcp.Conformance.Tests and tests/Suites/Web/Koan.Web.Extensions.Tests (gate/constrain/project/origin/grant/audit/door). The transport half is mcp-http-sse-howto.md; the current MCP conformance suite passes 80/80."
@@ -27,13 +27,13 @@ A Koan app projects itself to an agent as `project(model × grant)` — **one pr
 
 | Rung | You add | The agent gains / loses |
 |---|---|---|
-| 1 Expose | `[Mcp]` | the entity's CRUD verbs, domain-verb methods, or `AiPlaybook`/`AiAgent` tools |
+| 1 Expose | `[Mcp]` · `[Searchable]` | the entity's CRUD verbs, `{entity}_search`, domain-verb methods, or `AiPlaybook`/`AiAgent` tools |
 | 2 Discover | *(automatic)* | a `koan://entities` map + `koan://self` greeting |
-| 3 Gate | `[Access]` | verbs it lacks the grant for vanish |
-| 4 Own | `EntityAccess<T>` | rows narrow to the caller; each row says what it `can` |
+| 3 Gate | `[Access]` · `[Privileged]` / `[Secret]` | walled verbs vanish; `[Privileged]` / `[Secret]` fields are redacted on the wire |
+| 4 Own | `EntityAccess<T>` | rows narrow to the caller across CRUD, domain verbs, and pre-TopK search; each row says what it `can` |
 | 5 Where | `origin:` | local-only verbs (STDIO) separate from remote |
 | 6 Verb | `[Mcp]` method · `[Tool]` · `[McpTool]` | a domain verb on an entity, a route tool, or a custom static tool |
-| 7 Compose | *Code Mode* | many steps in one sandboxed call |
+| 7 Govern verbs | `Lifecycle.States(...)` · `[Command]` | auto-projected `{entity}_{verb}` transitions + idempotent REST/MCP commands |
 | 8 Govern | `AgentGrant` · `[Audit]` · `[Door]` | lent access, an audit trail, and signposted locks |
 
 **Reference = Intent.** Referencing `Koan.Mcp` contributes its `KoanModule`; `AddKoan()` compiles and
@@ -77,6 +77,8 @@ public class Note : Entity
 ```
 
 **What happens** — a `note_upsert` call runs through the *same* governed path a REST `POST /api/note` would: identical schema, identical validation, identical visibility. The hints (`readOnlyHint`/`destructiveHint`/`idempotentHint`) are derived mechanically from the verb, so an agent knows a `delete` is dangerous without you saying so. `AllowMutations = false` makes the entity read-only.
+
+Add `[Searchable]` on the entity (or its text properties) to also project `{entity}_search` (`note_search`), which routes progressively through hybrid vector+keyword, native full-text (SQLite FTS5 / PostgreSQL `tsvector`), or portable tokenized filtering without blocking writes on any provider (`DATA-0175`). When `[Embed]` is active, `{entity}_semantic_search` is projected as well.
 
 ---
 
@@ -167,6 +169,33 @@ public class NoteAccess : EntityAccess<Note>
 
 **What happens** — the agent *sees* every Note (read is public) but is *told* it can only modify its own. `create` stamps the owner from the principal (a forged `OwnerId` in the payload is overwritten); editing another's row is a `404` (existence-hiding); a mass delete is bounded to owned rows automatically. The `can:[]` is what makes allow-by-default honest — openness is advertised per row. (REST exposes the same manifest via `?access=true`.)
 
+Under [SEC-0042](../decisions/SEC-0042-cross-surface-entity-access-parity-across-mcp-analytics-vector-and-sse.md), `EntityAccess<T>` applies with full parity across every non-CRUD surface too:
+- **Domain verbs (`[Mcp]` instance methods):** `EndpointToolExecutor` evaluates `Read` and `Update`/`Delete` `EntityAccess<T>` constraints before loading or invoking the method — preventing direct-ID access to another caller's row.
+- **Search (`{entity}_search` and `{entity}_semantic_search`):** pushable `EntityAccess<T>` filters are pushed into `VectorSearchRequest.Filter` *before* Top-K ranking (over-fetching safely when residual CLR predicates remain), preventing top results belonging to other owners from starving the caller's matches.
+
+### Field redaction (`[Privileged]`, `[Pii]`/`[Phi]`/`[Pci]`, `[Secret]`)
+
+Declare sensitive or internal-only properties once on the model ([SEC-0041](../decisions/SEC-0041-privileged-field-policy-hierarchy-and-wire-redaction.md)):
+
+```csharp
+[Mcp("A personal note")]
+public class Note : Entity
+{
+    public string Title { get; set; } = "";
+
+    [Privileged]
+    public decimal InternalScore { get; set; }   // plaintext & SQL-indexable; stripped from MCP, SSE, & AI
+
+    [Pii]
+    public string? AuthorEmail { get; set; }     // encrypted at rest; authorized REST only; stripped from MCP
+
+    [Secret]
+    public string? WebhookToken { get; set; }    // encrypted at rest; write-only; NEVER echoed on any wire
+}
+```
+
+`McpFieldPolicy` strips every `[Privileged]` (including `[Classified]`, `[Pii]`, `[Phi]`, `[Pci]`, and `[Secret]`) property from MCP tool schemas, responses, and `koan://entities` projections automatically — without needing separate `[McpIgnore]` stacking.
+
 ---
 
 ## Rung 5 — Where, not just who (`origin:`)
@@ -251,22 +280,54 @@ public static class NoteTools
 
 ---
 
-## Rung 7 — Many steps, one call (Code Mode)
+## Rung 7 — Governed state transitions & portable commands (`Lifecycle.States`, `[Command]`)
 
-For multi-entity workflows, an agent can send one sandboxed script instead of N round-trips.
+Instead of executing ad-hoc scripts, model multi-step business changes as **declared state transitions** or **portable idempotent commands** so every caller — HTTP clients and MCP agents alike — goes through one governed contract.
 
-**What the agent sends** — JavaScript over a synchronous SDK mirroring your entities:
+### State transitions (`Lifecycle.States(...)`)
 
-```js
-// tools/call  koan_code_execute  { "code": "...", "correlationId": "..." }
-function run() {
-  const note = SDK.Entities.Note.upsert({ title: "Groceries", body: "milk, eggs" });
-  const all  = SDK.Entities.Note.collection();
-  SDK.Out.answer(JSON.stringify({ created: note.id, total: all.length }));
+Declare an entity's state graph once in `Configure()` ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
+
+```csharp
+[Mcp("Support ticket")]
+public class Ticket : Entity, IConfiguredEntity
+{
+    public TicketStatus Status { get; set; } = TicketStatus.Open;
+    public string? Resolution { get; set; }
+
+    public static void Configure() => Lifecycle.States(t => t.Status, s => s
+        .Initial(TicketStatus.Open)
+        .On("resolve", from: TicketStatus.Open, to: TicketStatus.Resolved,
+            access: "is:agent",
+            guard: t => !string.IsNullOrWhiteSpace(t.Resolution))
+        .On("reopen", from: TicketStatus.Resolved, to: TicketStatus.Open));
 }
 ```
 
-**What happens** — `SDK.Entities.<Entity>.upsert/getById/collection/…` run through the **same gate, constrain, and origin** as a direct tool call — code mode is *not* a privilege bypass: the script runs as the caller's principal, so it can only touch what the agent could touch one call at a time. Quotas bound the number of SDK calls. Expose modes (`[Mcp(Exposure = "code")]`, or server `Exposure`) choose tools / code / both.
+**What the agent sees** — Koan automatically projects `{entity}_{verb}` MCP tools (`ticket_resolve`, `ticket_reopen`) alongside `POST /api/{entities}/{id}/{verb}` REST routes. Each tool honors the entity's `[Access]`, the transition's `access:` gate, `EntityAccess<T>` row constraints, `guard` predicates, state-entry `stamp` mutations, and `[Privileged]`/`[Secret]` redaction — and commit-safe `.Emits(...)` / `.Enqueue(...)` bridges fire only after commit.
+
+### Portable commands (`[Command]`)
+
+For multi-entity workflows, decorate an `ICommand<TResult>` record with `[Command("POST /api/...")]` and `[Mcp("...")]` ([DATA-0177](../decisions/DATA-0177-entity-context-atomic-portable-commands-auto-command-endpoints-and-mutate.md)):
+
+```csharp
+[Command("POST /api/tickets/{TicketId}/escalate")]
+[Access(write: "is:agent")]
+[Mcp("Escalate a ticket to tier-2 support")]
+public sealed record EscalateTicket(string TicketId, string Reason) : ICommand<Ticket>
+{
+    public async Task<Outcome<Ticket>> Run(CancellationToken ct)
+    {
+        if (await Ticket.Get(TicketId, ct) is not { } ticket)
+            return new Outcome<Ticket>.Refused(Reason.Absent("Ticket not found."));
+        ticket.Status = TicketStatus.Escalated;
+        await ticket.Save(ct);
+        return new Outcome<Ticket>.Done(ticket);
+    }
+}
+```
+
+**What happens** — `StrictHold` defaults to `false` on `[Command]`, so the command runs via `SendPortable(ct)` across both held-transaction stores (SQLite, Postgres) and non-held stores (MongoDB, `InMemory`). The framework automatically projects both the REST endpoint (with `Idempotency-Key` replay protection) and the MCP tool over the exact same `Outcome<T>` and `[Access]` gate.
 
 ---
 
@@ -376,12 +437,13 @@ The boot report names availability and effective activation: `mcp.ops: available
 ## Recap — the ladder
 
 ```text
-[Mcp]                  → CRUD verbs, domain verbs, and AiPlaybook/AiAgent tools (+ koan://entities, koan://self)
+[Mcp] + [Searchable]   → CRUD verbs, {entity}_search, domain verbs, and AiPlaybook/AiAgent tools (+ koan://entities, koan://self)
   + [Access]           → per-action gate; walled verbs vanish; denial = isError + errorCode
-  + EntityAccess<T>    → rows narrow to the owner; each row advertises its can:[]
+  + [Privileged]/[Secret] → strip internal/encrypted fields from MCP schemas & payloads (SEC-0041)
+  + EntityAccess<T>    → rows narrow to the owner across CRUD, domain verbs, and pre-TopK search (SEC-0042)
   + origin:            → where the call came from, distinct from who (STDIO local vs remote)
   + [Tool] · [McpTool] → a non-CRUD verb, on a route or with none
-  + Code Mode          → many steps, one sandboxed call (same gate — not a bypass)
+  + Lifecycle.States · [Command] → auto-projected {entity}_{verb} transitions and idempotent portable commands
   + AgentGrant         → lend a capability, revocable + expiring
   + [Audit]            → an AgentAction per mutation (reads never audited)
   + [Door]             → disclose a locked verb's needs (role tiers stay silent Walls)

@@ -4,12 +4,12 @@ domain: jobs
 title: "Background jobs"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-25
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-25
+  date_last_tested: 2026-11-28
   status: passed
-  scope: docs/capabilities/work/background-jobs.md - cold subagent journey against published feed: submit→Completed over SQLite, kill-before-due + restart survival, WithStatus inspection between runs; PASS (17m03s first cold run; doc frictions fixed same-day)
+  scope: docs/capabilities/work/background-jobs.md - cold subagent journey against published feed; updated for Entity.Schedule.Every, JobContext.Step, and commit-safe Lifecycle.Enqueue<TJob>
 ---
 
 # Background jobs
@@ -21,7 +21,7 @@ remain inspectable.
 
 | Piece | Package | Note |
 |---|---|---|
-| Job Entity, execution, ledger, retries, and schedules | `Sylin.Koan.Jobs` | implement `IKoanJob<T>` and submit through `.Job` |
+| Job Entity, execution, ledger, retries, `JobContext.Step`, and `Entity.Schedule.Every` | `Sylin.Koan.Jobs` | implement `IKoanJob<T>`, submit via `.Job`, enqueue via `Lifecycle.Enqueue<TJob>`, or sweep via `TEntity.Schedule.Every(...)` |
 | Deterministic execution in tests (optional) | `Sylin.Koan.Jobs.Testing` | drives the production engine without waiting on wall time |
 | Durable restart survival | an eligible durable Data connector | the in-memory floor alone cannot survive process loss |
 
@@ -38,6 +38,9 @@ Verified against: `Sylin.Koan.App` 1.0.8, `Sylin.Koan.Jobs` 1.0.9 or newer, dura
 | Need | Entity expression |
 |---|---|
 | One retryable action | one `Entity, IKoanJob<T>` with static `Execute` |
+| Structured durable progress steps | `await ctx.Step("step-name", async token => ...)` inside `Execute` (forwards asymptotic progress and `step.started`/`step.completed` to enclosing AI traces) |
+| Trigger a job safely on Entity save or state transition | `Lifecycle.Enqueue<TJob>(ctx => ...)` or `.On(...).Enqueue<TJob>(...)` (defers via `AfterCommitWithContext` until transaction commit) |
+| Sweep matching entities on a cron or interval | `TEntity.Schedule.Every("00:15:00", where: e => ..., action: ...)` inside `IConfiguredEntity.Configure()` |
 | Several named actions on one receipt | `[JobAction]` declarations and `ctx.Action` |
 | A scheduled singleton | type-level `.Jobs.Trigger(...)` and schedule policy |
 | Several ordered stages | a declared Job chain, only when each stage has a meaningful checkpoint |

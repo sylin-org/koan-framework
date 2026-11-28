@@ -14,17 +14,17 @@ Compilation is necessary for code changes but does not replace these proofs.
 
 ## Choose the narrowest credible test
 
-Start at the public expression named in the intent and cross only the real layers needed for the guarantee. With `Sylin.Koan.Testing.Hosting`, boot a real compiled `AddKoan()` host with ambient `AppHost.Current` flow isolation in three lines:
+Start at the public expression named in the intent and cross only the real layers needed for the guarantee. With `Sylin.Koan.Testing.Hosting`, boot a real compiled `AddKoan()` host (`KoanTestHost`) or a full `TestServer`-backed HTTP host (`KoanWebTestHost`) with ambient `AppHost.Current` flow isolation, controllable `FakeTimeProvider` (`host.Time` / `host.AdvanceTime(...)`), and per-caller test principals (`.AsUser(...)`) in three lines:
 
 ```csharp
 using Koan.Testing.Integration;
 
-await using var host = await KoanTestHost.StartAsync();
-var principal = KoanTestHost.CreatePrincipal("alice", roles: ["admin"], tenantId: "acme");
-var service = host.GetRequiredService<MyApplicationService>();
+await using var web = await KoanWebTestHost.Start();
+using var adminClient = web.AsUser("alice", roles: ["admin"], tenantId: "acme");
+web.AdvanceTime(TimeSpan.FromMinutes(30)); // advances FakeTimeProvider for TTL/jobs
 ```
 
-For AI flows, stub providers offline with `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) and assert verdicts, groundedness, and traced budgets with `AssertAi` (`Passed`, `Rejected`, `GroundedAsync`, `WithinBudget`). Use deterministic local infrastructure when it proves the same contract, and provider integration when provider behavior is the claim.
+For Entity data conformance across custom or multi-key types, subclass `EntityConformanceSpecs<TEntity, TKey>` (`Sylin.Koan.Testing`) and implement `NewValid()`. For AI flows, stub providers offline with `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) and assert verdicts, groundedness, and traced budgets with `AssertAi` (`Passed`, `Rejected`, `GroundedAsync`, `WithinBudget`). Use deterministic local infrastructure when it proves the same contract, and provider integration when provider behavior is the claim.
 
 Capability minimums:
 

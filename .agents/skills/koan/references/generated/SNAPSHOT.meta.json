@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "generatedUtc": "2026-11-28T07:53:09Z",
-  "sourceCommit": "cd17e9739c5c593786852b3fcad558ec6f530b50",
+  "generatedUtc": "2026-11-28T08:46:51Z",
+  "sourceCommit": "d4c51230651250ee8fa88a0654e0417a82ce9cb3",
   "note": "Verbatim copies of the named docs at main. Relative links inside a snapshot may point back into docs/reference and can 404 from this location; treat paths as repo-relative text.",
   "files": [
     ".agents/skills/koan/references/generated/capability-map.md",
@@ -12,12 +12,15 @@
     ".agents/skills/koan/references/generated/capabilities/ai/embedding/portable.md",
     ".agents/skills/koan/references/generated/capabilities/ai/semantic-search.md",
     ".agents/skills/koan/references/generated/capabilities/data.md",
+    ".agents/skills/koan/references/generated/capabilities/data/commands-and-atomicity.md",
     ".agents/skills/koan/references/generated/capabilities/data/entities.md",
     ".agents/skills/koan/references/generated/capabilities/data/entity-stores.md",
     ".agents/skills/koan/references/generated/capabilities/data/field-hygiene.md",
     ".agents/skills/koan/references/generated/capabilities/data/named-sources.md",
     ".agents/skills/koan/references/generated/capabilities/data/recoverable-deletion.md",
     ".agents/skills/koan/references/generated/capabilities/data/relationships.md",
+    ".agents/skills/koan/references/generated/capabilities/data/search.md",
+    ".agents/skills/koan/references/generated/capabilities/data/state-machines.md",
     ".agents/skills/koan/references/generated/capabilities/data/store-cutover.md",
     ".agents/skills/koan/references/generated/capabilities/index.md",
     ".agents/skills/koan/references/generated/capabilities/operations.md",
@@ -40,6 +43,7 @@
     ".agents/skills/koan/references/generated/capabilities/web.md",
     ".agents/skills/koan/references/generated/capabilities/web/entity-api.md",
     ".agents/skills/koan/references/generated/capabilities/web/frontend-topology.md",
+    ".agents/skills/koan/references/generated/capabilities/web/openapi.md",
     ".agents/skills/koan/references/generated/capabilities/work.md",
     ".agents/skills/koan/references/generated/capabilities/work/background-jobs.md",
     ".agents/skills/koan/references/generated/capabilities/work/events-and-transport.md"

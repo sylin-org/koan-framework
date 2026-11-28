@@ -4,8 +4,8 @@ domain: data
 title: "Entity Capabilities How-To"
 audience: [developers, architects]
 status: current
-last_updated: 2026-09-12
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/guides/entity-capabilities-howto.md
@@ -358,20 +358,62 @@ Same packages as before. For best performance, use adapters with `IQueryReposito
 
 **Sample**
 
-**Basic LINQ queries:**
+**Basic LINQ and composable `EntityScope<T>` queries:**
+
+Use `Todo.Where(...)` (or `Todo.InPartition(...)`) to build a zero-allocation `EntityScope<T>`. Either `await` the scope directly for a list, or chain `.Sort(...)`, `.Include(...)`, `.Page(...)`, `.FirstPage(...)`, `.Stream(...)`, `.First()`, `.Count`, `.Search(...)`, or multi-key bounded `.Remove()` off the same scope ([DATA-0174](../decisions/DATA-0174-composable-entity-scope-where-and-multi-key-bounded-remove.md)):
 
 ```csharp
-// Find overdue todos
-var overdue = await Todo.Query(t =>
+// Composable scope: await directly or chain terminal verbs
+var overdue = await Todo.Where(t =>
     !t.Completed &&
     t.DueDate.HasValue &&
-    t.DueDate.Value < DateTimeOffset.UtcNow,
-    ct
-);
+    t.DueDate.Value < DateTimeOffset.UtcNow);
+
+var urgent  = await Todo.Where(t => !t.Completed).Sort("-DueDate").First(ct);
+var total   = await Todo.Where(t => !t.Completed).Count.Exact(ct);
+var page    = await Todo.Where(t => !t.Completed).InPartition("work").Sort("-DueDate").Page(1, 25, ct);
+var purged  = await Todo.Where(t => t.Completed && t.DueDate < cutoff).Remove(ct);
+
+// Provider-bounded streaming off the same scope
+await foreach (var item in Todo.Where(t => !t.Completed).Sort("Title").Stream(batchSize: 250, ct))
+{
+    await ProcessTodo(item, ct);
+}
 
 // String-based query (useful for user-built filters)
 var readings = await SensorReading.Query("temperature > 25 AND location == 'warehouse'", ct);
 ```
+
+`.Where(...).Remove()` runs in bounded semantic pages across `string`, `Guid`, `int`, and `long` keys (honoring `Lifecycle` remove hooks, `[SoftDelete]`, and `[Parent<T>(OnDelete = ...)]` rules) without loading the matching set into RAM.
+
+### Progressive Search (`[Searchable]`)
+
+Mark an entity class or specific `string` properties with `[Searchable]` (`Weight`, `CaseSensitive`, `Language`) and query via `Entity.Search(...)`, `Entity.SearchScored(...)`, or `Entity.Where(...).Search(...)` ([DATA-0175](../decisions/DATA-0175-searchable-attribute-and-progressive-composable-entity-search.md)):
+
+```csharp
+[Searchable]
+public class Article : Entity
+{
+    [Searchable(Weight = 2.0)]
+    public string Title { get; set; } = "";
+
+    public string Summary { get; set; } = "";
+
+    [Searchable(CaseSensitive = true)]
+    public string Code { get; set; } = "";
+}
+
+var matches = await Article.Where(a => a.Published).Search("distributed lock", limit: 20, ct);
+var scored  = await Article.Where(a => a.Published).SearchScored("distributed lock", limit: 20, ct);
+```
+
+Search elects the strongest engine the active topology supports and records `koan.data.search.mode` in runtime facts — **and never blocks writes** on any provider:
+
+1. **`hybrid`** — when `[Embed]` and `Vector<T>.IsAvailable` are active (`Sylin.Koan.Data.AI`), fuses semantic vector similarity (with `Where` filters pushed down before Top-K) and weighted keyword scoring.
+2. **`native-fts`** — when the store advertises `DataCaps.Query.FullText` (SQLite FTS5 or PostgreSQL `tsvector` + GIN), executes ranked BM25 / `ts_rank_cd` full-text search with snippet extraction.
+3. **`portable-filter`** — on all other queryable stores (`Mongo`, `InMemory`, `SqlServer`, `Json`, `Redis`, `Couchbase`), tokenizes the query and executes a scoped filter ranked by weighted term matches.
+
+Any `[Searchable]` or `[Embed]` entity also projects `GET /api/{entities}/search?q=...` on `EntityController<T>` and `{entity}_search` on `[Mcp]`.
 
 **Pagination:**
 
@@ -562,7 +604,82 @@ await Todo.Batch()
     .SaveAsync(ct);
 ```
 
-**Lifecycle policy:**
+**Field hygiene, validation, uniqueness, and lifecycle policy:**
+
+`Koan.Data.Core` executes `[Trim]`, `[Lowercase]`, and `[Uppercase]` in place before validation and encryption (`DATA-0173`), keeping `[Cacheable]` L2 caching enabled without any extra hygiene package. `[IgnoreStorage]` and `[NotMapped]` are excluded from JSON document persistence as well as relational columns. `[Unique]` (`UniqueValueConflictException` → `409 Conflict` `unique-value` across REST, Commands, and MCP), standard `ValidationAttribute` subclasses, `IValidatableObject`, and `Lifecycle.Rule(...)` all aggregate into multi-field `Reason.Invalid` errors:
+
+```csharp
+public class Customer : Entity, IConfiguredEntity
+{
+    [Trim, Required]
+    public string Name { get; set; } = "";
+
+    [Trim, Lowercase, EmailAddress, Unique]
+    public string Email { get; set; } = "";
+
+    public decimal CreditLimit { get; set; }
+
+    [IgnoreStorage]
+    public string Initials => Name.Length > 0 ? Name[..1] : "?";
+
+    public static void Configure() => Lifecycle
+        .Rule(c => c.CreditLimit, c => c.CreditLimit >= 0, "Credit limit cannot be negative.");
+}
+```
+
+**Relationships, delete behaviors, and universal TTL (`[Parent<T>]`, `[Ttl]`, `[ExpiresAfter]`):**
+
+Declare parent edges with `[Parent<TParent>(OnDelete = ...)]` (`Restrict`, `Cascade`, `SetNull`, or `None`) across any `TKey` combination (`string`, `Guid`, `int`, `long` — [DATA-0176](../decisions/DATA-0176-generic-parent-delete-behaviors-cross-key-edges-and-universal-ttl.md)). Expand selectively in code via `.Include(...)` (`Todo.Where(...).Include(t => t.Project).Relatives(ct)`) or over HTTP via `?with=project,tags`.
+
+Declare portable time-to-live expiration with `[Ttl]` and `[ExpiresAfter]` — enforced consistently across SQLite, Postgres, SQL Server, MongoDB, Redis, and `InMemory` via `TtlWriteStamp`, `TtlReadFilterContributor` (deterministic under `EntityContext.Clock` / `FakeTimeProvider`), and `TtlPurgeService`:
+
+```csharp
+public class Session : Entity
+{
+    [Parent<Customer>(OnDelete = DeleteBehavior.Cascade)]
+    public int CustomerId { get; set; }
+
+    [Ttl, ExpiresAfter("24h")]
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+```
+
+`DeleteBehavior.Restrict` refuses parent deletion with `has-children` (`409 Conflict` over HTTP); `KOAN015` prevents `DeleteBehavior.SetNull` on non-nullable foreign keys at compile time.
+
+**Field sensitivity (`[Privileged]`, `[Pii]`/`[Phi]`/`[Pci]`, `[Secret]`):**
+
+Root internal-only fields with `[Privileged]` (plaintext and SQL-indexable, stripped from MCP, SSE, AI, Vector, and Canon), encrypted personal/regulated fields with `[Pii]`/`[Phi]`/`[Pci]` (authorized REST callers only), or encrypted write-only credentials with `[Secret]` (`WirePolicy.WriteOnly`: accepted on write, never echoed on any wire — [SEC-0041](../decisions/SEC-0041-privileged-field-policy-hierarchy-and-wire-redaction.md)).
+
+**Declarative state machines (`Lifecycle.States`) and commit-safe bridges:**
+
+Declare an entity's state transitions, guards, per-verb `access:` gates, state-entry `stamp` actions, and commit-safe `.Emits(...)` / `.EmitsOnRemove(...)` / `.Enqueue<TJob>(...)` bridges inside `Configure()` ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
+
+```csharp
+public class Ticket : Entity, IConfiguredEntity
+{
+    public TicketStatus Status { get; set; } = TicketStatus.Open;
+    public string? Resolution { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+
+    public static void Configure() => Lifecycle.States(t => t.Status, s => s
+        .Initial(TicketStatus.Open)
+        .On("triage", from: TicketStatus.Open, to: TicketStatus.Triaged)
+            .Enqueue(ctx => new TriageTicketJob { TicketId = ctx.Current.Id })
+        .On("resolve", from: [TicketStatus.Open, TicketStatus.Triaged], to: TicketStatus.Resolved,
+            access: "is:agent",
+            guard: t => !string.IsNullOrWhiteSpace(t.Resolution),
+            stamp: t => t.ResolvedAt = EntityContext.Clock.GetUtcNow())
+            .Emits(ctx => new TicketResolved(ctx.Current.Id, ctx.Prior!.Status))
+        .On("reopen", from: TicketStatus.Resolved, to: TicketStatus.Open));
+}
+
+// Execute a transition in code (atomic hold or CAS retry), or call POST /api/tickets/{id}/resolve
+await ticket.Transition("resolve", t => t.Resolution = "Fixed config", ct);
+```
+
+Koan automatically enforces `.Initial(...)` and transition guards on every save/patch/batch, projects `POST /api/{entities}/{id}/{verb}` REST routes and `{entity}_{verb}` MCP tools, and dispatches `.Emits` / `.Enqueue` only after commit.
+
+**Lifecycle hooks:**
 
 ```csharp
 builder.Services.AddKoan(() =>
@@ -1017,6 +1134,31 @@ a hold lasts, so do no slow work inside one. Past `Koan:Data:Transactions:HoldLi
 later operation and the commit report `NotCommitted`. Await `Hold` in the method that uses the scope, because an ambient
 context does not survive an async method's return. Name another route with `EntityContext.Source` before `Hold`. A route
 that cannot hold a transaction refuses, naming `write.heldTransaction`, rather than quietly deferring.
+
+**Atomic scopes, portable commands, `[Command]` endpoints, and typed `Entity.Mutate`:**
+
+Use `EntityContext.Atomic` ([DATA-0177](../decisions/DATA-0177-entity-context-atomic-portable-commands-auto-command-endpoints-and-mutate.md)) when a multi-step block should open a native `Hold` on capable stores (SQLite, Postgres) and fall back cleanly to a coordinated deferred `Transaction` on non-hold stores (`MongoDB`, `Redis`, `InMemory`), auto-committing on return and rolling back on refusal or exception:
+
+```csharp
+await EntityContext.Atomic(async token =>
+{
+    var topic = await Topic.Get(topicId, token);
+    topic!.Posts++;
+    await topic.Save(token);
+    await new Post { TopicId = topicId, Body = "hi" }.Save(token);
+}, ct: ct);
+```
+
+For reusable write operations:
+- Implement `IPortableCommand<TResult>` (or call `cmd.SendPortable(ct)`) when the command must work across both held-transaction stores and non-held stores (whereas plain `ICommand<T>.Send(ct)` keeps its strict `write.heldTransaction` requirement).
+- Decorate an `ICommand<TResult>` record with `[Command("POST /api/orders/{OrderId}/refund")]` (and optionally `[Access(...)]` / `[Mcp("...")]`) to auto-project a REST endpoint (with `Idempotency-Key` replay protection) and MCP tool with zero controller boilerplate.
+- Use `Entity.Mutate(id, m => ...)` (`Set`, `Inc`, `Append`, `RemoveItem`) for race-safe counter/collection updates using native `Hold` or bounded `[Version]` CAS retries:
+
+```csharp
+await Post.Mutate(postId, m => m.Inc(p => p.Views, 1).Append(p => p.Tags, "featured"), ct);
+```
+
+`[SoftDelete]` is also enforced in `DeleteIf` (`ConditionalDeleteAsync`), and `[Version]` optimistic concurrency tokens are enforced and advanced uniformly across `UpsertMany` and `Batch().Save()`.
 
 **Sending a write as a value:**
 

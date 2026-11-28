@@ -6,16 +6,16 @@ Begin with the actual semantic stack: selected providers/routes, public doorways
 
 ## Contracts
 
-- Keep public routes, payloads, resources, tool schemas, and database/storage naming intentional.
+- Keep public routes, OpenAPI 3.1 contracts (`Sylin.Koan.Web.OpenApi`), payloads, resources, tool schemas, and database/storage naming intentional.
 - Make important provider routes explicit.
-- Bound paging, streams, Jobs, media work, AI calls, retries, and cancellation.
+- Bound paging, streams, `EntityScope<T>` queries, Jobs (`Step(...)`), media work, AI calls (`Step(...)`), retries, and cancellation.
 - Give state movement a verified recovery boundary.
 
 ## Security and privacy
 
-- Keep production identity and authorization explicit; exclude development/test identities.
-- Apply tenant constraints across HTTP, MCP, Jobs, events, cache, storage, media, AI, and vectors.
-- Keep secrets outside source and redact them from facts, logs, and lock artifacts.
+- Keep production identity and authorization explicit; exclude development/test identities (`/auth/dev` returns `404` in `Production`; `KoanWebTestHost` stays test-only).
+- Enforce `EntityAccess<T>` and tenant constraints uniformly across REST (including `[Declared]` `[Writes]`), MCP domain verbs, Analytics, pre-Top-K Vector search, SSE deletes, Jobs, events, cache, storage, media, and AI.
+- Mark write-only secrets `[Secret]` (`WirePolicy.WriteOnly`), regulated fields `[Pii]`/`[Phi]`/`[Pci]`, and internal metrics `[Privileged]`; keep secrets outside source and redact them from facts, logs, and lock artifacts.
 - Make remote MCP and external AI/vendor access deliberate network, grant, audit, and data-egress boundaries.
 
 ## Reliability and operations

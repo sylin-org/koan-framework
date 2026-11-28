@@ -4,10 +4,10 @@ domain: troubleshooting
 title: "Koan troubleshooting"
 audience: [developers, support-engineers, ai-agents]
 status: current
-last_updated: 2026-11-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-19
+  date_last_tested: 2026-11-28
   status: reviewed
   scope: public diagnostics and current extension seams
 ---
@@ -134,6 +134,17 @@ vector completion are separate facts. Inspect the embedding ledger and `Koan.Dat
 treating a vector as available. For a backfill, inspect the `EmbeddingMigrator.ReEmbed` result;
 partial failure does not roll back successful vector writes. See the
 [AI reference](../reference/ai/index.md).
+
+## Search mode, `409 Conflict`, redaction, and compile-time diagnostics
+
+- **Unexpected search ranking (`koan.data.search.mode`):** Inspect `koan.data.search.mode` in `/.well-known/Koan/facts` (or `koan://facts`) to see which tier `[Searchable]` elected: `hybrid` (`[Embed]` + `Vector<T>`), `native-fts` (SQLite FTS5 or PostgreSQL `tsvector`), or `portable-filter` (all other stores). `[Searchable]` never blocks `Save()` on stores without native full-text indexes (`DATA-0175`).
+- **`409 Conflict` on write or transition:** Check the `Problem` `word` / detail:
+  - `unique-value`: a `[Unique]` or `[Index(Unique = true)]` value collided (`DATA-0173`).
+  - `has-children`: deleting a parent carrying `[Parent<T>(OnDelete = DeleteBehavior.Restrict)]` was refused because child rows exist (`DATA-0176`).
+  - `transition`: a `Lifecycle.States` transition was invalid from the current state or failed its `guard` (`DATA-0178`).
+  - `If-Match` mismatch: an optimistic concurrency `[Version]` check failed (`WEB-0086` / `DATA-0177`).
+- **Missing fields in REST, MCP, SSE, or AI output:** `[Secret]` (`WirePolicy.WriteOnly`) is accepted on write and encrypted at rest, but is **never** echoed on REST, MCP, SSE, AI, or logs (`SEC-0041`). `[Privileged]` and `[Pii]`/`[Phi]`/`[Pci]` fields are stripped from MCP, SSE, Vector, and AI prompts by default (and from REST when property `[Access]` denies read).
+- **Build warnings/errors `KOAN001`–`KOAN015`:** `EntityAnnotationAnalyzer` flags invalid entity/AI declarations at compile time (`KOAN010` `[Version]` shape, `KOAN011` `__koan_type` or case-colliding properties, `KOAN012` `[Privileged]`/`[Secret]` in `[Embed]` templates without `[AllowClassifiedAi]`, `KOAN013` conflicting `[Privileged]`/`[Classified]`/`[IgnoreStorage]`, `KOAN014` invalid `[Ttl]` property type, `KOAN015` `DeleteBehavior.SetNull` on a non-nullable foreign key). Fix the entity declaration as named by the diagnostic.
 
 ## Escalate with evidence
 

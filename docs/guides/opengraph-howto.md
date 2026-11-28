@@ -3,10 +3,10 @@ type: GUIDE
 domain: web
 audience: [developers]
 status: current
-last_updated: 2026-09-10
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-18
+  date_last_tested: 2026-11-28
   status: reviewed
   scope: front matter added; prose not re-verified
 ---

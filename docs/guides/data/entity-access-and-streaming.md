@@ -4,10 +4,10 @@ domain: data
 title: "Entity access and streaming"
 audience: [developers]
 status: current
-last_updated: 2026-09-12
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-15
+  date_last_tested: 2026-11-28
   status: verified
   scope: docs/guides/data/entity-access-and-streaming.md
 ---
@@ -30,6 +30,30 @@ Three properties decide most of it.
   by your own key, and an explicit numbered page, still drift when rows are inserted or deleted; a keyset page does not.
 
 Pass a `CancellationToken` to every one of them.
+
+## Composable `EntityScope<T>` (`Where` and `InPartition`)
+
+Rather than memorizing dozens of flat static overloads, narrow an entity set once with `Product.Where(...)` or `Product.InPartition(...)` to obtain a zero-allocation `EntityScope<Product>` ([DATA-0174](../../decisions/DATA-0174-composable-entity-scope-where-and-multi-key-bounded-remove.md)):
+
+```csharp
+// Await directly for a list, or chain any terminal verb:
+var ready     = await Product.Where(p => p.Ready).Sort(s => s.OrderBy(p => p.Name));
+var first     = await Product.Where(p => p.Ready).Sort("-CreatedAt").First(ct);
+var count     = await Product.Where(p => p.Ready).InPartition("catalog").Count.Exact(ct);
+var page      = await Product.Where(p => p.Ready).Sort("Name").Page(2, 50, ct);
+var withEdges = await Product.Where(p => p.Ready).Include(p => p.Category).Relatives(ct);
+
+// Bounded semantic removal across string, Guid, int, and long keys:
+var deleted   = await Product.Where(p => p.Discontinued).InPartition("staging").Remove(ct);
+
+// Provider-bounded async streaming off the same scope:
+await foreach (var product in Product.Where(p => p.Ready).Sort("Name").Stream(batchSize: 250, ct))
+{
+    await Process(product, ct);
+}
+```
+
+`.Where(...).Remove()` deletes in bounded pages across `string`, `Guid`, `int`, and `long` keys while honoring `Lifecycle` remove hooks, `[SoftDelete]`, and `[Parent<T>(OnDelete = ...)]` rules.
 
 ## Materialize everything (explicit)
 

@@ -4,12 +4,12 @@ domain: data
 title: "Data Adapter Responsibility Map"
 audience: [architects, maintainers, developers, ai-agents]
 status: current
-last_updated: 2026-07-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-06
+  date_last_tested: 2026-11-28
   status: reviewed
-  scope: front matter normalized against the docs lint; prose not re-verified
+  scope: ownership boundary across Framework, Family, and Adapter for Koan 2.0 (including search, TTL, unique refusals, and atomic holds)
 ---
 
 # Data adapter responsibility map
@@ -26,9 +26,9 @@ reports the exact outcome. Every concern below has one owner.
 | Aggregate-to-record mapping | `MappingDeclarationCatalog`, `MappingPlanCompiler`, and host-owned `IDataMappingPlans` | consume the frozen logical/physical plan | bind provider-native values and paths exactly as planned | adapter reflects the Entity, invents a mapping cache, or changes declared meaning |
 | Relational command and schema planning | mapping plan plus symbolic relational command/schema contracts | `RelationalCommandPlanner`, `RelationalSchemaOrchestrator`, and plan guard | dialect lowering, parameters, native execution, and exact schema facts | provider repository rebuilds mapping/schema orchestration |
 | Materialization and value conversion | `MappingPlan` member access, `MappingValueConversion`, and shared `RecordSetMaterializer` | family may supply a provider-family value reader with identical semantics | expose native values/ordinals and provider-specific conversions the contract requests | adapter ships a second object mapper or hides lossy conversion |
-| Query split, fallback, paging, and final shaping | Data query boundary, filter pushdown coordinator, receipt validator, residual evaluator, and `RepositoryFacade` | translate only the complete accepted pushable expression | execute the native query and report handled axes/provider work | adapter performs concealed client paging, filtering, sorting, or N+1 dispatch |
-| Entity lifecycle and managed fields | `RepositoryFacade`, host-owned write/read/transform plans, lifecycle pipeline, and final-visible-row rules | none unless a family primitive is truly identical | persist the final physical record and report item/commit outcomes | callbacks, stamps, soft-delete, isolation, or load lifecycle are duplicated below Core |
-| Mutation and transaction truth | Framework batch/mutation result contracts and transaction coordinator | family can expose a genuinely shared native transaction primitive | one native dispatch, atomicity/commit facts, positional item outcomes | stronger atomicity is inferred from sequencing or missing outcomes are synthesized |
+| Query split, fallback, paging, search, and final shaping | Data query boundary, filter pushdown coordinator, receipt validator, residual evaluator, `EntityScope<T>`, `Data.Search` 3-tier election, and `RepositoryFacade` | translate only the complete accepted pushable expression | execute the native query or `IFullTextSearchRepository` / `ILexicalSearchRepository` search and report handled axes/provider work | adapter performs concealed client paging, filtering, sorting, or N+1 dispatch |
+| Entity lifecycle, hygiene, TTL, and managed fields | `RepositoryFacade`, host-owned write/read/transform plans (`HygieneWriteStamp`, `TtlWriteStamp`, `TtlReadFilterContributor`), lifecycle/state-machine pipeline, `[Parent]` `DeleteBehavior`, and final-visible-row rules | none unless a family primitive is truly identical | persist the final physical record, honor native TTL where declared, and report item/commit outcomes | callbacks, stamps, soft-delete, TTL, isolation, or load lifecycle are duplicated below Core |
+| Mutation, uniqueness, and transaction truth | Framework batch/mutation result contracts (`Entity.Mutate`, `EntityContext.Atomic`), transaction coordinator, and `UniqueValueConflictException` refusal mapping | family can expose a genuinely shared native transaction/hold primitive (`IHeldTransactionProvider`) | one native dispatch, atomicity/commit facts, unique-index conflict classification, positional item outcomes | stronger atomicity is inferred from sequencing or missing outcomes are synthesized |
 | Failures and restricted evidence | `DataFailure`, stable corrections, retry/replay/commit vocabulary, and bounded `DataNativeEvidenceStore` | translate a family failure only when semantics are exact | classify native type/code and write restricted evidence without raw prose | native message, command text, business value, secret, or exception object reaches public facts |
 | Claims and applicability | `DataClaimSet`, `DataCapabilityProfiles`, and deterministic claim references | add no parallel capability registry | inertly declare exact observed/target/declined provider claims | claims differ between runtime, facts, health, descriptions, or executable tests |
 | Describe, Explain, Doctor, facts, and health | `DataSourceDiagnosticsService`, `DataDiagnostics`, shared facts, and stable health vocabulary | provide pure family descriptors when useful | pure descriptor plus explicit non-mutating Doctor probe | Describe/Explain activates a client; Doctor provisions; public output leaks native evidence |

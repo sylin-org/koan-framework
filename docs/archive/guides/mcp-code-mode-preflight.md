@@ -1,17 +1,14 @@
 ﻿---
 type: ENGINEERING
 domain: engineering
-title: "MCP Code Mode Preflight"
+title: "MCP Code Mode Preflight Patterns"
 audience: [developers]
-status: draft
-last_updated: 2025-10-09
-framework_version: v1.0.0
+status: archived
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
-  scope: docs/guides/mcp-code-mode-preflight.md
----
----
-title: "MCP Code Mode Preflight Patterns"
+  scope: docs/archive/guides/mcp-code-mode-preflight.md
 ---
 
 # MCP Code Mode: Preflight Patterns

@@ -4,12 +4,12 @@ domain: operations
 title: "Proof and observability"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-27
+  date_last_tested: 2026-11-28
   status: passed
-  scope: cold-executed by an external agent on the SQLite path against the published coherent set - real-host conformance batteries 4 passed / 2 capability-gated-skipped / 0 failed, facts and lockfile receipts exact, red-then-green readiness transition observed, and an unavailable explicitly selected adapter rejected verbatim at the Entity boundary
+  scope: cold-executed by an external agent on the SQLite path against the published coherent set; updated for KoanWebTestHost, EntityConformanceSpecs<TEntity, TKey>, koan.data.search.mode, and Step telemetry
 ---
 
 # Proof and observability
@@ -22,7 +22,7 @@ actionable without reconstructing composition from source code.
 | Piece | Package | Note |
 |---|---|---|
 | Facts, health, and `koan.lock.json` | no additional package | arrive with the foundation |
-| Real-host application tests | `Sylin.Koan.Testing` · `Sylin.Koan.Testing.Hosting` | exercise the compiled Koan host in three lines via `KoanTestHost.StartAsync()` |
+| Real-host & web integration tests | `Sylin.Koan.Testing` · `Sylin.Koan.Testing.Hosting` | exercise the compiled Koan host (`KoanTestHost.StartAsync()`) or full HTTP `TestServer` with `FakeTimeProvider` & `AsUser(...)` (`KoanWebTestHost.StartAsync()`), plus `EntityConformanceSpecs<TEntity, TKey>` |
 | Real backing services in tests (optional) | `Sylin.Koan.Testing.Containers` | required when the claim depends on provider behavior |
 | OpenTelemetry traces and metrics (optional) | `Sylin.Koan.Observability` | add only when export has a destination and owner |
 
@@ -39,7 +39,7 @@ actionable without reconstructing composition from source code.
 |---|---|
 | Is the process alive? | `/health/live` |
 | Are selected dependencies ready? | `/health/ready` |
-| What composed, and which provider won? | startup report · `/.well-known/Koan/facts` · `koan://facts` |
+| What composed, which provider/search tier won? | startup report · `/.well-known/Koan/facts` · `koan://facts` (includes `koan.data.search.mode` and `AiPlaybook.Step` / `JobContext.Step` progress) |
 | What did package references compose? | `koan.lock.json` |
 | Does the real public journey work? | a test through the real host and selected provider |
 

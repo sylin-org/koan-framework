@@ -3,12 +3,12 @@ type: ARCHITECTURE
 domain: cache
 audience: [architects, maintainers]
 status: current
-last_updated: 2026-07-17
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-07-17
+  date_last_tested: 2026-11-28
   status: reviewed
-  scope: front matter added; boundary prose not re-verified
+  scope: cache boundary, L1/L2 topology, write-stamp eligibility, and peer invalidation
 ---
 
 # Koan Cache architecture
@@ -30,10 +30,12 @@ does with it.
 ## Entity entry and control planes
 
 `EntityCachePlan` is the one host-owned decision for whether and how an Entity cache entry exists. It
-selects the active Entity policy, rejects unsafe transformed/non-equality-scoped types, parses the key
-template, supplies partition/source tokens, and folds managed equality axes. Both the repository
-decorator and explicit `entity.Cache.Evict()` consume that resolved plan; neither reconstructs cache
-identity independently.
+selects the active Entity policy, rejects unsafe transformed/non-equality-scoped types (while keeping
+entities with built-in in-place `HygieneWriteStamp` and `TtlWriteStamp` eligible because they are
+non-reversible write stamps rather than read-mutating field transforms), parses the key template,
+supplies partition/source tokens, and folds managed equality axes. Both the repository decorator and
+explicit `entity.Cache.Evict()` consume that resolved plan; neither reconstructs cache identity
+independently.
 
 Scalar, finite-set, and async-stream eviction normalize through Data.Core's cardinality helper and run
 sequentially in constant memory. The coordinator captures Data routing context and registered Core

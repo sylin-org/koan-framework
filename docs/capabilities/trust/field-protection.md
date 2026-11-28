@@ -1,50 +1,80 @@
 ---
 type: REFERENCE
 domain: security
-title: "Field-at-rest protection"
+title: "Field sensitivity and at-rest protection"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-08-27
-framework_version: v1.0.0
+last_updated: 2026-11-28
+framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-08-27
+  date_last_tested: 2026-11-28
   status: passed
-  scope: cold-executed by an external agent on the SQLite path against published packages (Classification 1.0.11, Data.Connector.Sqlite) — [Pii] envelope proven at rest (raw db bytes contain no plaintext), materialization returns plaintext, restart continuity through the local Development keyring
+  scope: docs/capabilities/trust/field-protection.md - [Privileged] root, WirePolicy (Authorized / WriteOnly / Redact), [Classified] / [Pii] / [Phi] / [Pci] / [Secret] at-rest encryption, and [AllowClassifiedAi] runtime+analyzer parity (SEC-0041)
 ---
 
-# Field-at-rest protection
+# Field sensitivity and at-rest protection
 
-Mark supported Entity strings as sensitive and keep ordinary `Save` and materialization calls while
-Koan encrypts the provider-bound copy.
+Mark internal fields `[Privileged]` (plaintext and SQL-queryable), personal or regulated fields `[Pii]` / `[Phi]` / `[Pci]` (encrypted at rest, authorized REST only), or write-only credentials `[Secret]` (encrypted at rest, never echoed on any wire) — and let every Koan pillar enforce that single declaration (`SEC-0041`).
 
 ## You need
 
 | Piece | Package | Note |
 |---|---|---|
-| Field classification and transforms | `Sylin.Koan.Classification` | supports writable string properties |
+| `[Privileged]`, `WirePolicy`, `[Classified]`, `[Pii]`, `[Phi]`, `[Pci]`, `[Secret]` | `Koan.Data.Abstractions` (arrives with every Entity app) | wire redaction across REST, SSE, MCP, Vector, AI, and Canon works automatically |
+| At-rest field encryption (`EncryptAtRest = true`) | `Sylin.Koan.Classification` | encrypts `[Classified]` (`[Pii]`, `[Phi]`, `[Pci]`, `[Secret]`) writable string properties via AES-256-GCM |
 | Durable rows the declarations protect | a Koan Data connector, e.g. `Sylin.Koan.Data.Connector.Sqlite` | without one, Entity verbs fail: `Koan Data has no provider candidates. Reference a Data connector and call AddKoan().` |
 | Local key custody | supplied automatically for Development | persists beside the application for restart continuity |
 | Production key custody | application implementation | register the trusted key provider before `AddKoan()` |
 
 ## The constraint box
 
-> **The constraint:** Local key custody is not production custody. A real deployment must retain
-> durable keys across rotation; raw adapter or repository calls bypass the Data transforms, existing
-> plaintext is not backfilled automatically, and field-at-rest encryption does not imply masking,
-> searchable ciphertext, log redaction, or a complete compliance system.
+> **The constraint:** `[Privileged]` and `[Secret]` are **not** substitutes for production key
+> custody or `[Access]` authorization. Local Development key custody is not production custody.
+> Raw adapter or repository calls bypass Data transforms, existing plaintext is not backfilled
+> automatically, and `[Classified]` encrypted strings cannot be indexed or filtered via `Where` /
+> `Sort` / `Analytics` (use non-encrypted `[Privileged]` when an internal field needs SQL indexing
+> or queries while staying invisible to MCP, SSE, Vector, Canon, and AI).
 
 ## Choose the declaration by meaning
 
-| Declaration | Meaning | Storage behavior today |
-|---|---|---|
-| `[Pii]` | personally identifiable information | authenticated AES-256-GCM envelope |
-| `[Phi]` | protected health information | the same envelope behavior |
-| `[Secret]` | application secret material | the same envelope behavior |
-| `[Classified("category")]` | application-named sensitive category | the same envelope behavior |
+| Declaration | `EncryptAtRest` | `WirePolicy` (REST) | MCP, SSE, Vector, Canon | AI prompts & embeddings |
+|---|---|---|---|---|
+| `[Privileged]` | `false` (plaintext, indexable, queryable) | `Authorized` | stripped / excluded | excluded unless `[AllowClassifiedAi]` (`KOAN006`, `KOAN012`) |
+| `[Privileged(Wire = WirePolicy.Redact)]` | `false` (plaintext, indexable, queryable) | `Redact` (stripped on REST output & caller queries) | stripped / excluded | excluded unless `[AllowClassifiedAi]` |
+| `[Pii]` / `[Phi]` / `[Pci]` / `[Classified("...")]` | `true` (AES-256-GCM envelope; writable `string` only) | `Authorized` | stripped / excluded | excluded unless `[AllowClassifiedAi]` |
+| `[Secret]` | `true` (AES-256-GCM envelope; writable `string` only) | `WriteOnly` (accepted on write; **never** echoed on REST, filter, sort, or JSON Patch copy/move/test) | stripped / excluded | **forbidden unconditionally** (`KOAN012`, `FieldPolicy.IsNeverForAi`) |
+
+Compile-time analyzers `KOAN002`, `KOAN004`, `KOAN006`, `KOAN012`, and `KOAN013` catch non-string `[Classified]` properties, `[Timestamp]`/`[Parent]` combinations, unopted AI prompt/embedding leaks, and conflicting sensitivity/exclusion attributes before startup.
+
+## Declare field policies on an Entity
+
+```csharp
+using Koan.AI;                            // [AllowClassifiedAi]
+using Koan.Data.Abstractions.Annotations; // [Privileged], [Pii], [Secret], WirePolicy
+using Koan.Data.Core.Model;               // Entity
+
+public class WebhookSubscription : Entity
+{
+    public string CallbackUrl { get; set; } = "";
+
+    [Secret]
+    public string SigningSecret { get; set; } = ""; // encrypted at rest; never returned on REST, MCP, SSE, or AI
+
+    [Pii]
+    public string? OwnerEmail { get; set; }         // encrypted at rest; returned to authorized REST callers only
+
+    [Privileged]
+    public decimal InternalRiskScore { get; set; }  // plaintext & queryable via Where/Sort; hidden from MCP, SSE, Vector, AI
+
+    [Privileged(Wire = WirePolicy.Redact)]
+    public string? InternalNotes { get; set; }      // plaintext & queryable in code; stripped on REST output
+}
+```
 
 ## Leaves
 
 - **Decision guide and receipt:** [harden for production](../../recipes/harden-for-production.md)
+- **OpenAPI projection:** [OpenAPI 3.1 contracts](../web/openapi.md) (`[Secret]` projects `writeOnly: true`; `WirePolicy.Redact` is omitted)
 - **Package contract:** working Entity declaration, custody setup, and boundaries:
   [Classification README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Classification/README.md)
 

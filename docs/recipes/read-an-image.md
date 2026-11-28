@@ -4,9 +4,9 @@ recipe: read-an-image
 title: "Read or describe an image"
 domain: ai
 status: current
-last_updated: 2026-08-19
+last_updated: 2026-11-28
 audience: [ai-agents, developers]
-framework_version: v1.0.0
+framework_version: v2.0.0
 validation:
   status: not-yet-tested
   scope: docs/recipes/read-an-image.md
@@ -73,7 +73,10 @@ var check = await summary.Merchant.Verify(receiptText, ct: ct);
 ```
 
 `Ocr` accepts `Source`, `Model`, `Via`, and `Fallback` independently — set `Model` here when the OCR
-model should differ from the general chat model.
+model should differ from the general chat model. Entity properties marked `[Privileged]` or
+`[Secret]` are automatically scrubbed from `Understand<T>` and prompt calls (`[AllowClassifiedAi]`
+opts in non-`WriteOnly` fields), and `InMemoryAiAdapter` + `AssertAi` (`Sylin.Koan.Testing`) let you
+test vision and groundedness checks offline without model keys.
 
 ## Prove it
 

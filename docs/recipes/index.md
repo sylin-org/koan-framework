@@ -144,6 +144,18 @@ application and say what each would cost, rather than naming a package.
 
 [Open the recipe](model-things-that-relate.md)
 
+## Model workflows, state machines, and idempotent commands
+
+**Gets you** — An Entity with declared state transitions, automatic HTTP and MCP transition verbs, commit-safe side effects, and idempotent write commands.
+
+**Works if** — Your domain objects move through named states (draft, submitted, approved, archived) or need multi-step atomic writes.
+
+**Costs** — Nothing extra to operate. State rules, transitions, and idempotency live inside the application.
+
+**Needs** — state machines, EntityContext.Atomic, and Entity.Mutate · automatic POST /api/{entities}/{id}/{verb} and [Command] endpoints · automatic {entity}_{verb} and command MCP tools (optional) · commit-safe .Emits(...) and .EmitsOnRemove(...) domain events (optional) · commit-safe .Enqueue<TJob>(...) background work (optional)
+
+[Open the recipe](model-workflows-and-states.md)
+
 ## Let people upload photos and find them by what's in them
 
 **Gets you** — Upload once; get web and thumbnail versions, a description of the contents, and search by describing what you remember.
@@ -167,6 +179,18 @@ application and say what each would cost, rather than naming a package.
 **Needs** — the application bundle and a local database · meaning-based search from day one (optional)
 
 [Open the recipe](poc-an-idea.md)
+
+## Protect sensitive fields, secrets, and PII across every surface
+
+**Gets you** — One property declaration that controls at-rest encryption, REST wire visibility, queryability, and automatic stripping from AI, MCP, SSE, and Vector metadata.
+
+**Works if** — Your Entities hold API keys, webhook secrets, PII/PHI/PCI fields, or internal business metrics that must not leak to callers or models.
+
+**Costs** — Nothing extra to operate in Development. Production needs a key provider for encrypted [Classified] / [Secret] fields.
+
+**Needs** — [Privileged], [Secret], [Pii], [Phi], [Pci], and WirePolicy declarations · AES-256-GCM at-rest encryption for [Classified] and [Secret] fields · REST WirePolicy enforcement and [Access] gating (optional) · automatic stripping from MCP tool outputs and schemas (optional)
+
+[Open the recipe](protect-sensitive-fields.md)
 
 ## Publish approved records to a separate store
 
