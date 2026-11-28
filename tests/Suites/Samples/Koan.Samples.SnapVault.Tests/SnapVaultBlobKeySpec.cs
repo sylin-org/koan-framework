@@ -7,9 +7,7 @@ using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Storage.Model;
 using Koan.Tenancy;
-using Microsoft.Extensions.DependencyInjection;
-using SnapVault.Models;
-using SnapVault.Services;
+using SnapVault.Domain;
 using SkiaSharp;
 using Xunit;
 
@@ -51,7 +49,6 @@ public sealed class SnapVaultBlobKeySpec
     [Fact(DisplayName = "blob-key: two same-named uploads land on distinct blobs, each serving its own bytes; a partial delete is sibling-safe")]
     public async Task Same_named_uploads_do_not_collide()
     {
-        var processing = _fx.Host.Services.GetRequiredService<PhotoProcessingService>();
         var studio = "studio-" + Stamp();
         const string sharedName = "IMG_1234.jpg";
 
@@ -63,8 +60,8 @@ public sealed class SnapVaultBlobKeySpec
         {
             var ev = new Event { Name = "Shoot" }; await ev.Save();
 
-            var a = await processing.ProcessUpload(ev.Id, new MemoryStream(bytesA), sharedName, "image/jpeg", null, CancellationToken.None);
-            var b = await processing.ProcessUpload(ev.Id, new MemoryStream(bytesB), sharedName, "image/jpeg", null, CancellationToken.None);
+            var a = await PhotoWorkloads.ProcessUpload(ev.Id, new MemoryStream(bytesA), sharedName, "image/jpeg", null, CancellationToken.None);
+            var b = await PhotoWorkloads.ProcessUpload(ev.Id, new MemoryStream(bytesB), sharedName, "image/jpeg", null, CancellationToken.None);
 
             // Distinct records, distinct blob keys — the whole fix.
             a.Id.Should().NotBe(b.Id);

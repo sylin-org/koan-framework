@@ -117,8 +117,6 @@ export class PhotoGrid {
 
     const photos = this.app.state.photos;
 
-    console.log(`[Grid] render() called - ${photos.length} photos in state`);
-
     if (photos.length === 0) {
       this.renderEmpty();
       return;
@@ -134,9 +132,7 @@ export class PhotoGrid {
     this._tierLogged = false;
 
     // Clear existing photos
-    const existingCards = this.container.querySelectorAll('.photo-card');
-    console.log(`[Grid] Clearing ${existingCards.length} existing cards`);
-    existingCards.forEach(card => card.remove());
+    this.container.querySelectorAll('.photo-card').forEach(card => card.remove());
 
     // Clear the photoCards map
     this.photoCards.clear();
@@ -154,14 +150,11 @@ export class PhotoGrid {
     // Apply view preset to grid container
     const currentPreset = this.app.state.viewPreset || 'comfortable';
     this.container.dataset.preset = currentPreset;
-    console.log(`[Grid] Applied preset: ${currentPreset}`);
 
     // Render all photos in current state
     photos.forEach(photo => {
       this.addPhotoCard(photo);
     });
-
-    console.log(`[Grid] render() complete - ${this.photoCards.size} cards in DOM`);
   }
 
   renderEmpty() {
@@ -236,10 +229,16 @@ export class PhotoGrid {
 
     const isFavorite = photo.isFavorite || false;
     const rating = photo.rating || 0;
+    const displayName = photo.fileName || photo.originalFileName || 'Photo';
+    const dateValue = photo.capturedAt || photo.createdAt || photo.uploadedAt;
+    const metaParts = [];
+    if (photo.cameraModel) metaParts.push(escapeHtml(photo.cameraModel));
+    if (dateValue) metaParts.push(this.formatDate(dateValue));
+    const metaText = metaParts.join(' • ') || escapeHtml(displayName);
 
     article.innerHTML = `
       <div class="photo-skeleton"></div>
-      <img class="photo-image draggable" data-src="${thumbnailUrl}" alt="${escapeHtml(photo.originalFileName)}" loading="lazy" />
+      <img class="photo-image draggable" data-src="${thumbnailUrl}" alt="${escapeHtml(displayName)}" loading="lazy" />
       <div class="photo-overlay">
         <div class="actions-top">
           <button class="btn-favorite ${isFavorite ? 'active' : ''}" aria-label="Favorite (F)" data-photo-id="${photo.id}">
@@ -254,10 +253,7 @@ export class PhotoGrid {
           </button>
         </div>
         <div class="actions-bottom">
-          <div class="metadata">
-            ${photo.cameraModel || 'Unknown camera'}
-            ${photo.capturedAt ? '• ' + this.formatDate(photo.capturedAt) : ''}
-          </div>
+          <div class="metadata">${metaText}</div>
           <div class="rating" data-photo-id="${photo.id}">
             ${this.renderStars(rating, photo.id)}
           </div>
@@ -282,40 +278,19 @@ export class PhotoGrid {
 
     // Dragstart on image - simulate two-step flow in one gesture
     img.addEventListener('dragstart', (e) => {
-      const gridContainer = document.querySelector('.photo-grid');
-      const isBrushSelecting = gridContainer?.classList.contains('brush-selecting');
       const brushSelection = this.app.components.photoSelection.selectedPhotoIds || [];
 
-      console.log('[Grid] Dragstart event fired:', {
-        photoId: photo.id,
-        imageDraggable: img.draggable,
-        imageClasses: img.className,
-        gridHasBrushClass: isBrushSelecting,
-        existingBrushSelection: brushSelection.length
-      });
-
       if (brushSelection.length === 0) {
-        // STEP 1: Auto-range-select this image (simulate selection stage ending)
         this.app.components.photoSelection.selectedPhotoIds = [photo.id];
         this.app.components.photoSelection.updateVisualFeedback(
           [photo.id],
           Array.from(document.querySelectorAll('.photo-card'))
         );
         this.app.components.photoSelection.setSelectedPhotoIds([photo.id]);
-        console.log('[Grid] ✓ Auto-selected single image:', photo.id);
-      } else {
-        console.log('[Grid] ✓ Using existing brush selection:', brushSelection.length, 'photos');
       }
 
-      // STEP 2: Start drag action (happens automatically, just set drag data)
       e.dataTransfer.effectAllowed = 'copy';
       e.dataTransfer.setData('text/plain', photo.id);
-      console.log('[Grid] ✓ Drag data set, drag action initiated');
-    });
-
-    // Dragend for debugging
-    img.addEventListener('dragend', (e) => {
-      console.log('[Grid] Dragend event fired for photo:', photo.id);
     });
 
     // Click card to open lightbox
@@ -430,23 +405,8 @@ export class PhotoGrid {
    * @param {Array} photos - Array of new photos to append
    */
   appendPhotos(photos) {
-    console.log(`[DEBUG Grid.appendPhotos] CALLED with ${photos ? photos.length : 0} photos`);
-
-    if (!photos || photos.length === 0) {
-      console.log(`[DEBUG Grid.appendPhotos] No photos to append - returning`);
-      return;
-    }
-
-    console.log(`[DEBUG Grid.appendPhotos] Appending ${photos.length} photos to DOM...`);
-
-    // Add new photo cards to DOM
-    photos.forEach((photo, index) => {
-      console.log(`[DEBUG Grid.appendPhotos] Adding photo ${index + 1}/${photos.length}: ${photo.id}`);
-      this.addPhotoCard(photo);
-    });
-
-    // CSS handles layout automatically - no recalculation needed
-    console.log(`[DEBUG Grid.appendPhotos] Layout automatically updated by CSS - DONE`);
+    if (!photos || photos.length === 0) return;
+    photos.forEach(photo => this.addPhotoCard(photo));
   }
 
   /**
@@ -459,50 +419,32 @@ export class PhotoGrid {
       return;
     }
 
-    // Remove any existing scroll listener
     if (this.scrollHandler) {
       this.scrollContainer.removeEventListener('scroll', this.scrollHandler);
     }
 
-    // Remove old sentinel if it exists (from previous implementation)
     const oldSentinel = this.container.querySelector('.infinite-scroll-sentinel');
     if (oldSentinel) {
       oldSentinel.remove();
     }
 
-    // Create scroll handler with throttling - use arrow function to preserve 'this'
     const checkScroll = () => {
-      const hasMorePages = this.app.state.hasMorePages;
-      const loadingMore = this.app.state.loadingMore;
-
-      console.log(`[DEBUG Scroll] hasMorePages: ${hasMorePages}, loadingMore: ${loadingMore}`);
-
-      if (!hasMorePages || loadingMore) {
-        console.log(`[DEBUG Scroll] BLOCKED - hasMorePages: ${hasMorePages}, loadingMore: ${loadingMore}`);
+      if (!this.app.state.hasMorePages || this.app.state.loadingMore) {
         return;
       }
 
-      // Use scrollContainer measurements instead of window
       const scrollTop = this.scrollContainer.scrollTop;
       const scrollHeight = this.scrollContainer.scrollHeight;
       const clientHeight = this.scrollContainer.clientHeight;
-
-      // Calculate distance from bottom
       const distanceFromBottom = scrollHeight - (scrollTop + clientHeight);
 
-      console.log(`[DEBUG Scroll] scrollTop: ${scrollTop}, scrollHeight: ${scrollHeight}, clientHeight: ${clientHeight}, distanceFromBottom: ${distanceFromBottom}`);
-
-      // Trigger when within 400px of bottom
       if (distanceFromBottom < 400) {
-        console.log(`[DEBUG Scroll] TRIGGERING loadMorePhotos - distanceFromBottom: ${distanceFromBottom}`);
         this.app.loadMorePhotos();
       }
     };
 
-    this.scrollHandler = this.throttle(checkScroll, 200); // Throttle to every 200ms
-
+    this.scrollHandler = this.throttle(checkScroll, 200);
     this.scrollContainer.addEventListener('scroll', this.scrollHandler);
-    console.log('[Infinite Scroll] Enabled with scroll-based detection on .main-content (400px preload)');
   }
 
   /**

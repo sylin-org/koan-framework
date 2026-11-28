@@ -61,8 +61,8 @@ export class Timeline {
         // Switch to gallery workspace
         this.app.switchWorkspace('gallery');
 
-        // Filter photos by this event
-        await this.app.filterPhotosByEvent(eventId);
+        // Filter photos by this event via CollectionView + PhotoSetManager
+        await this.app.selectEvent(eventId);
       });
     });
   }
@@ -70,11 +70,14 @@ export class Timeline {
   groupByMonthYear(events) {
     const grouped = {};
     events.forEach(event => {
-      const date = new Date(event.date || event.createdAt);
-      const monthYear = new Intl.DateTimeFormat('en-US', {
-        month: 'long',
-        year: 'numeric'
-      }).format(date);
+      const rawDate = event.eventDate || event.date || event.createdAt;
+      const date = rawDate ? new Date(rawDate) : new Date();
+      const monthYear = Number.isNaN(date.getTime())
+        ? 'Undated'
+        : new Intl.DateTimeFormat('en-US', {
+            month: 'long',
+            year: 'numeric'
+          }).format(date);
 
       if (!grouped[monthYear]) {
         grouped[monthYear] = [];
@@ -88,7 +91,7 @@ export class Timeline {
     return `
       <article class="event-card" data-event-id="${event.id}">
         <div class="event-date">
-          ${this.formatDate(event.date || event.createdAt)}
+          ${this.formatDate(event.eventDate || event.date || event.createdAt)}
         </div>
         <div class="event-content">
           <h4 class="event-title">${escapeHtml(event.name)}</h4>
@@ -99,7 +102,9 @@ export class Timeline {
   }
 
   formatDate(isoString) {
+    if (!isoString) return '—';
     const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return '—';
     return new Intl.DateTimeFormat('en-US', {
       month: 'short',
       day: 'numeric'

@@ -1,0 +1,811 @@
+/* ============================================================================
+   SnapVault Koan 2.0 Side Rail & Two-Column App Shell
+   Scoped to body.vault-app so guest.html and settings.html remain untouched.
+   Explicit px font-sizes and margin/padding overrides counter app.css * reset.
+   ============================================================================ */
+
+body.vault-app {
+  display: block;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.vault-app search {
+  display: block;
+}
+
+.vault-app .app-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 32vw, 430px);
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.vault-app .app-shell.inspector-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.vault-app .app-shell.inspector-collapsed .inspector-rail {
+  display: none;
+}
+
+.vault-app .workspace-column {
+  min-inline-size: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: 60px 1fr 32px;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* Auto-collapse right context sidebar when empty or hidden */
+.vault-app .app-content {
+  grid-template-columns: 240px minmax(0, 1fr) 300px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.vault-app .app-content:has(.sidebar-right .context-panel-empty),
+.vault-app .app-content:has(.sidebar-right[style*="display: none"]) {
+  grid-template-columns: 240px minmax(0, 1fr) 0px;
+}
+
+.vault-app .app-content:has(.sidebar-right .context-panel-empty) .sidebar-right,
+.vault-app .app-content:has(.sidebar-right[style*="display: none"]) .sidebar-right {
+  border-left: 0;
+  padding: 0;
+  width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.vault-app .main-content {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Keep header controls unclipped when the 430px Side Rail is open */
+.vault-app .app-header {
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.vault-app .header-left,
+.vault-app .header-right {
+  flex-shrink: 0;
+}
+
+.vault-app .header-center {
+  min-inline-size: 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 640px;
+  padding-inline: 4px;
+}
+
+.vault-app .search-pro {
+  min-inline-size: 0;
+  min-width: 0;
+}
+
+.vault-app .search-input-wrapper {
+  flex: 1 1 180px;
+  min-inline-size: 130px;
+}
+
+.vault-app .search-mode-control {
+  flex: 0 1 160px;
+  min-width: 120px;
+}
+
+@media (max-width: 1580px) {
+  .vault-app .app-shell:not(.inspector-collapsed) .workspace-btn .shortcut,
+  .vault-app .app-shell:not(.inspector-collapsed) .btn-upload .shortcut,
+  .vault-app .app-shell:not(.inspector-collapsed) .realtime-toggle {
+    display: none;
+  }
+}
+
+/* Header Side Rail Toggle Button */
+.btn-header.inspector-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(91, 159, 255, 0.45);
+  background: rgba(91, 159, 255, 0.12);
+  color: #dbeafe;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.btn-header.inspector-toggle:hover {
+  background: rgba(91, 159, 255, 0.22);
+  border-color: rgba(91, 159, 255, 0.75);
+  color: #ffffff;
+}
+
+.vault-app :where(a:any-link, button, input, select, summary, [tabindex="0"]):focus-visible {
+  outline: 2px solid #5b9fff;
+  outline-offset: 2px;
+}
+
+/* ============================================================================
+   Inspector Rail Container
+   ============================================================================ */
+.inspector-rail {
+  min-inline-size: 0;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: #0b111b;
+  border-left: 1px solid #223044;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ============================================================================
+   Card 1: Light Configuration Card
+   ============================================================================ */
+.rail-config-pane {
+  background: #ffffff;
+  color: #16202a;
+  border: 1px solid #d8e0e8;
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: 0 8px 24px rgba(8, 15, 28, 0.22);
+}
+
+.rail-config-pane :where(button, summary, a:any-link):focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.rail-backend-pane {
+  background: #111927;
+  color: #f1f5f9;
+  border: 1px solid #263449;
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: 0 10px 26px rgba(5, 10, 20, 0.35);
+}
+
+.rail-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+}
+
+.rail-config-pane .rail-pane-header {
+  border-bottom: 1px solid #e3e9ef;
+}
+
+.rail-backend-pane .rail-pane-header {
+  border-bottom: 1px solid #263449;
+}
+
+.rail-pane-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rail-config-pane .rail-pane-header h2,
+.rail-backend-pane .rail-pane-header h2 {
+  margin: 0;
+  padding: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.rail-config-pane .rail-pane-header h2 {
+  color: #16202a;
+}
+
+.rail-backend-pane .rail-pane-header h2 {
+  color: #f8fafc;
+}
+
+.rail-pane-subtitle {
+  font-size: 12.5px;
+  color: #526273;
+  font-weight: 500;
+}
+
+.rail-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.rail-section + .rail-section {
+  padding-top: 14px;
+  margin-top: 14px;
+}
+
+.rail-config-pane .rail-section + .rail-section {
+  border-top: 1px solid #e3e9ef;
+}
+
+.rail-backend-pane .rail-section + .rail-section {
+  border-top: 1px solid #263449;
+}
+
+.rail-kicker {
+  margin: 0 0 8px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rail-config-pane .rail-kicker {
+  color: #465768;
+}
+
+.rail-backend-pane .rail-kicker {
+  color: #93c5fd;
+}
+
+.rail-config-pane p,
+.rail-config-pane li,
+.rail-config-pane summary {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #16202a;
+}
+
+.rail-config-pane .rail-muted {
+  color: #526273;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.rail-backend-pane p,
+.rail-backend-pane li,
+.rail-backend-pane summary {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.rail-backend-pane .rail-muted {
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.rail-backend-pane strong {
+  color: #f8fafc;
+}
+
+.rail-config-pane ul,
+.rail-backend-pane ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.rail-config-pane li + li,
+.rail-backend-pane li + li {
+  margin-top: 6px;
+}
+
+.rail-config-pane code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: #eff4f9;
+  color: #1e40af;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.rail-backend-pane code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: #1b273a;
+  color: #93c5fd;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.rail-config-pane details {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #d8e0e8;
+}
+
+.rail-config-pane summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1e40af;
+  padding: 2px 0;
+}
+
+.rail-backend-pane details {
+  margin-top: 2px;
+}
+
+.rail-backend-pane summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #bfdbfe;
+  padding: 2px 0;
+}
+
+.rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #16202a;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.rail-btn:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #2563eb;
+}
+
+.rail-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.rail-btn-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #334763;
+  background: #1a2638;
+  color: #f1f5f9;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.rail-btn-dark:hover:not(:disabled) {
+  background: #23334c;
+  border-color: #60a5fa;
+}
+
+/* AI Switchboard */
+.ai-switchboard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ai-runtime-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.rail-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+}
+
+.rail-badge.warn {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #fde68a;
+}
+
+.ai-runtime-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-runtime-row-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #465768;
+}
+
+.ai-runtime-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.runtime-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #16202a;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.runtime-pill:hover:not(:disabled) {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.runtime-pill:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.runtime-pill.active {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+
+.runtime-pill.passive {
+  cursor: default;
+  background: #f0fdf4;
+  border-style: dashed;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.runtime-pill .caps {
+  font-size: 12px;
+  opacity: 0.85;
+  font-weight: 500;
+}
+
+.ai-unready-drawer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.runtime-pill.unready {
+  cursor: default;
+  background: #f8fafc;
+  border-color: #dce3ea;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  border-radius: 10px;
+}
+
+.ai-error-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 13px;
+}
+
+/* Pillar Providers */
+.pillar-row,
+.health-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  align-items: center;
+}
+
+.pillar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: #f1f5f9;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+}
+
+.rail-pillar-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #526273;
+  line-height: 1.45;
+}
+
+/* Backend Activity: Readiness & Facts */
+.rail-status-pill {
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #172538;
+  color: #93c5fd;
+  border: 1px solid #2b4162;
+}
+
+.rail-status-pill.healthy {
+  color: #86efac;
+  background: #112920;
+  border-color: #245c43;
+}
+
+.rail-status-pill.degraded {
+  color: #fcd34d;
+  background: #292011;
+  border-color: #785a19;
+}
+
+.health-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: #182334;
+  color: #e2e8f0;
+  border: 1px solid #2b3d57;
+}
+
+.health-pill.healthy {
+  color: #86efac;
+  border-color: #245c43;
+}
+
+.health-pill.degraded {
+  color: #fcd34d;
+  border-color: #785a19;
+}
+
+.facts-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  max-height: 170px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.facts-list li {
+  font-size: 13px;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
+/* Telemetry Receipt Card */
+.receipt-summary-card {
+  background: #0d1522;
+  border: 1px solid #263449;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.receipt-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  color: #f1f5f9;
+}
+
+.receipt-kv-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+
+.receipt-steps-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.receipt-step-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #162235;
+  color: #e2e8f0;
+}
+
+.receipt-history-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 145px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.receipt-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #0d1522;
+  border: 1px solid #223044;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+/* Live Event Stream */
+.log-panel {
+  margin: 8px 0 0;
+  font-family: var(--font-mono);
+  background: #090e17;
+  color: #bae6fd;
+  border: 1px solid #223044;
+  padding: 10px 12px;
+  border-radius: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.log-panel code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* ============================================================================
+   Lightbox AI Actions (Restyle + Regenerate)
+   ============================================================================ */
+.ai-actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.btn-restyle-ai {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 16px;
+  background: rgba(167, 139, 250, 0.14);
+  border: 1px solid rgba(167, 139, 250, 0.4);
+  border-radius: 8px;
+  color: #ede9fe;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, transform 100ms ease;
+}
+
+.btn-restyle-ai:hover:not(:disabled) {
+  background: rgba(167, 139, 250, 0.24);
+  border-color: rgba(167, 139, 250, 0.65);
+}
+
+.btn-restyle-ai:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ============================================================================
+   Responsive Fallback
+   ============================================================================ */
+@media (max-width: 1280px) {
+  .vault-app .app-shell:not(.inspector-collapsed) .app-content {
+    grid-template-columns: 180px minmax(0, 1fr) 240px;
+  }
+
+  .vault-app .app-shell:not(.inspector-collapsed) .app-content:has(.sidebar-right .context-panel-empty),
+  .vault-app .app-shell:not(.inspector-collapsed) .app-content:has(.sidebar-right[style*="display: none"]) {
+    grid-template-columns: 180px minmax(0, 1fr) 0px;
+  }
+
+  .vault-app .app-shell:not(.inspector-collapsed) .search-mode-control {
+    display: none;
+  }
+
+  .vault-app .app-shell:not(.inspector-collapsed) .workspace-btn .label {
+    display: none;
+  }
+
+  .vault-app .app-shell:not(.inspector-collapsed) .search-input-wrapper {
+    min-inline-size: 90px;
+  }
+}
+
+@media (max-width: 900px) {
+  body.vault-app {
+    overflow: auto;
+    height: auto;
+  }
+
+  .vault-app .app-shell,
+  .vault-app .app-shell.inspector-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    overflow: visible;
+  }
+
+  .vault-app .workspace-column {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .inspector-rail {
+    height: auto;
+    max-height: none;
+    border-left: 0;
+    border-top: 1px solid #223044;
+  }
+}

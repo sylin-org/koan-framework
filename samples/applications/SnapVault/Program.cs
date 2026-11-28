@@ -1,18 +1,15 @@
 using Koan.Core;
 using Koan.Core.Hosting.App;
-using Koan.Web.Extensions;
 
-[assembly: KoanApp(Name = "SnapVault", Code = "snap-vault", Description = "Photo management and AI analysis")]
+[assembly: KoanApp(
+    Code = "snap-vault",
+    Name = "SnapVault",
+    Description = "Multi-studio agentic photo vault and client proofing platform")]
 
 var builder = WebApplication.CreateBuilder(args);
-
-builder.Services
-    .AddKoan()
-    .AsWebApi();
-
+builder.Services.AddKoan();
 var app = builder.Build();
-
-// Koan owns the API pipeline; the application owns only its SPA shell.
 app.MapFallbackToFile("index.html");
-
 await app.RunAsync();
+
+public partial class Program;

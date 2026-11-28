@@ -10,8 +10,7 @@ using Koan.Jobs;
 using Koan.Tenancy;
 using Koan.Web.Sse;
 using Microsoft.Extensions.DependencyInjection;
-using SnapVault.Models;
-using SnapVault.Progress;
+using SnapVault.Domain;
 using Xunit;
 
 namespace Koan.Samples.SnapVault.Tests;
@@ -61,8 +60,8 @@ public sealed class SnapVaultUploadProgressSpec
         var (studio, batch, jobs) = await SeedBatchAsync(3);
 
         // Queued: three photos, each keyed to the batch, none complete yet — identity comes from the work-item.
-        UploadProgressProjection.Snapshot snap;
-        using (Tenant.Use(studio)) snap = await UploadProgressProjection.SnapshotAsync(batch);
+        PhotoProcessingJob.Snapshot snap;
+        using (Tenant.Use(studio)) snap = await PhotoProcessingJob.GetBatchProgressAsync(batch);
         snap.IsComplete.Should().BeFalse();
         snap.Completion.Should().BeNull();
         snap.Photos.Select(p => p.FileName).Should().BeEquivalentTo("photo-0.jpg", "photo-1.jpg", "photo-2.jpg");
@@ -75,13 +74,13 @@ public sealed class SnapVaultUploadProgressSpec
         rec0.ProgressFraction = 0.5;
         rec0.ProgressMessage = PhotoProcessingStage.Thumbnails;
         (await ledger.Update(rec0, CancellationToken.None)).Should().BeTrue();
-        using (Tenant.Use(studio)) snap = await UploadProgressProjection.SnapshotAsync(batch);
+        using (Tenant.Use(studio)) snap = await PhotoProcessingJob.GetBatchProgressAsync(batch);
         snap.Photos.Single(p => p.FileName == "photo-0.jpg").Stage.Should().Be("thumbnails");
         snap.IsComplete.Should().BeFalse();
 
         // All settle (deterministic terminal via Cancel) → one completion with the right counts.
         foreach (var j in jobs) await PhotoProcessingJob.Jobs.Cancel(j.Id);
-        using (Tenant.Use(studio)) snap = await UploadProgressProjection.SnapshotAsync(batch);
+        using (Tenant.Use(studio)) snap = await PhotoProcessingJob.GetBatchProgressAsync(batch);
         snap.IsComplete.Should().BeTrue();
         snap.Completion.Should().NotBeNull();
         snap.Completion!.TotalPhotos.Should().Be(3);
@@ -100,7 +99,7 @@ public sealed class SnapVaultUploadProgressSpec
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var frames = new List<SseEnvelope>();
         using (Tenant.Use(studio))
-            await foreach (var e in UploadProgressProjection.StreamAsync(batch, cts.Token))
+            await foreach (var e in PhotoProcessingJob.StreamBatchProgressAsync(batch, cts.Token))
                 frames.Add(e);
 
         frames.Count(f => f.EventName == "PhotoProgress").Should().Be(2);
@@ -121,7 +120,7 @@ public sealed class SnapVaultUploadProgressSpec
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var frames = new List<SseEnvelope>();
         using (Tenant.Use("studio-" + Stamp()))
-            await foreach (var e in UploadProgressProjection.StreamAsync("no-such-batch-" + Stamp(), cts.Token))
+            await foreach (var e in PhotoProcessingJob.StreamBatchProgressAsync("no-such-batch-" + Stamp(), cts.Token))
                 frames.Add(e);
 
         frames.Should().ContainSingle(f => f.EventName == "JobCompleted");

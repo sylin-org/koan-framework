@@ -53,7 +53,7 @@ function renderCard(photo) {
   const id = escapeAttr(photo.id);
   return `
     <figure class="guest-card" data-photo="${id}">
-      <img loading="lazy" src="${scoped(`/media/${id}/gallery`)}" alt="${escapeAttr(photo.fileName)}">
+      <img loading="lazy" src="${scoped(`/media/${id}/gallery`)}" alt="${escapeAttr(photo.fileName || photo.originalFileName || 'Photo')}">
       <figcaption>
         <button class="pick" type="button" aria-pressed="false" data-photo="${id}">☆ Select</button>
         <span class="stars" role="group" aria-label="Rate this photo">

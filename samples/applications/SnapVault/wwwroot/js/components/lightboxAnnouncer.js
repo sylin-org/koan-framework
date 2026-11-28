@@ -34,38 +34,8 @@ export class AnnouncementManager {
     this.announce(`Photo ${index + 1} of ${total}. ${filename}`);
   }
 
-  announceZoomChange(mode) {
-    const modeText = {
-      'fit': 'Fit to screen',
-      'fill': 'Fill screen',
-      '100%': '100 percent',
-      'custom': `Zoom level ${Math.round(mode * 100)} percent`
-    };
-
-    const text = typeof mode === 'string' ? modeText[mode] : modeText['custom'];
-    this.announce(`Zoom changed to ${text}`);
-  }
-
   announcePanelState(isOpen) {
     this.announce(isOpen ? 'Photo information panel opened' : 'Photo information panel closed');
-  }
-
-  announceAction(action) {
-    const messages = {
-      'favorite': 'Added to favorites',
-      'unfavorite': 'Removed from favorites',
-      'download': 'Download started',
-      'delete': 'Photo deleted',
-      'rating': 'Rating updated'
-    };
-
-    if (messages[action]) {
-      this.announce(messages[action]);
-    }
-  }
-
-  announceError(message) {
-    this.announce(message, 'assertive');
   }
 
   destroy() {

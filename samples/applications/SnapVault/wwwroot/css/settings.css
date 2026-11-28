@@ -1,7 +1,85 @@
 /* ============================================================================
    SnapVault Settings Page - Gallery Dark Theme
-   Inherits design system from app.css
+   Inherits design tokens from design-tokens.css
    ============================================================================ */
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--leading-normal);
+    color: var(--text-primary);
+    background-color: var(--bg-canvas);
+}
+
+button {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    cursor: pointer;
+    border: none;
+    background: none;
+    color: inherit;
+}
+
+.app-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 60px;
+    padding: 0 var(--space-2);
+    background-color: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.header-left,
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.logo {
+    font-size: var(--text-lg);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+    margin-right: var(--space-3);
+}
+
+.logo .pro {
+    color: var(--accent-primary);
+}
+
+.btn-icon {
+    padding: var(--space-1);
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all var(--duration-fast) var(--ease-out-cubic);
+}
+
+.btn-icon:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary);
+}
+
+.toast-container {
+    position: fixed;
+    top: var(--space-3);
+    right: var(--space-3);
+    z-index: var(--layer-toast);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    pointer-events: none;
+}
 
 /* ═══════════════════════════════════════════════════════════════════
    LAYOUT
@@ -241,69 +319,6 @@
 .stat-total {
     font-size: var(--text-xl);
     color: var(--text-primary);
-}
-
-/* ═══════════════════════════════════════════════════════════════════
-   ACTION CARDS
-   ═══════════════════════════════════════════════════════════════════ */
-
-.action-card {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-xl);
-    margin-bottom: var(--space-2);
-    transition: all var(--duration-fast) var(--ease-out-cubic);
-}
-
-.action-card:hover {
-    border-color: var(--border-medium);
-    box-shadow: var(--shadow-md);
-}
-
-.action-icon {
-    font-size: var(--text-2xl);
-    flex-shrink: 0;
-}
-
-.action-content {
-    flex: 1;
-}
-
-.action-label {
-    font-size: var(--text-base);
-    font-weight: var(--weight-medium);
-    color: var(--text-primary);
-    margin-bottom: 4px;
-}
-
-.action-description {
-    font-size: var(--text-sm);
-    color: var(--text-tertiary);
-    line-height: var(--leading-normal);
-    margin-bottom: var(--space-1);
-}
-
-.action-meta {
-    font-size: var(--text-xs);
-    color: var(--text-disabled);
-    font-family: var(--font-mono);
-}
-
-/* Action Card Variants */
-.action-card.action-safe:hover {
-    border-color: var(--accent-success);
-}
-
-.action-card.action-caution {
-    border-color: var(--accent-warning);
-}
-
-.action-card.action-caution:hover {
-    background: var(--bg-surface-hover);
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -815,16 +830,6 @@
 
     .settings-content {
         padding: var(--space-2);
-    }
-
-    .action-card {
-        flex-direction: column;
-        align-items: flex-start;
-    }
-
-    .action-card .btn {
-        width: 100%;
-        justify-content: center;
     }
 
     .danger-actions,

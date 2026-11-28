@@ -5,11 +5,12 @@ using AwesomeAssertions;
 using Koan.Core.Diagnostics;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
+using Koan.Data.Vector;
 using Koan.Jobs;
 using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using SkiaSharp;
-using SnapVault.Models;
+using SnapVault.Domain;
 using Xunit;
 
 namespace Koan.Samples.SnapVault.Tests;
@@ -75,12 +76,14 @@ public sealed class SnapVaultGoldenPathSpec(SnapVaultHostFixture fixture)
         (await client.GetAsync("/health/ready", ct)).StatusCode.Should().Be(HttpStatusCode.OK);
         var facts = fixture.Host.Services.GetRequiredService<IKoanRuntimeFacts>().Current;
         facts.Complete.Should().BeTrue();
+        Vector<PhotoAsset>.IsAvailable.Should().BeTrue();
+        facts.Facts.Should().NotContain(fact => fact.State == KoanFactState.CollectionFailed);
         facts.Facts.Should().Contain(fact =>
             fact.Subject == "data:default"
             && fact.Summary.Contains("sqlite", StringComparison.OrdinalIgnoreCase));
-        facts.Facts.Should().NotContain(fact =>
-            fact.Subject.Contains("Vector.Connector", StringComparison.OrdinalIgnoreCase)
-            && fact.State == KoanFactState.Selected);
+        facts.Facts.Should().Contain(fact =>
+            fact.Summary.Contains("sqlite-vec", StringComparison.OrdinalIgnoreCase)
+            || fact.Subject.Contains("SqliteVec", StringComparison.OrdinalIgnoreCase));
     }
 
     private static Task<byte[]> TinyJpegAsync()

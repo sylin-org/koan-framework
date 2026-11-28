@@ -7,9 +7,8 @@ using Koan.Tenancy;
 using Koan.Web.Context;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using SnapVault.Controllers;
-using SnapVault.Models;
-using SnapVault.Services;
+using SnapVault.Domain;
+using SnapVault.Web;
 using Xunit;
 using PersonIdentity = Koan.Identity.Identity;
 
@@ -50,7 +49,7 @@ public sealed class SnapVaultWebContextSecuritySpec
             photoB = await new PhotoAsset { EventId = eventB.Id, OriginalFileName = "b.jpg" }.Save();
         }
 
-        var granted = await Service<GalleryGrantService>().GrantAsync(studio, eventA.Id, guestId);
+        var granted = await GalleryGrant.Grant(studio, eventA.Id, guestId);
         granted.Outcome.Should().Be(GalleryGrantOutcome.Granted);
 
         using var client = _fixture.CreateClient();
@@ -123,8 +122,8 @@ public sealed class SnapVaultWebContextSecuritySpec
         Event eventB;
         using (Tenant.Use(studioA)) eventA = await new Event { Name = "A" }.Save();
         using (Tenant.Use(studioB)) eventB = await new Event { Name = "B" }.Save();
-        await Service<GalleryGrantService>().GrantAsync(studioA, eventA.Id, guestId);
-        await Service<GalleryGrantService>().GrantAsync(studioB, eventB.Id, guestId);
+        await GalleryGrant.Grant(studioA, eventA.Id, guestId);
+        await GalleryGrant.Grant(studioB, eventB.Id, guestId);
 
         async Task<string?> ResolveTenant(string eventId)
         {

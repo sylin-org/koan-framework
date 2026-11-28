@@ -7,7 +7,6 @@
     <title>SnapVault Pro</title>
     <!-- Design System -->
     <link rel="stylesheet" href="/css/design-tokens.css">
-    <link rel="stylesheet" href="/css/components.css">
     <!-- Application Styles -->
     <link rel="stylesheet" href="/css/app.css">
     <link rel="stylesheet" href="/css/context-panel.css">
@@ -15,54 +14,58 @@
     <link rel="stylesheet" href="/css/lightbox-panel.css">
     <link rel="stylesheet" href="/css/lightbox-zoom.css">
     <link rel="stylesheet" href="/css/sidebar-redesign.css">
+    <link rel="stylesheet" href="/css/side-rail.css">
 </head>
-<body>
+<body class="vault-app">
+<div class="app-shell" id="appShell">
+<div class="workspace-column">
     <!-- App Header -->
     <header class="app-header">
         <div class="header-left">
             <h1 class="logo">SnapVault <span class="pro">Pro</span></h1>
-            <nav class="workspace-nav">
-                <button class="workspace-btn active" data-workspace="gallery" aria-label="Gallery View">
-                    <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <nav class="workspace-nav" aria-label="Workspace views">
+                <button type="button" class="workspace-btn active" data-workspace="gallery">
+                    <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <rect x="3" y="3" width="7" height="7"></rect>
                         <rect x="14" y="3" width="7" height="7"></rect>
                         <rect x="14" y="14" width="7" height="7"></rect>
                         <rect x="3" y="14" width="7" height="7"></rect>
                     </svg>
                     <span class="label">Gallery</span>
-                    <kbd class="shortcut">G</kbd><kbd class="shortcut">E</kbd>
+                    <kbd class="shortcut" aria-hidden="true">G</kbd><kbd class="shortcut" aria-hidden="true">E</kbd>
                 </button>
-                <button class="workspace-btn" data-workspace="timeline" aria-label="Timeline View">
-                    <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <button type="button" class="workspace-btn" data-workspace="timeline">
+                    <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
                         <line x1="16" y1="2" x2="16" y2="6"></line>
                         <line x1="8" y1="2" x2="8" y2="6"></line>
                         <line x1="3" y1="10" x2="21" y2="10"></line>
                     </svg>
                     <span class="label">Timeline</span>
-                    <kbd class="shortcut">G</kbd><kbd class="shortcut">T</kbd>
+                    <kbd class="shortcut" aria-hidden="true">G</kbd><kbd class="shortcut" aria-hidden="true">T</kbd>
                 </button>
             </nav>
         </div>
 
         <div class="header-center">
-            <div class="search-container">
+            <search class="search-container" aria-label="Search photos">
                 <!-- Search component injected here -->
-            </div>
+            </search>
         </div>
 
         <div class="header-right">
-            <button class="btn-upload" aria-label="Upload photos (U)">
-                <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <button type="button" class="btn-upload">
+                <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                     <polyline points="17 8 12 3 7 8"></polyline>
                     <line x1="12" y1="3" x2="12" y2="15"></line>
                 </svg>
                 <span class="label">Upload</span>
-                <kbd class="shortcut">U</kbd>
+                <kbd class="shortcut" aria-hidden="true">U</kbd>
             </button>
+            <button type="button" id="railToggleBtn" class="btn-header inspector-toggle" aria-expanded="true" aria-controls="inspectorRail">Hide Side Rail</button>
             <a href="/settings.html" class="btn-icon" aria-label="Settings">
-                <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <circle cx="12" cy="12" r="3"></circle>
                     <path d="M12 1v6m0 6v6"></path>
                     <path d="M4.2 4.2l4.2 4.2m7.4 0l4.2-4.2"></path>
@@ -209,12 +212,7 @@
         </main>
 
         <!-- Right Sidebar -->
-        <aside class="sidebar-right">
-            <div class="panel filters-panel">
-                <h3>Filters</h3>
-                <p class="empty-state">Upload photos to filter</p>
-            </div>
-        </aside>
+        <aside class="sidebar-right"></aside>
     </div>
 
     <!-- Status Bar -->
@@ -224,7 +222,7 @@
         </div>
         <div class="status-right">
             <button class="btn-shortcuts" aria-label="Show keyboard shortcuts (?)">
-                <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <circle cx="12" cy="12" r="10"></circle>
                     <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
                     <line x1="12" y1="17" x2="12.01" y2="17"></line>
@@ -234,14 +232,15 @@
             </button>
         </div>
     </footer>
+</div>
+<aside class="inspector-rail" id="inspectorRail" aria-label="Koan Side Rail"></aside>
+</div>
 
     <!-- Toast Container -->
     <div class="toast-container" role="status" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Scripts -->
     <!-- Upload progress uses the browser-native EventSource (SSE) — no client library needed (D4). -->
-    <!-- PhotoSet cache (must load before app.js) -->
-    <script src="/js/services/PhotoSetCache.js"></script>
     <script src="/js/app.js" type="module"></script>
 </body>
 </html>

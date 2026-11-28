@@ -8,29 +8,31 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Koan Framework -->
+    <!-- Web, OpenAPI, Admin, SSE & MCP -->
     <ProjectReference Include="..\..\..\src\Koan.Web\Koan.Web.csproj" />
     <ProjectReference Include="..\..\..\src\Koan.Web.Extensions\Koan.Web.Extensions.csproj" />
-    <!-- Upload progress is a Server-Sent Events projection of the durable Jobs ledger. -->
     <ProjectReference Include="..\..\..\src\Koan.Web.Sse\Koan.Web.Sse.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Web.OpenApi\Koan.Web.OpenApi.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Web.Admin\Koan.Web.Admin.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Mcp\Koan.Mcp.csproj" />
 
-    <!-- Every non-[HostScoped] Entity is isolated by the ambient studio. -->
+    <!-- Tenancy, Identity, Auth & Jobs -->
     <ProjectReference Include="..\..\..\src\Koan.Tenancy\Koan.Tenancy.csproj" />
-
-    <!-- Durable, studio-carrying background jobs. -->
+    <ProjectReference Include="..\..\..\src\Koan.Identity\Koan.Identity.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Identity.Tenancy\Koan.Identity.Tenancy.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Web.Auth\Koan.Web.Auth.csproj" />
+    <ProjectReference Include="..\..\..\src\Connectors\Web\Auth\Test\Koan.Web.Auth.Connector.Test.csproj" />
     <ProjectReference Include="..\..\..\src\Koan.Jobs\Koan.Jobs.csproj" />
 
-    <!-- The zero-infrastructure durable local provider. -->
+    <!-- Data, Vector, Media & Storage -->
     <ProjectReference Include="..\..\..\src\Connectors\Data\Sqlite\Koan.Data.Connector.Sqlite.csproj" />
-
-    <!-- On-demand media recipes served from one access-scoped original. -->
+    <ProjectReference Include="..\..\..\src\Connectors\Data\Vector\SqliteVec\Koan.Data.Vector.Connector.SqliteVec.csproj" />
     <ProjectReference Include="..\..\..\src\Koan.Media.Web\Koan.Media.Web.csproj" />
-
-    <!-- Storage -->
     <ProjectReference Include="..\..\..\src\Connectors\Storage\Local\Koan.Storage.Connector.Local.csproj" />
 
-    <!-- AI/vector semantics + plug-and-play multi-provider connectors (inactive until configured). -->
+    <!-- AI & Multi-Provider Switchboard -->
     <ProjectReference Include="..\..\..\src\Koan.AI\Koan.AI.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.AI.Web\Koan.AI.Web.csproj" />
     <ProjectReference Include="..\..\..\src\Koan.Data.AI\Koan.Data.AI.csproj" />
     <ProjectReference Include="..\..\..\src\Connectors\AI\Ollama\Koan.AI.Connector.Ollama.csproj" />
     <ProjectReference Include="..\..\..\src\Connectors\AI\OpenAI\Koan.AI.Connector.OpenAI.csproj" />
@@ -41,21 +43,19 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Studio-to-client identity and access lifecycle. -->
-    <ProjectReference Include="..\..\..\src\Koan.Identity\Koan.Identity.csproj" />
-    <ProjectReference Include="..\..\..\src\Koan.Identity.Tenancy\Koan.Identity.Tenancy.csproj" />
-    <!-- Cookie authentication and a zero-configuration Development sign-in provider. -->
-    <ProjectReference Include="..\..\..\src\Koan.Web.Auth\Koan.Web.Auth.csproj" />
-    <ProjectReference Include="..\..\..\src\Connectors\Web\Auth\Test\Koan.Web.Auth.Connector.Test.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
     <EmbeddedResource Include="Resources\analysis-catalog.json" />
+    <PackageReference Include="MetadataExtractor" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Reads camera, capture date and GPS from an upload; Apache-2.0. -->
-    <PackageReference Include="MetadataExtractor" />
+    <Content Include="..\..\..\assets\models\all-MiniLM-L6-v2\model_quantized.onnx"
+             Link="models\all-MiniLM-L6-v2\model_quantized.onnx"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\..\assets\models\all-MiniLM-L6-v2\vocab.txt"
+             Link="models\all-MiniLM-L6-v2\vocab.txt"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

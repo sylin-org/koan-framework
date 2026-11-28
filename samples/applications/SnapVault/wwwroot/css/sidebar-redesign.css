@@ -206,41 +206,6 @@
   height: 14px;
 }
 
-/* Delete Button on Collection Items - Hidden by Default */
-.sidebar-item .btn-delete-collection {
-  position: absolute;
-  right: 12px; /* Align with padding */
-  top: 50%;
-  transform: translateY(-50%);
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  color: rgba(255, 255, 255, 0.4);
-  cursor: pointer;
-  font-size: 16px;
-  font-weight: 300;
-  line-height: 1;
-  border-radius: 4px;
-  transition: all 0.15s ease;
-  opacity: 0;
-  pointer-events: none; /* Prevent accidental clicks when hidden */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.sidebar-item:hover .btn-delete-collection {
-  opacity: 1;
-  pointer-events: auto; /* Re-enable clicks on hover */
-}
-
-.btn-delete-collection:hover {
-  background: rgba(239, 68, 68, 0.2);
-  color: #ef4444;
-}
-
 /* Empty State */
 .section-items .empty-state {
   padding: 20px 12px;
@@ -327,25 +292,6 @@
 
 .sidebar-left::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.3);
-}
-
-/* Capacity Indicator for Collections Near Limit */
-.collection-capacity-warning {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: rgba(212, 175, 55, 0.08);
-  border: 1px solid rgba(212, 175, 55, 0.3);
-  border-radius: 4px;
-  font-size: 11px;
-  color: rgba(234, 192, 80, 1);
-  margin-top: 4px;
-}
-
-.collection-capacity-warning .icon {
-  width: 12px;
-  height: 12px;
 }
 
 /* Responsive: Collapse sidebar on small screens (future) */

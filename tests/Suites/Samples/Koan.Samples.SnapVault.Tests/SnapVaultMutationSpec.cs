@@ -17,13 +17,9 @@ using Koan.Data.Core;
 using Koan.Media.Web.Routing;
 using Koan.Tenancy;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using SnapVault.Configuration;
-using SnapVault.Controllers;
-using SnapVault.Models;
-using SnapVault.Services;
-using SnapVault.Services.AI;
+using Microsoft.Extensions.Configuration;
+using SnapVault.Domain;
+using SnapVault.Web;
 using Xunit;
 
 namespace Koan.Samples.SnapVault.Tests;
@@ -37,10 +33,9 @@ public sealed class SnapVaultMutationSpec
     private readonly SnapVaultHostFixture _fx;
     public SnapVaultMutationSpec(SnapVaultHostFixture fx) => _fx = fx;
 
-    private T Svc<T>() where T : notnull => _fx.Host.Services.GetRequiredService<T>();
     private static string Stamp() => Guid.NewGuid().ToString("n").Substring(0, 8);
 
-    private PhotosController Photos() => new(Svc<PhotoSetService>(), Svc<PhotoProcessingService>());
+    private static PhotosController Photos() => new();
 
     [Fact(DisplayName = "delete cleanup: removing a photo evicts its cached renders and prunes it from collections")]
     public async Task Delete_evicts_renders_and_prunes_collections()
@@ -124,7 +119,10 @@ public sealed class SnapVaultMutationSpec
             var p1 = new PhotoAsset { EventId = ev.Id, OriginalFileName = "1.jpg" }; await p1.Save();
             var col = new Collection { Name = "Tiny" }; await col.Save();
 
-            var ctrl = new CollectionsController(Options.Create(new CollectionOptions { MaxPhotosPerCollection = 1 }));
+            var cfg = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["SnapVault:Collections:MaxPhotosPerCollection"] = "1" })
+                .Build();
+            var ctrl = new CollectionsController(cfg);
             var result = await ctrl.AddPhotos(col.Id, new CollectionPhotosRequest { PhotoIds = { p0.Id, p1.Id } });
 
             var bad = result.Should().BeOfType<BadRequestObjectResult>().Subject;
@@ -232,7 +230,7 @@ public sealed class SnapVaultMutationSpec
             };
             await photo.Save();
 
-            var updated = await Svc<PhotoProcessingService>().RegenerateAIAnalysis(photo.Id, "landscape");
+            var updated = await PhotoWorkloads.RegenerateCritique(photo.Id, "landscape");
             updated.MoodDescription.Should().Be("serene");
             updated.DetectedObjects.Should().Equal("mountain", "pine-tree");
             updated.AutoTags.Should().Contain("golden-hour");

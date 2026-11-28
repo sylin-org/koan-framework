@@ -1,53 +1,111 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Koan.Core;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
+using Koan.Data.Core;
+using Koan.Tenancy;
 using Koan.Web.Context;
-using SnapVault.Configuration;
-using SnapVault.Services;
-using SnapVault.Services.AI;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using SnapVault.Domain;
 
 namespace SnapVault.Initialization;
 
-/// <summary>
-/// Owns SnapVault's configuration, domain services, access posture, seed data, and boot report.
-/// </summary>
 public class SnapVaultModule : KoanModule
 {
     public override void Register(IServiceCollection services)
     {
-        services.AddKoanOptions<CollectionOptions>("SnapVault:Collections");
-
-        // Studio-to-client lifecycle: explicit grant, proof, and integrity-checked deprovisioning.
-        services.AddSingleton<GalleryGrantService>();
-        services.AddSingleton<ProofingService>();
-        services.AddSingleton<SnapVaultDeprovisioningService>();
-
-        // Durable ingest and optional multi-provider AI enrichment.
-        services.AddSingleton<AnalysisCatalog>();
-        services.AddSingleton<PhotoProcessingService>();
-
-        // Session-windowed gallery queries.
-        services.AddSingleton<PhotoSetService>();
-
-        // One request contributor validates gallery links and contributes their tenant/read context.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IWebContextContributor, SnapVaultContextContributor>());
+        services.Configure<StaticFileOptions>(o => o.OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache");
     }
 
-    public override async Task Start(IServiceProvider services, CancellationToken ct)
-    {
-        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("SnapVault");
-        await services.GetRequiredService<AnalysisCatalog>().SeedDefaultStyles(logger, ct);
-    }
+    public override Task Start(IServiceProvider services, CancellationToken ct)
+        => AnalysisCatalog.SeedDefaultStyles(services.GetRequiredService<ILoggerFactory>().CreateLogger("SnapVault"), ct);
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)
     {
         module.Describe(Version);
-        module.SetSetting("SnapVault", b => b.Value(
-            "local-first photo studio with durable ingest, media recipes, client proofing, and plug-and-play AI/vector enrichment"));
+        module.SetSetting("SnapVault", b => b.Value("local-first photo studio with durable ingest, media recipes, client proofing, and plug-and-play AI/vector enrichment"));
+    }
+}
+
+internal class SnapVaultContextContributor : IWebContextContributor
+{
+    private static readonly object GrantItemKey = new();
+
+    public int Order => 200;
+
+    public async ValueTask ContributeAsync(WebContext context)
+    {
+        var http = context.HttpContext;
+        var eventId = http.Request.Query["event"].ToString();
+        var guestMember = http.User.IsInRole(GalleryGrant.TenantRole);
+
+        if (string.IsNullOrWhiteSpace(eventId))
+        {
+            if (guestMember && RequiresGalleryContext(http.Request.Path))
+            {
+                context.Reject();
+            }
+
+            return;
+        }
+
+        var currentTenant = Tenant.Current?.Id;
+        if (!string.IsNullOrEmpty(currentTenant) && !guestMember)
+        {
+            context.Where<PhotoAsset>(photo => photo.EventId == eventId);
+            return;
+        }
+
+        if (context.SubjectId is not { Length: > 0 } subjectId)
+        {
+            context.Reject();
+            return;
+        }
+
+        var grant = (await GalleryGrant.Query(g => g.IdentityId == subjectId && g.EventId == eventId && g.IsActive, http.RequestAborted).ConfigureAwait(false))
+            .FirstOrDefault(static c => c.Allows(GalleryGrant.Permission.View));
+
+        if (grant is null || (!string.IsNullOrEmpty(currentTenant) && !string.Equals(currentTenant, grant.StudioTenantId, StringComparison.Ordinal)))
+        {
+            context.Reject();
+            return;
+        }
+
+        if (string.IsNullOrEmpty(currentTenant))
+        {
+            context.Use(() => Tenant.Use(grant.StudioTenantId));
+        }
+
+        http.Items[GrantItemKey] = grant;
+        context.Where<PhotoAsset>(photo => photo.EventId == grant.EventId);
+    }
+
+    internal static GalleryGrant? CurrentGrant(HttpContext context)
+        => context.Items.TryGetValue(GrantItemKey, out var value) ? value as GalleryGrant : null;
+
+    private static bool RequiresGalleryContext(PathString path)
+        => path.StartsWithSegments("/api/photosets", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWithSegments("/api/proofing", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWithSegments("/media", StringComparison.OrdinalIgnoreCase);
+}
+
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
+public class OperatorOnlyAttribute : Attribute, IAuthorizationFilter
+{
+    public void OnAuthorization(AuthorizationFilterContext context)
+    {
+        var runtime = context.HttpContext.RequestServices.GetService<TenancyRuntime>();
+        var isGuest = SnapVaultContextContributor.CurrentGrant(context.HttpContext) is not null
+            || context.HttpContext.User.IsInRole(GalleryGrant.TenantRole);
+
+        if (isGuest || (Tenant.Current is null && runtime?.Posture != TenancyPosture.Open))
+        {
+            context.Result = new ObjectResult(new { error = "Studio operator access required." })
+            {
+                StatusCode = StatusCodes.Status403Forbidden
+            };
+        }
     }
 }

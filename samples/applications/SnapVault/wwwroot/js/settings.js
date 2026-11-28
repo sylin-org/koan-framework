@@ -63,18 +63,7 @@ class SettingsManager {
         try {
             const response = await fetch(`${this.apiBase}/maintenance/stats`);
             if (!response.ok) {
-                // Fallback to mock data for demo
-                this.stats = {
-                    hotTierGB: 2.3,
-                    warmTierGB: 8.7,
-                    coldTierGB: 45.2,
-                    totalGB: 56.2,
-                    photoCount: 4382,
-                    cacheEntries: 2847,
-                    cacheSizeMB: 127
-                };
-                this.updateStorageUI();
-                return;
+                throw new Error(`HTTP ${response.status}`);
             }
             this.stats = await response.json();
             this.updateStorageUI();
@@ -265,10 +254,15 @@ class SettingsManager {
             info: 'ℹ'
         }[type] || 'ℹ';
 
-        toast.innerHTML = `
-            <span class="toast-icon">${icon}</span>
-            <span class="toast-message">${message}</span>
-        `;
+        const iconSpan = document.createElement('span');
+        iconSpan.className = 'toast-icon';
+        iconSpan.textContent = icon;
+
+        const msgSpan = document.createElement('span');
+        msgSpan.className = 'toast-message';
+        msgSpan.textContent = message;
+
+        toast.append(iconSpan, msgSpan);
 
         container.appendChild(toast);
 
@@ -286,28 +280,6 @@ class SettingsManager {
             toast.classList.remove('show');
             setTimeout(() => toast.remove(), 300);
         });
-    }
-
-    getTimeAgo(date) {
-        const seconds = Math.floor((new Date() - date) / 1000);
-
-        const intervals = {
-            year: 31536000,
-            month: 2592000,
-            week: 604800,
-            day: 86400,
-            hour: 3600,
-            minute: 60
-        };
-
-        for (const [unit, secondsInUnit] of Object.entries(intervals)) {
-            const interval = Math.floor(seconds / secondsInUnit);
-            if (interval >= 1) {
-                return `${interval} ${unit}${interval === 1 ? '' : 's'} ago`;
-            }
-        }
-
-        return 'just now';
     }
 }
 

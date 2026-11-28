@@ -13,8 +13,8 @@ using Koan.Tenancy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
-using SnapVault.Controllers;
-using SnapVault.Models;
+using SnapVault.Domain;
+using SnapVault.Web;
 using SkiaSharp;
 using Xunit;
 

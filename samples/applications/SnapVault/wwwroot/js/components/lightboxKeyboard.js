@@ -34,8 +34,8 @@ export class LightboxKeyboard {
     this.register('3', () => this.lightbox.zoomSystem?.setMode('original'));
 
     // Actions
-    this.register('s', () => this.lightbox.actions?.toggleFavorite());
-    this.register('S', () => this.lightbox.actions?.toggleFavorite());
+    this.register('f', () => this.lightbox.actions?.toggleFavorite());
+    this.register('F', () => this.lightbox.actions?.toggleFavorite());
     this.register('d', () => this.lightbox.actions?.download());
     this.register('D', () => this.lightbox.actions?.download());
     this.register('Delete', () => this.lightbox.actions?.deletePhoto());
@@ -283,7 +283,7 @@ export class LightboxKeyboard {
           <div class="help-section">
             <h3>Actions</h3>
             <div class="help-shortcuts">
-              <div><kbd>S</kbd> Toggle favorite</div>
+              <div><kbd>F</kbd> Toggle favorite</div>
               <div><kbd>D</kbd> Download photo</div>
               <div><kbd>Delete</kbd> Delete photo</div>
             </div>

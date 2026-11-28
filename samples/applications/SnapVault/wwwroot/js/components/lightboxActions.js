@@ -140,9 +140,9 @@ export class LightboxActions {
   async deletePhoto() {
     if (!this.currentPhoto) return;
 
-    // Confirmation dialog
+    const displayName = this.currentPhoto.fileName || this.currentPhoto.originalFileName || 'Photo';
     const confirmed = confirm(
-      `Delete "${this.currentPhoto.originalFileName}"?\n\nThis action cannot be undone.`
+      `Delete "${displayName}"?\n\nThis action cannot be undone.`
     );
 
     if (!confirmed) return;
@@ -203,6 +203,7 @@ export class LightboxActions {
     try {
       // Call API to regenerate AI metadata
       await this.app.api.post(`/api/photos/${this.currentPhoto.id}/regenerate-ai`);
+      this.app.api.emitBackendEvent({ kind: 'critique-queued', photoId: this.currentPhoto.id });
 
       this.app.components.toast.show('AI description regeneration started', {
         icon: '🔄',
@@ -222,13 +223,11 @@ export class LightboxActions {
         // Fetch updated photo data
         const updatedPhoto = await this.app.api.get(`/api/photos/${this.currentPhoto.id}`);
 
-        // Check if AI analysis is updated (new structured format or legacy format)
+        // Check if AI analysis is updated
         const hasNewAnalysis = updatedPhoto.aiAnalysis &&
                                JSON.stringify(updatedPhoto.aiAnalysis) !== JSON.stringify(this.currentPhoto.aiAnalysis);
-        const hasUpdatedDescription = updatedPhoto.detailedDescription &&
-                                      updatedPhoto.detailedDescription !== this.currentPhoto.detailedDescription;
 
-        if (hasNewAnalysis || hasUpdatedDescription) {
+        if (hasNewAnalysis) {
           // Success: Update current photo
           this.currentPhoto = updatedPhoto;
 

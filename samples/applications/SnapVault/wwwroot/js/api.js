@@ -8,6 +8,10 @@ export class API {
     this.baseUrl = window.location.origin;
   }
 
+  emitBackendEvent(detail) {
+    window.dispatchEvent(new CustomEvent('snapvault:backend-event', { detail }));
+  }
+
   /**
    * Build an Error from a non-2xx response, surfacing the server's JSON error body when present.
    * The backend returns { error: "..." } (e.g. "Collection limit reached (2048 photos maximum)."); callers
@@ -29,7 +33,34 @@ export class API {
     } catch {
       // Non-JSON body — keep the status line.
     }
-    return new Error(message);
+    const err = new Error(message);
+    err.status = response.status;
+    return err;
+  }
+
+  async restylePhoto(id) {
+    const response = await fetch(`${this.baseUrl}/api/photos/${encodeURIComponent(id)}/restyle`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json'
+      }
+    });
+
+    if (!response.ok) {
+      const err = await this._errorFrom(response);
+      this.emitBackendEvent({ kind: 'restyle-error', photoId: id, status: response.status, message: err.message });
+      throw err;
+    }
+
+    const text = await response.text();
+    const result = text ? JSON.parse(text) : null;
+    this.emitBackendEvent({
+      kind: 'restyle',
+      photoId: id,
+      resultId: result?.id,
+      fileName: result?.fileName || result?.originalFileName
+    });
+    return result;
   }
 
   async get(url, params = {}, options = {}) {
@@ -111,42 +142,5 @@ export class API {
     }
 
     return response.ok;
-  }
-
-  async upload(url, formData, onProgress = null) {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-
-      if (onProgress) {
-        xhr.upload.addEventListener('progress', (e) => {
-          if (e.lengthComputable) {
-            const percentComplete = (e.loaded / e.total) * 100;
-            onProgress(percentComplete);
-          }
-        });
-      }
-
-      xhr.addEventListener('load', () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(JSON.parse(xhr.responseText));
-        } else {
-          let message = `HTTP ${xhr.status}: ${xhr.statusText}`;
-          try {
-            const body = JSON.parse(xhr.responseText);
-            if (body && (body.error || body.message)) message = body.error || body.message;
-          } catch {
-            // Non-JSON body — keep the status line.
-          }
-          reject(new Error(message));
-        }
-      });
-
-      xhr.addEventListener('error', () => {
-        reject(new Error('Upload failed'));
-      });
-
-      xhr.open('POST', `${this.baseUrl}${url}`);
-      xhr.send(formData);
-    });
   }
 }

@@ -40,9 +40,9 @@ public class SafetyGate : AiJudge<Ticket>;
 
 [Prompt("Investigate customer context for '{CustomerEmail}' and related tickets for '{Subject}', then summarize root cause and action plan.")]
 [Tools<Ticket, Customer>]
-public class OpsInvestigator : AiAgent
+public class OpsInvestigator : AiAgent, IConfiguredAi
 {
-    static OpsInvestigator() => MaxSteps<OpsInvestigator>(4);
+    public static void Configure() => MaxSteps<OpsInvestigator>(4);
 }
 
 [Mcp("Triage a customer support ticket with safety gating, investigation, and grounding verification")]

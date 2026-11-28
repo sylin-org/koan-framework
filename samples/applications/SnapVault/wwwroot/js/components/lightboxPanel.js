@@ -6,6 +6,7 @@
 
 import { escapeHtml } from '../utils/html.js';
 import { SplitButton } from './splitButton.js';
+import { PhotoSetManager } from '../services/PhotoSetManager.js';
 
 export class LightboxPanel {
   constructor(lightbox, app) {
@@ -80,14 +81,6 @@ export class LightboxPanel {
           <div class="ai-content" data-state="empty">
             <p class="ai-description" id="ai-description"></p>
             <div class="ai-tags" id="ai-tags"></div>
-            <button class="btn-regenerate-ai" id="btn-regenerate" style="display: none;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <polyline points="1 20 1 14 7 14"></polyline>
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-              </svg>
-              Regenerate Description
-            </button>
           </div>
         </section>
 
@@ -159,7 +152,7 @@ export class LightboxPanel {
                 <span>Navigate photos</span>
               </div>
               <div class="shortcut-item">
-                <kbd>S</kbd>
+                <kbd>F</kbd>
                 <span>Toggle favorite</span>
               </div>
               <div class="shortcut-item">
@@ -167,16 +160,12 @@ export class LightboxPanel {
                 <span>Download</span>
               </div>
               <div class="shortcut-item">
-                <kbd>F</kbd>
-                <span>Toggle Fit/Fill</span>
+                <kbd>Z</kbd>
+                <span>Cycle Fit/Fill/100%</span>
               </div>
               <div class="shortcut-item">
-                <kbd>1-5</kbd>
-                <span>Rate photo</span>
-              </div>
-              <div class="shortcut-item">
-                <kbd>+</kbd> <kbd>-</kbd>
-                <span>Zoom in/out</span>
+                <kbd>1-3</kbd>
+                <span>Fit / Fill / 100%</span>
               </div>
               <div class="shortcut-item">
                 <kbd>0</kbd>
@@ -203,7 +192,6 @@ export class LightboxPanel {
     const favoriteBtn = this.container.querySelector('#btn-favorite');
     const downloadBtn = this.container.querySelector('#btn-download');
     const deleteBtn = this.container.querySelector('#btn-delete');
-    const regenerateBtn = this.container.querySelector('#btn-regenerate');
     const starBtns = this.container.querySelectorAll('.star-btn');
 
     favoriteBtn.addEventListener('click', () => {
@@ -221,12 +209,6 @@ export class LightboxPanel {
     deleteBtn.addEventListener('click', () => {
       if (this.lightbox.actions) {
         this.lightbox.actions.deletePhoto();
-      }
-    });
-
-    regenerateBtn.addEventListener('click', () => {
-      if (this.lightbox.actions) {
-        this.lightbox.actions.regenerateAI();
       }
     });
 
@@ -297,12 +279,8 @@ export class LightboxPanel {
 
   renderAIInsights(photo) {
     const aiContent = this.container.querySelector('.ai-content');
-    const regenerateBtn = this.container.querySelector('#btn-regenerate');
-
-    // Use structured AI analysis if available (new format)
     const analysis = photo.aiAnalysis;
 
-    // Render structured format if available
     if (analysis && analysis.tags && analysis.summary) {
       aiContent.setAttribute('data-state', 'loaded');
       aiContent.innerHTML = `
@@ -349,8 +327,17 @@ export class LightboxPanel {
           </div>
         ` : ''}
 
-        <!-- Regenerate button container (will be replaced with SplitButton) -->
-        <div id="regenerate-button-container"></div>
+        <!-- AI actions (Regenerate + Restyle) -->
+        <div class="ai-actions-stack">
+          <div id="regenerate-button-container"></div>
+          <button type="button" class="btn-restyle-ai" id="btn-restyle-ai" aria-label="Restyle photo with Ai.Imagine">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 3l1.9 4.5L18.5 9l-4.6 1.5L12 15l-1.9-4.5L5.5 9l4.6-1.5L12 3z"></path>
+              <path d="M5 19l1-2.5L8.5 15.5 6 14.5 5 12l-1 2.5L1.5 15.5 4 16.5 5 19z"></path>
+            </svg>
+            <span class="action-label">Restyle (Ai.Imagine)</span>
+          </button>
+        </div>
 
         <!-- Quick regenerate icons -->
         <div class="quick-regenerate-container">
@@ -359,12 +346,13 @@ export class LightboxPanel {
         </div>
       `;
 
-      // Add tag click handlers for filtering (future feature)
+      // Clicking an AI tag searches the gallery for that tag
       aiContent.querySelectorAll('.ai-tag').forEach(tagBtn => {
         tagBtn.addEventListener('click', () => {
           const tag = tagBtn.dataset.tag;
-          // TODO: Implement tag-based filtering in main gallery
-          this.app.components.toast.show(`Filter by "${tag}" - Coming soon!`, { icon: '🔍' });
+          if (!tag) return;
+          this.lightbox.close();
+          void this.app.components.search?.searchFor(tag);
         });
       });
 
@@ -422,71 +410,52 @@ export class LightboxPanel {
         buttonContainer.appendChild(this.splitButton.getElement());
       }
 
+      const restyleBtn = aiContent.querySelector('#btn-restyle-ai');
+      if (restyleBtn) {
+        restyleBtn.addEventListener('click', async () => {
+          await this.restyleCurrentPhoto(restyleBtn);
+        });
+      }
+
       // Populate quick regenerate icons
       this.renderQuickRegenerateIcons(analysis.analysisStyle);
 
       return;
     }
 
-    // Fallback: Legacy markdown format or empty
-    if (!photo.detailedDescription || !photo.detailedDescription.trim()) {
-      aiContent.setAttribute('data-state', 'empty');
-      aiContent.innerHTML = `
-        <p class="ai-empty">No AI analysis available yet.</p>
+    // Empty state when structured AI analysis is not yet available
+    aiContent.setAttribute('data-state', 'empty');
+    aiContent.innerHTML = `
+      <p class="ai-empty">No AI analysis available yet.</p>
+      <div class="ai-actions-stack">
         <button class="btn-regenerate-ai" id="btn-regenerate-fallback" aria-label="Generate AI analysis">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <polyline points="23 4 23 10 17 10"></polyline>
             <polyline points="1 20 1 14 7 14"></polyline>
             <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
           </svg>
           <span class="action-label">Generate Description</span>
         </button>
-      `;
-
-      const fallbackBtn = aiContent.querySelector('#btn-regenerate-fallback');
-      fallbackBtn.addEventListener('click', () => {
-        if (this.lightbox.actions) {
-          this.lightbox.actions.regenerateAI();
-        }
-      });
-
-      return;
-    }
-
-    // Render legacy markdown format
-    aiContent.setAttribute('data-state', 'loaded');
-    aiContent.innerHTML = `
-      <div class="ai-description">${this.formatMarkdown(photo.detailedDescription)}</div>
-      ${(photo.autoTags && photo.autoTags.length > 0) ? `
-        <div class="ai-tags">
-          ${photo.autoTags.slice(0, 10).map(tag =>
-            `<span class="ai-tag">${escapeHtml(tag)}</span>`
-          ).join('')}
-        </div>
-      ` : ''}
-      <button class="btn-regenerate-ai" id="btn-regenerate-legacy" aria-label="Regenerate AI analysis">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="23 4 23 10 17 10"></polyline>
-          <polyline points="1 20 1 14 7 14"></polyline>
-          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-        </svg>
-        <span class="action-label">Regenerate Description</span>
-      </button>
+        <button type="button" class="btn-restyle-ai" id="btn-restyle-ai" aria-label="Restyle photo with Ai.Imagine">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 3l1.9 4.5L18.5 9l-4.6 1.5L12 15l-1.9-4.5L5.5 9l4.6-1.5L12 3z"></path>
+          </svg>
+          <span class="action-label">Restyle (Ai.Imagine)</span>
+        </button>
+      </div>
     `;
 
-    const legacyBtn = aiContent.querySelector('#btn-regenerate-legacy');
-    legacyBtn.addEventListener('click', () => {
-      if (this.lightbox.actions) {
-        this.lightbox.actions.regenerateAI();
-      }
+    const fallbackBtn = aiContent.querySelector('#btn-regenerate-fallback');
+    fallbackBtn.addEventListener('click', () => {
+      void this.regenerateAIAnalysis();
     });
-  }
 
-  escapeHtml(str) {
-    if (!str) return '';
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+    const restyleFallbackBtn = aiContent.querySelector('#btn-restyle-ai');
+    if (restyleFallbackBtn) {
+      restyleFallbackBtn.addEventListener('click', async () => {
+        await this.restyleCurrentPhoto(restyleFallbackBtn);
+      });
+    }
   }
 
   renderFactRow(label, value, isLocked = false) {
@@ -549,35 +518,6 @@ export class LightboxPanel {
         svg.setAttribute('fill', 'none');
       }
     });
-  }
-
-  formatMarkdown(text) {
-    // Simple markdown-to-HTML converter
-    let html = text;
-
-    // Headers (## Header)
-    html = html.replace(/^## (.+)$/gm, '<h4>$1</h4>');
-    html = html.replace(/^# (.+)$/gm, '<h3>$1</h3>');
-
-    // Bold (**text**)
-    html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-
-    // Italic (*text*)
-    html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
-
-    // Line breaks (preserve double newlines as paragraphs)
-    const paragraphs = html.split('\n\n').filter(p => p.trim());
-    html = paragraphs.map(p => {
-      // Don't wrap headers in paragraphs
-      if (p.trim().startsWith('<h')) {
-        return p;
-      }
-      // Replace single newlines within paragraphs with <br>
-      const withBreaks = p.replace(/\n/g, '<br>');
-      return `<p>${withBreaks}</p>`;
-    }).join('');
-
-    return html;
   }
 
   open() {
@@ -882,15 +822,71 @@ export class LightboxPanel {
       // Re-render AI insights
       this.renderAIInsights(updatedPhoto);
 
+      this.app.api.emitBackendEvent({
+        kind: 'critique',
+        photoId: this.currentPhotoData.id,
+        style: analysisStyle || updatedPhoto.aiAnalysis?.analysisStyle || 'auto',
+        tokensUsed: updatedPhoto.aiAnalysis?.tokensUsed ?? null
+      });
+
       this.app.components.toast.show('AI analysis regenerated!', { icon: '✨', type: 'success' });
 
     } catch (error) {
       console.error('Failed to regenerate AI analysis:', error);
+      this.app.api.emitBackendEvent({
+        kind: 'critique-error',
+        photoId: this.currentPhotoData.id,
+        message: error?.message || 'Failed to regenerate AI analysis'
+      });
       this.app.components.toast.show('Failed to regenerate AI analysis', { icon: '⚠️', type: 'error' });
     } finally {
       // Restore button state
       if (this.splitButton) {
         this.splitButton.setLoading(false);
+      }
+    }
+  }
+
+  async restyleCurrentPhoto(buttonEl = null) {
+    if (!this.currentPhotoData || !this.currentPhotoData.id) return;
+
+    const labelEl = buttonEl ? buttonEl.querySelector('.action-label') : null;
+    const originalLabel = labelEl ? labelEl.textContent : 'Restyle (Ai.Imagine)';
+    if (buttonEl) {
+      buttonEl.disabled = true;
+      if (labelEl) labelEl.textContent = 'Restyling…';
+    }
+
+    try {
+      this.app.components.toast.show('Generating editorial restyle...', { icon: '🎨', duration: 2500 });
+      const restyled = await this.app.api.restylePhoto(this.currentPhotoData.id);
+
+      PhotoSetManager.invalidateCache('all-photos');
+      if (this.app.components.collectionView) {
+        void this.app.components.collectionView.loadPhotos();
+      }
+      if (typeof this.app.loadStats === 'function') {
+        void this.app.loadStats();
+      }
+
+      this.app.components.toast.show(
+        `Restyled photo saved: ${restyled?.fileName || restyled?.originalFileName || restyled?.id || 'created'}`,
+        { icon: '✨', type: 'success', duration: 4000 }
+      );
+    } catch (error) {
+      console.error('Failed to restyle photo:', error);
+      if (error?.status === 503) {
+        this.app.components.toast.show(
+          'No Imagine AI provider active — select Codex CLI, Gemini / Agy CLI, or ComfyUI in the Configuration Side Rail.',
+          { icon: '🎨', type: 'error', duration: 5500 }
+        );
+      } else {
+        this.app.components.toast.show(error?.message || 'Failed to restyle photo', { icon: '⚠️', type: 'error', duration: 4000 });
+      }
+    } finally {
+      if (buttonEl) {
+        buttonEl.disabled = false;
+        if (labelEl) labelEl.textContent = originalLabel;
       }
     }
   }
