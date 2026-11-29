@@ -127,7 +127,7 @@ Each profile accepts:
 |---|---|
 | `Container` | Required logical backend container/bucket. |
 | `Provider` | Optional exact provider identity. Exact means required. |
-| `Mode` | Optional topology requirement. The supported path is `Local`; remote and replicated modes require an admitted remote provider. |
+| `Mode` | Optional topology requirement. `Local` needs the Local provider; remote and replicated modes require a Remote provider such as S3. |
 | `LocalCache` | Cache quota/watermark settings for a replicated route. |
 
 At the Storage root, `DefaultProfile` selects the implicit route when several profiles exist. A sole profile becomes
@@ -150,11 +150,50 @@ Storage compiles one route per profile during host composition:
 This decision does not run again for every blob operation. Startup facts and the lockfile project the resulting
 election and unified `StorageCaps` tokens.
 
-## S3 boundary
+## S3 provider
 
-The S3 connector carries no product claim, so this reference does not recommend it. The
-[product surface](../product-surface.md) is the authority on that disposition; local Storage is the
-supported path.
+`Sylin.Koan.Storage.Connector.S3` is a Remote provider carrying the `supported-extension` claim
+`s3-object-storage`; the [product surface](../product-surface.md) is the authority on evidence. Elect it on a
+profile and configure it under `Koan:Storage:Providers:S3`:
+
+```json
+{
+  "Koan": {
+    "Storage": {
+      "Profiles": { "main": { "Provider": "s3", "Container": "files" } },
+      "Providers": {
+        "S3": { "Endpoint": "https://s3.us-east-1.amazonaws.com", "AccessKey": "<key>", "SecretKey": "<secret>" }
+      }
+    }
+  }
+}
+```
+
+| Option | Meaning |
+|---|---|
+| `Endpoint` | Absolute URL (its scheme decides TLS) or bare `host:port` with `UseSsl`. |
+| `AccessKey`, `SecretKey`, `Region` | Signature Version 4 identity; `Region` defaults to `us-east-1`. |
+| `BucketPrefix` | Bucket is `<prefix>-<container>`; unset, a named application's code namespaces buckets as `<code>-<container>`, and an unnamed application uses the container. |
+| `CaCertificatePath` | PEM of extra trusted roots for a private authority; validation is never disabled. |
+| `AutoCreateBuckets` | Create a missing bucket on first write. Default `false`. |
+| `DiscoverEmulator` | Adopt a running AWS Emulator when nothing else is configured. Default `true`. |
+| `MossEndpoint`, `ReplicaSet` | Legacy Zen Garden presign delegation; replica-set name. |
+
+Capabilities: sequential read, seek, stat, list, server-side copy, and presigned read and write. Presigned URLs
+are signed locally (one second to seven days) with no network call. Range reads are one `GET` with a `Range`
+header and need a store that honors it. Uploads of unknown length are buffered into 16 MiB multipart parts in
+memory, so pass a seekable stream when the length is known.
+
+Emulator adoption: with no `Endpoint`, `AccessKey`, `SecretKey` or `CaCertificatePath`, no `AWS_*` identity or
+endpoint variable, and outside Production, a running AWS Emulator's files under `~/.aws/emulator/<port>/` are
+adopted (endpoint `https://127.0.0.1:<port>`, per-run keys, `ca.pem`, `AutoCreateBuckets=true`). The boot facts
+report it without keys.
+
+Boundaries: the emulator is AWS's own local implementation, not Amazon S3, so durability, consistency, throttling
+and IAM policy behavior are not proven, and only path-style addressing is. `Delete`'s boolean is advisory under
+concurrent writers. A missing bucket is an error unless `AutoCreateBuckets` is on. See
+[STOR-0013](../../decisions/STOR-0013-aws-emulator-conformance-and-local-discovery-for-s3.md) and the
+[connector README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Storage/S3/README.md).
 
 ## Use the service boundary
 
@@ -178,8 +217,8 @@ require the provider's compiled capability; unsupported intent throws the standa
   paths. Tenant values never appear in general composition facts.
 - Cross-provider copy streams through the process. Same-provider copy uses the backend only when declared.
 - Whole-object text/byte helpers buffer. Local range reads buffer the requested range.
-- Local is single-node filesystem storage. Shared, remote, presigned, and replicated behavior carries
-  no supported promise.
+- Local is single-node filesystem storage and has no presigned URLs. Remote object storage and presigned
+  URLs are the S3 provider's, within its boundaries above; replicated behavior carries no supported promise.
 - Configuration is a host-composition input; live profile/provider reload is not a supported implicit contract.
 
 For provider-author contracts, reference `Sylin.Koan.Storage` and implement `IStorageProvider`, placement,

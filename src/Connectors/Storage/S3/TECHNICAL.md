@@ -2,34 +2,98 @@
 
 ## Activation and dependency boundary
 
-`S3StorageModule` binds `Koan:Storage:Providers:S3`, registers one Remote `IStorageProvider`, and reports safe endpoint,
-bucket-prefix, and capability posture.
+`S3StorageModule` binds `Koan:Storage:Providers:S3`, registers one Remote `IStorageProvider`, and registers the
+emulator-adoption post-configuration that runs after binding. Its boot facts report `Endpoint` (`(aws-emulator auto)`
+when an emulator was adopted), `BucketPrefix`, `Emulator` (endpoint only, never keys), and `Presign`
+(`local SigV4` or `moss <endpoint>`).
 
-The connector owns MinIO/Moss protocol conversion and lazy endpoint readiness. Storage owns profile election,
-replication composition, segmentation, and transfer policy.
+The connector owns S3 protocol mechanics, capability declarations, and the emulator-adoption decision. Storage owns
+profile election, replication composition, segmentation, tenant key isolation (STOR-0011), and blob lifecycle
+(STOR-0012). Emulator discovery and private-CA trust are source-shared from `src/Connectors/Shared/Aws/`, linked as
+internal source rather than packaged (STOR-0013).
 
 ## Resolution order
 
-1. Use explicit `Endpoint`, credentials, SSL, and region settings when supplied.
-2. If no endpoint is configured, fail with the explicit configuration correction.
+1. `S3EmulatorAdoption` runs after configuration binding. It adopts a running AWS Emulator only when no `Endpoint`
+   is configured, no `AccessKey`, `SecretKey` or `CaCertificatePath` is set, `DiscoverEmulator` is on (default), no
+   `AWS_*` identity or endpoint environment variable is set, `KoanEnv.Gate` allows the named `KoanMagic` (Production
+   refuses unless Koan's magic-in-production consent is set), and `~/.aws/emulator/<port>/` carries both `config` and
+   credentials. Adoption sets `Endpoint=https://127.0.0.1:<port>`, the per-run keys, the region, `CaCertificatePath`
+   to the emulator's `ca.pem`, and `AutoCreateBuckets=true`.
+2. Otherwise the explicit `Endpoint` applies. An absolute URL's scheme decides TLS and wins over `UseSsl`; a bare
+   `host:port` keeps its meaning with `UseSsl`.
+3. With neither, the first use fails with the configuration key to set and the emulator alternative.
 
-`BucketPrefix` is explicit when configured; otherwise the provider derives it lazily from `AppHost.Identity.Code`.
-The physical bucket is `<prefix>-<container>` when a prefix exists.
+`BucketPrefix` is explicit when configured; otherwise a named application's `AppHost.Identity.Code` namespaces
+buckets as `<code>-<container>`, and an unnamed application uses the container as the bucket. A missing bucket is an
+error unless `AutoCreateBuckets` is on; the option creates it once per provider lifetime.
 
 ## Capability and IO posture
 
 The provider declares sequential read, seek, stat, list, server-side copy, and presigned read/write capabilities and
-implements all matching optional interfaces. Capability means the adapter has the mechanism; endpoint/credential/Moss
-readiness is reported through configuration, failures, and future health—not by changing the compiled capability set.
+implements all matching optional interfaces. Capability means the adapter has the mechanism; endpoint and credential
+readiness is reported through configuration and failures, not by changing the compiled capability set.
 
-Uploads stream through the MinIO SDK. Full reads and ranged reads buffer into `MemoryStream`; this makes returned
-streams seekable but bounds practical object/range size by process memory. Listing is recursive and backend-consistent
-only to the degree the service guarantees. `Exists` returns false for a missing bucket or object, and surfaces a
-connectivity or authorization failure rather than reporting it as absence.
+- **Write.** A seekable stream is uploaded with its remaining length passed to the SDK. An upload of unknown length goes multipart in 16 MiB
+  parts that the SDK buffers in memory, so callers that know the length should pass a seekable stream.
+- **Full read.** Returns the response as a forward-only stream; it is not buffered into a `MemoryStream`.
+- **Range read.** `OpenReadRange` issues one `GET` with a `Range` header through a short-lived locally query-signed
+  URL, with no prior stat. The server clamps the end, reports the length, and decides satisfiability. A store that
+  ignores `Range` and returns the whole object is refused with `NotSupportedException`.
+- **Stat and exists.** `Head` reports length, content type, last modified and ETag. `Head` and `Exists` report a
+  missing object or bucket as absence and surface connectivity and authorization failures.
+- **List.** Recursive with a prefix across `ListObjectsV2` pages. Zero-byte directory-marker keys ending in `/` are
+  skipped (the SDK leaves `IsDir` false for them, so the provider matches the key itself). Consistency is whatever
+  the service guarantees.
+- **Delete.** Stats first and returns `false` for a missing object or bucket, because S3 answers `DELETE` with `204`
+  either way. The boolean is advisory under concurrent writers.
+- **Copy.** One server-side `CopyObject`; `false` when the source is missing.
+- **Addressing.** Only path-style addressing is proven. Virtual-host addressing is whatever the SDK chooses for a DNS
+  endpoint, and the AWS Emulator rejects it.
 
 ## Presign and resources
 
-Presign calls POST to `<MossEndpoint>/api/v1/storage/s3/presign`; absent Moss readiness throws
-`NotSupportedException`. The singleton provider resolves and memoizes one MinIO client per host plus one presign
-`HttpClient`; Storage configuration is a composition-time input, not a hidden live-reload contract. Both retained
-clients are disposed with the host. Secrets and full response bodies are not part of composition facts.
+Presigned GET and PUT URLs are signed locally with Signature Version 4 through the SDK presigner, with no network
+call. An expiry outside one second to seven days is refused by name before a URL exists. The content type is not a
+signed header. When `MossEndpoint` is configured, presign delegates to `<MossEndpoint>/api/v1/storage/s3/presign`
+as before (legacy); without it the provider never throws `NotSupportedException` for presign.
+
+`CaCertificatePath` names a PEM file whose roots are trusted in addition to the system store. Only an untrusted-chain
+error is repairable this way; a name mismatch stays a failure and validation is never disabled. The file is read at
+handshake time, so a path survives an emulator restart that reissues the certificate. .NET does not read
+`AWS_CA_BUNDLE`.
+
+The singleton provider resolves and memoizes its SDK client once, plus the clients for ranged reads and optional Moss
+presign; Storage configuration is a composition-time input, not a hidden live-reload contract. Retained clients are
+disposed with the host. Secrets, emulator keys and full response bodies are not part of composition facts or logs.
+
+## Failure semantics
+
+Wrong credentials and unreachable endpoints surface as failures and are never reported as absence. A missing object on
+a full or ranged read is a `FileNotFoundException`; an unsatisfiable range is `ArgumentOutOfRangeException`. Emulator
+adoption in Production is refused by the gate and the remedy names `Koan:Storage:Providers:S3:Endpoint` and
+`DiscoverEmulator=false`.
+
+## Evidence
+
+Two suites run the same abstract conformance base (STOR-0013):
+
+- `tests/Suites/Storage/Koan.Storage.Connector.S3.Tests` — 108 passed on 2026-11-28. An in-process S3 wire oracle
+  independently verifies Signature Version 4 for header and presigned-query authentication, answers with S3 status
+  codes and XML, and journals every request so a spec can assert what crossed the wire (a range read sent `Range`, a
+  copy was one `CopyObject`, a listing took more than one page). It runs on every Docker-free ratchet and answers a
+  ranged `HEAD` with `206`, as AWS does. It cannot prove anything about a real server's behavior beyond what its
+  author modeled; its first draft answered `200` and let a defect pass.
+- `tests/Suites/Storage/Koan.Storage.Connector.S3.AwsEmulator.Tests` — 35 passed on 2026-11-28 against the official AWS
+  Emulator container built by `AwsEmulatorFixture`. This lane, sharing no author with the client, caught the SDK's
+  ranged-read defect (a ranged `HEAD` answered `206` makes the SDK throw `PartialContentException`), the zero-byte
+  directory-marker listing defect, and, with the host-level spec, a byte-array upload that disposed its stream before
+  the upload read it (fixed in `BlobRef.Store`, `MediaRef.Upload`, their owner-typed overloads, and
+  `IStorageService.Create(key, bytes)`).
+
+Covered: write, full and ranged reads, stat, exists, recursive listing, delete, copy, local SigV4 presign, credential
+failure, private-CA trust, tenant key isolation, and `BlobRef` store/read/presign/post-commit GC through a real
+`AddKoan()` host with S3 elected.
+
+Not proven: Amazon S3 itself. The emulator is AWS's own local implementation of its API model, not Amazon S3;
+durability, consistency, throttling and IAM policy behavior are unproven, as is virtual-host addressing.

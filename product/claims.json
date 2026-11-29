@@ -374,6 +374,25 @@
       ]
     },
     {
+      "id": "s3-object-storage",
+      "title": "S3 object storage",
+      "summary": "The S3 provider stores, streams, range-reads, stats, lists, copies, deletes, and locally presigns objects over path-style Signature Version 4, with private-CA trust and gated adoption of a local AWS Emulator, proven against a signature-verifying wire oracle and the AWS Emulator within the emulator's stated fidelity boundary.",
+      "maturity": "supported-extension",
+      "packages": [
+        "Sylin.Koan.Storage.Connector.S3"
+      ],
+      "documentation": [
+        "docs/reference/storage/index.md",
+        "src/Connectors/Storage/S3/README.md",
+        "src/Connectors/Storage/S3/TECHNICAL.md"
+      ],
+      "evidence": [
+        "docs/decisions/STOR-0013-aws-emulator-conformance-and-local-discovery-for-s3.md",
+        "tests/Suites/Storage/Koan.Storage.Connector.S3.Tests",
+        "tests/Suites/Storage/Koan.Storage.Connector.S3.AwsEmulator.Tests"
+      ]
+    },
+    {
       "id": "media-processing",
       "title": "Media processing and serving",
       "summary": "Recipe contracts, the Entity-backed media runtime, and controller-owned Web projection provide validated transformation and bounded HTTP-serving behavior over storage-backed originals.",

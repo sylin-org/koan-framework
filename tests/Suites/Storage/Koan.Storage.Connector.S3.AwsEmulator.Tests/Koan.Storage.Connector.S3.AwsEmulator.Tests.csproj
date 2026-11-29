@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Koan.Storage.Connector.S3.AwsEmulator.Tests</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- ARCH-0091: xUnit v3 self-executing test assembly (VSTest-compatible). -->
+    <OutputType>Exe</OutputType>
+    <!-- The shared conformance base checks that a single-part S3 entity tag is the object's MD5, as S3 defines it. -->
+    <NoWarn>$(NoWarn);CA5351</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\Connectors\Storage\S3\Koan.Storage.Connector.S3.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Koan.Storage\Koan.Storage.csproj" />
+    <!-- STOR-0013: the AWS Emulator container fixture (container lane: this project name matches 'AwsEmulator'). -->
+    <ProjectReference Include="..\..\..\..\src\Koan.Testing.Containers\Koan.Testing.Containers.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- STOR-0013 decision 8: one conformance contract, two witnesses. The oracle suite owns the abstract base;
+         this suite instantiates the identical assertions over the real emulator. -->
+    <Compile Include="..\Koan.Storage.Connector.S3.Tests\Conformance\*.cs" Link="Conformance\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

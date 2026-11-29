@@ -1,10 +1,12 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Koan.Storage.Abstractions;
+using Koan.Storage.Connector.S3.Discovery;
 using Koan.Storage.Connector.S3.Infrastructure;
 
 namespace Koan.Storage.Connector.S3.Initialization;
@@ -16,6 +18,9 @@ public sealed class S3StorageModule : KoanModule
         // Bind S3 provider options
         services.AddKoanOptions<S3StorageOptions>(S3StorageConstants.Configuration.Section);
 
+        // STOR-0013: adopt a running local AWS Emulator only after binding, so explicit configuration wins.
+        services.AddSingleton<IPostConfigureOptions<S3StorageOptions>, S3EmulatorDiscoveryConfigurator>();
+
         // Register the storage provider
         services.AddSingleton<IStorageProvider, S3StorageProvider>();
     }
@@ -24,23 +29,33 @@ public sealed class S3StorageModule : KoanModule
     {
         module.Describe(Version);
 
-        var endpoint = Core.Configuration.Read(
-            cfg,
-            $"{S3StorageConstants.Configuration.Section}:{S3StorageConstants.Configuration.Keys.Endpoint}",
-            "") ?? "";
+        var endpoint = Read(cfg, S3StorageConstants.Configuration.Keys.Endpoint);
+        var bucketPrefix = Read(cfg, S3StorageConstants.Configuration.Keys.BucketPrefix);
+        var mossEndpoint = Read(cfg, S3StorageConstants.Configuration.Keys.MossEndpoint);
 
-        var bucketPrefix = Core.Configuration.Read(
-            cfg,
-            $"{S3StorageConstants.Configuration.Section}:{S3StorageConstants.Configuration.Keys.BucketPrefix}",
-            "") ?? "";
+        // Asked through the same decision the provider's options use, on a throwaway instance, so the
+        // facts cannot disagree with the endpoint actually adopted. Keys never reach provenance.
+        var probe = new S3StorageOptions
+        {
+            Endpoint = string.IsNullOrWhiteSpace(endpoint) ? null : endpoint,
+            DiscoverEmulator = Core.Configuration.Read(
+                cfg,
+                $"{S3StorageConstants.Configuration.Section}:{S3StorageConstants.Configuration.Keys.DiscoverEmulator}",
+                true)
+        };
+        var emulator = S3EmulatorAdoption.TryAdopt(
+            probe, KoanEnv.Gate.Allows(S3EmulatorDiscoveryConfigurator.Magic, env));
 
-        module.AddSetting(S3StorageConstants.Configuration.Keys.Endpoint, string.IsNullOrWhiteSpace(endpoint) ? "(zen-garden auto)" : endpoint);
+        module.AddSetting(
+            S3StorageConstants.Configuration.Keys.Endpoint,
+            !string.IsNullOrWhiteSpace(endpoint) ? endpoint : emulator is not null ? "(aws-emulator auto)" : "(not set)");
         module.AddSetting(S3StorageConstants.Configuration.Keys.BucketPrefix, string.IsNullOrWhiteSpace(bucketPrefix) ? "(from AppIdentity)" : bucketPrefix);
-        var mossEndpoint = Core.Configuration.Read(
-            cfg,
-            $"{S3StorageConstants.Configuration.Section}:{S3StorageConstants.Configuration.Keys.MossEndpoint}",
-            "") ?? "";
-
-        module.AddSetting(S3StorageConstants.Configuration.Keys.MossEndpoint, string.IsNullOrWhiteSpace(mossEndpoint) ? "(auto from zen-garden)" : mossEndpoint);
+        module.AddSetting(S3StorageConstants.Provenance.Emulator, emulator ?? "(none adopted)");
+        module.AddSetting(
+            S3StorageConstants.Provenance.Presign,
+            string.IsNullOrWhiteSpace(mossEndpoint) ? "local SigV4" : $"moss {mossEndpoint}");
     }
+
+    private static string Read(IConfiguration cfg, string key)
+        => Core.Configuration.Read(cfg, $"{S3StorageConstants.Configuration.Section}:{key}", "") ?? "";
 }

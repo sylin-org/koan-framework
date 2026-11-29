@@ -1,0 +1,9 @@
+﻿# S3 Storage Connector Test Suite (AWS Emulator, container lane)
+id: storage-connector-s3-aws-emulator
+name: Storage Connector S3 (AWS Emulator)
+category: storage
+status: in-progress
+description: |
+  STOR-0013 second witness: the same S3 provider conformance contract the hermetic wire oracle enforces, run against
+  the real AWS Emulator (HTTPS, per-run SigV4 keys and CA) through AwsEmulatorFixture. Requires Docker; fails closed.
+  The emulator is roughly two-thirds S3 complete, so a failure here may be an emulator gap: surface it, never mask it.

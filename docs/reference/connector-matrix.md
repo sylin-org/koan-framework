@@ -20,10 +20,10 @@ the capability map. Once the answer is yes, the map carries the exact package an
 
 | Family | Providers |
 |---|---|
-| Entity store | Cockroach · Couchbase · CouchDb · DuckDb · Firebird · InMemory · Json · Mongo · MySql · Postgres · Redis · SQL Server · SQLite |
+| Entity store | Cockroach · Couchbase · CouchDb · DuckDb · DynamoDb ⚠ · Firebird · InMemory · Json · Mongo · MySql · Postgres · Redis · SQL Server · SQLite |
 | Vector index | Chroma · Elasticsearch · InMemory · Milvus · MongoAtlasVector · OpenSearch · PgVector · Qdrant · RedisVector · SqliteVec · Weaviate |
 | AI runtime | Anthropic · ComfyUi · Gemini · LlamaCpp · LM Studio · Ollama · ONNX · OpenAI |
-| Object storage | Local · S3 ⚠ |
+| Object storage | Local · S3 |
 | Cache tier | Redis · SQLite |
 | Sign-in provider | Atproto · Discord · Google · Microsoft · Test |
 | Message transport | RabbitMQ |

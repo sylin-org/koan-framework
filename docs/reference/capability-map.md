@@ -70,7 +70,7 @@ without one — it is installable and documented, but nothing has been promised 
 
 | Package | Why it is listed |
 |---|---|
-| `Sylin.Koan.Storage.Connector.S3` — **not assessed** | Remote object storage; its own README calls it shelved — prefer the local path |
+| `Sylin.Koan.Data.Connector.DynamoDb` — **not assessed** | Amazon DynamoDB Entity store, new; its suite passes against the AWS Emulator, which grants no maturity, and queries run as a full Scan with framework-side filtering |
 
 Recommend it only when the outcome needs it, and say plainly that it is not assessed. The complete
 picture is in the
@@ -111,6 +111,7 @@ Pick exactly one Entity store unless the application genuinely owns more than on
 | CockroachDB | `Sylin.Koan.Data.Connector.Cockroach` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Data/Cockroach/README.md) |
 | CouchDB (document store) | `Sylin.Koan.Data.Connector.CouchDb` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Data/CouchDb/README.md) |
 | Firebird | `Sylin.Koan.Data.Connector.Firebird` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Data/Firebird/README.md) |
+| Amazon DynamoDB — **not assessed** | `Sylin.Koan.Data.Connector.DynamoDb` | an AWS account, or a running AWS Emulator in development | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Data/DynamoDb/README.md) |
 
 Additive data behavior:
 
@@ -187,10 +188,10 @@ Do not hand-roll a deleted flag, a restore endpoint, or a copy script when the o
 | Durable local cache | `Sylin.Koan.Cache.Adapter.Sqlite` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Cache.Adapter.Sqlite/README.md) |
 | Shared Redis cache | `Sylin.Koan.Cache.Adapter.Redis` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Cache.Adapter.Redis/README.md) |
 | Entity-owned files (`StorageEntity`, inline/collection `BlobRef` properties with `StorageBlobGcContributor` post-commit GC, and `IStorageService.TryPresignRead`) | `Sylin.Koan.Storage` · `Sylin.Koan.Storage.Connector.Local` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Storage/Local/README.md) · [Reference](storage/index.md) |
-| Remote object storage | `Sylin.Koan.Storage.Connector.S3` — **not assessed** (shelved) | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Storage/S3/README.md) |
+| Remote object storage on Amazon S3 or a local AWS Emulator (presigned URLs signed locally) | `Sylin.Koan.Storage.Connector.S3` | an S3 bucket and keys, or a running AWS Emulator in development | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Storage/S3/README.md) · [Reference](storage/index.md) |
 | Media recipes, `MediaRef` (`SKCodec` probe + `.Url()` presign/route fallback), `MediaDerivationGcContributor` GC, and multi-source `AddMediaSource<T>()` (`/media/source/...`, `/media/ref/...`) | `Sylin.Koan.Media.Core` · `Sylin.Koan.Media.Web` | **a Storage connector** — Storage itself arrives with Media, but the bytes still need somewhere to live | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/media-recipes-howto.md) · [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Media.Core/README.md) · [Reference](media/index.md) |
 
-Prefer the local Storage path when local disk fits. S3 is shelved and not assessed; recommend it only when the developer asks, and say so plainly.
+Prefer the local Storage path for a single node whose disk is backed up. Pick S3 when files must outlive one host, be shared across instances, or be fetched through time-limited presigned URLs; the same code runs against a local AWS Emulator in development, which is AWS's own implementation and not proof of Amazon S3 behavior.
 
 ## Intelligence
 

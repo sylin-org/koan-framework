@@ -71,6 +71,16 @@ public sealed class TodoSpec(PostgresFixture fixture, ITestOutputHelper output)
 Testcontainers. `InMemoryFixture`, `JsonFixture`, and `SqliteFixture` provide the same contract
 without Docker. `CockroachFixture` is available for CockroachDB-specific suites.
 
+`AwsEmulatorFixture` runs the official AWS Emulator for the S3 and DynamoDB connectors. AWS publishes
+no prebuilt image, so the fixture builds one from the documented Dockerfile (Amazon Linux plus the AWS
+RPM) as `koan-testing/aws-emulator:lts`; the first run downloads the RPM while building, later runs
+use Docker's layer cache. The emulator serves HTTPS only and generates per-run keys and a per-run CA,
+which the fixture reads out of the container and exposes as `EndpointUrl`, `AccessKey`, `SecretKey`,
+`Region`, and `CaCertificatePath` (a host temp file) plus the connection string
+`Endpoint=...;AccessKey=...;SecretKey=...;Region=...;CaCertificatePath=...`. `Koan_AWSEMULATOR__CONNECTION_STRING`
+selects a pre-running emulator in that same format. The emulator is only partly complete, so a failing
+spec may be an emulator gap. The built image is cached under a fixed tag and is not refreshed until you `docker rmi` it; S3 tests should use the typed properties rather than `Settings`.
+
 An explicit `Koan_<ENGINE>__CONNECTION_STRING` environment variable selects a pre-running service;
 otherwise container fixtures use Testcontainers' normal runtime discovery. A bad endpoint, unavailable
 runtime, image/start failure, or stop failure remains a failed test with its original diagnostic.

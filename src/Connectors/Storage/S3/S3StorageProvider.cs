@@ -1,3 +1,4 @@
+using Koan.Aws.Shared;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Abstractions.Capabilities;
 using Koan.Core;
@@ -8,7 +9,10 @@ using Microsoft.Extensions.Options;
 using Minio;
 using Minio.DataModel.Args;
 using MinioItem = Minio.DataModel.Item;
+using System.Collections.Concurrent;
 using System.IO.Pipelines;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -18,7 +22,7 @@ namespace Koan.Storage.Connector.S3;
 /// <summary>
 /// S3-compatible storage provider using the MinIO .NET SDK.
 ///
-/// Supports standard S3 operations against any S3-compatible endpoint.
+/// Speaks path-style Signature Version 4 S3 to Amazon S3, the AWS Emulator, and S3-compatible stores.
 /// </summary>
 [ProviderPriority(0)]
 public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServerSideCopy, IListOperations, IPresignOperations, IDisposable
@@ -27,7 +31,9 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     private readonly ILogger<S3StorageProvider>? _logger;
     private readonly HttpClient _presignHttpClient;
     private readonly object _clientGate = new();
+    private readonly ConcurrentDictionary<string, Task> _ensuredBuckets = new(StringComparer.Ordinal);
     private IMinioClient? _client;
+    private HttpClient? _dataClient;
 
     public S3StorageProvider(
         IOptions<S3StorageOptions> options,
@@ -35,7 +41,10 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     {
         _options = options;
         _logger = logger;
-        _presignHttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        _presignHttpClient = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(Infrastructure.S3StorageConstants.Defaults.MossPresignTimeoutSeconds)
+        };
     }
 
     public string Name => Infrastructure.S3StorageConstants.ProviderName;
@@ -62,13 +71,14 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
             catch (NotSupportedException) { objectSize = -1; }
         }
 
-        // No EnsureBucketAsync — Moss auto-creates bucket directories on write.
+        await EnsureBucket(client, bucket, ct).ConfigureAwait(false);
+
         var args = new PutObjectArgs()
             .WithBucket(bucket)
             .WithObject(key)
             .WithStreamData(content)
             .WithObjectSize(objectSize)
-            .WithContentType(contentType ?? "application/octet-stream");
+            .WithContentType(contentType ?? Infrastructure.S3StorageConstants.Defaults.ContentType);
 
         await client.PutObjectAsync(args, ct);
     }
@@ -94,46 +104,68 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         var client = GetClient();
         var bucket = ResolveBucket(container);
 
-        // Get total size first for range calculation
-        Minio.DataModel.ObjectStat stat;
+        long start = from ?? 0;
+        if (start < 0) throw new ArgumentOutOfRangeException(nameof(from));
+        if (to.HasValue && to.Value < start) throw new ArgumentOutOfRangeException(nameof(to));
+
+        // The SDK's ranged GetObject first sends a ranged HEAD and throws on the 206 that AWS answers it
+        // with (measured against the AWS Emulator, STOR-0013). So the range is one GET of our own: signed
+        // locally as a short-lived query-signed URL, with the Range header left to the server, which also
+        // clamps the end, reports the length, and decides satisfiability without a prior stat.
+        var url = await client.PresignedGetObjectAsync(new PresignedGetObjectArgs()
+            .WithBucket(bucket)
+            .WithObject(key)
+            .WithExpiry(Infrastructure.S3StorageConstants.Defaults.RangeReadPresignSeconds)).ConfigureAwait(false);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Range = new RangeHeaderValue(start, to);
+
+        var response = await DataClient().SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         try
         {
-            var statArgs = new StatObjectArgs().WithBucket(bucket).WithObject(key);
-            stat = await client.StatObjectAsync(statArgs, ct).ConfigureAwait(false);
-        }
-        catch (Minio.Exceptions.BucketNotFoundException)
-        {
-            throw new FileNotFoundException($"Container '{container}' does not exist.", key);
-        }
-        catch (Minio.Exceptions.ObjectNotFoundException)
-        {
-            throw new FileNotFoundException($"Object '{key}' not found in container '{container}'.", key);
-        }
+            switch (response.StatusCode)
+            {
+                case HttpStatusCode.PartialContent:
+                    // The caller owns the stream; disposing it releases the connection.
+                    return (await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), response.Content.Headers.ContentLength);
 
-        long start = from ?? 0;
-        if (stat.Size == 0 && start == 0 && !to.HasValue)
-        {
-            return (Stream.Null, 0);
-        }
+                case HttpStatusCode.OK when start == 0 && !to.HasValue:
+                    // A store that ignores Range for "everything" still returned exactly what was asked.
+                    return (await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), response.Content.Headers.ContentLength);
 
-        long end = to.HasValue ? Math.Min(to.Value, stat.Size - 1) : stat.Size - 1;
-        if (start < 0 || start >= stat.Size || end < start)
-        {
-            throw new ArgumentOutOfRangeException(nameof(from));
-        }
+                case HttpStatusCode.OK:
+                    throw new NotSupportedException(
+                        $"The S3 endpoint ignored the Range header for '{key}' and returned the whole object; " +
+                        "this store does not support ranged reads.");
 
-        long length = end - start + 1;
-        var stream = await OpenPipeStreamAsync(
-            client,
-            container,
-            key,
-            callback => new GetObjectArgs()
-                .WithBucket(bucket)
-                .WithObject(key)
-                .WithOffsetAndLength(start, length)
-                .WithCallbackStream(callback),
-            ct).ConfigureAwait(false);
-        return (stream, length);
+                case HttpStatusCode.NotFound:
+                    throw new FileNotFoundException($"Object '{key}' not found in container '{container}'.", key);
+
+                case HttpStatusCode.RequestedRangeNotSatisfiable:
+                    // No byte of an empty object is addressable, so "all of it" arrives here as well.
+                    if (start == 0 && !to.HasValue
+                        && await Head(container, key, ct).ConfigureAwait(false) is { Length: 0 })
+                    {
+                        response.Dispose();
+                        return (Stream.Null, 0);
+                    }
+
+                    throw new ArgumentOutOfRangeException(nameof(from));
+
+                default:
+                    // Authorization and connectivity failures surface; they are never reported as absence.
+                    response.EnsureSuccessStatusCode();
+                    throw new HttpRequestException(
+                        $"Unexpected S3 response {(int)response.StatusCode} to a ranged read of '{key}'.",
+                        null,
+                        response.StatusCode);
+            }
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
     }
 
     private static async Task<Stream> OpenPipeStreamAsync(
@@ -292,13 +324,21 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         var client = GetClient();
         var bucket = ResolveBucket(container);
 
+        // S3 answers DELETE with 204 whether or not the key existed, so "was there something to delete"
+        // has to be asked first. The answer is advisory under concurrent writers, as it is on any store.
+        if (await Head(container, key, ct).ConfigureAwait(false) is null) return false;
+
         try
         {
             var args = new RemoveObjectArgs().WithBucket(bucket).WithObject(key);
-            await client.RemoveObjectAsync(args, ct);
+            await client.RemoveObjectAsync(args, ct).ConfigureAwait(false);
             return true;
         }
         catch (Minio.Exceptions.ObjectNotFoundException)
+        {
+            return false;
+        }
+        catch (Minio.Exceptions.BucketNotFoundException)
         {
             return false;
         }
@@ -306,15 +346,9 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
 
     public async Task<bool> Exists(string container, string key, CancellationToken ct = default)
     {
-        try
-        {
-            var stat = await Head(container, key, ct);
-            return stat is not null;
-        }
-        catch (Minio.Exceptions.BucketNotFoundException)
-        {
-            return false;
-        }
+        // Head already reports a missing bucket or object as absence; connectivity and authorization
+        // failures surface instead of being reported as "not there".
+        return await Head(container, key, ct).ConfigureAwait(false) is not null;
     }
 
     public async Task<ObjectStat?> Head(string container, string key, CancellationToken ct = default)
@@ -337,6 +371,10 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         {
             return null;
         }
+        catch (Minio.Exceptions.BucketNotFoundException)
+        {
+            return null;
+        }
     }
 
     public async Task<bool> Copy(string sourceContainer, string sourceKey, string targetContainer, string targetKey, CancellationToken ct = default)
@@ -351,8 +389,54 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
             .WithObject(targetKey)
             .WithCopyObjectSource(src);
 
-        await client.CopyObjectAsync(args, ct);
-        return true;
+        await EnsureBucket(client, dstBucket, ct).ConfigureAwait(false);
+
+        try
+        {
+            await client.CopyObjectAsync(args, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (Minio.Exceptions.ObjectNotFoundException)
+        {
+            return false;
+        }
+        catch (Minio.Exceptions.BucketNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Creates <paramref name="bucket"/> once per provider lifetime when <see cref="S3StorageOptions.AutoCreateBuckets"/>
+    /// is on. Off by default: on a real account a missing bucket is a deployment error worth seeing.
+    /// </summary>
+    private Task EnsureBucket(IMinioClient client, string bucket, CancellationToken ct)
+    {
+        if (!_options.Value.AutoCreateBuckets) return Task.CompletedTask;
+
+        var ensured = _ensuredBuckets.GetOrAdd(bucket, name => CreateBucketIfMissing(client, name, ct));
+        if (ensured.IsFaulted || ensured.IsCanceled)
+        {
+            // A failed attempt is not remembered: the next write asks again instead of replaying it.
+            _ensuredBuckets.TryRemove(new KeyValuePair<string, Task>(bucket, ensured));
+        }
+
+        return ensured;
+    }
+
+    private static async Task CreateBucketIfMissing(IMinioClient client, string bucket, CancellationToken ct)
+    {
+        if (await client.BucketExistsAsync(new BucketExistsArgs().WithBucket(bucket), ct).ConfigureAwait(false)) return;
+
+        try
+        {
+            await client.MakeBucketAsync(new MakeBucketArgs().WithBucket(bucket), ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Two hosts racing to create the same bucket: whoever lost still has what it needs.
+            if (!await client.BucketExistsAsync(new BucketExistsArgs().WithBucket(bucket), ct).ConfigureAwait(false)) throw;
+        }
     }
 
     public async IAsyncEnumerable<StorageObjectInfo> ListObjects(
@@ -372,7 +456,9 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
 
         await foreach (var item in ((MinioClient)client).ListObjectsEnumAsync(args, ct).WithCancellation(ct))
         {
-            if (item.IsDir) continue;
+            // The SDK leaves IsDir false for a zero-byte key ending in '/', which is how S3 consoles
+            // materialize a folder; neither is an object an application stored.
+            if (item.IsDir || item.Key.EndsWith('/')) continue;
 
             yield return new StorageObjectInfo(
                 Key: item.Key,
@@ -394,8 +480,15 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
             if (_client is not null) return _client;
 
             throw new InvalidOperationException(
-                "S3 endpoint not resolved. Set Koan:Storage:Providers:S3:Endpoint explicitly.");
+                "S3 endpoint not resolved. Set Koan:Storage:Providers:S3:Endpoint explicitly, or start a local " +
+                "AWS Emulator and leave Koan:Storage:Providers:S3:DiscoverEmulator on outside Production.");
         }
+    }
+
+    private HttpClient DataClient()
+    {
+        GetClient();
+        return _dataClient!;
     }
 
     private void BuildClient()
@@ -403,25 +496,50 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         var opts = _options.Value;
         if (string.IsNullOrWhiteSpace(opts.Endpoint)) return;
 
-        var handler = new S3DiagnosticHandler(_logger);
+        var (authority, secure) = ResolveEndpoint(opts.Endpoint, opts.UseSsl);
+
+        // Private-CA trust (the AWS Emulator's ca.pem) widens who may sign the server certificate; it
+        // never turns validation off.
+        var handler = new S3DiagnosticHandler(_logger, AwsPrivateTrust.CreateHandler(opts.CaCertificatePath));
         var httpClient = new HttpClient(handler);
 
         var builder = new MinioClient()
-            .WithEndpoint(opts.Endpoint)
+            .WithEndpoint(authority)
             .WithHttpClient(httpClient);
 
-        // Credentials come from garden storage discovery (generated per replica set)
-        // or from explicit configuration. Always present after resolution.
+        // Credentials come from explicit configuration, garden storage discovery, or an adopted emulator.
         if (!string.IsNullOrWhiteSpace(opts.AccessKey) && !string.IsNullOrWhiteSpace(opts.SecretKey))
         {
             builder = builder.WithCredentials(opts.AccessKey, opts.SecretKey);
         }
 
-        builder = builder.WithSSL(opts.UseSsl);
+        builder = builder.WithSSL(secure);
 
         builder = builder.WithRegion(opts.Region);
 
         _client = builder.Build();
+
+        // Ranged reads carry a signature in the query string, so they travel on a client the request
+        // logger does not see.
+        _dataClient = new HttpClient(AwsPrivateTrust.CreateHandler(opts.CaCertificatePath));
+    }
+
+    /// <summary>
+    /// Splits a configured endpoint into the <c>host[:port]</c> authority the SDK expects and the TLS
+    /// decision. A scheme in the endpoint is the operator saying which transport to use, so it wins over
+    /// <see cref="S3StorageOptions.UseSsl"/>.
+    /// </summary>
+    internal static (string Authority, bool Secure) ResolveEndpoint(string endpoint, bool useSsl)
+    {
+        var trimmed = endpoint.Trim();
+        if (trimmed.Contains("://", StringComparison.Ordinal)
+            && Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        {
+            return (uri.Authority, uri.Scheme == Uri.UriSchemeHttps);
+        }
+
+        return (trimmed.TrimEnd('/'), useSsl);
     }
 
     private string ResolveBucket(string container)
@@ -433,7 +551,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         if (string.IsNullOrWhiteSpace(prefix))
         {
             var appCode = Koan.Core.Hosting.App.AppHost.Identity.Code;
-            if (!string.IsNullOrWhiteSpace(appCode) && appCode != "koan-app")
+            if (!string.IsNullOrWhiteSpace(appCode) && appCode != Infrastructure.S3StorageConstants.Defaults.UnnamedApplicationCode)
             {
                 prefix = appCode;
                 _options.Value.BucketPrefix = prefix;
@@ -447,12 +565,46 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
 
     public async Task<Uri> PresignRead(string container, string key, TimeSpan expiry, CancellationToken ct = default)
     {
-        return await PresignViaMoss(container, key, "GET", expiry, null, ct);
+        if (!string.IsNullOrWhiteSpace(_options.Value.MossEndpoint))
+            return await PresignViaMoss(container, key, "GET", expiry, null, ct).ConfigureAwait(false);
+
+        var url = await GetClient().PresignedGetObjectAsync(new PresignedGetObjectArgs()
+            .WithBucket(ResolveBucket(container))
+            .WithObject(key)
+            .WithExpiry(PresignSeconds(expiry))).ConfigureAwait(false);
+        return new Uri(url);
     }
 
     public async Task<Uri> PresignWrite(string container, string key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
     {
-        return await PresignViaMoss(container, key, "PUT", expiry, contentType, ct);
+        if (!string.IsNullOrWhiteSpace(_options.Value.MossEndpoint))
+            return await PresignViaMoss(container, key, "PUT", expiry, contentType, ct).ConfigureAwait(false);
+
+        // The content type is deliberately not a signed header: a URL that only verifies when the uploader
+        // repeats one exact header fails in browsers for reasons the caller cannot see.
+        var url = await GetClient().PresignedPutObjectAsync(new PresignedPutObjectArgs()
+            .WithBucket(ResolveBucket(container))
+            .WithObject(key)
+            .WithExpiry(PresignSeconds(expiry))).ConfigureAwait(false);
+        return new Uri(url);
+    }
+
+    /// <summary>
+    /// Signature Version 4 accepts one second to seven days. Out-of-range requests are refused here, by
+    /// name, rather than producing a URL the service will reject later.
+    /// </summary>
+    private static int PresignSeconds(TimeSpan expiry)
+    {
+        var seconds = (long)Math.Ceiling(expiry.TotalSeconds);
+        if (seconds < 1 || seconds > Infrastructure.S3StorageConstants.Defaults.MaxPresignSeconds)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(expiry),
+                expiry,
+                "An S3 presigned URL must be valid for between one second and seven days.");
+        }
+
+        return (int)seconds;
     }
 
     /// <summary>
@@ -464,11 +616,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         string? contentType, CancellationToken ct)
     {
         var mossEndpoint = _options.Value.MossEndpoint;
-        if (string.IsNullOrWhiteSpace(mossEndpoint))
-        {
-            throw new NotSupportedException(
-                "Presigned URLs require a Moss HTTP endpoint. Set S3StorageOptions.MossEndpoint or use Zen Garden discovery.");
-        }
+        ArgumentException.ThrowIfNullOrWhiteSpace(mossEndpoint);
 
         var bucket = ResolveBucket(container);
         var url = $"{mossEndpoint.TrimEnd('/')}/api/v1/storage/s3/presign";
@@ -517,6 +665,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     {
         (_client as IDisposable)?.Dispose();
         _presignHttpClient.Dispose();
+        _dataClient?.Dispose();
     }
 }
 
@@ -527,7 +676,7 @@ internal sealed class S3DiagnosticHandler : DelegatingHandler
 {
     private readonly ILogger? _logger;
 
-    public S3DiagnosticHandler(ILogger? logger) : base(new HttpClientHandler())
+    public S3DiagnosticHandler(ILogger? logger, HttpMessageHandler inner) : base(inner)
     {
         _logger = logger;
     }

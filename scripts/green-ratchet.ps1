@@ -147,7 +147,7 @@ try {
             )
 
             if ($CoreOnly) {
-                $containerEnginePattern = '(Postgres|SqlServer|MySql|Cockroach|Firebird|Mongo|Redis|Couchbase|CouchDb|RabbitMq|Chroma|Qdrant|Milvus|Weaviate|ElasticSearch|OpenSearch|PgVector|LlamaCpp|CrossProvider)'
+                $containerEnginePattern = '(Postgres|SqlServer|MySql|Cockroach|Firebird|Mongo|Redis|Couchbase|CouchDb|DynamoDb|AwsEmulator|RabbitMq|Chroma|Qdrant|Milvus|Weaviate|ElasticSearch|OpenSearch|PgVector|LlamaCpp|CrossProvider)'
                 $testProjects = @(
                     $testProjects | Where-Object {
                         $projectXml = [System.IO.File]::ReadAllText($_.FullName)

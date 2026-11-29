@@ -23,7 +23,7 @@ Attach files directly to any `Entity` with a `BlobRef` value object (`BlobRef.St
 | Entity-owned storage runtime (`BlobRef`, `StorageEntity`, `TryPresignRead`, `StorageBlobGcContributor`) | `Sylin.Koan.Storage` | embed `BlobRef` on any `Entity` or use `[StorageBinding(...)]` on `StorageEntity` |
 | Local provider | `Sylin.Koan.Storage.Connector.Local` | supported single-node filesystem path |
 | Durable metadata row for the owning Entity | a Koan Data connector, e.g. `Sylin.Koan.Data.Connector.Sqlite` | without one, `.Save()` fails: `Koan Data has no provider candidates. Reference a Data connector and call AddKoan().` |
-| Remote S3-compatible provider | `Sylin.Koan.Storage.Connector.S3` (**not assessed**, shelved) | not the recommended greenfield route |
+| Remote S3 provider | `Sylin.Koan.Storage.Connector.S3` | `supported-extension`; set `Koan:Storage:Profiles:<name>:Provider` to `s3` and `Koan:Storage:Providers:S3:Endpoint`, `AccessKey`, `SecretKey`, `Region`; presigned URLs are signed locally; with an AWS Emulator running and none of those keys set, it is adopted outside Production (`DiscoverEmulator`, `AutoCreateBuckets`) |
 
 ## The constraint box
 
@@ -43,7 +43,7 @@ Attach files directly to any `Entity` with a `BlobRef` value object (`BlobRef.St
 | Dedicated file-backed Entity row | `StorageEntity` with `[StorageBinding(...)]` and Local connector | filesystem durability and backup remain yours |
 | Direct signed read URL when supported | `IStorageService.TryPresignRead(profile, container, key, expiry)` | returns `null` when the elected connector lacks presign capability |
 | Resize, convert, or negotiate image variants | continue to [media derivatives](media-derivatives.md) (`MediaRef` / `MediaEntity`) | Storage keeps the original; Media derives |
-| Shared remote object storage | no assessed connector path today | the S3 connector is shelved; do not imply support |
+| Shared remote object storage | `Sylin.Koan.Storage.Connector.S3` | proven against a signature-verifying oracle and the AWS Emulator, not against Amazon S3 itself; a missing bucket is an error unless `AutoCreateBuckets` is on |
 
 ## Leaves
 
@@ -52,6 +52,8 @@ Attach files directly to any `Entity` with a `BlobRef` value object (`BlobRef.St
 - **Runtime contract:** [Storage reference](../../reference/storage/index.md)
 - **Connector contract:** local filesystem mechanics and limits:
   [Local connector README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Storage/Local/README.md)
+- **S3 connector contract:** configuration, emulator adoption, and limits:
+  [S3 connector README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Storage/S3/README.md)
 
 If access matters, govern file delivery like any Entity read. An unguessable URL is not
 authorization.
