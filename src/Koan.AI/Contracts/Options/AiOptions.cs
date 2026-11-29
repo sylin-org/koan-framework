@@ -10,7 +10,7 @@ public sealed class AiOptions
 
     /// <summary>
     /// Interval in seconds between background health probes for AI source members.
-    /// Set to 0 to disable health monitoring. Default: 30.
+    /// Set to 0 or a negative value to disable health monitoring; members then stay Unknown and routable. Default: 30.
     /// Bound to <c>Koan:Ai:HealthProbeIntervalSeconds</c>.
     /// </summary>
     public int HealthProbeIntervalSeconds { get; set; } = 30;

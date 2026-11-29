@@ -33,7 +33,7 @@ Referencing the package contributes provider ids `openai` (Cloud HTTP), `openai-
 | Base | `https://api.openai.com` (a trailing `/v1` is stripped) | `https://open.bigmodel.cn/api/paas/v4` or `https://api.z.ai/api/paas/v4` (kept intact) |
 | Chat | `POST /v1/chat/completions` | `POST {base}/chat/completions` |
 | Embeddings | `POST /v1/embeddings` | `POST {base}/embeddings` (mainland only) |
-| Models | `GET /v1/models` | none documented; `ListModels` reports configured models without a call |
+| Models | `GET /v1/models` | none documented, so not called; `ListModels` reports configured models without a call (see the evidence note on the undocumented `GET {base}/models`) |
 | Inspection / health | `GET /v1/models` (a bad key or unreachable endpoint reports `Available = false`) | no call: `Available = true`, `ModelsAvailable = false`, and a `Detail` saying nothing was network-verified. GLM health is never network-verified; a bad key surfaces on the first request as `AiProviderException` (`Unauthenticated`) |
 | Auth | `Authorization: Bearer` + optional org/project headers | `Authorization: Bearer` only |
 | `ResponseSchema` | `response_format: {type: json_schema, json_schema: {name, strict: true, schema}}` | `response_format: {type: json_object}` + the schema as a system instruction |
@@ -56,14 +56,19 @@ The OpenAI dialect reproduces the historical OpenAI wire byte for byte.
 ## Failures and transient retry
 
 - The module builds every `HttpClient` through `AiHttpClientFactory`: `AiTransientRetryHandler` over `SocketsHttpHandler`, with cookies off. Per-endpoint clients use the host's `Koan:Ai:Retry` policy and `TimeProvider` captured at registration.
-- HTTP 429 and 503 (and 529) are retried up to `MaxAttempts` sends. Each wait is `Retry-After` (delta-seconds or HTTP-date, else `retry-after-ms`) or the doubling backoff, capped by `MaxDelaySeconds`. A success whose headers arrived, including an open stream, is never resent.
+- HTTP 429 and 503 (and 529) are retried up to `MaxAttempts` sends, except a 429 whose body (at most 8 KiB) carries a vendor code that classifies as `Forbidden`, `Unauthenticated`, or `InvalidRequest`, which is returned at once. Each wait is `Retry-After` (delta-seconds or HTTP-date, else `retry-after-ms`) or the doubling backoff, capped by `MaxDelaySeconds`. A success whose headers arrived, including an open stream, is never resent.
 - Every non-2xx answer becomes `AiProviderException` through `AiProviderFailure`. That covers chat, the stream before its first delta, embeddings, imagine, edit, transcribe, speak, model listing, and image download.
   - The exception carries `Provider` (`openai` or `glm`), `Kind`, `StatusCode`, `RetryAfter`, `Attempts`, and a bounded, redacted `ProviderErrorCode`/`ProviderMessage`. GLM numeric codes such as `1302` survive as the code.
   - The message names the connector's setup hint and never echoes a credential or the body.
 - A `data: {"error":{...}}` event (or `event: error`) inside a 200 stream raises the same exception.
 - A malformed stream line is skipped and logged at Debug with its length only.
 - Failure log lines are Warning with provider, operation, status, kind, redacted vendor code, and attempts. The upstream body is never logged.
-- GLM answers HTTP 429 for both rate limits (`1302`) and exhausted balance (`1113`, `1316`, `1317`). The shared classifier in `Koan.AI.Resilience` reads the status and has no GLM vendor codes yet, so both surface as `RateLimited` and are retried within the bound, and a `1305` (overloaded) inside a 200 stream surfaces as `Upstream`. This is a known defect that the shared owner must fix (GLM codes in `AiResilienceConstants.VendorCodes`, and no retry of a 429 whose vendor code means exhausted balance). This package does not reclassify failures on its own.
+- GLM answers HTTP 429 for rate limits (`1302`), overload (`1305`), and exhausted balance (`1113`, `1316`, `1317`). The shared classifier in `Koan.AI.Resilience` reads the vendor code before the status, from `AiResilienceConstants.VendorCodes`:
+  - `1302` is `RateLimited`, and the 429 is retried within the bound;
+  - `1305` is `Overloaded`, retried within the bound, and also `Overloaded` when it arrives inside a 200 stream;
+  - `1113`, `1316`, and `1317` are `Forbidden`, and the 429 is returned at once without a retry, because an exhausted balance does not clear by waiting.
+
+  This package does not reclassify failures on its own.
 
 ## GLM documentation evidence (verified 2026-11-28)
 
@@ -84,6 +89,7 @@ The OpenAI dialect reproduces the historical OpenAI wire byte for byte.
   - body `{"error":{"code":"…","message":"…"}}`.
   - <https://docs.z.ai/api-reference/api-code>
 - Z.ai page index, which lists no embeddings or model-listing route: <https://docs.z.ai/llms.txt>
+- Model listing is undocumented but present. On 2026-11-28, `GET {base}/models` answered `200` with thirteen model ids on both `https://open.bigmodel.cn/api/paas/v4` and `https://api.z.ai/api/paas/v4`. No vendor page documents that route, so the GLM dialect does not call it: `ListModels` and inspection stay configuration-only.
 - BigModel (mainland, server `https://open.bigmodel.cn/api/`, path `/paas/v4/chat/completions`). It documents the same `response_format` enum (`text`, `json_object`) and adds the text and vision models `glm-4.6v`, `glm-4.5-air`, and others:
   - <https://docs.bigmodel.cn/api-reference/%E6%A8%A1%E5%9E%8B-api/%E5%AF%B9%E8%AF%9D%E8%A1%A5%E5%85%A8>
 - BigModel embeddings: `POST /paas/v4/embeddings`, `embedding-3` (default 2048; 256/512/1024/2048) and `embedding-2` (1024), at most 64 inputs:

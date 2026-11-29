@@ -37,8 +37,55 @@ internal static class Constants
         public const string DisplayName = "Anthropic Cloud API";
         public const string MessagesPath = "v1/messages";
         public const string ModelsPath = "v1/models";
-        public const string StructuredOutputToolName = "__koan_structured_output";
         public const string SetupHint = "Set Koan:Ai:Anthropic:ApiKey or the ANTHROPIC_API_KEY environment variable to enable the Anthropic Cloud API.";
+    }
+
+    /// <summary>
+    /// Anthropic native structured outputs: <c>output_config: { format: { type: "json_schema", schema } }</c>, answered
+    /// as ordinary text content (https://platform.claude.com/docs/en/build-with-claude/structured-outputs).
+    /// </summary>
+    public static class StructuredOutput
+    {
+        public const string OutputConfigField = "output_config";
+        public const string FormatField = "format";
+        public const string TypeField = "type";
+        public const string SchemaField = "schema";
+        public const string JsonSchemaFormat = "json_schema";
+
+        public const string TypeKeyword = "type";
+        public const string PropertiesKeyword = "properties";
+        public const string AdditionalPropertiesKeyword = "additionalProperties";
+        public const string ObjectType = "object";
+
+        /// <summary>JSON Pointer (URI fragment form) of the schema root, used to name a rejected location.</summary>
+        public const string SchemaRootPointer = "#";
+
+        /// <summary>Format string; <c>{0}</c> is the JSON Pointer of the offending schema. Never carries schema content.</summary>
+        public const string OpenObjectMessage =
+            "Anthropic structured output requires additionalProperties: false on every object, but the ResponseSchema declares another additionalProperties value at '{0}'. A dictionary-typed member (Dictionary<,>, IDictionary<,>) produces such an open object; model it as a list of key/value records or a class with named properties, or route the request to another provider.";
+
+        /// <summary>Keywords whose value maps names to subschemas.</summary>
+        public static readonly string[] SchemaMapKeywords = ["properties", "$defs", "definitions"];
+
+        /// <summary>Keywords whose value is one subschema or an array of subschemas.</summary>
+        public static readonly string[] SubschemaKeywords = ["items", "prefixItems", "anyOf", "allOf", "oneOf"];
+
+        public const string RefusalMessage =
+            "Anthropic declined the structured-output request (stop_reason 'refusal'). A refusal does not follow the requested JSON Schema, so no result was returned; rephrase the request or route it to another provider.";
+
+        public const string TruncatedMessage =
+            "Anthropic stopped the structured-output response at max_tokens before the JSON was complete, so no partial result was returned. Raise the request's MaxOutputTokens (ChatOptions.MaxTokens) or Koan:Ai:Anthropic:DefaultMaxTokens.";
+
+        public const string ContextWindowExceededMessage =
+            "Anthropic stopped the structured-output response at model_context_window_exceeded: the response filled the model's context window before the JSON was complete, so no partial result was returned. Shorten the conversation or prompt, or route the request to a model with a larger context window.";
+    }
+
+    /// <summary>Messages API <c>stop_reason</c> values the adapter acts on.</summary>
+    public static class StopReasons
+    {
+        public const string Refusal = "refusal";
+        public const string MaxTokens = "max_tokens";
+        public const string ModelContextWindowExceeded = "model_context_window_exceeded";
     }
 
     /// <summary>Server-sent-event field prefixes of the Messages streaming wire.</summary>

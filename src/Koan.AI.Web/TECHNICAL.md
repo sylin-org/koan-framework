@@ -24,7 +24,10 @@ listing models so partial results are inspectable.
 ## Failure and security boundaries
 
 ASP.NET Core model binding owns malformed-request responses. Missing providers or capabilities fail through the AI
-runtime. `AiProviderProblem` is the one mapping from `AiProviderException` (built by the hosted connectors through
+runtime. `POST /ai/sources/select` asks the two owners the selector consults, `IAiEndpointCatalog` and
+`IAiSourceRegistry`: a trimmed source id neither knows answers `404` with the `absent` word every Koan `404` carries;
+a registered source whose endpoint is not `Functional`, that is disabled, that has no routable definition, or that
+lacks the requested capability answers `409` with the word `unready`. Reset never consults either check. `AiProviderProblem` is the one mapping from `AiProviderException` (built by the hosted connectors through
 `Koan.AI.Resilience.AiProviderFailure`) to a Problem: `Unauthenticated` and `Forbidden` become `502` because the
 server, not the caller, is misconfigured; `RateLimited` becomes `429` with `Retry-After` (the provider's hint, else
 `Koan:Ai:Retry:MaxDelaySeconds`); `Overloaded` becomes `503` with `Retry-After` when known; `InvalidRequest` becomes

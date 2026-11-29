@@ -17,7 +17,6 @@ namespace Koan.AI.Connector.Anthropic.Tests;
 public sealed class AnthropicHostWireSpec : IAsyncLifetime
 {
     private const string ProviderId = "anthropic";
-    private const string StructuredOutputTool = "__koan_structured_output";
 
     private AiWireServer _server = null!;
 
@@ -100,7 +99,7 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Ai_Chat_of_T_puts_the_synthetic_tool_and_forced_tool_choice_on_the_wire_and_returns_the_typed_value()
+    public async Task Ai_Chat_of_T_puts_native_output_config_format_on_the_wire_and_returns_the_typed_value()
     {
         using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
         await using var host = await AiWireHost.Start(AnthropicWire.HostSettings(_server, AnthropicWire.FakeKey), TestContext.Current.CancellationToken);
@@ -112,9 +111,9 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
               "role": "assistant",
               "model": "claude-wire-test-model",
               "content": [
-                { "type": "tool_use", "id": "toolu_struct", "name": "__koan_structured_output", "input": { "carrier": "Koan Freight", "days": 3 } }
+                { "type": "text", "text": "{\"carrier\":\"Koan Freight\",\"days\":3}" }
               ],
-              "stop_reason": "tool_use",
+              "stop_reason": "end_turn",
               "usage": { "input_tokens": 30, "output_tokens": 12 }
             }
             """));
@@ -123,14 +122,38 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
 
         quote.Should().Be(new ShippingQuote("Koan Freight", 3));
         var body = AnthropicWire.MessagesRequests(_server).Should().ContainSingle().Which.RequireJson();
-        var choice = body.GetProperty("tool_choice");
-        choice.GetProperty("type").GetString().Should().Be("tool");
-        choice.GetProperty("name").GetString().Should().Be(StructuredOutputTool);
-        var tool = body.GetProperty("tools").EnumerateArray()
-            .Should().ContainSingle(t => t.GetProperty("name").GetString() == StructuredOutputTool).Which;
-        var properties = tool.GetProperty("input_schema").GetProperty("properties");
+        body.TryGetProperty("tool_choice", out _).Should().BeFalse("structured output no longer forces a tool");
+        body.TryGetProperty("tools", out _).Should().BeFalse("structured output no longer synthesizes a tool");
+        var format = body.GetProperty("output_config").GetProperty("format");
+        format.GetProperty("type").GetString().Should().Be("json_schema");
+        var schema = format.GetProperty("schema");
+        schema.GetProperty("additionalProperties").GetBoolean().Should().BeFalse();
+        var properties = schema.GetProperty("properties");
         properties.TryGetProperty("carrier", out _).Should().BeTrue();
         properties.TryGetProperty("days", out _).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Ai_Chat_of_T_surfaces_a_refusal_as_a_corrective_failure_instead_of_a_value()
+    {
+        using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
+        await using var host = await AiWireHost.Start(AnthropicWire.HostSettings(_server, AnthropicWire.FakeKey), TestContext.Current.CancellationToken);
+        using var scope = host.Enter();
+        _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json("""
+            {
+              "id": "msg_refused",
+              "type": "message",
+              "role": "assistant",
+              "model": "claude-wire-test-model",
+              "content": [ { "type": "text", "text": "{\"carrier\":\"Koan Freight\",\"days\":3}" } ],
+              "stop_reason": "refusal",
+              "usage": { "input_tokens": 30, "output_tokens": 4 }
+            }
+            """));
+
+        var act = () => Ai.Chat<ShippingQuote>("Quote shipping for one parcel.", TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("refusal");
     }
 
     [Fact]
@@ -177,7 +200,7 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
         var declared = first.GetProperty("tools").EnumerateArray().Should().ContainSingle().Which;
         declared.GetProperty("name").GetString().Should().Be(ForecastToolset.ToolName);
         declared.GetProperty("input_schema").GetProperty("required")[0].GetString().Should().Be("city");
-        first.TryGetProperty("tool_choice", out _).Should().BeFalse("only structured output forces a tool");
+        first.TryGetProperty("tool_choice", out _).Should().BeFalse("the adapter never forces a tool");
         first.GetProperty("messages").GetArrayLength().Should().Be(1);
 
         var second = sends[1].RequireJson();

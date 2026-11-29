@@ -140,7 +140,14 @@ public sealed class AiController : ControllerBase
             return new Problem(StatusCodes.Status400BadRequest, "Source is required when Reset is false.").ToResult();
         }
 
-        var endpoint = _endpointCatalog?.Get(request.Source);
+        var sourceId = request.Source.Trim();
+        if (IsUnregistered(sourceId))
+        {
+            // 404 carries no Word, so the client branches on the kind every Koan 404 answers: "absent".
+            return new Problem(StatusCodes.Status404NotFound, $"AI source '{sourceId}' is not registered.").ToResult();
+        }
+
+        var endpoint = _endpointCatalog?.Get(sourceId);
         if (endpoint is not null && endpoint.State != AiEndpointState.Functional)
         {
             var detail = string.IsNullOrWhiteSpace(endpoint.SetupHint)
@@ -157,7 +164,7 @@ public sealed class AiController : ControllerBase
             using var selectScope = HttpContext?.RequestServices is { } selectServices
                 ? AppHost.PushScope(selectServices)
                 : null;
-            Ai.Sources.Select(request.Source, request.Capability);
+            Ai.Sources.Select(sourceId, request.Capability);
             return Ok(BuildSourcesSnapshot());
         }
         catch (InvalidOperationException ex)
@@ -168,6 +175,15 @@ public sealed class AiController : ControllerBase
             return new Problem(StatusCodes.Status409Conflict, ex.Message, Word: "unready", Errors: errors).ToResult();
         }
     }
+
+    /// <summary>
+    /// A source is registered when the endpoint catalog describes it or the source registry routes it, the same two owners
+    /// the selector consults. Without either owner the controller cannot tell, so the selector decides as before.
+    /// </summary>
+    private bool IsUnregistered(string sourceId)
+        => (_endpointCatalog is not null || _sourceRegistry is not null)
+           && _endpointCatalog?.Get(sourceId) is null
+           && _sourceRegistry?.HasSource(sourceId) != true;
 
     private object BuildSourcesSnapshot()
     {

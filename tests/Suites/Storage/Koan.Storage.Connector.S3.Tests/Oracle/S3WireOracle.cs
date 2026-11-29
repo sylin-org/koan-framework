@@ -97,6 +97,14 @@ public sealed partial class S3WireOracle : IAsyncDisposable
     /// <summary>The most keys one ListObjectsV2 page carries (see <see cref="S3WireOracleOptions.MaxKeysPerPage"/>).</summary>
     public int MaxKeysPerPage { get; set; }
 
+    /// <summary>
+    /// Scripts the wire for a spec. Runs after a request is authenticated and classified, before it is served, with
+    /// the operation and bucket; it may hold the request (await a gate) and must be thread-safe, because requests
+    /// arrive concurrently. A non-null result answers the request with that status and an S3 <c>InternalError</c>
+    /// instead of serving it; null serves it as usual.
+    /// </summary>
+    public Func<S3Operation, string?, Task<int?>>? Intercept { get; set; }
+
     /// <summary>Every request so far, in arrival order.</summary>
     public IReadOnlyList<S3JournalEntry> Journal
     {
@@ -221,6 +229,13 @@ public sealed partial class S3WireOracle : IAsyncDisposable
         if (!exchange.Auth.Accepted)
         {
             await exchange.Error(exchange.Auth.Status, exchange.Auth.ErrorCode!, exchange.Auth.Message!).ConfigureAwait(false);
+            return;
+        }
+
+        if (Intercept is { } intercept
+            && await intercept(exchange.Operation, exchange.Bucket).ConfigureAwait(false) is { } scripted)
+        {
+            await exchange.Error(scripted, "InternalError", "The oracle was scripted to fail this request.").ConfigureAwait(false);
             return;
         }
 

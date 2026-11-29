@@ -396,31 +396,26 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
     }
 
     [Fact]
-    public async Task AnthropicAdapter_Chat_maps_strict_ResponseSchema_to_synthetic_structured_output_tool()
+    public async Task AnthropicAdapter_Chat_maps_strict_ResponseSchema_to_native_output_config_format()
     {
         var handler = new RecordingHandler(async (req, ct) =>
         {
             var payload = JsonNode.Parse(await req.Content!.ReadAsStringAsync(ct))!.AsObject();
-            var toolChoice = payload["tool_choice"]!.AsObject();
-            toolChoice["type"]!.GetValue<string>().Should().Be("tool");
-            toolChoice["name"]!.GetValue<string>().Should().Be("__koan_structured_output");
+            payload.ContainsKey("tool_choice").Should().BeFalse("structured output must not force a tool");
+            payload.ContainsKey("tools").Should().BeFalse("structured output must not synthesize a tool");
 
-            var tools = payload["tools"]!.AsArray();
-            var synthetic = tools.Single(t => t!["name"]!.GetValue<string>() == "__koan_structured_output")!.AsObject();
-            synthetic["input_schema"]!["properties"]!["vendor"].Should().NotBeNull();
+            var format = payload["output_config"]!["format"]!.AsObject();
+            format["type"]!.GetValue<string>().Should().Be("json_schema");
+            format["schema"]!["properties"]!["vendor"].Should().NotBeNull();
+            format["schema"]!["additionalProperties"]!.GetValue<bool>().Should().BeFalse();
 
             return JsonResponse("""
                 {
                   "id": "msg_2",
-                  "model": "claude-sonnet-4-5",
-                  "stop_reason": "tool_use",
+                  "model": "claude-sonnet-4-6",
+                  "stop_reason": "end_turn",
                   "content": [
-                    {
-                      "type": "tool_use",
-                      "id": "toolu_struct",
-                      "name": "__koan_structured_output",
-                      "input": { "vendor": "Anthropic Labs", "total": 42.0 }
-                    }
+                    { "type": "text", "text": "{\"vendor\":\"Anthropic Labs\",\"total\":42.0}" }
                   ],
                   "usage": { "input_tokens": 30, "output_tokens": 15 }
                 }

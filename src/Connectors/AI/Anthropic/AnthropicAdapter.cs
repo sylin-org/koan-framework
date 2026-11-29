@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Koan.AI.Connector.Anthropic.Infrastructure;
 using Koan.AI.Connector.Anthropic.Options;
@@ -121,40 +122,24 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         var doc = JsonSerializer.Deserialize<MessagesResponse>(body, WireJsonOptions)
             ?? throw new InvalidOperationException("Anthropic returned an empty response.");
 
-        var blocks = doc.content ?? [];
-        string text;
-        IReadOnlyList<AiToolCall>? toolCalls = null;
-
         if (isStructuredOutput)
         {
-            var structuredBlock = blocks.FirstOrDefault(static b =>
-                string.Equals(b.type, "tool_use", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(b.name, Constants.Adapter.StructuredOutputToolName, StringComparison.OrdinalIgnoreCase));
-
-            if (structuredBlock is not null)
-            {
-                text = structuredBlock.input is JsonElement inputEl &&
-                       inputEl.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined
-                    ? inputEl.GetRawText()
-                    : "{}";
-            }
-            else
-            {
-                text = ExtractTextContent(blocks);
-            }
+            EnsureStructuredOutputComplete(doc.stop_reason);
         }
-        else
-        {
-            text = ExtractTextContent(blocks);
-            var parsedToolCalls = blocks
-                .Where(static b => string.Equals(b.type, "tool_use", StringComparison.OrdinalIgnoreCase))
-                .Select(MapToolUseBlock)
-                .ToArray();
 
-            if (parsedToolCalls.Length > 0)
-            {
-                toolCalls = parsedToolCalls;
-            }
+        // Native structured output returns the JSON as ordinary text content, so the text and any REAL tool calls are
+        // read the same way whether or not a ResponseSchema was requested.
+        var blocks = doc.content ?? [];
+        var text = ExtractTextContent(blocks);
+        IReadOnlyList<AiToolCall>? toolCalls = null;
+        var parsedToolCalls = blocks
+            .Where(static b => string.Equals(b.type, "tool_use", StringComparison.OrdinalIgnoreCase))
+            .Select(MapToolUseBlock)
+            .ToArray();
+
+        if (parsedToolCalls.Length > 0)
+        {
+            toolCalls = parsedToolCalls;
         }
 
         return new AiChatResponse
@@ -177,6 +162,7 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
         var model = ResolveModel(request.Model);
+        var isStructuredOutput = request.Options?.ResponseSchema is JsonElement;
         var payload = BuildMessagesPayload(request, model, stream: true);
 
         using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, Constants.Adapter.MessagesPath))
@@ -204,12 +190,18 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         var currentModel = model;
         var reportedTokensOut = 0;
         string? eventName = null;
+        string? stopReason = null;
 
         while (!ct.IsCancellationRequested)
         {
             var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
             if (line is null)
             {
+                if (isStructuredOutput)
+                {
+                    EnsureStructuredOutputComplete(stopReason);
+                }
+
                 yield break;
             }
 
@@ -267,6 +259,12 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
                 continue;
             }
 
+            if (string.Equals(evt.type, "message_delta", StringComparison.OrdinalIgnoreCase) &&
+                evt.delta?.stop_reason is { Length: > 0 } reportedStopReason)
+            {
+                stopReason = reportedStopReason;
+            }
+
             // message_delta carries the cumulative output token count; report the increment on a text-free chunk so
             // the sum of TokensOutInc over the stream equals the provider's output usage.
             if (string.Equals(evt.type, "message_delta", StringComparison.OrdinalIgnoreCase) &&
@@ -301,6 +299,13 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
 
             if (string.Equals(evt.type, "message_stop", StringComparison.OrdinalIgnoreCase))
             {
+                // The text deltas of a refused or truncated structured answer were already yielded; ending the stream
+                // with the corrective failure keeps the caller from treating that partial JSON as a result.
+                if (isStructuredOutput)
+                {
+                    EnsureStructuredOutputComplete(stopReason);
+                }
+
                 yield break;
             }
         }
@@ -488,19 +493,18 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
                 payload["stop_sequences"] = stop;
             }
 
+            // Native structured output: the schema rides in output_config.format and the model answers with the JSON
+            // as ordinary text. No tool is synthesized and tool_choice is never forced, so real tools and thinking
+            // compose with it.
             if (options.ResponseSchema is JsonElement schemaElement)
             {
-                tools.Add(new Dictionary<string, object?>(StringComparer.Ordinal)
+                payload[Constants.StructuredOutput.OutputConfigField] = new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
-                    ["name"] = Constants.Adapter.StructuredOutputToolName,
-                    ["description"] = "Return the structured output matching the schema.",
-                    ["input_schema"] = schemaElement
-                });
-
-                payload["tool_choice"] = new
-                {
-                    type = "tool",
-                    name = Constants.Adapter.StructuredOutputToolName
+                    [Constants.StructuredOutput.FormatField] = new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        [Constants.StructuredOutput.TypeField] = Constants.StructuredOutput.JsonSchemaFormat,
+                        [Constants.StructuredOutput.SchemaField] = PrepareStructuredOutputSchema(schemaElement)
+                    }
                 };
             }
 
@@ -511,6 +515,21 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
                     if (kvp.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
                     {
                         payload.Remove(kvp.Key);
+                        continue;
+                    }
+
+                    // A vendor output_config (for example { "effort": "low" }) merges with the structured-output format
+                    // instead of silently discarding it; a vendor member of the same name still wins.
+                    if (string.Equals(kvp.Key, Constants.StructuredOutput.OutputConfigField, StringComparison.Ordinal) &&
+                        kvp.Value.ValueKind == JsonValueKind.Object &&
+                        payload.TryGetValue(kvp.Key, out var existing) &&
+                        existing is Dictionary<string, object?> outputConfig)
+                    {
+                        foreach (var member in kvp.Value.EnumerateObject())
+                        {
+                            outputConfig[member.Name] = member.Value;
+                        }
+
                         continue;
                     }
 
@@ -914,6 +933,147 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         return doc.RootElement.Clone();
     }
 
+    /// <summary>
+    /// Copies <paramref name="schema"/> for <c>output_config.format.schema</c>, applying the one transformation
+    /// Anthropic's structured-outputs contract requires: every object schema states <c>additionalProperties: false</c>.
+    /// An object that already declares <c>additionalProperties: false</c> keeps it. Any other explicit
+    /// <c>additionalProperties</c> value (a subschema, as <see cref="System.Text.Json.Schema.JsonSchemaExporter"/> emits for a
+    /// dictionary-typed member, or <c>true</c>) is unsupported by the API, so it is rejected before the request is sent with
+    /// an <see cref="InvalidOperationException"/> naming the schema location, instead of an opaque provider 400. No other
+    /// keyword is stripped or rewritten.
+    /// </summary>
+    private static JsonNode? PrepareStructuredOutputSchema(JsonElement schema)
+    {
+        var node = JsonNode.Parse(schema.GetRawText());
+        CloseObjectSchemas(node, Constants.StructuredOutput.SchemaRootPointer);
+        return node;
+    }
+
+    private static void CloseObjectSchemas(JsonNode? node, string pointer)
+    {
+        if (node is not JsonObject schema)
+        {
+            return;
+        }
+
+        if (schema.TryGetPropertyValue(Constants.StructuredOutput.AdditionalPropertiesKeyword, out var additional))
+        {
+            if (!IsFalse(additional))
+            {
+                throw new InvalidOperationException(string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    Constants.StructuredOutput.OpenObjectMessage,
+                    pointer));
+            }
+        }
+        else if (IsObjectSchema(schema))
+        {
+            schema[Constants.StructuredOutput.AdditionalPropertiesKeyword] = false;
+        }
+
+        foreach (var keyword in Constants.StructuredOutput.SchemaMapKeywords)
+        {
+            if (schema.TryGetPropertyValue(keyword, out var map) && map is JsonObject members)
+            {
+                foreach (var member in members)
+                {
+                    CloseObjectSchemas(member.Value, ChildPointer(pointer, keyword, member.Key));
+                }
+            }
+        }
+
+        foreach (var keyword in Constants.StructuredOutput.SubschemaKeywords)
+        {
+            if (!schema.TryGetPropertyValue(keyword, out var child))
+            {
+                continue;
+            }
+
+            if (child is JsonArray list)
+            {
+                for (var index = 0; index < list.Count; index++)
+                {
+                    CloseObjectSchemas(list[index], ChildPointer(pointer, keyword,
+                        index.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                }
+            }
+            else
+            {
+                CloseObjectSchemas(child, ChildPointer(pointer, keyword));
+            }
+        }
+    }
+
+    private static bool IsFalse(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<bool>(out var flag) && !flag;
+
+    /// <summary>Appends RFC 6901 JSON Pointer reference tokens (<c>~</c> to <c>~0</c>, <c>/</c> to <c>~1</c>).</summary>
+    private static string ChildPointer(string pointer, params string[] tokens)
+    {
+        var builder = new StringBuilder(pointer);
+        foreach (var token in tokens)
+        {
+            builder.Append('/').Append(token.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal));
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool IsObjectSchema(JsonObject schema)
+    {
+        if (schema.ContainsKey(Constants.StructuredOutput.PropertiesKeyword))
+        {
+            return true;
+        }
+
+        if (!schema.TryGetPropertyValue(Constants.StructuredOutput.TypeKeyword, out var type))
+        {
+            return false;
+        }
+
+        return type switch
+        {
+            JsonValue single => single.TryGetValue<string>(out var name) &&
+                                string.Equals(name, Constants.StructuredOutput.ObjectType, StringComparison.Ordinal),
+            JsonArray union => union.Any(static entry => entry is JsonValue value &&
+                                                         value.TryGetValue<string>(out var name) &&
+                                                         string.Equals(name, Constants.StructuredOutput.ObjectType, StringComparison.Ordinal)),
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// A structured-output answer that stopped on <c>refusal</c>, <c>max_tokens</c> or
+    /// <c>model_context_window_exceeded</c> may not match the schema
+    /// (Anthropic: "the output might not match your schema"), so it is a corrective failure, not a result. Like the
+    /// parse failures of <c>Ai.Chat&lt;T&gt;</c> and <c>Ai.Understand&lt;T&gt;</c> it is an
+    /// <see cref="InvalidOperationException"/>; its message never carries the model's text.
+    /// </summary>
+    private void EnsureStructuredOutputComplete(string? stopReason)
+    {
+        string? correction = null;
+        if (string.Equals(stopReason, Constants.StopReasons.Refusal, StringComparison.OrdinalIgnoreCase))
+        {
+            correction = Constants.StructuredOutput.RefusalMessage;
+        }
+        else if (string.Equals(stopReason, Constants.StopReasons.MaxTokens, StringComparison.OrdinalIgnoreCase))
+        {
+            correction = Constants.StructuredOutput.TruncatedMessage;
+        }
+        else if (string.Equals(stopReason, Constants.StopReasons.ModelContextWindowExceeded, StringComparison.OrdinalIgnoreCase))
+        {
+            correction = Constants.StructuredOutput.ContextWindowExceededMessage;
+        }
+
+        if (correction is null)
+        {
+            return;
+        }
+
+        _logger.LogWarning("Anthropic structured output stopped with {StopReason}; no result was returned.", stopReason);
+        throw new InvalidOperationException(correction);
+    }
+
     private static string ExtractTextContent(IEnumerable<ContentBlockWire> blocks) =>
         string.Concat(blocks
             .Where(static b => string.Equals(b.type, "text", StringComparison.OrdinalIgnoreCase) && b.text is not null)
@@ -1071,6 +1231,7 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
     {
         public string? type { get; set; }
         public string? text { get; set; }
+        public string? stop_reason { get; set; }
     }
 
     private sealed class ModelsResponse

@@ -61,6 +61,9 @@ consume it instead of each inventing a policy.
 - `AiHttpClientFactory.Create(IServiceProvider, TimeSpan)` builds a connector's client: `AiTransientRetryHandler` over
   a `SocketsHttpHandler` (cookies off, pooled connections recycled), with the host's `AiRetryOptions` and
   `TimeProvider`, each defaulting when unregistered.
+- A 429 is not always transient. When its body is at most 8 KiB and carries a vendor code that classifies as
+  `Forbidden` (an exhausted quota or balance), `Unauthenticated` or `InvalidRequest`, it is returned at once with its
+  body intact and is not retried.
 - `AiTransientRetryHandler` retries HTTP 429, 503, and Anthropic's 529 and nothing else: no other status, no network
   exception, never a success (a stream whose headers arrived is handed over untouched), and only while the request
   content is replayable (`ByteArrayContent`/`StringContent`, `ReadOnlyMemoryContent`, multipart of those; never

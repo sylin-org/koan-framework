@@ -39,12 +39,19 @@ public sealed class BinaryCacheSerializer : ICacheSerializer
 
         if (value is Stream stream)
         {
-            using var ms = new MemoryStream();
-            stream.CopyToAsync(ms);
-            return ValueTask.FromResult(CacheValue.FromBytes(ms.ToArray(), runtimeType));
+            return SerializeStream(stream, runtimeType, ct);
         }
 
         throw new InvalidOperationException($"BinaryCacheSerializer cannot handle type {runtimeType}");
+    }
+
+    // Copies from the stream's current position to its end. The copy is awaited before the buffer is
+    // read or disposed, so a stream that completes asynchronously is captured whole.
+    private static async ValueTask<CacheValue> SerializeStream(Stream stream, Type runtimeType, CancellationToken ct)
+    {
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms, ct).ConfigureAwait(false);
+        return CacheValue.FromBytes(ms.ToArray(), runtimeType);
     }
 
     public ValueTask<T?> DeserializeAsync<T>(CacheValue value, CancellationToken ct)

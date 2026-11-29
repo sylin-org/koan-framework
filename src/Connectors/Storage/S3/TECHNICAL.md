@@ -5,7 +5,9 @@
 `S3StorageModule` binds `Koan:Storage:Providers:S3`, registers one Remote `IStorageProvider`, and registers the
 emulator-adoption post-configuration that runs after binding. Its boot facts report `Endpoint` (`(aws-emulator auto)`
 when an emulator was adopted), `BucketPrefix`, `Emulator` (endpoint only, never keys), and `Presign`
-(`local SigV4` or `moss <endpoint>`).
+(`local SigV4` or `moss <endpoint>`). The emulator facts come from the same `S3EmulatorAdoption` check, given the
+configured `Endpoint`, `AccessKey`, `SecretKey`, `CaCertificatePath` and `DiscoverEmulator`, so they cannot report an
+adoption the options refused. The keys and trust root are inputs to that check only and never reach the facts.
 
 The connector owns S3 protocol mechanics, capability declarations, and the emulator-adoption decision. Storage owns
 profile election, replication composition, segmentation, tenant key isolation (STOR-0011), and blob lifecycle
@@ -26,7 +28,10 @@ internal source rather than packaged (STOR-0013).
 
 `BucketPrefix` is explicit when configured; otherwise a named application's `AppHost.Identity.Code` namespaces
 buckets as `<code>-<container>`, and an unnamed application uses the container as the bucket. A missing bucket is an
-error unless `AutoCreateBuckets` is on; the option creates it once per provider lifetime.
+error unless `AutoCreateBuckets` is on; the option creates it once per provider lifetime. Concurrent writers share one
+creation attempt and send one `CreateBucket`. That attempt belongs to the provider and stops only when the provider is
+disposed: a caller's cancellation token abandons that caller's own wait and cancels nothing for the others. A failed
+attempt is forgotten before any caller sees it fail, so the next write asks again instead of replaying the failure.
 
 ## Capability and IO posture
 
@@ -56,7 +61,10 @@ readiness is reported through configuration and failures, not by changing the co
 Presigned GET and PUT URLs are signed locally with Signature Version 4 through the SDK presigner, with no network
 call. An expiry outside one second to seven days is refused by name before a URL exists. The content type is not a
 signed header. When `MossEndpoint` is configured, presign delegates to `<MossEndpoint>/api/v1/storage/s3/presign`
-as before (legacy); without it the provider never throws `NotSupportedException` for presign.
+as before (legacy), posting `application/json` `{"bucket","key","method","expiry_seconds","content_type"}` with an
+integer expiry and `content_type` written as `null` when absent. The body is written with `Utf8JsonWriter`, so the
+path needs no reflection-based serializer. Without `MossEndpoint` the provider never throws `NotSupportedException`
+for presign.
 
 `CaCertificatePath` names a PEM file whose roots are trusted in addition to the system store. Only an untrusted-chain
 error is repairable this way; a name mismatch stays a failure and validation is never disabled. The file is read at
@@ -78,7 +86,7 @@ adoption in Production is refused by the gate and the remedy names `Koan:Storage
 
 Two suites run the same abstract conformance base (STOR-0013):
 
-- `tests/Suites/Storage/Koan.Storage.Connector.S3.Tests` — 108 passed on 2026-11-28. An in-process S3 wire oracle
+- `tests/Suites/Storage/Koan.Storage.Connector.S3.Tests` — 117 passed on 2026-11-29. An in-process S3 wire oracle
   independently verifies Signature Version 4 for header and presigned-query authentication, answers with S3 status
   codes and XML, and journals every request so a spec can assert what crossed the wire (a range read sent `Range`, a
   copy was one `CopyObject`, a listing took more than one page). It runs on every Docker-free ratchet and answers a

@@ -10,7 +10,7 @@ namespace Koan.AI.Web.Tests;
 
 /// <summary>
 /// <c>GET /ai/sources</c> and <c>POST /ai/sources/select</c>: every documented snapshot field, no configured credential
-/// anywhere in the payload, per-capability selection that really re-routes the next call, reset, and the 400/409
+/// anywhere in the payload, per-capability selection that really re-routes the next call, reset, and the 400/404/409
 /// refusals.
 /// </summary>
 public sealed class AiSourcesProjectionSpec
@@ -159,12 +159,13 @@ public sealed class AiSourcesProjectionSpec
     }
 
     [Fact]
-    public async Task Select_refuses_a_missing_body_or_source_with_400_and_an_unready_or_unknown_source_with_409()
+    public async Task Select_refuses_a_missing_body_or_source_with_400_an_unready_source_with_409_and_an_unregistered_source_with_404()
     {
         var alpha = new StubAiAdapter("alpha-ai");
         await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, alpha);
         using var scope = host.Enter();
         host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat));
+        host.AddSource(AiWebTestSources.Create("delta", "alpha-ai", 45, AiWebTestSources.Chat) with { IsEnabled = false });
         host.AddEndpoint(new AiEndpointDescriptor(
             Id: "gamma",
             Name: "Gamma Cloud",
@@ -207,11 +208,26 @@ public sealed class AiSourcesProjectionSpec
             Strings(problem.GetProperty("errors").GetProperty("setupHint")).Should().Equal("Set GAMMA_API_KEY to enable Gamma.");
         }
 
-        using (var unknown = await client.SendAsync(AiWebWire.Post("/ai/sources/select", """{ "source": "ghost" }"""), ct))
+        // Registered in the source registry but switched off, with no catalog descriptor: known, so still 409 unready.
+        using (var disabled = await client.SendAsync(AiWebWire.Post("/ai/sources/select", """{ "source": "delta" }"""), ct))
         {
-            unknown.StatusCode.Should().Be(HttpStatusCode.Conflict);
-            var problem = await AiWebWire.ReadJson(unknown, ct);
+            disabled.StatusCode.Should().Be(HttpStatusCode.Conflict, "a registered source that cannot serve is unready, not absent");
+            disabled.Content.Headers.ContentType?.MediaType.Should().Be(AiWebWire.ProblemMediaType);
+            var problem = await AiWebWire.ReadJson(disabled, ct);
+            problem.GetProperty("status").GetInt32().Should().Be(409);
             problem.GetProperty("word").GetString().Should().Be("unready");
+            problem.GetProperty("detail").GetString().Should().Be("AI source 'delta' is disabled and cannot be selected.");
+        }
+
+        foreach (var body in new[] { """{ "source": "ghost" }""", """{ "source": " ghost ", "capability": "chat" }""" })
+        {
+            using var unknown = await client.SendAsync(AiWebWire.Post("/ai/sources/select", body), ct);
+            unknown.StatusCode.Should().Be(HttpStatusCode.NotFound, "body {0} names a source no owner registered", body);
+            unknown.Content.Headers.ContentType?.MediaType.Should().Be(AiWebWire.ProblemMediaType);
+            var problem = await AiWebWire.ReadJson(unknown, ct);
+            problem.GetProperty("status").GetInt32().Should().Be(404);
+            problem.GetProperty("kind").GetString().Should().Be("absent");
+            problem.GetProperty("word").GetString().Should().Be("absent");
             problem.GetProperty("detail").GetString().Should().Be("AI source 'ghost' is not registered.");
             problem.TryGetProperty("errors", out _).Should().BeFalse();
         }

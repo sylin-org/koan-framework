@@ -14,28 +14,71 @@ namespace Koan.AI.Health;
 /// Background service that monitors health of AI source members.
 /// Updates <see cref="MemberHealthState"/> based on periodic connectivity probes
 /// and implements a per-member circuit breaker pattern using <see cref="CircuitBreakerConfig"/>.
+/// When <see cref="AiOptions.HealthProbeIntervalSeconds"/> is zero or negative the monitor is disabled: it returns
+/// at once without waiting, creating a timer, or issuing a probe, so every member keeps the
+/// <see cref="MemberHealthState.Unknown"/> state an un-probed member already reports (still routable, never Unhealthy).
 /// </summary>
-internal sealed class AiSourceHealthMonitor(
-    IAiSourceRuntimeRegistry sourceRegistry,
-    IAiAdapterRegistry adapterRegistry,
-    IHttpClientFactory httpClientFactory,
-    IOptions<AiOptions> options,
-    ILogger<AiSourceHealthMonitor> logger) : BackgroundService
+internal sealed class AiSourceHealthMonitor : BackgroundService
 {
     private static readonly CircuitBreakerConfig DefaultCircuitBreaker = new();
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>Wait before the first probe cycle so host startup can complete.</summary>
+    internal static readonly TimeSpan StartupGrace = TimeSpan.FromSeconds(5);
+
     private readonly ConcurrentDictionary<string, MemberCircuitState> _circuits = new(StringComparer.OrdinalIgnoreCase);
+    private readonly IAiSourceRuntimeRegistry sourceRegistry;
+    private readonly IAiAdapterRegistry adapterRegistry;
+    private readonly IHttpClientFactory httpClientFactory;
+    private readonly IOptions<AiOptions> options;
+    private readonly ILogger<AiSourceHealthMonitor> logger;
+    private readonly TimeProvider timeProvider;
+
+    public AiSourceHealthMonitor(
+        IAiSourceRuntimeRegistry sourceRegistry,
+        IAiAdapterRegistry adapterRegistry,
+        IHttpClientFactory httpClientFactory,
+        IOptions<AiOptions> options,
+        ILogger<AiSourceHealthMonitor> logger)
+        : this(sourceRegistry, adapterRegistry, httpClientFactory, options, logger, TimeProvider.System)
+    {
+    }
+
+    /// <summary>Creates a monitor whose waits and circuit-breaker clock run through <paramref name="timeProvider"/>.</summary>
+    internal AiSourceHealthMonitor(
+        IAiSourceRuntimeRegistry sourceRegistry,
+        IAiAdapterRegistry adapterRegistry,
+        IHttpClientFactory httpClientFactory,
+        IOptions<AiOptions> options,
+        ILogger<AiSourceHealthMonitor> logger,
+        TimeProvider timeProvider)
+    {
+        this.sourceRegistry = sourceRegistry;
+        this.adapterRegistry = adapterRegistry;
+        this.httpClientFactory = httpClientFactory;
+        this.options = options;
+        this.logger = logger;
+        this.timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Allow startup to complete before first probe cycle.
-        await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+        var intervalSeconds = options.Value.HealthProbeIntervalSeconds;
+        if (intervalSeconds <= 0)
+        {
+            // Disabled by contract (AiOptions.HealthProbeIntervalSeconds): no loop, no timer, no probes.
+            // Members stay Unknown, which routing treats as usable and health reports as not yet established.
+            logger.LogInformation(
+                "AI health monitor disabled ({Option}={Interval}); source members stay Unknown",
+                nameof(AiOptions.HealthProbeIntervalSeconds),
+                intervalSeconds);
+            return;
+        }
 
-        var interval = TimeSpan.FromSeconds(
-            options.Value.HealthProbeIntervalSeconds > 0
-                ? options.Value.HealthProbeIntervalSeconds
-                : 30);
+        var interval = TimeSpan.FromSeconds(intervalSeconds);
+
+        // Allow startup to complete before first probe cycle.
+        await Task.Delay(StartupGrace, timeProvider, stoppingToken);
 
         logger.LogInformation("AI health monitor started (interval={Interval}s)", interval.TotalSeconds);
 
@@ -54,7 +97,7 @@ internal sealed class AiSourceHealthMonitor(
                 logger.LogError(ex, "Unhandled error during AI health probe cycle");
             }
 
-            await Task.Delay(interval, stoppingToken);
+            await Task.Delay(interval, timeProvider, stoppingToken);
         }
     }
 
@@ -89,7 +132,7 @@ internal sealed class AiSourceHealthMonitor(
         CancellationToken ct)
     {
         var circuit = _circuits.GetOrAdd(circuitKey, _ => new MemberCircuitState());
-        var now = DateTimeOffset.UtcNow;
+        var now = timeProvider.GetUtcNow();
 
         // If in break period, skip probe — stay Unhealthy.
         if (circuit.BreakUntilUtc is { } breakUntil && now < breakUntil)

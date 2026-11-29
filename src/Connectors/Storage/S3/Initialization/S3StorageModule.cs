@@ -33,18 +33,11 @@ public sealed class S3StorageModule : KoanModule
         var bucketPrefix = Read(cfg, S3StorageConstants.Configuration.Keys.BucketPrefix);
         var mossEndpoint = Read(cfg, S3StorageConstants.Configuration.Keys.MossEndpoint);
 
-        // Asked through the same decision the provider's options use, on a throwaway instance, so the
-        // facts cannot disagree with the endpoint actually adopted. Keys never reach provenance.
-        var probe = new S3StorageOptions
-        {
-            Endpoint = string.IsNullOrWhiteSpace(endpoint) ? null : endpoint,
-            DiscoverEmulator = Core.Configuration.Read(
-                cfg,
-                $"{S3StorageConstants.Configuration.Section}:{S3StorageConstants.Configuration.Keys.DiscoverEmulator}",
-                true)
-        };
-        var emulator = S3EmulatorAdoption.TryAdopt(
-            probe, KoanEnv.Gate.Allows(S3EmulatorDiscoveryConfigurator.Magic, env));
+        var emulator = ReportedEmulator(
+            cfg,
+            KoanEnv.Gate.Allows(S3EmulatorDiscoveryConfigurator.Magic, env),
+            emulatorRoot: null,
+            environment: null);
 
         module.AddSetting(
             S3StorageConstants.Configuration.Keys.Endpoint,
@@ -55,6 +48,35 @@ public sealed class S3StorageModule : KoanModule
             S3StorageConstants.Provenance.Presign,
             string.IsNullOrWhiteSpace(mossEndpoint) ? "local SigV4" : $"moss {mossEndpoint}");
     }
+
+    /// <summary>
+    /// The emulator decision the facts report, asked through <see cref="S3EmulatorAdoption"/> on a throwaway
+    /// options instance carrying every input that decision reads from configuration, so the facts cannot
+    /// disagree with the endpoint actually adopted. The probe only carries the keys and trust root to the
+    /// decision; nothing of them is written to provenance.
+    /// </summary>
+    internal static string? ReportedEmulator(
+        IConfiguration cfg,
+        bool gateAllows,
+        string? emulatorRoot,
+        Func<string, string?>? environment)
+    {
+        var probe = new S3StorageOptions
+        {
+            Endpoint = OrNull(Read(cfg, S3StorageConstants.Configuration.Keys.Endpoint)),
+            AccessKey = OrNull(Read(cfg, S3StorageConstants.Configuration.Keys.AccessKey)),
+            SecretKey = OrNull(Read(cfg, S3StorageConstants.Configuration.Keys.SecretKey)),
+            CaCertificatePath = OrNull(Read(cfg, S3StorageConstants.Configuration.Keys.CaCertificatePath)),
+            DiscoverEmulator = Core.Configuration.Read(
+                cfg,
+                $"{S3StorageConstants.Configuration.Section}:{S3StorageConstants.Configuration.Keys.DiscoverEmulator}",
+                true)
+        };
+
+        return S3EmulatorAdoption.TryAdopt(probe, gateAllows, emulatorRoot, environment);
+    }
+
+    private static string? OrNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private static string Read(IConfiguration cfg, string key)
         => Core.Configuration.Read(cfg, $"{S3StorageConstants.Configuration.Section}:{key}", "") ?? "";
