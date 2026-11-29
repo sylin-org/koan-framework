@@ -34,7 +34,7 @@ Every coordinator and worker agent executing this Epic **MUST** obey these rules
    - If a capability applies to relational databases, implement it once in `Koan.Data.Relational` (`RelationalRepositoryBase` + dialect hooks) so all 7 SQL adapters (`Sqlite`, `Postgres`, `Cockroach`, `MySql`, `SqlServer`, `Firebird`, `DuckDb`) inherit it.
    - If a capability applies to all entities, implement it in `Koan.Data.Core` (`EntityShapeRegistry`, `EntityScope<T>`, pipeline contributors) so all 14 adapters inherit it.
 3. **Binary ApiCompat & NativeAOT Law:**
-   - `Microsoft.NET.ApiCompat.ValidatePackage` is enforced. **NEVER** append optional parameters to existing public methods or constructors — always add a new method/constructor overload.
+   - `Microsoft.NET.ApiCompat.ValidatePackage` runs at Pack and is currently switched off (`KoanHasPublishedBaseline`, see `docs/MEMORY.md` 2026-08-22), so additive discipline is held by review until it is re-enabled. **NEVER** append optional parameters to existing public methods or constructors — always add a new method/constructor overload.
    - **ZERO** `MetadataToken` or `dynamic` in `src/` (`aot-lint` leg `F` enforces this across all `src/**/*.cs`).
    - Application/sample entities and controllers use `public class X : Entity` (never CRTP `Entity<T>` unless custom `TKey`, never `sealed` on sample entities/controllers, always `await app.RunAsync();`).
 4. **Truthful Claims & Documentation Gate:**
@@ -52,7 +52,7 @@ Every coordinator and worker agent executing this Epic **MUST** obey these rules
 |---|---|---|---|
 | **T1** | **AWS Emulator Harness, `Storage.Connector.S3` Graduation (`99/99` Assessed) & AWS Family Seed (`DynamoDb`)** | `Koan.Testing.Containers`, `Koan.Storage.Connector.S3`, `Koan.Aws` (optional shared config), `Koan.Data.Connector.DynamoDb` | Baseline |
 | **T2** | **Frontier Cloud AI (`OpenAI`, `Anthropic`, `Gemini`) + `GLM` Dual-Tier Conformance & Graduation** | `Koan.AI`, `OpenAI`, `Anthropic`, `Gemini`, `AI.Web`, `scripts/verify-ai-live.ps1` | Baseline |
-| **T3** | **Paradigm-Agnostic Brownfield Relational Ergonomy (`StorageLayout.Auto | Columns`) & Cross-Paradigm Cutover** | `Koan.Data.Abstractions`, `Koan.Data.Relational`, `Koan.Data.Cutover`, `Koan.Mcp` | Baseline |
+| **T3** | **Storage Overlays: Brownfield Columns Layout (`StorageLayout.Columns`, explicit opt-in), Read-Only Storage, Schema Investigation & Columns-Source Cutover** (as accepted in `DATA-0183`; ships as `T3a` then `T3b`) | `Koan.Data.Abstractions`, `Koan.Data.Relational`, `Koan.Data.Cutover`, `Koan.Mcp` | Baseline |
 | **T4** | **Outcome-First, Agent-Assisted Discovery ("Needs, Not Packages")** | `docs/recipes/`, `docs/reference/capability-map.md`, `llms.txt`, `Koan.Web.Admin` (`/_koan`), `.agents/skills/koan/` | T1–T3 |
 | **T5** | **Reproducible Performance Benchmarks & Multi-Replica Contention/Soak Suite** | `benchmarks/Koan.Benchmarks/`, `tests/Suites/Integration/Scale/`, `docs/reference/operations/` | T1–T3 |
 | **T6** | **Thin SPA Frontend Ergonomics for `/_koan/client.mjs` (Vite, TS, React, Vue & Svelte)** | `Koan.Web`, `docs/recipes/connect-spa-frontends.md`, `tests/Suites/Web/` | Baseline |
@@ -123,6 +123,12 @@ Today `Sylin.Koan.AI.Connector.OpenAI`, `Anthropic`, `Gemini`, and `Sylin.Koan.A
 ---
 
 ### Track 3 (`T3`) — Paradigm-Agnostic Brownfield Relational Ergonomy & Cross-Paradigm Cutover
+
+> **Superseded by [DATA-0183](../../decisions/DATA-0183-storage-overlays-columns-layout-read-only-and-schema-investigation.md) (accepted 2026-11-29).**
+> The text below is the original brief and is kept as written. Where it disagrees with the ADR or with the
+> [T3 contract](t3-design/README.md), those win. In particular: there is no `Auto` layout (the Columns layout is an
+> explicit opt-in on `[Storage]` or on the source); the verb is `TEntity.Schema.Investigate` with no `Async` suffix;
+> `[Timestamp]` is a save stamp, not a concurrency token; and the track ships as `T3a` then `T3b`.
 
 #### Strategic Context
 Koan's core philosophical advantage is **complete paradigm agnosticism**: a 15-year EF Core / SQL Server veteran and a MongoDB document developer write the **exact same `Entity` code** (`Todo.Where(...)`, `.Select(...)`, `.Sum(...)`, `EntityContext.Atomic(...)`), and an entire legacy SQL Server app can cut over to MongoDB or PostgreSQL without rewriting business logic.

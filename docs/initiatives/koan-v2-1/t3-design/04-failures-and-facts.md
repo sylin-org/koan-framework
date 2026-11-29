@@ -1,153 +1,224 @@
 ---
 type: GUIDE
 domain: framework
-title: "T3 design contract 04 - corrective failures and facts"
+title: "T3 implementation contract 04 - corrective failures and facts"
 audience: [maintainers, architects, ai-agents]
-status: draft
+status: current
 last_updated: 2026-11-29
 framework_version: v2.0
 validation:
   date_last_tested: 2026-11-29
   status: reviewed
-  scope: synthesized design evidence; not implemented; amended by DATA-0183
+  scope: implementation contract for T3a and T3b under accepted DATA-0183; not implemented; anchors verified at 0aae5ab73
 ---
 
-> **Superseded in part.** This file was synthesized on 2026-11-28 before the owner's decisions of 2026-11-29.
-> Where it disagrees with [DATA-0183](../../../decisions/DATA-0183-storage-overlays-columns-layout-read-only-and-schema-investigation.md),
-> the ADR wins. See the [amendment list](README.md#amendments-the-contract-still-needs).
+# 04 - Corrective failures and facts
 
-# 04 — Corrective failures and facts
+## 1. Code classes (`src/Koan.Data.Abstractions/Diagnostics/`)
 
-## 1. Codes
+Every code, reason and caveat is a `public const string`; nothing below is a literal at its use site. The constant name is
+PascalCase of the code tail (`TableAbsent = "koan.data.columns.table-absent"`). The same code is used as
+`RelationalSchemaFinding.Code`, as `SchemaInvestigationFinding.Code`, and as the `"<code>: "` prefix of an operation refusal.
 
-All codes live in `src/Koan.Data.Abstractions/Diagnostics/SchemaInvestigationCodes.cs`, declared as
-`public static class SchemaInvestigationCodes` with `public const string` members. The constant name is
-PascalCase of the code tail: for example `TableAbsent = "koan.data.columns.table-absent"`.
+**`StoragePolicyCodes`** [T3a]:
 
-The same code is used for:
-- a binding refusal, as `RelationalSchemaFinding.Code`;
-- an investigation finding, as `SchemaInvestigationFinding.Code`;
-- an operation refusal, as the message prefix `"<code>: "`.
+| Constant | Value |
+|---|---|
+| `LayoutFact` | `koan.data.storage.layout` |
+| `ReadOnlyFact` | `koan.data.storage.read-only` |
+| `ReadOnlyRefused` | `koan.data.storage.read-only-refused` |
+| `OutboxReadOnly` | `koan.data.storage.outbox-read-only` |
+| `JobsReadOnly` | `koan.data.storage.jobs-read-only` |
+| `VariantDeclaration` | `koan.data.storage.variant-declaration` |
+| `ConverterFact` [T3b] | `koan.data.storage.converter` |
+| reasons | `LayoutDefault = "layout-default-document"`, `LayoutEntityColumns = "layout-columns-entity"`, `LayoutSourceColumns = "layout-columns-source"`, `LayoutSourceDocument = "layout-document-source"`, `LayoutShielded = "layout-framework-shielded"`, `LayoutExplicitMap = "layout-explicit-map"`, `LayoutNotApplicable = "layout-columns-not-applicable"`, `ReadOnlyAccess = "read-only-source-access"`, `ReadOnlyEntity = "read-only-entity"`, `ReadOnlySource = "read-only-source-setting"`, `WritableSource = "writable-source-setting"`, `WritableDefault = "writable-default"`, `ReadOnlyShielded = "read-only-framework-shielded"`, `ConverterNotApplicable = "converter-not-applicable"` [T3b] |
+
+**`SchemaInvestigationCodes`** [T3a unless marked]:
+- `koan.data.columns.*`: `table-absent`, `managed-fields-unsupported`, `polymorphism-unsupported`, `ttl-unsupported`,
+  `lexical-unsupported`, `required-index-unsupported`, `no-primary-key`, `composite-key`, `key-unresolved`, `key-not-primary`,
+  `key-type-mismatch`, `generated-key-type`, `declared-column-absent`, `unresolved-property`, `ambiguous-column`,
+  `duplicate-column`, `type-incompatible`, `classified-requires-text`, `enum-storage-unknown`, `guid-binary-unsupported`,
+  `text-scalar-unsupported`, `temporal-integer-ambiguous`, `timespan-unit-ambiguous`, `json-collection-element-unsupported`,
+  `naive-timestamp-zone-required`, `nullable-mismatch`, `column-unmapped`, `column-default-unknown`, `column-store-computed`,
+  `column-missing`, `renamed-from`, `no-writable-column`, `json-member-koan-encoding`, `filter-unsupported`,
+  `collection-filter-unsupported`, `aggregate-unsupported`, `partition-unsupported`, `analytics-unsupported`, `default-key`,
+  `generated-key-absent`, `unmapped-required-column`, `generated-key-explicit`, `fast-remove-refused`.
+- [T3b] `koan.data.columns.*`: `stored-declaration-invalid`, `stored-encoding-family`, `stored-fallback-invalid`,
+  `stored-zone-unknown`, `stored-not-applicable`, `stored-value-unrecognized`, `codec-type-invalid`, `converter-type-invalid`,
+  `converter-property-unknown`, `converter-column-absent`, `converter-column-claimed`, `converter-column-computed`,
+  `converter-claimed-query`, `converter-write-incomplete`, `converter-write-undeclared`, `converter-not-applicable`.
+- `koan.data.schema.*`: `foreign-table`, `projection-over-value`, `layout-detected-columns`, `unowned-columns`,
+  `investigation-unsupported`, `catalog-unreachable`, `entity-unknown`, `validation`, `dry-run`, `columns` (the fact code).
+- Nested `public static class Caveats`: `classified-foreign-readers`, `decimal-on-real`, `text-scalar-driver-form`,
+  `guid-text-form`, `guid-key-store-order`, `date-drops-time`, [T3b] `zone-ambiguous-hour`. (There is no `offset-unknown`
+  caveat: a `DateTimeOffset` on an Unknown column is refused `naive-timestamp-zone-required`, ruling Q3.)
+- Nested `public static class Reasons`: `columns-binding-compiled`, `columns-binding-degraded`, `columns-binding-refused`.
+- Report layout words (top level): `LayoutColumns = "columns"`, `LayoutDocument = "document"`, `LayoutDeclaredMap = "declared-map"`,
+  written by `RelationalRepositoryBase.Schema.cs` and read by Cutover ([06](06-cutover.md) section 2.4).
 
 ## 2. Message conventions
 
-**Placeholders:**
-- `{E}` = `typeof(TEntity).Name`, and `{EF}` = its FullName.
-- `{S}` = source name.
-- `{T}` = the table in catalog spelling, prefixed `schema.` when the schema is non-empty and not the store default.
-- `{P}` = property, and `{C}` = column in catalog spelling.
-- `{N}` = the column's `NativeType ?? Family`.
+Placeholders: `{E}` entity short name, `{EF}` full name, `{S}` source, `{T}` table in catalog spelling (`schema.` prefix when
+not the store default), `{P}` property, `{C}` column, `{N}` `NativeType ?? Family`. Every message names entity, source and
+subject and ends with one concrete correction. **No exception message carries a connection string, a server name, a
+credential or a row value**, and neither does any inner exception's message (inner messages reach `ToString()`, which every
+logger that records the exception writes). This is what makes the next sentence enforceable without any Web or MCP change:
+`EntityEndpointService` copies an `InvalidOperationException`'s `Message` into a 400 Problem (`EntityEndpointService.cs:476-478`),
+and `EndpointToolExecutor` logs the exception and returns its `Message` as `execution_error` (`EndpointToolExecutor.cs:177-185`,
+`:966-971`). **Owner decision 9** (the read failure names row, column and value) is met by `StoredValueException` (section 8)
+naming the row key and the column in its message and carrying the value, truncated to
+`StoredValueException.MaximumValueLength` (64) with control characters escaped, **only** in its `StoredValue` property, for
+an application `catch` or a debugger. `ToString()` is not overridden. Facts, Problems, MCP results and logs therefore never
+carry the value; the row key and column can appear in them.
 
-**Every message:**
-- names the entity, the source and the subject;
-- ends with one concrete correction;
-- never contains connection strings, server names or row values.
+Exception types: bind refusals are `SchemaMismatchException(entityFullName, CatalogTable(probe), SchemaPolicy.Matching,
+findings, ddlAllowed: false)` with each finding `Kind = Drift`, `Corrective = true`, `Code` set; operation refusals are
+`NotSupportedException`; read-only refusals are `StorageReadOnlyException`; T3a value failures are the existing
+`MappingValueException` wrap; T3b value failures are `StoredValueException`.
 
-**Exception types:**
-- Bind refusals are a `SchemaMismatchException(entityFullName, CatalogTable(probe), SchemaPolicy.Matching, findings, ddlAllowed: false)`. Each `RelationalSchemaFinding` has `Kind = Drift`, `Corrective = true`, `Subject = {P}` or `{C}` or `"Table"`, the Detail below, and `Code` set.
-- Operation refusals are a `NotSupportedException`.
-- Value failures are the existing `MappingValueException` wrap.
+## 3. Boot and startup [T3a]
 
-## 3. Boot
-
-**F0 `koan.data.schema.layout-invalid`** (`InvalidOperationException`, `RelationalModule.Report` and the repository ctor):
-- Condition: `Koan:Data:Sources:{S}:Layout` is not `Document` or `Columns` (case-insensitive).
-- Message:
-  > "Configuration 'Koan:Data:Sources:{S}:Layout' has unsupported value '{raw}'. Use one of: Document, Columns (or remove the key to honour each entity's [StorageLayout])."
-
-## 4. Bind refusals (`SchemaMismatchException`, raised by `BoundPlan` before any data SQL)
-
-| # | Code | Condition (03a rule) | Detail text |
+| # | Raised by | Condition | Text |
 |---|---|---|---|
-| B1 | `koan.data.columns.table-absent` | R1 | "{E} binds native columns (Columns layout) but table {T} does not exist on source '{S}'. Koan never creates a table for the Columns layout. Create the table, correct [Storage(Name = ...)], or route the entity to a Document source." |
-| B2 | `koan.data.columns.managed-fields-unsupported` | R2 | "{E} carries framework-managed fields [{storage names}] but the Columns layout binds native columns only, and {T} has no column Koan may own for them. Route {E} to a Document source, or remove the trait (tenant, soft delete, scope axis)." |
-| B3 | `koan.data.columns.polymorphism-unsupported` | R2 | "{E} is part of a polymorphic Entity family; the variant discriminator lives in Koan's document and {T} has none. Use a Document source for the family." |
-| B4 | `koan.data.columns.ttl-unsupported` | R2 | "{E} declares expiry ([Ttl]/[ExpiresAfter]); Koan never deletes rows from a table it does not own. Remove the expiry or use a Document source." |
-| B5 | `koan.data.columns.lexical-unsupported` | R2 | "{E} declares [Searchable]; lexical indexes require DDL on {T}, which the Columns layout never issues. Remove [Searchable] or use a Document source." |
-| B6 | `koan.data.columns.required-index-unsupported` | R2 | "{E} declares required index '{name}'; Koan does not build indexes on a table it does not own. Build it in the database and drop Required." |
-| B7 | `koan.data.columns.no-primary-key` | R4 | "Table {T} has no primary key; Get, Save and Remove need a unique identity. Add a primary key, or declare an explicit map." |
-| B8 | `koan.data.columns.composite-key` | R4 | "Table {T} has a composite primary key [{cols}]; the Columns layout binds one key column. Declare an explicit map: koan.Data.Source(\"{S}\").Map<{E}>(m => m.CompositeKey(...))." |
-| B9 | `koan.data.columns.key-unresolved` | R5a | "{E}.{key} declares column '{declared}', which {T} does not have. Correct [Column(...)] on {key}; the primary key is [{pk}]." |
-| B10 | `koan.data.columns.key-not-primary` | R5 | "{E}.{key} resolves to column {C}, but the primary key of {T} is [{pk}]. Declare [Column(\"{pk}\")] on {key}." |
-| B11 | `koan.data.columns.key-type-mismatch` | R5 | "{E}.{key} is {clr} but key column {C} is {N}. Use Entity<{suggested}> (custom key type) or a matching key column." |
-| B12 | `koan.data.columns.generated-key-type` | R6 | "Key column {C} is store-generated, so {E}.{key} must be an integer type (it is {clr}). Use Entity<long>/Entity<int>." |
-| B13 | `koan.data.columns.declared-column-absent` | R9a | "{E}.{P} declares column '{declared}', which {T} does not have. Correct [Column(...)], or mark {P} [NotMapped]." |
-| B14 | `koan.data.columns.unresolved-property` | R9d | "{E}.{P} has no column in {T} (tried {P}, case-insensitive, fold '{fold}'{, prior names ...}). Declare [Column(\"<column>\")]{ — nearest: a, b, c}, or mark {P} [NotMapped]." |
-| B15 | `koan.data.columns.ambiguous-column` | R7 | "{E}.{P} matches more than one column of {T} ({c1}, {c2}...). Declare [Column(\"<one of them>\")] on {P}." |
-| B16 | `koan.data.columns.duplicate-column` | R10 | "Column {C} of {T} is claimed by both {E}.{P1} and {E}.{P2}. Give one of them a [Column(...)] or [NotMapped]." |
-| B17 | `koan.data.columns.type-incompatible` | R11 | "{E}.{P} is {clr} but column {C} is {N}; Koan cannot read and write that pair faithfully. Change the property type, or declare an explicit map with a codec." |
-| B18 | `koan.data.columns.classified-requires-text` | R11 | "{E}.{P} is [Classified]; its ciphertext needs a text column, but {C} is {N}." |
-| B19 | `koan.data.columns.enum-storage-unknown` | R11 | "{E}.{P} is an enum and {source provider} cannot describe column {C}, so Koan cannot tell whether it stores names or numbers. Declare an explicit map with an enum codec." |
-| B20 | `koan.data.columns.guid-binary-unsupported` | R11 | "{E}.{P} is a Guid stored as {N}; binary Guid byte order is writer-specific and not supported in this release. Store it as text or a native uuid, or use an explicit map with a codec." |
-| B21 | `koan.data.columns.text-scalar-unsupported` | R11 | "{E}.{P} is {clr} stored as text in column {C}; this store's driver gives no canonical text form for it. Use a native column type, or use an explicit map with a codec." |
-| B22 | `koan.data.columns.temporal-integer-ambiguous` / `timespan-unit-ambiguous` | R11 | "{E}.{P} is {clr} stored as an integer in column {C}; the unit (seconds, milliseconds, ticks) cannot be known. Declare an explicit map with a codec." |
-| B23 | `koan.data.columns.json-collection-element-unsupported` | §03a row | (Info at bind; becomes F2 at query time.) |
+| F0a | `DataSourceRegistry.ReadOptionalPolicyValue` | `Koan:Data:Sources:{S}:Layout` not `Document`/`Columns` | "Configuration '{path}:Layout' has unsupported value '{raw}'. Use one of: Document, Columns." (the existing `ReadPolicyValue` form, `DataSourceRegistry.cs:405-407`) |
+| F0b | `DataSourceRegistry.ReadOptionalBoolean` | `Koan:Data:Sources:{S}:ReadOnly` not a boolean | "Configuration '{path}:ReadOnly' has unsupported value '{raw}'. Use one of: true, false." |
+| F0c | `KoanDataCoreModule.Start` | outbox active and its source `Access=ReadOnly` (03a section 1.3) | "koan.data.storage.outbox-read-only: the transactional outbox is active (Koan:Data:Outbox:Mode={mode}) and writes KoanOutboxEntry to source '{S}', which is Access=ReadOnly. Set Koan:Data:Outbox:Mode=Disabled, or give source '{S}' Access=ReadWrite." |
+| F0d | `KoanJobsModule.Start` | durable ledger active and its source `Access=ReadOnly` | "koan.data.storage.jobs-read-only: Koan Jobs keeps its durable ledger (JobRecord) on source '{S}', which is Access=ReadOnly. Give source '{S}' Access=ReadWrite; Jobs needs a writable store for its ledger." |
 
-**Strict matching** (`SchemaPolicy.Matching == Strict`) also refuses at bind:
-- `nullable-mismatch`: "{E}.{P} is non-nullable {clr} but column {C} accepts NULL; a NULL row would fail to hydrate. Make {P} nullable."
-- `column-unmapped`: "Column {C} of {T} has no property on {E}; Strict matching refuses unmapped columns. Map it or use Relaxed."
-- `column-default-unknown`: "Column {C} of {T} is NOT NULL and {provider} cannot say whether it has a default; Strict matching refuses to guess."
+| F0e | `EntityStoragePolicies.RefuseVariantDeclaration` (`StoragePolicyCodes.VariantDeclaration`), from `KoanDataCoreModule.Start` and `EntityStoragePolicies.For` (03a sections 1.2-1.3) | an Entity-family variant declares its own `[Storage(Layout = Columns)]` or `[Storage(ReadOnly = true)]` | "koan.data.storage.variant-declaration: {EF} is a variant of Entity family {Root} and is stored with it, so it takes {Root}'s layout and read-only policy. Move Layout/ReadOnly to [Storage] on {Root}, or make {EF} its own Entity root." |
 
-## 5. Query-time refusals (`NotSupportedException`, before SQL)
+F0c, F0d and F0e are `InvalidOperationException`s thrown from `Start`, so the host does not finish booting.
+
+## 4. Read-only refusals [T3a]
+
+| # | Where | Text |
+|---|---|---|
+| RO1 | pipeline `DemandWritable` (03b P1), `StorageReadOnlyException` | "koan.data.storage.read-only-refused: {E} is read-only on source '{S}' ({reason}), so '{operation}' was refused before any write. {correction}" |
+| RO2 | pipeline `DemandWritableCascade` (03b P2), `StorageReadOnlyException` | "koan.data.storage.read-only-refused: deleting {E} would {cascade to / set null on} {Child} records, and {Child} is read-only on source '{S}' ({reason}); nothing was deleted. {correction}" |
+| RO3 | HTTP `ReadOnlyStorageFilter`, `Problem(405, detail, StoragePolicyCodes.ReadOnlyRefused)` plus `Allow: GET, HEAD` | "{E} is read-only on this route; {METHOD} is not allowed. Read it with GET." |
+| RO4 | MCP `EndpointToolExecutor`, `McpErrorCodes.ReadOnly` | "{E} is read-only on its route; '{tool}' is not available." |
+
+`{reason}` and `{correction}` by reason code:
+
+| Reason | `{reason}` | `{correction}` |
+|---|---|---|
+| `read-only-entity` | "[Storage(ReadOnly = true)] on {E}" | "Set Koan:Data:Sources:{S}:ReadOnly=false to write it on this source, or remove ReadOnly from [Storage]." |
+| `read-only-source-setting` | "Koan:Data:Sources:{S}:ReadOnly=true" | "Remove the setting, or set it to false, to write {E} on this source." |
+| `read-only-source-access` (projections only; the pipeline refuses it earlier through `DataSourcePolicyException`) | "Koan:Data:Sources:{S}:Access=ReadOnly" | "Give the source Access=ReadWrite with appropriately privileged credentials." |
+
+## 5. Bind refusals (`SchemaMismatchException`, raised by `BoundPlan` before any data SQL)
+
+Every `[StorageLayout(...)]` of the earlier contract now reads `[Storage(Layout = StorageLayout.Columns)]`.
+
+| # | Code | Rule | Detail |
+|---|---|---|---|
+| B1 | `table-absent` | R1 | "{E} binds native columns (Columns layout) but table {T} does not exist on source '{S}'. Koan never creates a table for the Columns layout. Create the table, correct [Storage(Name = ...)], or route the entity to a Document source." |
+| B2 | `managed-fields-unsupported` | R2 | "{E} carries framework-managed fields [{names}] but the Columns layout binds native columns only, and {T} has no column Koan may own for them. Route {E} to a Document source, or remove the trait." |
+| B3 | `polymorphism-unsupported` | R2 | "{E} is part of a polymorphic Entity family; the variant discriminator lives in Koan's document and {T} has none. Use a Document source for the family." |
+| B4 | `ttl-unsupported` | R2 | "{E} declares expiry ([Ttl]/[ExpiresAfter]); Koan never deletes rows from a table it does not own. Remove the expiry or use a Document source." |
+| B5 | `lexical-unsupported` | R2 | "{E} declares [Searchable]; lexical indexes require DDL on {T}, which the Columns layout never issues. Remove [Searchable] or use a Document source." |
+| B6 | `required-index-unsupported` | R2 | "{E} declares required index '{name}'; Koan does not build indexes on a table it does not own. Build it in the database and drop Required." |
+| B7 | `no-primary-key` | R4 | "Table {T} has no primary key; Get, Save and Remove need a unique identity. Add a primary key, or declare an explicit map." |
+| B8 | `composite-key` | R4 | "Table {T} has a composite primary key [{cols}]; the Columns layout binds one key column. Declare an explicit map with CompositeKey(...)." |
+| B9 | `key-unresolved` | R5a | "{E}.{key} declares column '{declared}', which {T} does not have. Correct [Column(...)] on {key}; the primary key is [{pk}]." |
+| B10 | `key-not-primary` | R5 | "{E}.{key} resolves to column {C}, but the primary key of {T} is [{pk}]. Declare [Column(\"{pk}\")] on {key}." |
+| B11 | `key-type-mismatch` | R5 | "{E}.{key} is {clr} but key column {C} is {N}. Use Entity<{suggested}> or a matching key column." |
+| B12 | `generated-key-type` | R6 | "Key column {C} is store-generated, so {E}.{key} must be an integer type (it is {clr}). Use Entity<long> or Entity<int>." |
+| B13 | `declared-column-absent` | R9a | "{E}.{P} declares column '{declared}', which {T} does not have. Correct [Column(...)], or mark {P} [NotMapped]." |
+| B14 | `unresolved-property` | R9d | "{E}.{P} has no column in {T} (tried {P}, case-insensitive, fold '{fold}'{, prior names}). Declare [Column(\"<column>\")]{ - nearest: a, b, c}, or mark {P} [NotMapped]." |
+| B15 | `ambiguous-column` | R7 | "{E}.{P} matches more than one column of {T} ({c1}, {c2}). Declare [Column(\"<one of them>\")] on {P}." |
+| B16 | `duplicate-column` | R10 | "Column {C} of {T} is claimed by both {E}.{P1} and {E}.{P2}. Give one of them a [Column(...)] or [NotMapped]." |
+| B17 | `type-incompatible` | R11 | "{E}.{P} is {clr} but column {C} is {N}; Koan cannot read and write that pair faithfully. Change the property type, or declare an explicit map with a codec." |
+| B18 | `classified-requires-text` | R11 | "{E}.{P} is [Classified]; its ciphertext needs a text column, but {C} is {N}." |
+| B19 | `enum-storage-unknown` | R11 | "{E}.{P} is an enum and {provider} cannot describe column {C}, so Koan cannot tell whether it stores names or numbers. Declare an explicit map with an enum codec." |
+| B20 | `guid-binary-unsupported` | R11 | "{E}.{P} is a Guid stored as {N}; binary Guid byte order is writer-specific. Store it as text or a native uuid, or use an explicit map with a codec." |
+| B21 | `text-scalar-unsupported` | R11 | "{E}.{P} is {clr} stored as text in column {C}; this store's driver gives no canonical text form for it. Use a native column type, or an explicit map with a codec." |
+| B22 | `temporal-integer-ambiguous` / `timespan-unit-ambiguous` | R11 | "{E}.{P} is {clr} stored as an integer in column {C}; the unit cannot be known. Declare an explicit map with a codec." (T3b appends: "or declare [Stored(Epoch = ...)] on {P}.") |
+| B23 | `json-collection-element-unsupported` | 03a section 7 | Info at bind; becomes F2 at query time |
+| B24 | `naive-timestamp-zone-required` | R11, ruling Q3 | "{E}.{P} is DateTimeOffset but column {C} is {N}, which stores no offset; Koan does not assume a zone. Map {P} as DateTime, or store the column with a time zone." (T3b appends: "or declare [Stored(Zone = \"<TimeZoneInfo id>\")] on {P}.") |
+
+Strict matching also refuses `nullable-mismatch` ("{E}.{P} is non-nullable {clr} but column {C} accepts NULL; a NULL row would fail to hydrate. Make {P} nullable."), `column-unmapped` and `column-default-unknown`.
+
+**[T3b] bind refusals:**
+
+| # | Code | Rule | Detail |
+|---|---|---|---|
+| B25 | `stored-declaration-invalid` | 03a section 8 | "{E}.{P}: [Stored({members})] combines encodings that exclude each other, or names one that does not apply to {clr}. Keep one of {members}." |
+| B26 | `stored-encoding-family` | 03a section 8 | "{E}.{P}: [Stored({encoding})] does not apply to column {C}, which is {N}. Use an encoding for {family} columns, or a custom Codec." |
+| B27 | `stored-fallback-invalid` | 03a section 8 | "{E}.{P}: Fallback '{fallback}' is not one of the declared tokens ({tokens}). Use one of them." |
+| B28 | `stored-zone-unknown` | 03a section 8 | "{E}.{P}: zone '{zone}' is not a time zone this host knows. Use an IANA or Windows TimeZoneInfo id." |
+| B29 | `codec-type-invalid` | 03a section 8 | "{E}.{P}: codec {type} must implement IDataMappingCodec with LogicalType {clr}, CanEncode and CanDecode, and a public parameterless constructor." |
+| B30 | `converter-type-invalid` | 03a section 9 | "{E}: row converter {type} must derive from EntityRowConverter<{E}> and implement IRowConverterColumns." |
+| B31 | `converter-property-unknown` | 03a section 9 | "{E}: row converter {type} claims '{name}', which is not a persisted property of {E}." |
+| B32 | `converter-column-absent` | 03a section 9 | "{E}: row converter {type} declares column '{name}', which {T} does not have." |
+| B33 | `converter-column-claimed` | 03a section 9 | "{E}: column {C} is declared by row converter {type} and also bound to {E}.{P}. Mark {P} [NotMapped] or drop the column from the converter." |
+| B34 | `converter-column-computed` | 03a section 9 | "{E}: row converter {type} writes column {C}, which {T} computes or generates. Remove it from WriteColumns." |
+
+## 6. Query-time refusals (`NotSupportedException`, before SQL)
 
 | # | Code | Condition | Message |
 |---|---|---|---|
-| F1 | `koan.data.columns.filter-unsupported` | operator not allowed by the binding's traits (03b §D12) | "{code}: {E}.{P} is {clr} stored as {N} in {T}; {operator} cannot be honoured in the store (text order or form differs from the value). Filter in memory after Query(), or store the column as a native type." |
-| F2 | `koan.data.columns.collection-filter-unsupported` | collection operator on a `json-text` binding, or on enum/temporal elements | "{code}: {E}.{P} is stored as JSON text that {provider} cannot query{/ with enum or date elements}. Filter in memory after Query()." |
-| F3 | `koan.data.columns.aggregate-unsupported` | Sum/Avg without Ag, or Min/Max without Or (03b §G) | "{code}: {kind} over {E}.{P} ({clr} stored as {N}) cannot be computed by the store faithfully. Aggregate in memory." |
-| F4 | `koan.data.columns.partition-unsupported` | ambient `EntityContext.Partition` on a Columns entity (`Plan`/`BoundPlan`) | "{code}: {E} binds one existing table ({T}) with the Columns layout and cannot accept an ambient partition." |
-| F5 | `koan.data.columns.analytics-unsupported` | `TryCompose` on Columns; returned as `corrective`, then thrown by `AnalyticsExecution` (`:313-314`) | see 03b §C |
+| F1 | `filter-unsupported` | operator not allowed by the binding's traits (03b D12) | "{code}: {E}.{P} is {clr} stored as {N} in {T}; {operator} cannot be honoured in the store (its stored form does not compare like the value). Filter in memory after Query(), or store the column as a native type." |
+| F2 | `collection-filter-unsupported` | collection operator on `json-text`, or on enum/temporal elements | "{code}: {E}.{P} is stored as JSON text that {provider} cannot query. Filter in memory after Query()." |
+| F3 | `aggregate-unsupported` | Sum/Avg without Ag, Min/Max without Or | "{code}: {kind} over {E}.{P} ({clr} stored as {N}) cannot be computed by the store faithfully. Aggregate in memory." |
+| F4 | `partition-unsupported` | ambient partition on a Columns entity | "{code}: {E} binds one existing table ({T}) with the Columns layout and cannot accept an ambient partition." |
+| F5 | `analytics-unsupported` | `TryCompose` on Columns | "{code}: analytics composition over '{E}' is not available on the Columns layout in this release. Use Query/Count/Sum/Avg/Min/Max, or route the entity to a Document source." |
+| F6 [T3b] | `converter-claimed-query` | filter, sort or aggregate on a converter-claimed property | "{code}: {E}.{P} is produced by row converter {type}, so the store cannot filter, sort or aggregate it. Query a declared column instead; Koan never loads the table to answer this." |
 
-## 6. Write-time refusals (`NotSupportedException`, before any row is written)
+## 7. Write-time refusals (before any row is written)
 
 | # | Code | Condition | Message |
 |---|---|---|---|
-| W1 | `koan.data.columns.default-key` | not KeyGenerated, integral key, default value | "{code}: {E}.{key} is {value} and key column {C} of {T} is not store-generated, so Koan would insert an explicit {value}. Assign the key before saving." |
-| W2 | `koan.data.columns.generated-key-absent` | `UpdateInPlace` affected 0 rows under KeyGenerated | "{code}: {E} {id} does not exist in {T}, and key column {C} is store-generated; Koan never inserts an explicit identity. Save a new {E} with a default key to insert one." |
-| W3 | `koan.data.columns.unmapped-required-column` | InsertsRefused and an insert is needed (default-key generated insert, `Insert`, or `UpdateInPlace` affected 0 rows) | "{code}: {T} has NOT NULL column(s) [{cols}] with no default and no property on {E}, so Koan cannot insert {E} {id}; it can only update existing rows. Map the column(s) with [Column(...)], or give them a DEFAULT in the database." |
-| W4 | `koan.data.columns.generated-key-explicit` | `Insert` (insert-only API) with a non-default key under KeyGenerated | "{code}: key column {C} of {T} is store-generated; insert {E} with a default key and read the generated one back." |
-| W5 | `koan.data.columns.fast-remove-refused` | `RemoveAll(RemoveStrategy.Fast)` on Columns | "{code}: fast removal ({verb}) would bypass triggers and reset identity on {T}, a table Koan does not own. Use RemoveAll() (row-by-row DELETE)." |
+| W1 | `default-key` | not KeyGenerated, integral key, default value (also every `UpsertMany`/`Batch` model, trap 8) | "{code}: {E}.{key} is {value} and key column {C} of {T} is not store-generated, so Koan would insert an explicit {value}. Assign the key before saving." |
+| W2 | `generated-key-absent` | `UpdateInPlace` affected 0 rows under KeyGenerated | "{code}: {E} {id} does not exist in {T}, and key column {C} is store-generated; Koan never inserts an explicit identity. Save a new {E} with a default key to insert one." |
+| W3 | `unmapped-required-column` | InsertsRefused and an insert is needed | "{code}: {T} has NOT NULL column(s) [{cols}] with no default and no property on {E}, so Koan cannot insert {E} {id}; it can only update existing rows. Map the column(s) with [Column(...)], or give them a DEFAULT in the database." |
+| W4 | `generated-key-explicit` | `Insert` with a non-default key under KeyGenerated | "{code}: key column {C} of {T} is store-generated; insert {E} with a default key and read the generated one back." |
+| W5 | `fast-remove-refused` | `RemoveAll(RemoveStrategy.Fast)` on Columns | "{code}: fast removal would bypass triggers and reset identity on {T}, a table Koan does not own. Use RemoveAll() (row-by-row DELETE)." |
+| W6 | `no-writable-column` | `write.Values.Count == 0` in `ReplaceCore` (reached by `ReplaceIf` and the `[Version]` CAS), or `!HasWritableColumn` on any Save or insert route, a generated-key insert included (trap 8) | "{code}: {E} has no writable column in {T} (every mapped column is the key, store-computed or read-only), so Save cannot change a row. Declare [Storage(ReadOnly = true)] on {E}, or map a writable column." |
+| W7 [T3b] | `converter-write-incomplete` | converter `Write` left a `WriteColumns` entry unset (`MappingValueException`) | "{code}: row converter {type} did not set column(s) [{cols}] it declared in WriteColumns. Set every declared column." |
+| W8 [T3b] | `converter-write-undeclared` | converter `Write` set an undeclared column (`MappingValueException`) | "{code}: row converter {type} set column '{name}', which is not in WriteColumns. Declare it, or stop writing it." |
 
-## 7. Value failures (existing type, existing wrap)
+## 8. Value failures
 
-Hydration failures throw `MappingValueException(mapping.Id, binding.Id, "The physical value could not be assigned.", inner)`.
+- **T3a** (existing wrap): `MappingValueException(mapping.Id, binding.Id, "The physical value could not be assigned.", inner)`
+  with inner `InvalidCastException` "The column value is not a boolean (0/1)." or "The column value is not a defined {enum}
+  value." (03a section 7) or the existing null-assignment text. No text carries the value (section 2).
+- **T3b** (`StoredValueException`, 03b section N): "koan.data.columns.stored-value-unrecognized: {E} row {rowKey} on source
+  '{S}': column {C} holds a value the encoding of {E}.{P} does not recognize (StoredValueException.StoredValue holds it,
+  truncated). Correct the row, extend [Stored(...)] on {P}, or declare Fallback." The value is never interpolated into the
+  message; `inner` is a `MappingValueException` with the original plan, binding and correction and no inner chain (03b
+  section N), because a driver `FormatException` below it can quote the stored text.
 
-| Cause | Inner exception |
-|---|---|
-| A NULL in a non-nullable property | the existing `InvalidCastException` "Null cannot be assigned to ..." |
-| `bool-integer` given a value that is not 0 or 1 | `InvalidCastException`: "Column value {v} is not a boolean (0/1)." |
-| `enum-integer` given an undefined value (non-`[Flags]`) | `InvalidCastException`: "Column value {v} is not a defined {enum} value." |
-
-## 8. Schema-validation findings (orchestrator, readiness)
+## 9. Schema-validation findings (orchestrator, readiness)
 
 | # | Code | Ownership | Kind / Corrective | Detail |
 |---|---|---|---|---|
-| S1 | `koan.data.schema.foreign-table` (**F11**) | Framework | Drift / true | "Table {table} already exists without Koan's document column '{root}'. Koan will not add a column to it: existing rows would load as empty entities. If this is a legacy table, declare [StorageLayout(RelationalLayout.Columns)] on {E} or set Koan:Data:Sources:{S}:Layout=Columns, then run {E}.Schema.Investigate(). If an earlier Koan wrote it under another document column name, declare an explicit map with .Object(\"<name>\")." |
-| S2 | `koan.data.schema.projection-over-value` | any | Drift / true | 03b §H4 text |
-| S3 | `koan.data.columns.column-missing` | Foreign | Absent / true | 03b §H2 text |
-| S4 | `IndexNotBuilt:{name}` claim | Foreign | Unverified / false | "Mapped intent IndexNotBuilt:{name} has no proven native form on this store." (existing template) |
+| S1 | `koan.data.schema.foreign-table` (F11) | Framework | Drift / true | "Table {table} already exists without Koan's document column '{root}'. Koan will not add a column to it: existing rows would load as empty entities. If this is a legacy table, declare [Storage(Layout = StorageLayout.Columns)] on {E} or set Koan:Data:Sources:{S}:Layout=Columns, then run {E}.Schema.Investigate(). If an earlier Koan wrote it under another document column name, declare an explicit map with .Object(\"<name>\")." |
+| S2 | `koan.data.schema.projection-over-value` | any | Drift / true | "Column {name} holds its own values (it is not computed); Koan will not replace it with a projection. Rename the column or map it explicitly." |
+| S3 | `koan.data.columns.column-missing` | Foreign | Absent / true | "Column {name} is missing from a table Koan does not own; Koan will not add it. Restore the column or re-bind." |
+| S4 | `IndexNotBuilt:{name}` claim | Foreign | Unverified / false | the existing template "Mapped intent IndexNotBuilt:{name} has no proven native form on this store." |
+| S5 | required index | Foreign | refused requirement | "Index '{name}' is required and Koan does not build indexes on a table it does not own (Columns layout, DATA-0183). Build it in the database, or drop Required." |
+| S6 | DDL refusal | Foreign | `EnsureDdlAllowed` reason | "The Columns layout binds a table Koan does not own; Koan never creates or alters it (DATA-0183)." |
 
-`SchemaMismatchException` for S1 is raised by the existing `EnsureCreatedAsync :229-238` drift throw (Managed+ReadWrite) or by `Validate` (other routes), both before any DDL.
+## 10. Facts
 
-## 9. Facts
+Recorded through `IKoanRuntimeFactRecorder.Record(new KoanFactDescriptor(Code, Kind, State, Subject, Summary, ReasonCode,
+Correction, Source, CorrelationId))` (`src/Koan.Core/Diagnostics/KoanFactDescriptor.cs:8-18`), resolved with `GetService`
+(absent in unit hosts). `CorrelationId = {EF}`. Projected unchanged at `/.well-known/Koan/facts` and `koan://facts`.
+`KoanFactKind.Election/Capability/Rejection` and `KoanFactState.Selected/Defaulted/Observed/Degraded/Rejected` exist
+(`src/Koan.Core/Diagnostics/KoanFactKind.cs`, `KoanFactState.cs`).
 
-All are recorded through `Services.GetService<IKoanRuntimeFactRecorder>()?.Record(new KoanFactDescriptor(...))`, from
-`src/Koan.Data.Relational/Infrastructure/RelationalFacts.cs` (internal static), with:
-- `Source = "Koan.Data.Relational"`;
-- `CorrelationId = {EF}`.
+| Fact | Code | Kind / State | Recorded by | When | Summary example | ReasonCode |
+|---|---|---|---|---|---|---|
+| Layout election | `koan.data.storage.layout` | Election / Selected | `StorageFacts` (Core, `Source = "Koan.Data.Core"`), from `DataService.CreateRepository` | policy layout reason is `layout-columns-entity`, `layout-columns-source` or `layout-document-source` | "Customer binds columns at source 'Legacy' ([Storage(Layout = Columns)])." | the layout reason |
+| Layout shielded | `koan.data.storage.layout` | Election / Defaulted | same | `layout-framework-shielded` | "KoanOutboxEntry is framework infrastructure; Koan:Data:Sources:Default:Layout does not apply to it." | `layout-framework-shielded` |
+| Layout not applicable | `koan.data.storage.layout` | Election / Defaulted | same | Columns on an adapter without `DataCaps.Schema.ColumnsLayout` | "Customer declares the Columns layout; the mongo adapter stores it as a document." | `layout-columns-not-applicable` |
+| Read-only election | `koan.data.storage.read-only` | Election / Selected | same | reason `read-only-entity`, `read-only-source-setting` or `writable-source-setting` | "Customer is writable at source 'Next': Koan:Data:Sources:Next:ReadOnly=false overrides [Storage(ReadOnly = true)]." | the read-only reason |
+| Read-only shielded | `koan.data.storage.read-only` | Election / Defaulted | same | `read-only-framework-shielded` | "JobRecord is framework infrastructure; Koan:Data:Sources:Default:ReadOnly does not apply to it." | `read-only-framework-shielded` |
+| Converter inert [T3b] | `koan.data.storage.converter` | Election / Defaulted | same | `[RowConverter<T>]` on an Entity whose layout is not Columns, or whose adapter lacks the token | "Person declares row converter PersonRow; it applies only to the Columns layout." | `converter-not-applicable` |
+| Columns binding | `koan.data.schema.columns` | Capability / Observed, or Degraded when `RequiredUnmapped` is non-empty, any Warning exists, or any binding lacks Eq or Rg | `RelationalFacts` (`Source = "Koan.Data.Relational"`) | each successful bind | "customers: 6 bound (3 fold, 1 declared, 1 primary-key, 1 renamed-from); 2 unmapped (legacy_flag nullable - preserved; region NOT NULL, no default - inserts refused)." | `columns-binding-compiled` / `columns-binding-degraded` |
+| Columns refusal | `koan.data.schema.columns` | Rejection / Rejected | `RelationalFacts` | every failed bind (a failure is not cached) | first refusal Detail, truncated to 240 characters | `columns-binding-refused` |
 
-They are projected unchanged at `/.well-known/Koan/facts` and `koan://facts`.
-
-**Subject format** (one format for all three facts): `schema:{EF}@{S}`.
-
-| Fact | Code | Kind | State | When | Summary example | ReasonCode | Correction |
-|---|---|---|---|---|---|---|---|
-| Layout election | `koan.data.schema.layout` | `Election` | `Selected` | (a) first successful Columns bind; (b) first `Plan()` cache fill of a Document entity whose decision `IsDefault == false` (source or attribute said Document). **Never** for default Document or explicit maps, so the greenfield fact set is unchanged. | "Customer binds columns on 'customers' at source 'Legacy'." / "Customer binds document at source 'Next' (source setting overrides [StorageLayout(Columns)])." | `layout-columns-entity` \| `layout-columns-source` \| `layout-document-source` \| `layout-document-entity` | null |
-| Layout refusal | `koan.data.schema.layout` | `Rejection` | `Rejected` | every failed bind (a failure is not cached) | first refusal Detail, truncated to 240 chars | `columns-binding-refused` | first refusal's correction sentence |
-| Columns binding | `koan.data.schema.columns` | `Capability` | `Observed`, or `Degraded` when any of: `RequiredUnmapped` non-empty, any Warning finding, any binding without Eq or Rg | after each successful bind | "customers: 6 bound (3 fold, 1 declared, 1 primary-key, 1 renamed-from); 2 unmapped (legacy_flag nullable — preserved; region NOT NULL, no default — inserts refused); comparisons refused on CreatedUtc (DateTimeOffset as TEXT)." | `columns-binding-compiled` \| `columns-binding-degraded` | Degraded only: the first W3 or Warning correction |
-
-**Reason codes and Kind/State values** are the only new vocabulary. `KoanFactKind.Election/Rejection/Capability`
-and `KoanFactState.Selected/Rejected/Observed/Degraded` already exist (`src/Koan.Core/Diagnostics/`).
-
-**The Epic's `koan.data.relational.layout.<entity> = columns|document` is replaced by** `koan.data.schema.layout` with the
-entity in Subject and the layout in Summary (§01 note 7).
+Subjects: `storage:{EF}@{S}` for `koan.data.storage.*`, `schema:{EF}@{S}` for `koan.data.schema.columns`. Nothing is
+recorded for the default policy (`IsDefault`) or for `read-only-source-access` (the source's decision, not the Entity's), so
+the greenfield fact set is unchanged. The Epic's `koan.data.relational.layout.<entity>` is replaced by these codes.

@@ -1,117 +1,137 @@
 ---
 type: GUIDE
 domain: framework
-title: "T3 design contract 09 - risk register"
+title: "T3 implementation contract 09 - risk register"
 audience: [maintainers, architects, ai-agents]
-status: draft
+status: current
 last_updated: 2026-11-29
 framework_version: v2.0
 validation:
   date_last_tested: 2026-11-29
   status: reviewed
-  scope: synthesized design evidence; not implemented; amended by DATA-0183
+  scope: implementation contract for T3a and T3b under accepted DATA-0183; not implemented
 ---
 
-> **Superseded in part.** This file was synthesized on 2026-11-28 before the owner's decisions of 2026-11-29.
-> Where it disagrees with [DATA-0183](../../../decisions/DATA-0183-storage-overlays-columns-layout-read-only-and-schema-investigation.md),
-> the ADR wins. See the [amendment list](README.md#amendments-the-contract-still-needs).
+# 09 - Risk register
 
-# 09 — Risk register (top 8)
+Ranked by likelihood x damage. Each risk names the package that mitigates it ([08](08-work-packages.md)).
 
-Ranked by likelihood × damage. Each risk lists the mitigation each work package must apply.
+## R1. A `Plan()` site is missed, so a Columns entity throws the "Koan defect" invariant
 
-## R1. The two-phase plan: a `Plan()` site is missed, so a Columns entity throws the "Koan defect" invariant
+32 sites across seven base files and six adapters. **T3a-3** migrates 21, deletes `:280`, guards `Analytics.cs:30`.
+**T3a-4** migrates nine, makes Npgsql `Ddl()` static, and pastes the final `git grep -n "Plan()"`. **Gatekeeper**:
+`SqliteColumnsFirstVerbSpec` with one migrated site reverted.
 
-This is the most likely build-time defect, because there are 32 sites across 7 files plus 6 adapters.
+## R2. Behaviour that changes for existing applications
 
-| Package | Mitigation |
-|---|---|
-| WP2 | Migrate the 21 base sites, delete `:280`, and guard `Analytics.cs:30` (§03b §A–§C). Make `EnsureReady` async with an unchanged signature. |
-| WP4 | Migrate the 9 adapter sites. Remove Npgsql `Ddl()`'s `Plan()` (static `DdlDialect`). Run the final `git grep -n "Plan()"` audit and paste its output into the PR description. |
-| Verifier | `SqliteColumnsFirstVerbSpec` (every verb as the first operation). Prove it can fail by temporarily reverting one migrated site. |
+| Change | Who sees it | Mitigation |
+|---|---|---|
+| F11: a convention entity on a foreign table is refused instead of silently altered | apps that relied on the silent `ALTER ADD Json` (none found in the tree) | corrective text names both fixes; DATA-0183 records it as deliberate (T3a-3) |
+| Q1: a `[Column]` scalar's projected column takes the declared name | MySQL and SQL Server Document tables built by an earlier Koan | the old projection is left in place, the new one added under the same consent; Strict refuses; container-lane `*ProjectedColumnNameSpec` (T3a-3, T3a-4) |
+| `ReadOnlyAttribute` is deleted | external code referencing it (none in the tree; ApiCompat is off) | DATA-0183 Q7; the gatekeeper's product-surface regeneration shows the removal |
+| Outbox or durable jobs with `Access=ReadOnly` now fail at startup (trap 2) | read-only reporting hosts on a held-transaction adapter with the outbox in `Auto` | F0c/F0d name `Koan:Data:Outbox:Mode=Disabled` or `Access=ReadWrite`; recipe and `named-sources.md` say so (T3a-2, T3a-5) |
+| SQLite `INTEGER PRIMARY KEY` without `AUTOINCREMENT` is store-generated (trap 5) | a Columns entity whose application supplies rowid values | `Save` of a non-default absent id refuses W2 instead of inserting; `WITHOUT ROWID` is excluded; an explicit map restores application keys (T3a-4) |
 
-## R2. Greenfield regression: the Document path changes (the "zero regressions" criterion)
+Document and explicit-map paths are otherwise unchanged: `BoundPlan` returns `Plan()`, `Parameter`/`Filter()` keep their
+expressions, the orchestrator calls `Describe`, and no fact is recorded for the default policy (T3a-3).
 
-| Package | Mitigation |
-|---|---|
-| WP2 | For Document and explicit maps:<br>- `BoundPlan` returns `Plan()` synchronously;<br>- `Parameter`/`Filter()` are the same expressions as today;<br>- the orchestrator issues `Describe`, not `DescribeCatalog`;<br>- no fact is recorded for the default Document layout (§04 §9).<br><br>F11 applies only to `TableOwnership.Framework`. Explicit maps (`Unspecified`) keep `AddColumn`, pinned by `RelationalForeignOwnershipSpec` case 6.<br><br>The projection-over-value guard fires only when a store *reports* `IsProjected=false` on an expected projected column. Today only MySQL reports it. |
-| WP3 | The `ExpandStructuredBindings` change only removes bindings minted from `List<T>` members (`Capacity`, `Count`). Plan ids are unchanged, because `Identify` runs before expansion (`MappingPlanCompiler.cs:54-55`). |
-| Verifier | Run every relational connector suite that CoreOnly covers (SQLite, DuckDb, Relational, Core), and note in PROGRESS that the server suites are container-lane. F11 flips a silent `ALTER ADD Json` into a refusal. `git grep` found no spec relying on the old path (both critiques), but unknown applications may; DATA-0183 records it as a deliberate behaviour change. |
+## R3. `DescribeCatalog` misreports a column on one of six stores
 
-## R3. `DescribeCatalog` misreports a column across six new catalog reads
+Wrong family, default or generation gives false refusals or a wrong codec. SQLite and DuckDb are proven by raw read-back;
+the four server overrides are unclaimed until their lanes run. Conservative defaults: an unknown `HasDefault` never fences,
+an Unknown family refuses enums, `ColumnMatches` never sees the family (T3a-4, T3a-3).
 
-The failure modes are a wrong family, a wrong `HasDefault`, or a wrong `IsGenerated`. They produce false refusals, or a wrong codec (for example an enum written as a name into an INTEGER column).
+## R4. Driver binding facts unverified for some (driver x family) pairs
 
-| Package | Mitigation |
-|---|---|
-| WP4 | SQLite and DuckDb are proven CoreOnly by raw readback (`typeof()`, exact text). The four server overrides are written but **unclaimed** until their container lanes run.<br><br>Defaults are conservative:<br>- an unknown `HasDefault` never fences writes (R14);<br>- an Unknown family refuses enums (B19) rather than guessing;<br>- SQLite's rowid alias counts as generated only with `AUTOINCREMENT`, which is EF's form. |
-| WP2 | The family drives only the codec choice and is never compared by `ColumnMatches`, which honours MEMORY's "move the decision; leave the vocabulary". |
+DuckDB.NET `DateTimeOffset` to `TIMESTAMPTZ`; Npgsql jsonb to json; `Microsoft.Data.SqlClient` legacy `datetime` at 1/300 s;
+FirebirdSql temporals; MySqlConnector Guid text; the Microsoft.Data.Sqlite Guid text form (upper "D") the EF Core seed relies
+on. `DuckDbColumnsNativeTypesSpec` settles the DuckDb row before any claim; container specs list each fact (T3a-4).
 
-## R4. Driver binding facts are unverified for several (driver × family) pairs
+## R5. Silent wrong answers over text-encoded values
 
-| Driver | Unverified behaviour |
-|---|---|
-| DuckDB.NET | `DateTimeOffset` → `TIMESTAMPTZ` |
-| Npgsql | jsonb→json assignment cast |
-| `Microsoft.Data.SqlClient` | `DateTime` against a legacy `datetime` column at 1/300 s |
-| FirebirdSql | temporal types |
-| MySqlConnector | `Guid` text form |
-
-| Package | Mitigation |
-|---|---|
-| WP2 | Codecs choose universal-safe physical forms where one exists: `DateOnly`→`DateTime`, `TimeOnly`→`TimeSpan`, naive-UTC `DateTime` for DateTimeOffset on timestamp columns, and explicit lower-case Guid text. |
-| WP4 | `DuckDbColumnsNativeTypesSpec` settles the DuckDb DTO row before claims. If the driver refuses the type, set `TimestampTzRequiresUtc` (or add one rule flag) as §03a directs; do not guess.<br><br>The container-lane specs list each fact in §07 §3. The SQL Server `datetime` case is expected to expose a gap; record it and do not paper over it. |
-| WP5 | The recipe and PROGRESS name these as container-lane facts. |
-
-## R5. Silent wrong answers over text-encoded values in foreign tables
-
-Examples: Guid casing written by a non-EF writer, decimal trailing zeros, DateTimeOffset offsets, enum or temporal elements inside foreign JSON.
-
-| Package | Mitigation |
-|---|---|
-| WP2 | Per-binding traits (§03a §6):<br>- **refuse** filters and aggregates the store cannot honour (F1, F2, F3);<br>- **decline** sorts to the in-memory floor, so receipts stay honest and paged queries are refused by the existing `QueryReceiptValidator`;<br>- no nested JSON scalar is pushed down (`RelationalFilterSupport.NestedPaths = false`, verified);<br>- collection operators are limited to string, number, bool and Guid elements.<br><br>The one accepted assumption is Guid-text equality in the driver form. It is recorded as caveat `guid-text-form` in the binding fact and the report, not hidden. |
-| WP4 | `SqliteColumnsBrownfieldSpec` seeds the EF forms with raw SQL and asserts that each refusal fires. |
+Refuse filters and aggregates the store cannot honour, decline sorts (honest receipts), never push nested JSON scalars, limit
+collection operators to string/number/bool/Guid elements. **Accepted and recorded:** Guid-text equality in the driver form
+(`guid-text-form`), and the Guid primary key ordering and seeking in store order (`guid-key-store-order`, trap 6): a page or
+stream is consistent within the store, but a user `OrderBy(Id)` on such a key answers in text order, not `Guid.CompareTo`
+order. The caveat is in the binding fact and the report (T3a-3).
 
 ## R6. Cutover verifies green while data is lost or wrongly decoded
 
-The two causes are unmapped columns left behind, and a lossy decode that is lossy identically on both sides.
+`columns-unmapped` blocks unless acknowledged; `columns-binding` blocks a refusing source; acknowledgements are on the plan
+and receipt; `ColumnsSourceCutoverSpec` asserts against seed literals and a byte-identical legacy file (T3a-5).
 
-| Package | Mitigation |
-|---|---|
-| WP5 | Block `columns-unmapped` unless the columns are acknowledged by qualified name. Block `columns-binding` when the source binding refuses. Record the acknowledged containers and columns on both the plan and the receipt.<br><br>`ColumnsSourceCutoverSpec` asserts post-cutover values against **seed literals**, and asserts the legacy file is byte-identical. The Verifier removes the unmapped-column check once to prove the spec can fail.<br><br>DATA-0183 amends DATA-0111's mapping clause explicitly rather than letting Columns pass by naming. |
-| WP3 | `IDataEntityRootAccessor.Investigate` uses the capability token. There is no catch, so an investigation failure surfaces as a planning failure, not as "no binding". |
-
-## R7. No-compile build hazards in the edits
+## R7. No-compile hazards
 
 | Package | Hazard and mitigation |
 |---|---|
-| WP2 | Partial-class headers must omit the constraints (copy `RelationalRepositoryBase.Lexical.cs`). |
-| WP2 | The `SqlFilterTranslator` overload must be internal and chain to the verified 4-argument constructor (`:71-77`). |
-| WP2 | A cast plus `await` reads `(T)await BoundPlan(ct).ConfigureAwait(false)`. |
-| WP2 | Codecs need `LogicalType` exactly equal to the binding's, or `MappingPlanCompiler.ValidateBinding` throws. |
-| WP2 | `IsScalarValue` must copy `MappingPlanCompiler.IsScalar` verbatim. |
-| WP1 | DIMs need bodies. `RelationalColumnState` gains init properties only. Report records are non-positional. |
-| WP3 | The new read conversions go before the `IConvertible` fallback. Do not add `init` properties to `MappingDescriptor`, because `:283` drops them. |
-| All | No `MetadataToken`, `dynamic`, `MakeGenericType` or new `Expression.Compile` (aot-lint leg F). The ApiCompat gate is **off** (MEMORY 2026-08-22, Epic §0.3 is wrong), so every reviewer checks the additive rule by eye against §02. |
+| T3a-1 | DIMs need bodies; init properties only on positional types; one public type per file (seven report files) |
+| T3a-2 | the pipeline's new constructor parameters are trailing and named at the one production call site (`DataService.cs:144-157`) and are optional, so the test call sites (`ConditionalPublicationSemanticsSpec.cs`, `EntityExecutionSemanticsSpec.cs`) still compile |
+| T3a-3 | partial headers omit constraints; the translator overload chains to the verified public constructor (`:71-77`); `(T)await BoundPlan(ct).ConfigureAwait(false)`; codecs' `LogicalType` exact; `IsScalarValue` verbatim |
+| T3a-5 | `ActionDescriptor` is `Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor`; `HeaderNames.Allow` from `Microsoft.Net.Http.Headers` |
+| T3b-1 | `static abstract` members live on an interface; `RowConverterAttribute<TConverter>` reads them through its constraint; generic attributes need C# 11 (the repo uses `latestMajor`, `Directory.Build.props:56`) |
+| All | no `MetadataToken` or `dynamic` (`aot-lint` leg F, whose only two rules these are, `scripts/aot-lint.ps1:56-62`); no `MakeGenericType`, new `Expression.Compile` or reflection emit, checked by review because no lint sees them (`git grep "\.Compile()" -- 'src/*.cs'` has 42 hits today, so the lint cannot simply be extended); `_generatedSetter` alone is held by `RelationalEntityPlanAotSourceSpec`; ApiCompat is off, so reviewers check additivity by eye against 02 |
 
-## R8. Scope capture and governance surprises
+## R8. Framework-entity shielding is only as complete as the marks
 
-There are three:
-- (a) A source-level `Layout=Columns` captures framework entities routed to that source (the Jobs ledger, outbox). They have no table, so they are refused B1.
-- (b) STDIO MCP agents cannot call `koan_schema_investigate`.
-- (c) Studio performs store I/O for the first time.
+A future framework Entity without `[FrameworkEntity]` would be captured by a source-level `Layout=Columns` or `ReadOnly`.
+`FrameworkEntityInventorySpec` scans `src/` and fails on an unmarked concrete Entity (T3a-2). A source-level `Layout=Columns`
+still captures every **application** entity on that source; B1's text names the cause, and the recipe recommends the attribute
+plus `StorageLifecycle=External` for adoption and the source key for dedicated legacy sources and cutover targets (T3a-5).
 
-| Package | Mitigation |
+## R9. Read-only resolution cost and staleness
+
+`EntityStoragePolicies.For` resolves the pure route decision (`AdapterResolver.ResolveDecisionForEntity`, the call
+`GetRepository` already makes per operation) plus `Resolve` on each 405 check, each `client.mjs` build and each MCP listing.
+It never constructs a repository, so none of those surfaces activates an Entity's route or adds its source to
+`/health/ready` (`StoragePolicyActivationSpec`, `ReadOnlyHttpSpec`; T3a-2, T3a-5). A family variant reads its root's policy.
+The `client.mjs` cache key includes the read-only fingerprint. **UNVERIFIED:** whether
+`Microsoft.AspNetCore.OpenApi` caches the generated document; if it does, a policy changed by a cutover appears in OpenAPI
+after a restart. `Koan.Web.OpenApi.Tests` records which (T3a-5).
+
+## R10. Writes that do not go through an inherited endpoint
+
+A custom controller action or an MCP domain verb that saves a read-only Entity is refused by the data chokepoint
+(`StorageReadOnlyException`, an `InvalidOperationException`), not by the 405 filter, so its HTTP status is whatever that action
+maps the exception to. A deferred delete inside `EntityContext.Transaction` is cascade-checked when it executes at Commit.
+Recorded in the recipe (T3a-5).
+
+## R11. `Allow: GET, HEAD` on templates that serve no GET
+
+`/bulk`, `/all` and `/{id}/{verb}` answer 405 with `Allow: GET, HEAD` as ruled (trap 4), although no GET is mapped on those
+templates and RFC 9110 defines `Allow` as the methods the target resource supports. Applied exactly; flagged for the
+Principal. `Problem.Kind` (`Problem.cs:18-25`) has no 405 arm, so the kind is `failed`; clients branch on the word
+`koan.data.storage.read-only-refused`.
+
+## R12. A decode error carries a row value (T3b)
+
+Owner decision 9 asks the read failure to name row, column and value. Koan.Web copies an `InvalidOperationException`'s
+message into a 400 Problem (`EntityEndpointService.cs:476-478`) and Koan.Mcp logs the exception and returns its message
+(`EndpointToolExecutor.cs:177-185`, `:966-971`), and no T3b package owns either. So the value is kept out of every message:
+`StoredValueException.Message` names the row key and column, the value (truncated to 64 characters, control characters
+escaped) lives only in `StoredValue`, `ToString()` is not overridden, the 03b N wrap drops the inner chain, and T3a's codec
+messages carry no value. Problems, MCP results, facts and logs can then carry the row key and column but never the value
+(`SqliteStoredEncodingsSpec`, `StoredValueRedactionHttpSpec`, `StoredValueRedactionMcpSpec`; T3b-1, T3b-2, T3b-3).
+**Residual:** a `pass` binding whose value fails the existing Core `IConvertible` fallback (also the Document path today)
+can still carry a .NET `FormatException` that quotes its input as an inner exception, which a log of the exception records;
+and the Web mapping answers a decode failure as a 400 rather than a server error. Both predate DATA-0183 and are recorded
+for the orchestrator.
+
+## R13. Non-inheritance of `Layout` and `ReadOnly` surprises a derived Entity
+
+An Entity root deriving from an abstract `[Storage(Name = "LEGACY", Layout = Columns)]` base inherits `Name` (read inherited
+today) but not `Layout`, so it lands on the legacy table as Document and F11 refuses it loudly. The S1 text names the
+attribute to redeclare (T3a-3). A type deriving from a **concrete** Entity is a family variant (`EntityRootDescriptor`
+picks the highest concrete type as root): it shares the root's table and pipeline, so it takes the root's policy, and a
+`Layout`/`ReadOnly` declared on it is refused at startup (F0e) rather than silently split between surfaces (T3a-2).
+
+## Also tracked
+
+| Risk | Handling |
 |---|---|
-| WP2 | The B1 text names the cause and the fix: route the framework entity elsewhere, or prefer `[StorageLayout]` per entity. `RelationalModule.Report` adds a note per source with `Layout` set. |
-| WP5 | The recipe recommends the attribute plus `StorageLifecycle=External` for adoption, and the source key for cutover targets and dedicated legacy sources. DATA-0183 states that STDIO and anonymous callers are refused by `OpsGate` law, with the remedy (Studio in Development, or authenticated HTTP MCP with `@ops:schema`). It also states that the Studio action is Development-only, catalog-only, `no-store`, and never reads rows. |
-
-## Also tracked (below the top 8)
-
-| Risk | Where it is handled |
-|---|---|
-| A repository-cache eviction costs one catalog read | Acceptable. |
-| A catalog change after bind (a column dropped) surfaces as a loud SQL error until restart | DATA-0183 states it; a re-bind on readiness invalidation is deferred. |
-| `[Classified]` on a Columns column writes ciphertext into a column other applications read | Recorded as caveat `classified-foreign-readers`; Cutover still blocks `stored-transform`. |
-| SQLite `json_each` correlation over a bare TEXT column is unproven for this shape | `SqliteColumnsFilterConvergenceSpec` fact A is the proof. A failure there is a WP2 translator fix, never a spec change. |
-| A Managed legacy source receives the DATA-0148 marker table | Documented; the recipe mandates External. |
+| A repository-cache eviction costs one catalog read | Acceptable |
+| A catalog change after bind surfaces as a loud SQL error until restart | Stated; a re-bind on readiness invalidation is deferred |
+| `[Classified]` on a Columns column writes ciphertext other applications read | Caveat `classified-foreign-readers`; no store-side comparison (trap 7); Cutover still blocks `stored-transform` |
+| SQLite `json_each` over a bare TEXT column is unproven for this shape | `SqliteColumnsFilterConvergenceSpec` is the proof; a failure is a T3a-3 translator fix |
+| A Managed legacy source receives the DATA-0148 marker table | Documented; the recipe mandates External |
+| T3a's B22/B24 corrections cannot name `[Stored]` yet | T3b-2 appends the `[Stored(Epoch)]` and `[Stored(Zone)]` options |
+| The row converter allocates a dictionary per row | Accepted by ruling Q5 |
