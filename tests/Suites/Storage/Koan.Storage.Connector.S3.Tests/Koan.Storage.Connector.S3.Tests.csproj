@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Koan.Storage.Connector.S3.Tests</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- ARCH-0091: xUnit v3 self-executing test assembly (VSTest-compatible). -->
+    <OutputType>Exe</OutputType>
+    <!-- S3 entity tags are MD5 by protocol; the wire oracle must compute them to answer as S3 does. -->
+    <NoWarn>$(NoWarn);CA5351</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- STOR-0013: the in-process S3 wire oracle is a real loopback Kestrel host. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The surface under test (grants this assembly InternalsVisibleTo for S3EmulatorAdoption). -->
+    <ProjectReference Include="..\..\..\..\src\Connectors\Storage\S3\Koan.Storage.Connector.S3.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Koan.Storage\Koan.Storage.csproj" />
+    <!-- Real AddKoan() host (ARCH-0079) for the tenant-isolation and BlobRef GC proofs; no Docker. -->
+    <ProjectReference Include="..\..\..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Connectors\Data\InMemory\Koan.Data.Connector.InMemory.csproj" />
+    <!-- STOR-0011: Reference = Intent activates tenancy, so every host in this assembly is tenant-segmented. -->
+    <ProjectReference Include="..\..\..\..\src\Koan.Tenancy\Koan.Tenancy.csproj" />
+  </ItemGroup>
+</Project>

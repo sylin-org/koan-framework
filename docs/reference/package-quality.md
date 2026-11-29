@@ -22,7 +22,7 @@ This report separates objective package repairs from human review. `structurally
 
 | Packages | Repair required | Review required | Structurally ready | Owned READMEs | Technical companions | Findings |
 |---:|---:|---:|---:|---:|---:|---:|
-| 99 | 0 | 0 | 99 | 99 | 99 | 0 |
+| 100 | 0 | 0 | 100 | 100 | 100 | 0 |
 
 ## Packages
 
@@ -60,6 +60,7 @@ This report separates objective package repairs from human review. `structurally
 | `Sylin.Koan.Data.Connector.CouchDb`<br>[`src/Connectors/Data/CouchDb/Koan.Data.Connector.CouchDb.csproj`](../../src/Connectors/Data/CouchDb/Koan.Data.Connector.CouchDb.csproj) | provider / library<br>net10.0 | `structurally-ready` | [README](../../src/Connectors/Data/CouchDb/README.md)<br>[TECHNICAL](../../src/Connectors/Data/CouchDb/TECHNICAL.md) | none |
 | `Sylin.Koan.Data.Connector.DuckDb`<br>[`src/Connectors/Data/DuckDb/Koan.Data.Connector.DuckDb.csproj`](../../src/Connectors/Data/DuckDb/Koan.Data.Connector.DuckDb.csproj) | provider / library<br>net10.0 | `structurally-ready` | [README](../../src/Connectors/Data/DuckDb/README.md)<br>[TECHNICAL](../../src/Connectors/Data/DuckDb/TECHNICAL.md) | none |
 | `Sylin.Koan.Data.Connector.DuckDb.Native`<br>[`src/Connectors/Data/DuckDb.Native/Koan.Data.Connector.DuckDb.Native.csproj`](../../src/Connectors/Data/DuckDb.Native/Koan.Data.Connector.DuckDb.Native.csproj) | provider / library<br>net10.0 | `structurally-ready` | [README](../../src/Connectors/Data/DuckDb.Native/README.md)<br>[TECHNICAL](../../src/Connectors/Data/DuckDb.Native/TECHNICAL.md) | none |
+| `Sylin.Koan.Data.Connector.DynamoDb`<br>[`src/Connectors/Data/DynamoDb/Koan.Data.Connector.DynamoDb.csproj`](../../src/Connectors/Data/DynamoDb/Koan.Data.Connector.DynamoDb.csproj) | provider / library<br>net10.0 | `structurally-ready` | [README](../../src/Connectors/Data/DynamoDb/README.md)<br>[TECHNICAL](../../src/Connectors/Data/DynamoDb/TECHNICAL.md) | none |
 | `Sylin.Koan.Data.Connector.Firebird`<br>[`src/Connectors/Data/Firebird/Koan.Data.Connector.Firebird.csproj`](../../src/Connectors/Data/Firebird/Koan.Data.Connector.Firebird.csproj) | provider / library<br>net10.0 | `structurally-ready` | [README](../../src/Connectors/Data/Firebird/README.md)<br>[TECHNICAL](../../src/Connectors/Data/Firebird/TECHNICAL.md) | none |
 | `Sylin.Koan.Data.Connector.InMemory`<br>[`src/Connectors/Data/InMemory/Koan.Data.Connector.InMemory.csproj`](../../src/Connectors/Data/InMemory/Koan.Data.Connector.InMemory.csproj) | provider / library<br>net10.0 | `structurally-ready` | [README](../../src/Connectors/Data/InMemory/README.md)<br>[TECHNICAL](../../src/Connectors/Data/InMemory/TECHNICAL.md) | none |
 | `Sylin.Koan.Data.Connector.Json`<br>[`src/Connectors/Data/Json/Koan.Data.Connector.Json.csproj`](../../src/Connectors/Data/Json/Koan.Data.Connector.Json.csproj) | provider / library<br>net10.0 | `structurally-ready` | [README](../../src/Connectors/Data/Json/README.md)<br>[TECHNICAL](../../src/Connectors/Data/Json/TECHNICAL.md) | none |

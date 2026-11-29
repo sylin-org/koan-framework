@@ -382,7 +382,8 @@ foreach ($entry in $currentTextEntries) {
     if ($content -match 'dotnet\s+(add\s+package|new\s+install)\s+Koan\.') {
         $issues.Add("$($entry.Path) uses an unprefixed public package id; package ids are Sylin.Koan.*.")
     }
-    if ($content -cmatch '(?<![A-Za-z0-9])S\d{1,2}\.[A-Z][A-Za-z]+') {
+    # A leading dot is a namespace segment (Koan.Storage.Connector.S3.Tests), not a numbered sample (S12.MedTrials).
+    if ($content -cmatch '(?<![A-Za-z0-9.])S\d{1,2}\.[A-Z][A-Za-z]+') {
         $issues.Add("$($entry.Path) exposes an initiative-era numbered sample name; use the graduated semantic sample name.")
     }
     if ($entry.Path.EndsWith('.md', [StringComparison]::OrdinalIgnoreCase) -and

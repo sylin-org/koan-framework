@@ -39,12 +39,14 @@ public static class StorageServiceHelpers
         return svc.CreateJson(key, json, profile, container, contentType, ct);
     }
 
-    public static Task<StorageObject> Create(this IStorageService svc, string key, ReadOnlyMemory<byte> bytes, string? contentType = "application/octet-stream", string profile = "", string container = "", CancellationToken ct = default)
+    public static async Task<StorageObject> Create(this IStorageService svc, string key, ReadOnlyMemory<byte> bytes, string? contentType = "application/octet-stream", string profile = "", string container = "", CancellationToken ct = default)
     {
         // Wrap bytes in a non-owning stream if possible; MemoryStream requires array, so copy if not array-backed
         byte[] array = bytes.ToArray();
+        // Awaited here on purpose: returning the task would dispose the stream at the first real yield,
+        // before a remote provider has read it.
         using var ms = new MemoryStream(array, 0, array.Length, writable: false, publiclyVisible: true);
-        return svc.Onboard(key, ms, contentType, profile, container, ct);
+        return await svc.Onboard(key, ms, contentType, profile, container, ct).ConfigureAwait(false);
     }
 
     public static Task<StorageObject> Onboard(this IStorageService svc, string key, Stream content, string? contentType = null, string profile = "", string container = "", CancellationToken ct = default)

@@ -44,7 +44,7 @@ public record BlobRef
         CancellationToken ct = default)
         => StoreCore(ownerType: null, content, fileName, contentType, container, ct);
 
-    public static Task<BlobRef> Store(
+    public static async Task<BlobRef> Store(
         ReadOnlyMemory<byte> bytes,
         string fileName,
         string? contentType = null,
@@ -52,8 +52,10 @@ public record BlobRef
         CancellationToken ct = default)
     {
         var array = bytes.ToArray();
+        // Awaited here on purpose: returning the task would dispose the stream at the first real yield,
+        // before a remote provider has read it.
         using var ms = new MemoryStream(array, 0, array.Length, writable: false, publiclyVisible: true);
-        return StoreCore(ownerType: null, ms, fileName, contentType, container, ct);
+        return await StoreCore(ownerType: null, ms, fileName, contentType, container, ct).ConfigureAwait(false);
     }
 
     public static Task<BlobRef> Store<TOwner>(
@@ -64,7 +66,7 @@ public record BlobRef
         CancellationToken ct = default)
         => StoreCore(typeof(TOwner), content, fileName, contentType, container, ct);
 
-    public static Task<BlobRef> Store<TOwner>(
+    public static async Task<BlobRef> Store<TOwner>(
         ReadOnlyMemory<byte> bytes,
         string fileName,
         string? contentType = null,
@@ -72,8 +74,10 @@ public record BlobRef
         CancellationToken ct = default)
     {
         var array = bytes.ToArray();
+        // Awaited here on purpose: returning the task would dispose the stream at the first real yield,
+        // before a remote provider has read it.
         using var ms = new MemoryStream(array, 0, array.Length, writable: false, publiclyVisible: true);
-        return StoreCore(typeof(TOwner), ms, fileName, contentType, container, ct);
+        return await StoreCore(typeof(TOwner), ms, fileName, contentType, container, ct).ConfigureAwait(false);
     }
 
     internal static async Task<BlobRef> StoreCore(

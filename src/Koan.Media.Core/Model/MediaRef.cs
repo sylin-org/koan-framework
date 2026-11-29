@@ -45,7 +45,7 @@ public record MediaRef : BlobRef
         CancellationToken ct = default)
         => UploadCore(ownerType: null, content, fileName, contentType, container, ct);
 
-    public static Task<MediaRef> Upload(
+    public static async Task<MediaRef> Upload(
         ReadOnlyMemory<byte> bytes,
         string fileName,
         string? contentType = null,
@@ -53,8 +53,10 @@ public record MediaRef : BlobRef
         CancellationToken ct = default)
     {
         var array = bytes.ToArray();
+        // Awaited here on purpose: returning the task would dispose the stream at the first real yield,
+        // before a remote provider has read it.
         using var ms = new MemoryStream(array, 0, array.Length, writable: false, publiclyVisible: true);
-        return UploadCore(ownerType: null, ms, fileName, contentType, container, ct);
+        return await UploadCore(ownerType: null, ms, fileName, contentType, container, ct).ConfigureAwait(false);
     }
 
     public static Task<MediaRef> Upload<TOwner>(
@@ -65,7 +67,7 @@ public record MediaRef : BlobRef
         CancellationToken ct = default)
         => UploadCore(typeof(TOwner), content, fileName, contentType, container, ct);
 
-    public static Task<MediaRef> Upload<TOwner>(
+    public static async Task<MediaRef> Upload<TOwner>(
         ReadOnlyMemory<byte> bytes,
         string fileName,
         string? contentType = null,
@@ -73,8 +75,10 @@ public record MediaRef : BlobRef
         CancellationToken ct = default)
     {
         var array = bytes.ToArray();
+        // Awaited here on purpose: returning the task would dispose the stream at the first real yield,
+        // before a remote provider has read it.
         using var ms = new MemoryStream(array, 0, array.Length, writable: false, publiclyVisible: true);
-        return UploadCore(typeof(TOwner), ms, fileName, contentType, container, ct);
+        return await UploadCore(typeof(TOwner), ms, fileName, contentType, container, ct).ConfigureAwait(false);
     }
 
     private static async Task<MediaRef> UploadCore(

@@ -1,0 +1,9 @@
+﻿# S3 Storage Connector Test Suite (hermetic)
+id: storage-connector-s3
+name: Storage Connector S3
+category: storage
+status: in-progress
+description: |
+  STOR-0013 hermetic proof of Koan.Storage.Connector.S3 against an in-process, signature-verifying S3 wire oracle
+  (loopback Kestrel, SigV4 header and presigned-query verification, S3 XML and status codes, request journal),
+  plus tenant key isolation and BlobRef post-commit GC through a real AddKoan() host. Docker-free; runs on every ratchet.

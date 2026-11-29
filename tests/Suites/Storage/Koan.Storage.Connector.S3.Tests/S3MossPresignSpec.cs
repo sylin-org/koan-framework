@@ -1,0 +1,131 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Koan.Storage.Connector.S3.Tests.Oracle;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
+namespace Koan.Storage.Connector.S3.Tests;
+
+/// <summary>
+/// The legacy presign path: only a configured <c>MossEndpoint</c> sends presigning to Moss
+/// (<c>POST {MossEndpoint}/api/v1/storage/s3/presign</c>), and the URL Moss answers with is the one returned.
+/// Without it presigning is local SigV4 and nothing ever reaches Moss. A loopback stub records every request.
+/// </summary>
+public sealed class S3MossPresignSpec : IAsyncLifetime
+{
+    private const string PresignPath = "/api/v1/storage/s3/presign";
+    private const string DelegatedUrl = "https://moss.example.test/signed/doc.txt?token=moss";
+
+    private readonly List<S3StorageProvider> _providers = [];
+    private readonly List<(string Method, string Path, string Body)> _received = [];
+    private readonly object _gate = new();
+    private WebApplication? _moss;
+    private S3WireOracle? _oracle;
+    private int _mossPort;
+
+    private S3WireOracle Wire => _oracle ?? throw new InvalidOperationException("The oracle has not started.");
+
+    private string MossEndpoint => $"http://127.0.0.1:{_mossPort.ToString(CultureInfo.InvariantCulture)}";
+
+    private IReadOnlyList<(string Method, string Path, string Body)> Received
+    {
+        get { lock (_gate) return _received.ToArray(); }
+    }
+
+    public async ValueTask InitializeAsync()
+    {
+        _oracle = await S3WireOracle.Start();
+        _mossPort = FreePort();
+
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [] });
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, _mossPort));
+        _moss = builder.Build();
+        _moss.Run(async context =>
+        {
+            using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);
+            var body = await reader.ReadToEndAsync(context.RequestAborted);
+            lock (_gate) _received.Add((context.Request.Method, context.Request.Path.Value ?? string.Empty, body));
+            context.Response.StatusCode = StatusCodes.Status200OK;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync("{\"url\":\"" + DelegatedUrl + "\"}", context.RequestAborted);
+        });
+        await _moss.StartAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var provider in _providers) provider.Dispose();
+        if (_moss is not null)
+        {
+            await _moss.StopAsync();
+            await _moss.DisposeAsync();
+        }
+
+        if (_oracle is not null) await _oracle.DisposeAsync();
+    }
+
+    private S3StorageProvider Provider(string? mossEndpoint)
+    {
+        var provider = new S3StorageProvider(Microsoft.Extensions.Options.Options.Create(new S3StorageOptions
+        {
+            Endpoint = Wire.EndpointUrl,
+            AccessKey = Wire.AccessKey,
+            SecretKey = Wire.SecretKey,
+            Region = Wire.Region,
+            BucketPrefix = "moss",
+            AutoCreateBuckets = true,
+            DiscoverEmulator = false,
+            MossEndpoint = mossEndpoint,
+        }));
+        _providers.Add(provider);
+        return provider;
+    }
+
+    [Fact]
+    public async Task A_configured_MossEndpoint_delegates_read_and_write_presigning_and_returns_its_URL()
+    {
+        var provider = Provider(MossEndpoint);
+
+        var read = await provider.PresignRead("docs", "doc.txt", TimeSpan.FromMinutes(5));
+        var write = await provider.PresignWrite("docs", "doc.txt", TimeSpan.FromMinutes(5), "text/plain");
+
+        read.Should().Be(new Uri(DelegatedUrl));
+        write.Should().Be(new Uri(DelegatedUrl));
+        var received = Received;
+        received.Should().HaveCount(2);
+        received.Should().OnlyContain(request => request.Method == HttpMethods.Post && request.Path == PresignPath);
+        received.Should().OnlyContain(request => request.Body.Contains("moss-docs", StringComparison.Ordinal)
+            && request.Body.Contains("doc.txt", StringComparison.Ordinal));
+        received[0].Body.Should().Contain("GET");
+        received[1].Body.Should().Contain("PUT");
+        Wire.Journal.Should().BeEmpty("delegated presigning never talks to S3");
+    }
+
+    [Fact]
+    public async Task Without_a_MossEndpoint_presigning_is_local_SigV4_and_nothing_reaches_Moss()
+    {
+        var provider = Provider(mossEndpoint: null);
+
+        var read = await provider.PresignRead("docs", "doc.txt", TimeSpan.FromMinutes(5));
+        var write = await provider.PresignWrite("docs", "doc.txt", TimeSpan.FromMinutes(5), "text/plain");
+
+        read.Port.Should().Be(Wire.Port);
+        write.Port.Should().Be(Wire.Port);
+        read.Query.Should().Contain("X-Amz-Signature=");
+        write.Query.Should().Contain("X-Amz-Signature=");
+        Received.Should().BeEmpty();
+    }
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try { return ((IPEndPoint)listener.LocalEndpoint).Port; }
+        finally { listener.Stop(); }
+    }
+}

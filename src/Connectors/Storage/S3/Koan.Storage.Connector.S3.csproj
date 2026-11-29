@@ -3,11 +3,15 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Description>S3-compatible object storage connector for Koan.Storage, supporting MinIO and S3 buckets via AddKoan().</Description>
+    <Description>S3-compatible object storage connector for Koan.Storage, supporting Amazon S3, the AWS Emulator, and S3-compatible stores via AddKoan().</Description>
     <PackageTags>$(CommonPackageTags);storage;s3;minio</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\Koan.Storage\Koan.Storage.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- STOR-0013: AWS emulator discovery and private-CA trust are source-shared across the AWS connector family. -->
+    <Compile Include="..\..\Shared\Aws\*.cs" LinkBase="Shared\Aws" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Minio" />

@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "source": "evaluated-msbuild-package-graph",
   "summary": {
-    "packages": 99,
+    "packages": 100,
     "repairRequired": 0,
     "reviewRequired": 0,
-    "structurallyReady": 99,
-    "ownedReadmes": 99,
-    "technicalCompanions": 99,
+    "structurallyReady": 100,
+    "ownedReadmes": 100,
+    "technicalCompanions": 100,
     "findings": 0
   },
   "findingDefinitions": [],
@@ -634,6 +634,26 @@
       "dependencies": [],
       "readme": "src/Connectors/Data/DuckDb.Native/README.md",
       "technicalDocumentation": "src/Connectors/Data/DuckDb.Native/TECHNICAL.md",
+      "packageIcon": "icon.png",
+      "findings": []
+    },
+    {
+      "packageId": "Sylin.Koan.Data.Connector.DynamoDb",
+      "projectPath": "src/Connectors/Data/DynamoDb/Koan.Data.Connector.DynamoDb.csproj",
+      "shape": "library",
+      "role": "provider",
+      "status": "structurally-ready",
+      "description": "Amazon DynamoDB provider for Koan data: one item per Entity through the official AWS SDK low-level client, with adapter-evaluated scans, table provisioning, and AWS Emulator support.",
+      "targetFrameworks": [
+        "net10.0"
+      ],
+      "dependencies": [
+        "Sylin.Koan.Core",
+        "Sylin.Koan.Data.Abstractions",
+        "Sylin.Koan.Data.Core"
+      ],
+      "readme": "src/Connectors/Data/DynamoDb/README.md",
+      "technicalDocumentation": "src/Connectors/Data/DynamoDb/TECHNICAL.md",
       "packageIcon": "icon.png",
       "findings": []
     },
@@ -1559,7 +1579,7 @@
       "shape": "library",
       "role": "provider",
       "status": "structurally-ready",
-      "description": "S3-compatible object storage connector for Koan.Storage, supporting MinIO and S3 buckets via AddKoan().",
+      "description": "S3-compatible object storage connector for Koan.Storage, supporting Amazon S3, the AWS Emulator, and S3-compatible stores via AddKoan().",
       "targetFrameworks": [
         "net10.0"
       ],

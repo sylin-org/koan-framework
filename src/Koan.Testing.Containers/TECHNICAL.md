@@ -69,6 +69,22 @@ test must inspect the complete physical store rather than one logical partition.
 - Fixture teardown failures propagate. The bounded admission runner still owns the outer process-tree
   deadline and cleanup when a native tool or runtime hangs.
 
+## AWS Emulator fixture
+
+`AwsEmulatorFixture` uses the generic `ContainerBuilder` on an image it builds itself with
+`ImageFromDockerfileBuilder` from the Dockerfile text in `AwsEmulatorImage` (RPM chosen by
+`RuntimeInformation.OSArchitecture`); the cached image is never deleted. The container runs
+`-p 9297 -t off --idle-timeout 1800` and readiness is the stdout line `emulator server information`,
+never a health status. After start the fixture reads `emulator_credentials` and `ca.pem` from
+`/home/emulator/.aws/emulator/9297/` with `IContainer.ReadFileAsync`, writes the CA to a unique host temp
+file, and composes the connection string with `https://127.0.0.1:<mapped port>`. Every public property
+is parsed from `ConnectionString`, so the container lane and the env-override lane expose identical
+state. The emulator serves HTTPS only, S3 is path-style only, state is in memory, and .NET ignores
+`AWS_CA_BUNDLE`, so consumers trust the CA in code. Teardown disposes the container and deletes the
+temp CA file and temp Dockerfile directory best-effort.
+
+The image tag is fixed and never refreshed while it exists (`docker rmi koan-testing/aws-emulator:lts` picks up a newer LTS emulator). Parallel test projects serialize the build with an exclusive lock file in the temp directory and a 15-minute bound. `RuntimeInformation.OSArchitecture` must be X64 or Arm64; anything else throws `PlatformNotSupportedException`. The connection string requires all five keys and an existing CA file; a malformed `Koan_AWSEMULATOR__CONNECTION_STRING` fails with an error naming the missing key (never its value). The published port binds on all host interfaces (the emulator's per-run keys are its only protection) and the endpoint is always `127.0.0.1`, so a Docker host that is not loopback-reachable is unsupported; use the override lane there. `Settings` carries the DynamoDb adapter keys with readiness gating off; S3 tests read the typed properties, not `Settings`.
+
 ## Extension points
 
 - `BootAsync(Action<IServiceCollection>)` registers test services after `AddKoan()`.
