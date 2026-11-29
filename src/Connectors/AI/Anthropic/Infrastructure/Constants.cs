@@ -18,7 +18,7 @@ internal static class Constants
     {
         public const string BaseUrl = "https://api.anthropic.com";
         public const string AnthropicVersion = "2023-06-01";
-        public const string DefaultModel = "claude-sonnet-4-5";
+        public const string DefaultModel = "claude-sonnet-4-6";
         public const int DefaultMaxTokens = 4096;
         public const bool EnablePromptCaching = true;
         public const int PromptCacheMinLength = 1024;
@@ -38,7 +38,22 @@ internal static class Constants
         public const string MessagesPath = "v1/messages";
         public const string ModelsPath = "v1/models";
         public const string StructuredOutputToolName = "__koan_structured_output";
-        public const string SetupHint = "Set ANTHROPIC_API_KEY to enable Anthropic Cloud API";
+        public const string SetupHint = "Set Koan:Ai:Anthropic:ApiKey or the ANTHROPIC_API_KEY environment variable to enable the Anthropic Cloud API.";
+    }
+
+    /// <summary>Server-sent-event field prefixes of the Messages streaming wire.</summary>
+    public static class Sse
+    {
+        public const string EventField = "event:";
+        public const string DataField = "data:";
+    }
+
+    /// <summary>Operation names used in failure log lines.</summary>
+    public static class Logging
+    {
+        public const string MessagesOperation = "messages request";
+        public const string StreamOperation = "messages stream";
+        public const string ModelsOperation = "model listing";
     }
 
     public static class Cli

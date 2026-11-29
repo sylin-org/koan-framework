@@ -45,7 +45,7 @@ or configure `Koan:Ai:Anthropic`:
         "ApiKey": "sk-ant-...",
         "BaseUrl": "https://api.anthropic.com",
         "AnthropicVersion": "2023-06-01",
-        "DefaultModel": "claude-sonnet-4-5",
+        "DefaultModel": "claude-sonnet-4-6",
         "DefaultMaxTokens": 4096,
         "EnablePromptCaching": true,
         "Priority": 51,
@@ -86,12 +86,39 @@ or configure `Koan:Ai:Anthropic`:
   caching for blocks of 1024+ characters when `EnablePromptCaching` is enabled.
 - Consecutive `"tool"` result messages are coalesced into a single `"user"` turn to satisfy
   Anthropic's alternating-role specification.
-- `ResponseSchema` (`Ai.Understand<T>`) uses forced tool calling (`__koan_structured_output`) and
-  returns the resulting tool input JSON as `AiChatResponse.Text`.
+- `ResponseSchema` (`Ai.Understand<T>`, `Ai.Chat<T>`) uses forced tool calling
+  (`__koan_structured_output`) and returns the resulting tool input JSON as `AiChatResponse.Text`.
+- Streaming yields text deltas in order. The output token count from `message_delta` arrives as
+  `AiChatChunk.TokensOutInc` on a final chunk that carries no text.
+
+## Failures and retries
+
+- The Cloud HTTP client is built by `Koan.AI.Resilience.AiHttpClientFactory`, so HTTP 429, 503 and
+  Anthropic's 529 (`overloaded_error`) are retried. A retry honours `Retry-After` and is bounded by
+  `Koan:Ai:Retry` (`MaxAttempts` 3, `MaxDelaySeconds` 30 by default). No other status is retried,
+  and nothing is retried once a stream has started.
+- Every other failure throws `Koan.AI.Resilience.AiProviderException`, which is still an
+  `HttpRequestException` with `StatusCode`. Its `Kind` is one of `Unauthenticated`, `RateLimited`,
+  `Overloaded`, `InvalidRequest` and so on. A 401 `authentication_error` names
+  `Koan:Ai:Anthropic:ApiKey` and `ANTHROPIC_API_KEY`, and never echoes the key.
+- An SSE `error` event inside a 200 stream throws the same exception and does not end the stream
+  silently. For example, `overloaded_error` throws with `Kind` set to `Overloaded`.
+- Failure log lines carry the status, the redacted vendor code and the attempt count. They never
+  carry the upstream body or a request header.
 
 ## Boundaries
 
-The provider does not manufacture API credentials, retry failed requests, or implement
-embeddings/media generation endpoints not provided by Anthropic's Messages API.
+- The provider does not manufacture API credentials.
+- It does not implement embeddings or media generation, because Anthropic's Messages API has no
+  such endpoints. The adapter does not advertise `Embed`.
+- Streaming emits text only. Streamed `tool_use` input (`input_json_delta`) is not surfaced, so
+  tool-calling loops run on non-streaming `Chat`.
+- Prompt caching marks only the system block, and only at 1024 characters or more. Anthropic caches
+  by a model-specific token minimum, so a marked block below that minimum is simply sent uncached.
+- Structured output forces a tool choice. The default model, `claude-sonnet-4-6`, accepts a forced
+  `tool_choice`. Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.1 and 5.2 and the matching
+  Mythos models do not. Pointing `DefaultModel` at one of them makes `Ai.Chat<T>` and
+  `Ai.Understand<T>` answer 400, which surfaces as `Kind` `InvalidRequest`. The same applies to
+  `Temperature` and `TopP` on models that reject sampling parameters.
 
 See [TECHNICAL.md](./TECHNICAL.md) for wire mapping details.

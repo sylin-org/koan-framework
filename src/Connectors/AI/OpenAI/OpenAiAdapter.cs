@@ -10,10 +10,16 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
+using Koan.AI.Resilience;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.OpenAI;
 
+/// <summary>
+/// The OpenAI chat-completions wire. One instance serves one provider id through its <see cref="OpenAiWireDialect"/>:
+/// <c>openai</c> (<see cref="OpenAiWireDialect.OpenAi"/>, the default) or <c>glm</c> (wrapped by <see cref="GlmAdapter"/>).
+/// Provider failures surface as <see cref="AiProviderException"/> through <see cref="AiProviderFailure"/>.
+/// </summary>
 internal sealed class OpenAiAdapter :
     IChatAdapter,
     IEmbedAdapter,
@@ -30,29 +36,12 @@ internal sealed class OpenAiAdapter :
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    private static readonly IReadOnlySet<string> SupportedCapabilities =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Chat,
-            AiCapability.Embed,
-            AiCapability.BatchEmbed,
-            AiCapability.Vision,
-            AiCapability.Streaming,
-            AiCapability.Tools,
-            AiCapability.JsonMode,
-            AiCapability.JsonSchema,
-            AiCapability.PdfIn,
-            AiCapability.AudioIn,
-            AiCapability.Imagine,
-            AiCapability.Edit,
-            AiCapability.Transcribe,
-            AiCapability.Speak,
-            AiCapability.ModelList
-        };
-
     private readonly HttpClient _http;
-    private readonly ILogger<OpenAiAdapter> _logger;
+    private readonly ILogger _logger;
     private readonly OpenAiOptions _options;
+    private readonly OpenAiWireDialect _dialect;
+    private readonly AiRetryOptions _retry;
+    private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
         new(StringComparer.OrdinalIgnoreCase);
     private int _disposed;
@@ -61,10 +50,37 @@ internal sealed class OpenAiAdapter :
         HttpClient http,
         ILogger<OpenAiAdapter> logger,
         OpenAiOptions? options = null)
+        : this(http, logger, options ?? new OpenAiOptions(), OpenAiWireDialect.OpenAi, new AiRetryOptions(), TimeProvider.System)
+    {
+    }
+
+    /// <summary>Creates the OpenAI wire whose per-endpoint clients retry through <paramref name="retry"/> on
+    /// <paramref name="timeProvider"/> (the module passes the host's <c>Koan:Ai:Retry</c> policy and clock).</summary>
+    internal OpenAiAdapter(
+        HttpClient http,
+        ILogger<OpenAiAdapter> logger,
+        OpenAiOptions? options,
+        AiRetryOptions retry,
+        TimeProvider timeProvider)
+        : this(http, logger, options ?? new OpenAiOptions(), OpenAiWireDialect.OpenAi, retry, timeProvider)
+    {
+    }
+
+    /// <summary>Creates the wire for an explicit dialect (GLM).</summary>
+    internal OpenAiAdapter(
+        HttpClient http,
+        ILogger logger,
+        OpenAiOptions options,
+        OpenAiWireDialect dialect,
+        AiRetryOptions retry,
+        TimeProvider timeProvider)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _options = options ?? new OpenAiOptions();
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
+        _retry = retry ?? throw new ArgumentNullException(nameof(retry));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
 
         if (_http.BaseAddress is null &&
             Uri.TryCreate(NormalizeBase(_options.BaseUrl), UriKind.Absolute, out var configuredBase))
@@ -73,11 +89,11 @@ internal sealed class OpenAiAdapter :
         }
     }
 
-    public string Id => Constants.Adapter.Type;
-    public string Name => "OpenAI AI Provider";
-    public string Type => Constants.Adapter.Type;
+    public string Id => _dialect.Id;
+    public string Name => _dialect.Name;
+    public string Type => _dialect.Id;
     public IAiModelManager? ModelManager => null;
-    public IReadOnlySet<string> Capabilities => SupportedCapabilities;
+    public IReadOnlySet<string> Capabilities => _dialect.Capabilities;
 
     public bool CanServe(AiChatRequest request) => true;
 
@@ -96,10 +112,10 @@ internal sealed class OpenAiAdapter :
         ArgumentNullException.ThrowIfNull(request);
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
-        var model = ResolveModel(request.Model, _options.DefaultModel, "chat");
+        var model = ResolveChatModel(request);
         var payload = BuildChatPayload(request, model, stream: false);
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, Constants.Adapter.ChatPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, _dialect.ChatPath))
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
@@ -109,12 +125,11 @@ internal sealed class OpenAiAdapter :
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning("OpenAI chat request failed ({Status}): {Body}", (int)response.StatusCode, body);
-            response.EnsureSuccessStatusCode();
+            throw Fail(response, body, Constants.Operations.Chat);
         }
 
         var doc = JsonSerializer.Deserialize<ChatCompletionResponse>(body, WireJsonOptions)
-            ?? throw new InvalidOperationException("OpenAI returned an empty chat response.");
+            ?? throw new InvalidOperationException($"{_dialect.ProductLabel} returned an empty chat response.");
 
         var first = doc.choices?.FirstOrDefault();
         var toolCalls = first?.message?.tool_calls is { Count: > 0 }
@@ -140,10 +155,10 @@ internal sealed class OpenAiAdapter :
         ArgumentNullException.ThrowIfNull(request);
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
-        var model = ResolveModel(request.Model, _options.DefaultModel, "chat");
+        var model = ResolveChatModel(request);
         var payload = BuildChatPayload(request, model, stream: true);
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, Constants.Adapter.ChatPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, _dialect.ChatPath))
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
@@ -156,9 +171,7 @@ internal sealed class OpenAiAdapter :
 
         if (!response.IsSuccessStatusCode)
         {
-            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            _logger.LogWarning("OpenAI stream request failed ({Status}): {Body}", (int)response.StatusCode, errorBody);
-            response.EnsureSuccessStatusCode();
+            throw await Fail(response, Constants.Operations.Stream, ct).ConfigureAwait(false);
         }
 
         var index = 0;
@@ -187,8 +200,13 @@ internal sealed class OpenAiAdapter :
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        var embeddingsPath = _dialect.EmbeddingsPath
+            ?? throw new NotSupportedException(
+                $"AI provider '{Id}' at '{NormalizeBase(_http.BaseAddress?.ToString() ?? _options.BaseUrl)}' documents no embeddings route. " +
+                $"Use the mainland base {Constants.Glm.BaseUrl} or route Embed to another source (Koan:Providers:Ai.Embed).");
+
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
-        var model = ResolveModel(request.Model, _options.EmbeddingModel, "embedding");
+        var model = ResolveModel(request.Model, _options.EmbeddingModel, Constants.Operations.Embedding);
 
         var payload = new
         {
@@ -196,7 +214,7 @@ internal sealed class OpenAiAdapter :
             input = request.Input.ToArray()
         };
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, Constants.Adapter.EmbeddingsPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, embeddingsPath))
         {
             Content = new StringContent(JsonSerializer.Serialize(payload, WireJsonOptions), Encoding.UTF8, "application/json")
         };
@@ -206,12 +224,11 @@ internal sealed class OpenAiAdapter :
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning("OpenAI embeddings request failed ({Status}): {Body}", (int)response.StatusCode, body);
-            response.EnsureSuccessStatusCode();
+            throw Fail(response, body, Constants.Operations.Embedding);
         }
 
         var doc = JsonSerializer.Deserialize<EmbeddingResponse>(body, WireJsonOptions)
-            ?? throw new InvalidOperationException("OpenAI returned an empty embedding response.");
+            ?? throw new InvalidOperationException($"{_dialect.ProductLabel} returned an empty embedding response.");
 
         var vectors = doc.data?.Select(d => d.embedding?.ToArray() ?? []).ToList() ?? [];
         var dimension = vectors.FirstOrDefault()?.Length ?? 0;
@@ -229,7 +246,7 @@ internal sealed class OpenAiAdapter :
         ArgumentNullException.ThrowIfNull(request);
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
-        var model = ResolveModel(request.Model, _options.ImageModel, "imagine");
+        var model = ResolveModel(request.Model, _options.ImageModel, Constants.Operations.Imagine);
 
         var payload = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
@@ -263,8 +280,7 @@ internal sealed class OpenAiAdapter :
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning("OpenAI image generation request failed ({Status}): {Body}", (int)response.StatusCode, body);
-            response.EnsureSuccessStatusCode();
+            throw Fail(response, body, Constants.Operations.Imagine);
         }
 
         var doc = JsonSerializer.Deserialize<ImageGenerationResponse>(body, WireJsonOptions)
@@ -292,7 +308,7 @@ internal sealed class OpenAiAdapter :
         ArgumentNullException.ThrowIfNull(request);
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
-        var model = ResolveModel(request.Model, _options.ImageModel, "edit");
+        var model = ResolveModel(request.Model, _options.ImageModel, Constants.Operations.Edit);
         var (mime, ext) = MapImageFormat(request.Format);
 
         using var form = new MultipartFormDataContent();
@@ -325,8 +341,7 @@ internal sealed class OpenAiAdapter :
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning("OpenAI image edit request failed ({Status}): {Body}", (int)response.StatusCode, body);
-            response.EnsureSuccessStatusCode();
+            throw Fail(response, body, Constants.Operations.Edit);
         }
 
         var doc = JsonSerializer.Deserialize<ImageGenerationResponse>(body, WireJsonOptions)
@@ -350,7 +365,7 @@ internal sealed class OpenAiAdapter :
         ArgumentNullException.ThrowIfNull(request);
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
-        var model = ResolveModel(request.Model, _options.TranscribeModel, "transcribe");
+        var model = ResolveModel(request.Model, _options.TranscribeModel, Constants.Operations.Transcribe);
         var (mime, fileName) = DetectAudioFileMetadata(request.Audio);
 
         using var form = new MultipartFormDataContent();
@@ -378,8 +393,7 @@ internal sealed class OpenAiAdapter :
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning("OpenAI transcription request failed ({Status}): {Body}", (int)response.StatusCode, body);
-            response.EnsureSuccessStatusCode();
+            throw Fail(response, body, Constants.Operations.Transcribe);
         }
 
         var doc = JsonSerializer.Deserialize<TranscriptionResponseWire>(body, WireJsonOptions)
@@ -414,7 +428,7 @@ internal sealed class OpenAiAdapter :
         ArgumentNullException.ThrowIfNull(request);
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
-        var model = ResolveModel(request.Model, _options.SpeakModel, "speak");
+        var model = ResolveModel(request.Model, _options.SpeakModel, Constants.Operations.Speak);
         var voice = !string.IsNullOrWhiteSpace(request.Voice) ? request.Voice : _options.DefaultVoice;
         var responseFormat = MapAudioFormat(request.Format);
 
@@ -447,9 +461,7 @@ internal sealed class OpenAiAdapter :
         using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            _logger.LogWarning("OpenAI speech request failed ({Status}): {Body}", (int)response.StatusCode, errorBody);
-            response.EnsureSuccessStatusCode();
+            throw await Fail(response, Constants.Operations.Speak, ct).ConfigureAwait(false);
         }
 
         var audioBytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
@@ -474,6 +486,23 @@ internal sealed class OpenAiAdapter :
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {
+        if (_dialect.ModelsPath is null)
+        {
+            // No documented model-listing or free probe route (GLM). Available stays true because the health monitor
+            // reads Available as "the probe succeeded" and would otherwise open the circuit of every working source;
+            // ModelsAvailable is false and Detail says nothing was network-verified.
+            return new AiSourceInspection
+            {
+                Provider = Type,
+                Endpoint = candidate.Endpoint,
+                Available = true,
+                Models = ConfiguredModels().Select(static m => m.Name).Where(static name => name.Length > 0).ToArray(),
+                ModelsAvailable = false,
+                Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase),
+                Detail = Constants.Adapter.UnprobedInspectionDetail
+            };
+        }
+
         try
         {
             var models = await ListModels(GetHttpClientForRequest(candidate.Endpoint), ct).ConfigureAwait(false);
@@ -515,11 +544,20 @@ internal sealed class OpenAiAdapter :
 
     private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(HttpClient httpClient, CancellationToken ct)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Get, BuildUri(httpClient, Constants.Adapter.ModelsPath));
+        if (_dialect.ModelsPath is not { } modelsPath)
+        {
+            // The provider documents no model-listing route (GLM): report the configured models without a probe.
+            return ConfiguredModels();
+        }
+
+        using var message = new HttpRequestMessage(HttpMethod.Get, BuildUri(httpClient, modelsPath));
         AttachHeaders(message);
 
         using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            throw await Fail(response, Constants.Operations.Models, ct).ConfigureAwait(false);
+        }
 
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var doc = JsonSerializer.Deserialize<ModelsResponse>(body, WireJsonOptions);
@@ -548,7 +586,7 @@ internal sealed class OpenAiAdapter :
         {
             using var downloadRequest = new HttpRequestMessage(HttpMethod.Get, new Uri(item.url, UriKind.Absolute));
             using var downloadResponse = await httpClient.SendAsync(downloadRequest, ct).ConfigureAwait(false);
-            downloadResponse.EnsureSuccessStatusCode();
+            await AiProviderFailure.EnsureSuccess(downloadResponse, Id, _dialect.SetupHint, ct).ConfigureAwait(false);
             return await downloadResponse.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
         }
 
@@ -557,11 +595,18 @@ internal sealed class OpenAiAdapter :
 
     private string BuildChatPayload(AiChatRequest request, string model, bool stream)
     {
+        IReadOnlyList<AiMessage> messages = request.Messages;
+        if (_dialect.StructuredOutput == OpenAiStructuredOutputMode.JsonObjectWithSchemaInstruction &&
+            request.Options?.ResponseSchema is JsonElement instructedSchema)
+        {
+            messages = WithSchemaInstruction(request.Messages, instructedSchema);
+        }
+
         var content = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
             ["model"] = model,
             ["stream"] = stream,
-            ["messages"] = request.Messages.Select(MapMessage).ToArray()
+            ["messages"] = messages.Select(MapMessage).ToArray()
         };
 
         if (request.Tools is { Count: > 0 })
@@ -606,7 +651,16 @@ internal sealed class OpenAiAdapter :
                 content["seed"] = seed;
             }
 
-            if (options.ResponseSchema is JsonElement schemaElement)
+            if (options.ResponseSchema is JsonElement &&
+                _dialect.StructuredOutput == OpenAiStructuredOutputMode.JsonObjectWithSchemaInstruction)
+            {
+                // GLM documents response_format {type: text | json_object} only; the schema travels as an instruction.
+                content["response_format"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["type"] = Constants.ResponseFormats.JsonObject
+                };
+            }
+            else if (options.ResponseSchema is JsonElement schemaElement)
             {
                 content["response_format"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
                 {
@@ -975,11 +1029,11 @@ internal sealed class OpenAiAdapter :
                 ? _options.RequestTimeoutSeconds
                 : Constants.Defaults.RequestTimeoutSeconds;
 
-            return _endpointClients.GetOrAdd(endpoint, value => new HttpClient
-            {
-                BaseAddress = new Uri(value, UriKind.Absolute),
-                Timeout = TimeSpan.FromSeconds(timeoutSeconds)
-            });
+            return _endpointClients.GetOrAdd(endpoint, value => AiHttpClientFactory.Create(
+                _retry,
+                _timeProvider,
+                TimeSpan.FromSeconds(timeoutSeconds),
+                new Uri(value, UriKind.Absolute)));
         }
 
         return _http;
@@ -988,17 +1042,18 @@ internal sealed class OpenAiAdapter :
     private Uri BuildUri(HttpClient client, string relativePath)
     {
         var rawBase = client.BaseAddress?.ToString()
-            ?? (!string.IsNullOrWhiteSpace(_options.BaseUrl) ? _options.BaseUrl : Constants.Defaults.BaseUrl);
+            ?? (!string.IsNullOrWhiteSpace(_options.BaseUrl) ? _options.BaseUrl : _dialect.DefaultBaseUrl);
         var normalizedBase = NormalizeBase(rawBase);
         return new Uri($"{normalizedBase}/{relativePath.TrimStart('/')}", UriKind.Absolute);
     }
 
-    private static string NormalizeBase(string baseUrl)
+    private string NormalizeBase(string baseUrl)
     {
         var trimmed = baseUrl.Trim().TrimEnd('/');
-        if (trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+        if (_dialect.StripVersionSuffix &&
+            trimmed.EndsWith(Constants.Adapter.VersionSuffix, StringComparison.OrdinalIgnoreCase))
         {
-            trimmed = trimmed[..^3].TrimEnd('/');
+            trimmed = trimmed[..^Constants.Adapter.VersionSuffix.Length].TrimEnd('/');
         }
 
         return trimmed;
@@ -1006,13 +1061,16 @@ internal sealed class OpenAiAdapter :
 
     private void AttachHeaders(HttpRequestMessage request)
     {
-        var apiKey = !string.IsNullOrWhiteSpace(_options.ApiKey)
-            ? _options.ApiKey.Trim()
-            : Environment.GetEnvironmentVariable(Constants.EnvironmentVariables.ApiKey)?.Trim();
+        var apiKey = _dialect.ResolveApiKey(_options.ApiKey);
 
         if (!string.IsNullOrWhiteSpace(apiKey))
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        }
+
+        if (!_dialect.SendsAccountHeaders)
+        {
+            return;
         }
 
         if (!string.IsNullOrWhiteSpace(_options.Organization))
@@ -1026,7 +1084,7 @@ internal sealed class OpenAiAdapter :
         }
     }
 
-    private static string ResolveModel(string? requested, string? configuredDefault, string operation)
+    private string ResolveModel(string? requested, string? configuredDefault, string operation)
     {
         if (!string.IsNullOrWhiteSpace(requested))
         {
@@ -1038,7 +1096,86 @@ internal sealed class OpenAiAdapter :
             return configuredDefault.Trim();
         }
 
-        throw new InvalidOperationException($"OpenAI adapter requires a model name for {operation} when no default is configured.");
+        throw new InvalidOperationException($"{_dialect.ProductLabel} adapter requires a model name for {operation} when no default is configured.");
+    }
+
+    /// <summary>The chat model: the requested or default model, except that a dialect with a vision model (GLM, whose
+    /// text models do not accept images) answers image-bearing requests that name only the text default with it.</summary>
+    private string ResolveChatModel(AiChatRequest request)
+    {
+        var model = ResolveModel(request.Model, _options.DefaultModel, Constants.Operations.Chat);
+        if (_dialect.VisionModel is { } visionModel &&
+            string.Equals(model, _options.DefaultModel?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            HasImageContent(request))
+        {
+            return visionModel;
+        }
+
+        return model;
+    }
+
+    private static bool HasImageContent(AiChatRequest request)
+        => request.Messages.Any(static message => message.Parts?.Any(static part =>
+            part.Type.Equals(Constants.MessageParts.Image, StringComparison.OrdinalIgnoreCase) ||
+            part.MimeType?.StartsWith(Constants.MessageParts.ImageMimePrefix, StringComparison.OrdinalIgnoreCase) == true ||
+            (part.Data is AiAttachment attachment &&
+             attachment.MimeType?.StartsWith(Constants.MessageParts.ImageMimePrefix, StringComparison.OrdinalIgnoreCase) == true)) == true);
+
+    /// <summary>Carries a requested JSON Schema as a system instruction for dialects without native json_schema:
+    /// appended to a leading plain system message, otherwise inserted as a new first system message.</summary>
+    private static IReadOnlyList<AiMessage> WithSchemaInstruction(IReadOnlyList<AiMessage> messages, JsonElement schema)
+    {
+        var instruction = $"{Constants.Glm.SchemaInstructionPrefix}:\n{schema.GetRawText()}";
+        var result = new List<AiMessage>(messages.Count + 1);
+        result.AddRange(messages);
+
+        if (result.Count > 0 &&
+            result[0].Role.Equals(Constants.MessageParts.SystemRole, StringComparison.OrdinalIgnoreCase) &&
+            result[0].Parts is not { Count: > 0 })
+        {
+            var existing = result[0].Content;
+            result[0] = result[0] with
+            {
+                Content = string.IsNullOrWhiteSpace(existing) ? instruction : $"{existing}\n\n{instruction}"
+            };
+            return result;
+        }
+
+        result.Insert(0, new AiMessage(Constants.MessageParts.SystemRole, instruction));
+        return result;
+    }
+
+    private IReadOnlyList<AiModelDescriptor> ConfiguredModels()
+        => new[] { _options.DefaultModel, _dialect.VisionModel, _options.EmbeddingModel }
+            .Where(static name => !string.IsNullOrWhiteSpace(name))
+            .Select(static name => name!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(name => new AiModelDescriptor
+            {
+                Name = name,
+                AdapterId = Id,
+                AdapterType = Type
+            })
+            .ToList();
+
+    private AiProviderException Fail(HttpResponseMessage response, string? body, string operation)
+        => Logged(AiProviderFailure.Create(response, Id, _dialect.SetupHint, body), operation);
+
+    private async Task<AiProviderException> Fail(HttpResponseMessage response, string operation, CancellationToken ct)
+        => Logged(await AiProviderFailure.Create(response, Id, _dialect.SetupHint, ct).ConfigureAwait(false), operation);
+
+    private AiProviderException Logged(AiProviderException failure, string operation)
+    {
+        // Status, kind, and the redacted vendor code only: never the upstream body or a request header.
+        _logger.LogWarning(
+            "AI provider {Provider} {Operation} request failed ({Status}, {Kind}, {ErrorCode}, attempts {Attempts})",
+            Id,
+            operation,
+            failure.StatusCode is { } status ? (int)status : 0,
+            failure.Kind,
+            failure.ProviderErrorCode,
+            failure.Attempts);
+        return failure;
     }
 
     private static string FormatToWire(ImageFormat format) => format switch
@@ -1123,6 +1260,7 @@ internal sealed class OpenAiAdapter :
     {
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var reader = new StreamReader(stream, Encoding.UTF8);
+        string? eventName = null;
 
         while (!ct.IsCancellationRequested)
         {
@@ -1132,13 +1270,26 @@ internal sealed class OpenAiAdapter :
                 yield break;
             }
 
-            if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            if (line.Length == 0)
+            {
+                // A blank line ends the event; a following event names itself again.
+                eventName = null;
+                continue;
+            }
+
+            if (line.StartsWith(Constants.ServerSentEvents.EventField, StringComparison.OrdinalIgnoreCase))
+            {
+                eventName = line[Constants.ServerSentEvents.EventField.Length..].Trim();
+                continue;
+            }
+
+            if (!line.StartsWith(Constants.ServerSentEvents.DataField, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            var payload = line["data:".Length..].Trim();
-            if (payload == "[DONE]")
+            var payload = line[Constants.ServerSentEvents.DataField.Length..].Trim();
+            if (payload == Constants.ServerSentEvents.Done)
             {
                 yield break;
             }
@@ -1148,6 +1299,13 @@ internal sealed class OpenAiAdapter :
                 continue;
             }
 
+            // A provider error delivered inside the 200 stream (data: {"error":{...}} or event: error).
+            if (AiProviderFailure.TryCreateFromStreamEvent(Id, _dialect.SetupHint, eventName, payload, out var failure))
+            {
+                Logged(failure, Constants.Operations.Stream);
+                throw failure;
+            }
+
             ChatCompletionChunk? chunk = null;
             try
             {
@@ -1155,7 +1313,7 @@ internal sealed class OpenAiAdapter :
             }
             catch (JsonException ex)
             {
-                _logger.LogDebug(ex, "Failed to deserialize OpenAI stream payload: {Payload}", payload);
+                _logger.LogDebug(ex, "Skipped a malformed {Provider} stream payload ({Length} chars)", Id, payload.Length);
             }
 
             if (chunk is not null)

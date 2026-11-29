@@ -1,0 +1,5 @@
+suite: Koan.AI.Connector.OpenAI.Tests
+lane: fast
+scope: connector
+module: AI.Connector.OpenAI
+description: Hermetic wire-protocol conformance for the openai and glm providers over a loopback Kestrel server (chat, SSE streaming, tool loop, structured output, embeddings, 429/503 retry, 401 failure shape, activation and routing), plus opt-in LiveAi cells.

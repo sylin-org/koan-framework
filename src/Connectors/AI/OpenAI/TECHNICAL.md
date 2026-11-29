@@ -2,30 +2,93 @@
 
 ## Responsibility
 
-This package owns OpenAI REST/SSE wire translation and zero-network credential activation. `Sylin.Koan.AI` owns provider-plan compilation, source election, capability routing, and health monitoring.
+This package owns OpenAI REST/SSE wire translation, the GLM dialect of that wire, and zero-network credential activation. `Sylin.Koan.AI` owns provider-plan compilation, source election, capability routing, health monitoring, and the shared failure and retry owner (`Koan.AI.Resilience`).
 
-Referencing the package contributes provider ids `openai` (Cloud HTTP) and `openai-cli` (Codex CLI) (`[ProvidesCapability("koan.ai.provider.openai")]`) to the host's AI provider plan. Both adapters are registered as DI singletons.
+Referencing the package contributes provider ids `openai` (Cloud HTTP), `openai-cli` (Codex CLI), and `glm` (GLM Cloud HTTP) (`[ProvidesCapability("koan.ai.provider.openai")]`) to the host's AI provider plan. Each id has its own activator type (`OpenAiAdapterContributor`, `OpenAiCliAdapterContributor`, `GlmAdapterContributor`) and adapter type (`OpenAiAdapter`, `OpenAiCliAdapter`, `GlmAdapter`), all registered as DI singletons.
 
 ## Configuration and activation
 
-- Options bind from `Koan:Ai:OpenAI`.
-- `ApiKey` falls back to `OPENAI_API_KEY` when empty or whitespace.
-- Optional `Organization` and `Project` map to `OpenAI-Organization` and `OpenAI-Project` headers.
-- Cloud activation requires `ApiKey`, `ConnectionStrings:OpenAI`, or a non-default `BaseUrl` (and `Transport != "cli"`); otherwise activation returns `null` without probing any network endpoint.
+- Options bind from `Koan:Ai:OpenAI` and `Koan:Ai:Glm`.
+- OpenAI `ApiKey` falls back to `OPENAI_API_KEY` when empty or whitespace. GLM `ApiKey` falls back to `GLM_API_KEY`, then `ZHIPU_API_KEY`.
+- Optional `Organization` and `Project` map to `OpenAI-Organization` and `OpenAI-Project` headers (OpenAI only; never sent to GLM).
+- OpenAI Cloud activation requires `ApiKey`, `ConnectionStrings:OpenAI`, or a non-default `BaseUrl` (and `Transport != "cli"`). Otherwise activation returns `null` without probing any network endpoint.
 - The published `openai` source advertises `Chat`, `Embedding`, `Vision`, `PdfIn`, `Streaming`, `JsonSchema`, `Tools`, `Imagine`, `Edit`, `Transcribe`, and `Speak` with `Priority` (default `52`).
-- CLI activation (`openai-cli`, default `CliPriority = 31`) checks `KoanEnv.Gate.Announce` (`AllowCliInProduction || Transport == "cli"`) and probes `CliExecutable` (`"codex"`) via `CliReadinessProbe` (`~/.codex/auth.json` or `OPENAI_API_KEY`), publishing `Chat`, `Streaming`, `Vision`, `PdfIn`, `JsonSchema`, and `Tools`.
-- Both contributors publish `AiEndpointDescriptor` entries into `IAiEndpointCatalog`.
+- GLM activation requires a key and nothing else. The published `glm` source (default `Priority = 49`) advertises the following:
+  - `Chat`, `Streaming`, `Tools`, and `JsonMode` with `DefaultModel` (`glm-5.1`).
+  - `Vision` with `VisionModel` (`glm-5.3-flash`).
+  - `Embedding` with `EmbeddingModel` (`embedding-3`, `Dimensions = 2048`; `embedding-2` maps to `1024`). This one is advertised only when `BaseUrl` is not on host `api.z.ai`.
+- CLI activation (`openai-cli`, default `CliPriority = 31`) does the following:
+  - checks `KoanEnv.Gate.Announce` (`AllowCliInProduction || Transport == "cli"`);
+  - probes `CliExecutable` (`"codex"`) via `CliReadinessProbe` (`~/.codex/auth.json` or `OPENAI_API_KEY`);
+  - publishes `Chat`, `Streaming`, `Vision`, `PdfIn`, `JsonSchema`, and `Tools`.
+- All three contributors publish `AiEndpointDescriptor` entries into `IAiEndpointCatalog`. GLM's carries `SetupHint` "Set Koan:Ai:Glm:ApiKey, or the GLM_API_KEY (alias ZHIPU_API_KEY) environment variable…".
+- `OpenAiModule.Report` publishes `AiGlmBaseUrl`, `AiGlmDefaultModel`, `AiGlmVisionModel`, `AiGlmEmbeddingModel`, and `AiGlmCredentialSource`. The last one is the name of the key's source (`Koan:Ai:Glm:ApiKey`, `GLM_API_KEY`, `ZHIPU_API_KEY`, or `none`), never its value.
+
+## Wire dialects
+
+`OpenAiAdapter` is one chat-completions implementation parameterised by an internal `OpenAiWireDialect`. `GlmAdapter` wraps an `OpenAiAdapter` built with the GLM dialect, so the 1 000-line wire is not duplicated.
+
+| | `openai` | `glm` |
+|---|---|---|
+| Base | `https://api.openai.com` (a trailing `/v1` is stripped) | `https://open.bigmodel.cn/api/paas/v4` or `https://api.z.ai/api/paas/v4` (kept intact) |
+| Chat | `POST /v1/chat/completions` | `POST {base}/chat/completions` |
+| Embeddings | `POST /v1/embeddings` | `POST {base}/embeddings` (mainland only) |
+| Models | `GET /v1/models` | none documented; `ListModels` reports configured models without a call |
+| Inspection / health | `GET /v1/models` (a bad key or unreachable endpoint reports `Available = false`) | no call: `Available = true`, `ModelsAvailable = false`, and a `Detail` saying nothing was network-verified. GLM health is never network-verified; a bad key surfaces on the first request as `AiProviderException` (`Unauthenticated`) |
+| Auth | `Authorization: Bearer` + optional org/project headers | `Authorization: Bearer` only |
+| `ResponseSchema` | `response_format: {type: json_schema, json_schema: {name, strict: true, schema}}` | `response_format: {type: json_object}` + the schema as a system instruction |
+| Media | images, edits, transcription, speech | not exposed |
+
+The OpenAI dialect reproduces the historical OpenAI wire byte for byte.
 
 ## Protocol mapping
 
-- `Chat` and `Stream` post to `/v1/chat/completions`, mapping text, `image` (`image_url` data URIs), `pdf` (`file` data URIs), `tool_calls`/`tool` messages, `ResponseSchema` (`json_schema` with `strict: true`), `ResponseFormat`, and SSE `data:` chunks through `[DONE]`.
-- `Embed` posts to `/v1/embeddings` using `EmbeddingModel` by default.
-- `Imagine` posts to `/v1/images/generations` using `ImageModel` (`gpt-image-1`), decoding `b64_json` or downloading `url` fallback.
+- `Chat` and `Stream` post to the dialect's chat path. They map text, `image` (`image_url` data URIs), `pdf` (`file` data URIs), `tool_calls`/`tool` messages, `ResponseSchema` (per dialect), and `ResponseFormat`. Stream reads SSE `data:` chunks through `[DONE]`.
+- Usage `prompt_tokens`/`completion_tokens` map to `TokensIn`/`TokensOut`. `AdapterId` is the provider id.
+- `Stream` emits text deltas only (`delta.content`). Tool-call deltas, GLM `reasoning_content`, and streamed usage are not surfaced. Tool calling is served by `Chat`, which `AiAgentRunner` uses for its multi-turn loop.
+- `Embed` posts `{model, input[]}` to the dialect's embeddings path using `EmbeddingModel` by default.
+- `Imagine` posts to `/v1/images/generations` using `ImageModel` (`gpt-image-1`). It decodes `b64_json` and falls back to downloading `url`.
 - `Edit` posts `multipart/form-data` (`model`, `image`, optional `mask`, `prompt`) to `/v1/images/edits`.
 - `Transcribe` posts `multipart/form-data` (`file`, `model`, optional `language`, `response_format`) to `/v1/audio/transcriptions`.
 - `Speak` posts JSON (`model`, `input`, `voice`, `speed`, `response_format`) to `/v1/audio/speech` and returns raw audio bytes.
-- Trailing `/v1` on configured base URLs is normalized without stripping path prefixes such as `/api` (OpenRouter) or `/openai`.
+- On the OpenAI dialect, a trailing `/v1` on the configured base URL is normalized without stripping path prefixes such as `/api` (OpenRouter) or `/openai`.
+
+## Failures and transient retry
+
+- The module builds every `HttpClient` through `AiHttpClientFactory`: `AiTransientRetryHandler` over `SocketsHttpHandler`, with cookies off. Per-endpoint clients use the host's `Koan:Ai:Retry` policy and `TimeProvider` captured at registration.
+- HTTP 429 and 503 (and 529) are retried up to `MaxAttempts` sends. Each wait is `Retry-After` (delta-seconds or HTTP-date, else `retry-after-ms`) or the doubling backoff, capped by `MaxDelaySeconds`. A success whose headers arrived, including an open stream, is never resent.
+- Every non-2xx answer becomes `AiProviderException` through `AiProviderFailure`. That covers chat, the stream before its first delta, embeddings, imagine, edit, transcribe, speak, model listing, and image download.
+  - The exception carries `Provider` (`openai` or `glm`), `Kind`, `StatusCode`, `RetryAfter`, `Attempts`, and a bounded, redacted `ProviderErrorCode`/`ProviderMessage`. GLM numeric codes such as `1302` survive as the code.
+  - The message names the connector's setup hint and never echoes a credential or the body.
+- A `data: {"error":{...}}` event (or `event: error`) inside a 200 stream raises the same exception.
+- A malformed stream line is skipped and logged at Debug with its length only.
+- Failure log lines are Warning with provider, operation, status, kind, redacted vendor code, and attempts. The upstream body is never logged.
+- GLM answers HTTP 429 for both rate limits (`1302`) and exhausted balance (`1113`, `1316`, `1317`). The shared classifier in `Koan.AI.Resilience` reads the status and has no GLM vendor codes yet, so both surface as `RateLimited` and are retried within the bound, and a `1305` (overloaded) inside a 200 stream surfaces as `Upstream`. This is a known defect that the shared owner must fix (GLM codes in `AiResilienceConstants.VendorCodes`, and no retry of a 429 whose vendor code means exhausted balance). This package does not reclassify failures on its own.
+
+## GLM documentation evidence (verified 2026-11-28)
+
+- Z.ai API introduction (international base `https://api.z.ai/api/paas/v4`, Bearer auth): <https://docs.z.ai/api-reference/introduction>
+- Z.ai chat completion, which documents the following:
+  - text models `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`, `glm-4.7`, `glm-4.6`;
+  - vision models `glm-5.3-flash`, `glm-5.3-flashx`, `glm-5.3-flashx-legal`;
+  - `response_format` `text`/`json_object`;
+  - function `tools` with `tool_choice: "auto"` only;
+  - `stream` ending in `data: [DONE]`, plus `tool_stream`;
+  - `thinking`;
+  - image input for the vision models only, as a `content` part `{"type":"image_url","image_url":{"url":…}}` whose `url` is an image URL or Base64 (jpg/png/jpeg, under 5 MB, at most 6000×6000). The text-model schema has no `image_url` part, which is why an image-bearing request that names only the text default is sent with `VisionModel`. A model the caller names explicitly is sent unchanged.
+  - <https://docs.z.ai/api-reference/llm/chat-completion>
+- Neither vendor page says whether `url` accepts the `data:<mime>;base64,` prefix the adapter sends (they document that prefix only for `file_data`). No hermetic cell can verify it, and no `LiveAi` vision cell exists yet, so GLM vision with inline bytes is unproven against the real endpoint.
+- Z.ai error codes:
+  - 401 with codes `1000`/`1001`/`1003`/`1005`;
+  - 429 with codes `1302`, `1305`, `1113`, `1316`, `1317`;
+  - body `{"error":{"code":"…","message":"…"}}`.
+  - <https://docs.z.ai/api-reference/api-code>
+- Z.ai page index, which lists no embeddings or model-listing route: <https://docs.z.ai/llms.txt>
+- BigModel (mainland, server `https://open.bigmodel.cn/api/`, path `/paas/v4/chat/completions`). It documents the same `response_format` enum (`text`, `json_object`) and adds the text and vision models `glm-4.6v`, `glm-4.5-air`, and others:
+  - <https://docs.bigmodel.cn/api-reference/%E6%A8%A1%E5%9E%8B-api/%E5%AF%B9%E8%AF%9D%E8%A1%A5%E5%85%A8>
+- BigModel embeddings: `POST /paas/v4/embeddings`, `embedding-3` (default 2048; 256/512/1024/2048) and `embedding-2` (1024), at most 64 inputs:
+  - <https://docs.bigmodel.cn/api-reference/%E6%A8%A1%E5%9E%8B-api/%E6%96%87%E6%9C%AC%E5%B5%8C%E5%85%A5>
 
 ## Boundaries
 
-The package does not perform startup network probing, store credentials outside standard configuration/environment variables, or add automatic retries.
+The package does not perform startup network probing. It does not store credentials outside standard configuration and environment variables. It retries only HTTP 429, 503, and 529 within `Koan:Ai:Retry`, and it does not surface streamed tool-call deltas. GLM JSON Schema output is instruction-guided `json_object`, not provider-enforced. GLM `thinking`, web-search/retrieval tools, and async chat are reachable only through `AiPromptOptions.VendorOptions` passthrough or not at all.

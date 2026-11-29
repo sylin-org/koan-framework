@@ -11,6 +11,7 @@ using Koan.AI.Contracts.Sources;
 using Koan.AI.Health;
 using Koan.AI.Infrastructure;
 using Koan.AI.Pipeline;
+using Koan.AI.Resilience;
 using Koan.AI.Sources;
 using Koan.Core;
 using Koan.Core.Modules;
@@ -25,10 +26,12 @@ public static class ServiceCollectionExtensions
         if (config is not null)
         {
             services.AddKoanOptions<AiOptions>(config, ConfigurationConstants.Section);
+            services.AddKoanOptions<AiRetryOptions>(config, ConfigurationConstants.Retry.Section);
         }
         else
         {
             services.AddKoanOptions<AiOptions>(ConfigurationConstants.Section);
+            services.AddKoanOptions<AiRetryOptions>(ConfigurationConstants.Retry.Section);
         }
 
         // Register source registry (ADR-0015: No group registry - sources contain members)

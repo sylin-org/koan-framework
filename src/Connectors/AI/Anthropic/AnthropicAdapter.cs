@@ -10,6 +10,7 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
+using Koan.AI.Resilience;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.Anthropic;
@@ -37,6 +38,8 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
     private readonly HttpClient _http;
     private readonly ILogger<AnthropicAdapter> _logger;
     private readonly AnthropicOptions _options;
+    private readonly AiRetryOptions _retry;
+    private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
         new(StringComparer.OrdinalIgnoreCase);
     private int _disposed;
@@ -45,10 +48,26 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         HttpClient http,
         ILogger<AnthropicAdapter> logger,
         AnthropicOptions? options = null)
+        : this(http, logger, options, new AiRetryOptions(), TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Creates the adapter with the host's transient-retry policy and clock, which per-endpoint clients
+    /// (<see cref="AiChatRequest.InternalConnectionString"/>) are built with.
+    /// </summary>
+    internal AnthropicAdapter(
+        HttpClient http,
+        ILogger<AnthropicAdapter> logger,
+        AnthropicOptions? options,
+        AiRetryOptions retry,
+        TimeProvider timeProvider)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = options ?? new AnthropicOptions();
+        _retry = retry ?? throw new ArgumentNullException(nameof(retry));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
 
         if (_http.BaseAddress is null &&
             Uri.TryCreate(NormalizeBase(_options.BaseUrl), UriKind.Absolute, out var configuredBase))
@@ -94,8 +113,9 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning("Anthropic messages request failed ({Status}): {Body}", (int)response.StatusCode, body);
-            response.EnsureSuccessStatusCode();
+            var failure = AiProviderFailure.Create(response, Id, Constants.Adapter.SetupHint, body);
+            LogFailure(Constants.Logging.MessagesOperation, failure);
+            throw failure;
         }
 
         var doc = JsonSerializer.Deserialize<MessagesResponse>(body, WireJsonOptions)
@@ -172,9 +192,9 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
 
         if (!response.IsSuccessStatusCode)
         {
-            var errorBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            _logger.LogWarning("Anthropic stream request failed ({Status}): {Body}", (int)response.StatusCode, errorBody);
-            response.EnsureSuccessStatusCode();
+            var failure = await AiProviderFailure.Create(response, Id, Constants.Adapter.SetupHint, ct).ConfigureAwait(false);
+            LogFailure(Constants.Logging.StreamOperation, failure);
+            throw failure;
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
@@ -182,6 +202,8 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
 
         var index = 0;
         var currentModel = model;
+        var reportedTokensOut = 0;
+        string? eventName = null;
 
         while (!ct.IsCancellationRequested)
         {
@@ -191,15 +213,36 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
                 yield break;
             }
 
-            if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            if (line.Length == 0)
+            {
+                // A blank line ends one server-sent event; its event name does not carry over.
+                eventName = null;
+                continue;
+            }
+
+            if (line.StartsWith(Constants.Sse.EventField, StringComparison.OrdinalIgnoreCase))
+            {
+                eventName = line[Constants.Sse.EventField.Length..].Trim();
+                continue;
+            }
+
+            if (!line.StartsWith(Constants.Sse.DataField, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            var data = line["data:".Length..].Trim();
+            var data = line[Constants.Sse.DataField.Length..].Trim();
             if (string.IsNullOrWhiteSpace(data))
             {
                 continue;
+            }
+
+            // An error after the 200 (for example overloaded_error) arrives as "event: error"; it must surface as the
+            // shared provider failure instead of ending the stream silently.
+            if (AiProviderFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, eventName, data, out var streamFailure))
+            {
+                LogFailure(Constants.Logging.StreamOperation, streamFailure);
+                throw streamFailure;
             }
 
             StreamEventWire? evt = null;
@@ -209,7 +252,7 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
             }
             catch (JsonException ex)
             {
-                _logger.LogDebug(ex, "Failed to deserialize Anthropic stream event: {Payload}", data);
+                _logger.LogDebug(ex, "Skipped a malformed Anthropic stream event.");
             }
 
             if (evt is null)
@@ -221,6 +264,24 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
                 !string.IsNullOrWhiteSpace(evt.message?.model))
             {
                 currentModel = evt.message.model;
+                continue;
+            }
+
+            // message_delta carries the cumulative output token count; report the increment on a text-free chunk so
+            // the sum of TokensOutInc over the stream equals the provider's output usage.
+            if (string.Equals(evt.type, "message_delta", StringComparison.OrdinalIgnoreCase) &&
+                evt.usage?.output_tokens is int cumulativeOut &&
+                cumulativeOut > reportedTokensOut)
+            {
+                var increment = cumulativeOut - reportedTokensOut;
+                reportedTokensOut = cumulativeOut;
+                yield return new AiChatChunk
+                {
+                    Index = index++,
+                    Model = currentModel,
+                    AdapterId = Id,
+                    TokensOutInc = increment
+                };
                 continue;
             }
 
@@ -297,7 +358,12 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         AttachHeaders(message);
 
         using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var failure = await AiProviderFailure.Create(response, Id, Constants.Adapter.SetupHint, ct).ConfigureAwait(false);
+            LogFailure(Constants.Logging.ModelsOperation, failure);
+            throw failure;
+        }
 
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var doc = JsonSerializer.Deserialize<ModelsResponse>(body, WireJsonOptions);
@@ -889,15 +955,28 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
                 ? _options.RequestTimeoutSeconds
                 : Constants.Defaults.RequestTimeoutSeconds;
 
-            return _endpointClients.GetOrAdd(endpoint, value => new HttpClient
-            {
-                BaseAddress = new Uri(value, UriKind.Absolute),
-                Timeout = TimeSpan.FromSeconds(timeoutSeconds)
-            });
+            return _endpointClients.GetOrAdd(endpoint, value => AiHttpClientFactory.Create(
+                _retry,
+                _timeProvider,
+                TimeSpan.FromSeconds(timeoutSeconds),
+                new Uri(value, UriKind.Absolute)));
         }
 
         return _http;
     }
+
+    /// <summary>
+    /// Logs a provider failure by status and redacted vendor code only: never the upstream body, a header, or a
+    /// credential.
+    /// </summary>
+    private void LogFailure(string operation, AiProviderException failure)
+        => _logger.LogWarning(
+            "Anthropic {Operation} failed: {Kind} (HTTP {Status}, code {ErrorCode}, attempts {Attempts}).",
+            operation,
+            failure.Kind,
+            (int?)failure.StatusCode,
+            failure.ProviderErrorCode,
+            failure.Attempts);
 
     private Uri BuildUri(HttpClient client, string relativePath)
     {
@@ -980,6 +1059,7 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         public string? type { get; set; }
         public StreamMessageWire? message { get; set; }
         public StreamDeltaWire? delta { get; set; }
+        public UsageWire? usage { get; set; }
     }
 
     private sealed class StreamMessageWire

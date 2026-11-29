@@ -10,6 +10,7 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
+using Koan.AI.Resilience;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.Gemini;
@@ -38,6 +39,8 @@ internal sealed class GeminiAdapter :
     private readonly HttpClient _http;
     private readonly ILogger<GeminiAdapter> _logger;
     private readonly GeminiOptions _options;
+    private readonly AiRetryOptions _retry;
+    private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
         new(StringComparer.OrdinalIgnoreCase);
     private int _disposed;
@@ -46,10 +49,26 @@ internal sealed class GeminiAdapter :
         HttpClient http,
         ILogger<GeminiAdapter> logger,
         GeminiOptions? resolvedOptions = null)
+        : this(http, logger, resolvedOptions, new AiRetryOptions(), TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Creates the adapter with the host's transient-retry policy and clock, which per-endpoint clients
+    /// (<see cref="AiChatRequest.InternalConnectionString"/> that differs from the default endpoint) are built with.
+    /// </summary>
+    internal GeminiAdapter(
+        HttpClient http,
+        ILogger<GeminiAdapter> logger,
+        GeminiOptions? resolvedOptions,
+        AiRetryOptions retry,
+        TimeProvider timeProvider)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = resolvedOptions ?? new GeminiOptions();
+        _retry = retry ?? throw new ArgumentNullException(nameof(retry));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
 
         if (!string.IsNullOrWhiteSpace(_options.BaseUrl) &&
             Uri.TryCreate(EnsureTrailingSlash(_options.BaseUrl), UriKind.Absolute, out var configuredEndpoint))
@@ -103,11 +122,11 @@ internal sealed class GeminiAdapter :
 
         if (!resp.IsSuccessStatusCode)
         {
-            _logger.LogWarning("Gemini chat request failed ({Status}): {Body}", (int)resp.StatusCode, body);
-            resp.EnsureSuccessStatusCode();
+            throw Fail(resp, body, Constants.Operations.Chat);
         }
 
         using var doc = JsonDocument.Parse(body);
+        ThrowIfPromptBlocked(doc.RootElement);
         return ParseChatResponse(doc.RootElement, modelId);
     }
 
@@ -127,14 +146,27 @@ internal sealed class GeminiAdapter :
         using var resp = await http.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
         {
-            var errorBody = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            _logger.LogWarning("Gemini stream request failed ({Status}): {Body}", (int)resp.StatusCode, errorBody);
-            resp.EnsureSuccessStatusCode();
+            var failure = await AiProviderFailure.Create(resp, Id, Constants.Adapter.SetupHint, ct).ConfigureAwait(false);
+            LogFailure(failure, Constants.Operations.Stream);
+            throw failure;
         }
 
         var index = 0;
+        // Gemini reports usageMetadata.candidatesTokenCount as the running total of the response so far; each chunk
+        // carries the increment since the previous count so a consumer summing TokensOutInc gets the total. The count
+        // is read from every event, including ones without text; a count no text chunk carried (Gemini commonly closes
+        // with a finishReason/usage-only event) is emitted as one trailing chunk with empty DeltaText.
+        var reportedTokensOut = 0;
+        var observedTokensOut = 0;
+        string? pendingModel = null;
         await foreach (var json in ReadServerSentEventData(resp, ct).ConfigureAwait(false))
         {
+            if (AiProviderFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, null, json, out var streamFailure))
+            {
+                LogFailure(streamFailure, Constants.Operations.Stream);
+                throw streamFailure;
+            }
+
             JsonDocument? doc = null;
             try
             {
@@ -148,22 +180,38 @@ internal sealed class GeminiAdapter :
 
             using (doc)
             {
-                var deltaText = ExtractCandidateText(doc.RootElement);
-                if (string.IsNullOrEmpty(deltaText))
-                {
-                    continue;
-                }
+                ThrowIfPromptBlocked(doc.RootElement);
 
                 var modelVersion = TryGetString(doc.RootElement, "modelVersion") ?? modelId;
-                int? tokensOutInc = null;
+                var carriesUsage = false;
                 if (doc.RootElement.TryGetProperty("usageMetadata", out var usage) &&
                     usage.ValueKind == JsonValueKind.Object &&
                     usage.TryGetProperty("candidatesTokenCount", out var outCount) &&
                     outCount.TryGetInt32(out var parsedOut))
                 {
-                    tokensOutInc = parsedOut;
+                    carriesUsage = true;
+                    observedTokensOut = Math.Max(observedTokensOut, parsedOut);
                 }
 
+                var deltaText = ExtractCandidateText(doc.RootElement);
+                if (string.IsNullOrEmpty(deltaText))
+                {
+                    if (carriesUsage)
+                    {
+                        pendingModel = modelVersion;
+                    }
+
+                    continue;
+                }
+
+                int? tokensOutInc = null;
+                if (carriesUsage || observedTokensOut > reportedTokensOut)
+                {
+                    tokensOutInc = observedTokensOut - reportedTokensOut;
+                    reportedTokensOut = observedTokensOut;
+                }
+
+                pendingModel = null;
                 yield return new AiChatChunk
                 {
                     DeltaText = deltaText,
@@ -173,6 +221,18 @@ internal sealed class GeminiAdapter :
                     TokensOutInc = tokensOutInc
                 };
             }
+        }
+
+        if (observedTokensOut > reportedTokensOut)
+        {
+            yield return new AiChatChunk
+            {
+                DeltaText = string.Empty,
+                Index = index,
+                Model = pendingModel ?? modelId,
+                AdapterId = Id,
+                TokensOutInc = observedTokensOut - reportedTokensOut
+            };
         }
     }
 
@@ -211,8 +271,7 @@ internal sealed class GeminiAdapter :
 
         if (!resp.IsSuccessStatusCode)
         {
-            _logger.LogWarning("Gemini embeddings request failed ({Status}): {Body}", (int)resp.StatusCode, body);
-            resp.EnsureSuccessStatusCode();
+            throw Fail(resp, body, Constants.Operations.Embed);
         }
 
         using var doc = JsonDocument.Parse(body);
@@ -304,8 +363,7 @@ internal sealed class GeminiAdapter :
 
         if (!resp.IsSuccessStatusCode)
         {
-            _logger.LogWarning("Gemini imagine request failed ({Status}): {Body}", (int)resp.StatusCode, body);
-            resp.EnsureSuccessStatusCode();
+            throw Fail(resp, body, Constants.Operations.Imagine);
         }
 
         using var doc = JsonDocument.Parse(body);
@@ -390,8 +448,7 @@ internal sealed class GeminiAdapter :
 
         if (!resp.IsSuccessStatusCode)
         {
-            _logger.LogWarning("Gemini edit request failed ({Status}): {Body}", (int)resp.StatusCode, body);
-            resp.EnsureSuccessStatusCode();
+            throw Fail(resp, body, Constants.Operations.Edit);
         }
 
         using var doc = JsonDocument.Parse(body);
@@ -455,8 +512,11 @@ internal sealed class GeminiAdapter :
         AttachApiKey(req);
 
         using var resp = await http.SendAsync(req, ct).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
         var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+        {
+            throw Fail(resp, body, Constants.Operations.ListModels);
+        }
 
         using var doc = JsonDocument.Parse(body);
         if (!doc.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array)
@@ -1117,6 +1177,66 @@ internal sealed class GeminiAdapter :
         return (imageBytes, mimeType, text);
     }
 
+    /// <summary>
+    /// Builds the classified provider failure for a non-success answer whose body was already read, and logs only its
+    /// status and sanitized vendor code (never the upstream body, which can echo request content).
+    /// </summary>
+    private AiProviderException Fail(HttpResponseMessage response, string body, string operation)
+    {
+        var failure = AiProviderFailure.Create(response, Id, Constants.Adapter.SetupHint, body);
+        LogFailure(failure, operation);
+        return failure;
+    }
+
+    private void LogFailure(AiProviderException failure, string operation)
+        => _logger.LogWarning(
+            "Gemini {Operation} request failed ({Status}, {Kind}, {Code}, attempts {Attempts})",
+            operation,
+            failure.StatusCode is { } status ? (int)status : 0,
+            failure.Kind,
+            failure.ProviderErrorCode,
+            failure.Attempts);
+
+    /// <summary>
+    /// Gemini answers a prompt its safety system blocked with HTTP 200, no candidates, and
+    /// <c>promptFeedback.blockReason</c>. That is a refusal of the request, not an empty answer, so it surfaces as an
+    /// <see cref="AiProviderFailureKind.InvalidRequest"/> failure instead of an empty text.
+    /// </summary>
+    private void ThrowIfPromptBlocked(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty(Constants.Wire.PromptFeedback, out var feedback) ||
+            feedback.ValueKind != JsonValueKind.Object ||
+            TryGetString(feedback, Constants.Wire.BlockReason) is not { Length: > 0 } rawReason)
+        {
+            return;
+        }
+
+        if (root.TryGetProperty(Constants.Wire.Candidates, out var candidates) &&
+            candidates.ValueKind == JsonValueKind.Array &&
+            candidates.GetArrayLength() > 0)
+        {
+            return;
+        }
+
+        var reason = IsBlockReasonToken(rawReason) ? rawReason : Constants.Wire.UnknownBlockReason;
+        var failure = new AiProviderException(
+            Id,
+            AiProviderFailureKind.InvalidRequest,
+            statusCode: null,
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, Constants.Messages.PromptBlocked, Id, reason),
+            retryAfter: null,
+            providerErrorCode: reason,
+            providerMessage: null,
+            attempts: 1);
+        LogFailure(failure, Constants.Operations.Chat);
+        throw failure;
+    }
+
+    private static bool IsBlockReasonToken(string value)
+        => value.Length <= Constants.Wire.MaxBlockReasonLength &&
+           value.All(static ch => char.IsAsciiLetterUpper(ch) || ch == '_' || char.IsAsciiDigit(ch));
+
     private HttpRequestMessage CreatePostRequest(string relativePath, string jsonBody)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, relativePath)
@@ -1155,11 +1275,11 @@ internal sealed class GeminiAdapter :
             }
 
             var timeoutSeconds = _options.RequestTimeoutSeconds > 0 ? _options.RequestTimeoutSeconds : 120;
-            return _endpointClients.GetOrAdd(endpoint, value => new HttpClient
-            {
-                BaseAddress = new Uri(value, UriKind.Absolute),
-                Timeout = TimeSpan.FromSeconds(timeoutSeconds)
-            });
+            return _endpointClients.GetOrAdd(endpoint, value => AiHttpClientFactory.Create(
+                _retry,
+                _timeProvider,
+                TimeSpan.FromSeconds(timeoutSeconds),
+                new Uri(value, UriKind.Absolute)));
         }
 
         if (_http.BaseAddress is null)

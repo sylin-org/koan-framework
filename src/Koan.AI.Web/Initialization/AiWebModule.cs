@@ -22,6 +22,7 @@ public sealed class AiWebModule : KoanModule
     {
         services.AddKoanOptions<AiWebOptions>(Constants.Configuration.Section);
         services.TryAddScoped<AiWebAuthorizationFilter>();
+        services.TryAddScoped<AiProviderExceptionFilter>();
         services.AddKoanControllersFrom<AiController>();
     }
 

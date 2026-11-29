@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Koan.Tests.AI.Unit" />
+    <InternalsVisibleTo Include="Koan.AI.Connector.Gemini.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />

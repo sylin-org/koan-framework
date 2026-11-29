@@ -92,12 +92,34 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
   `IImagineAdapter` and `IEditAdapter` for `Ai.Imagine(...)` / `Ai.ImagineArtifact(...)` and
   `Ai.Edit(...)` (plus `Imagine` support via `gemini-cli`).
 
+## Failures and retries
+
+- Cloud HTTP calls go through the shared `Koan.AI.Resilience` client: HTTP 429 (`RESOURCE_EXHAUSTED`)
+  and 503 (`UNAVAILABLE`) are retried with a bounded wait (`Koan:Ai:Retry:MaxAttempts`, default 3
+  sends; `Koan:Ai:Retry:MaxDelaySeconds`, default 30; `Koan:Ai:Retry:Enabled`). The wait honours a
+  `Retry-After` header; without one it backs off from `Koan:Ai:Retry:BaseDelayMilliseconds`. A
+  streaming call is never retried once its response headers arrived.
+- Every other non-success answer, and an exhausted retry, throws `AiProviderException` (an
+  `HttpRequestException`, so `StatusCode` still works) with `Kind`: `UNAUTHENTICATED` and
+  `API_KEY_INVALID` are `Unauthenticated`, `PERMISSION_DENIED` is `Forbidden`, `RESOURCE_EXHAUSTED` is
+  `RateLimited` (with `RetryAfter` read from the `RetryInfo.retryDelay` detail), `UNAVAILABLE` is
+  `Overloaded`, `INVALID_ARGUMENT` is `InvalidRequest`, and `NOT_FOUND` is `NotFound`. Credential
+  failures name `Koan:Ai:Gemini:ApiKey`, `GEMINI_API_KEY`, and `GOOGLE_API_KEY`. The key and the
+  upstream body never appear in the message or in log lines.
+- An `{"error":...}` event inside a 200 stream throws the same exception. A prompt Gemini's safety
+  system blocks (`promptFeedback.blockReason`, no candidates) throws `AiProviderException` with
+  `Kind = InvalidRequest` rather than returning empty text.
+
 ## Boundaries
 
 - Cloud HTTP requires a valid Google Gemini API key (`x-goog-api-key`) and network reachability to
   `BaseUrl`; CLI mode requires an authenticated `gemini` or `agy` installation.
 - Model availability, rate limits, billing quotas, and content-safety filtering belong to Google's
   Gemini API.
-- Cancellation, CLI subprocess, and provider HTTP errors propagate directly to the caller.
+- Streaming emits text deltas only. A `functionCall` part inside a stream is not surfaced; use
+  non-streaming chat (or an `AiAgent`) for tool calling.
+- Cancellation and CLI subprocess errors propagate directly to the caller.
+- Endpoint placement is `Koan:Ai:Gemini:BaseUrl`; the connector does not read a
+  `ConnectionStrings:Gemini` entry.
 
 See [TECHNICAL.md](./TECHNICAL.md) for wire protocol and activation details.

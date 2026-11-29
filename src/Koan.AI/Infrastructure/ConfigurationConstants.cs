@@ -45,6 +45,18 @@ internal static class ConfigurationConstants
     }
 
     /// <summary>
+    /// Transient-retry policy for hosted provider HTTP calls (<see cref="Koan.AI.Resilience.AiRetryOptions"/>).
+    /// </summary>
+    public static class Retry
+    {
+        public const string Section = ConfigurationConstants.Section + ":Retry";
+        public const string Enabled = Section + ":" + nameof(Enabled);
+        public const string MaxAttempts = Section + ":" + nameof(MaxAttempts);
+        public const string MaxDelaySeconds = Section + ":" + nameof(MaxDelaySeconds);
+        public const string BaseDelayMilliseconds = Section + ":" + nameof(BaseDelayMilliseconds);
+    }
+
+    /// <summary>
     /// Builds full configuration path: "Koan:Ai:{key}".
     /// </summary>
     public static string FullKey(string key) => $"{Section}:{key}";

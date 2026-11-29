@@ -53,6 +53,37 @@ Unknown or recovering members are not false-green: an entirely unprobed source r
 with explicit failures and no healthy member reports `unhealthy`. Core's critical-only readiness policy can therefore
 keep the overall application ready while still exposing an unavailable AI subsystem and `critical=false`.
 
+## Provider failures and transient retry
+
+`Koan.AI.Resilience` is the one owner of transient failure and failure shape for hosted HTTP providers; connectors
+consume it instead of each inventing a policy.
+
+- `AiHttpClientFactory.Create(IServiceProvider, TimeSpan)` builds a connector's client: `AiTransientRetryHandler` over
+  a `SocketsHttpHandler` (cookies off, pooled connections recycled), with the host's `AiRetryOptions` and
+  `TimeProvider`, each defaulting when unregistered.
+- `AiTransientRetryHandler` retries HTTP 429, 503, and Anthropic's 529 and nothing else: no other status, no network
+  exception, never a success (a stream whose headers arrived is handed over untouched), and only while the request
+  content is replayable (`ByteArrayContent`/`StringContent`, `ReadOnlyMemoryContent`, multipart of those; never
+  `StreamContent`). A wait is the provider's `Retry-After` (delta-seconds or HTTP-date, then `retry-after-ms`) or a
+  doubling backoff from `BaseDelayMilliseconds`, capped by `MaxDelaySeconds`; at most `MaxAttempts` sends are made.
+  Waits run through the injected `TimeProvider` and the request's cancellation token, so `HttpClient.Timeout` bounds
+  the exchange including waits. `Koan:Ai:Retry:Enabled=false` sends once. The effective values appear in startup
+  facts.
+- `AiProviderFailure.EnsureSuccess` replaces `EnsureSuccessStatusCode()`. It reads at most 8 KiB of the error body,
+  extracts the vendor error from the OpenAI, Anthropic, and Gemini shapes (tolerating any other), classifies by vendor
+  code first and status second, reads `Retry-After` (and Gemini's `RetryInfo.retryDelay`), and throws
+  `AiProviderException`. `AiProviderFailure.TryCreateFromStreamEvent` does the same for an error event inside a 200
+  SSE stream (Anthropic `event: error`, a `data:` payload whose root carries `error`).
+- The vendor code and message are bounded and redacted: the exact credential values the request carried
+  (`Authorization`, `Proxy-Authorization`, `x-api-key`, `x-goog-api-key`, `api-key`, `OpenAI-Organization`,
+  `OpenAI-Project`, each `Cookie` value, a `key=` query parameter) and anything key-shaped (including OpenAI `org-`
+  and `proj_` ids) are replaced, and the body itself is never attached. The public `AiProviderException` constructor
+  applies the same pattern redaction and bound to `ProviderErrorCode` and `ProviderMessage`, so vendor text from a
+  producer that skipped `AiProviderFailure` cannot carry a key-shaped value either. A connector logs the exception's
+  message, never the raw body.
+
+`Sylin.Koan.AI.Web` maps `AiProviderException` to a Problem at its controller boundary.
+
 ## Host contract
 
 `IAiPipeline` is a composed-host singleton. `Client` resolves it from the active host at operation time and does not

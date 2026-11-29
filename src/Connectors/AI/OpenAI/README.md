@@ -4,6 +4,8 @@ OpenAI and OpenAI-compatible provider for Koan AI with dual Cloud HTTP (`openai`
 subscription CLI (`openai-cli` via `codex`) endpoints: chat, streaming, embeddings, sandboxed
 `AiAttachment` (`Vision` & `PdfIn`), tool calling, strict JSON Schema (`Ai.Understand<T>`), image
 generation & editing (`IImagineAdapter` / `IEditAdapter`), audio transcription, and text-to-speech.
+The same package also serves **GLM (Zhipu AI / Z.ai)** as provider `glm` over the OpenAI chat-completions
+wire.
 
 The generated [product surface](../../../../docs/reference/product-surface.md) owns support
 disposition; this page owns OpenAI setup and limits.
@@ -83,18 +85,74 @@ via `Koan:Ai:OpenAI:BaseUrl` or `ConnectionStrings:OpenAI`.
   verb via `Koan:Providers:Ai.Imagine` / `Koan:Providers:Ai.Understand`, or switch live via
   `Ai.Sources.Select(...)` / `POST /ai/sources/select`.
 
+## GLM (Zhipu AI / Z.ai)
+
+Provider `glm` activates when a key is present in `Koan:Ai:Glm:ApiKey`, else the `GLM_API_KEY`
+environment variable, else `ZHIPU_API_KEY`. Without a key it stays inactive and publishes an
+`Unavailable` endpoint with the setup hint. Every key is shown below with its default:
+
+```json
+{
+  "Koan": {
+    "Ai": {
+      "Glm": {
+        "ApiKey": "<your GLM key>",
+        "BaseUrl": "https://open.bigmodel.cn/api/paas/v4",
+        "DefaultModel": "glm-5.1",
+        "VisionModel": "glm-5.3-flash",
+        "EmbeddingModel": "embedding-3",
+        "Priority": 49,
+        "RequestTimeoutSeconds": 120
+      }
+    }
+  }
+}
+```
+
+- **Endpoints:** the mainland endpoint `https://open.bigmodel.cn/api/paas/v4` is the default. Set
+  `BaseUrl` to `https://api.z.ai/api/paas/v4` for the international Z.ai endpoint. Requests go to
+  `{BaseUrl}/chat/completions` and `{BaseUrl}/embeddings`, and the `/api/paas/v4` segment is kept as
+  configured.
+- **Routing:** `glm` is a source of its own. Target it with `new ChatOptions { Source = "glm" }`,
+  `using var scope = Ai.Scope("glm");`, `Koan:Providers:Ai = "glm"` (or per verb, for example
+  `Koan:Providers:Ai.Chat`), or live with `Ai.Sources.Select("glm")` / `POST /ai/sources/select`.
+  It appears in `GET /ai/sources` and in the startup facts (`AiGlm*` settings: base URL, models, and
+  the *name* of the credential source, never the key).
+- **Capabilities:** `Chat`, `Streaming`, `Tools`, `JsonMode`, and `Vision` are advertised. A request
+  carrying images that names only the text `DefaultModel` is sent with `VisionModel`. `Embed`
+  (`embedding-3`, 2048 dimensions) is advertised only on endpoints other than `api.z.ai`, because the
+  Z.ai API reference lists no embeddings route. There, `Embed` fails with a corrective
+  `NotSupportedException`.
+- **Structured output:** GLM documents `response_format` `text` and `json_object` only. For
+  `Ai.Chat<T>` / `Ai.Understand<T>`, `glm` sends `{"type":"json_object"}` and carries the JSON Schema
+  as a system instruction. The schema is guidance and the provider does not enforce it, so `JsonSchema`
+  is not advertised. `Ai.Understand<T>` validates the result and repairs it once.
+- **Not served by `glm`:** image generation, editing, transcription, speech, and model listing.
+  `ListModels` reports the configured models without a network call.
+
 ## Runtime contract
 
 - Startup performs zero blocking network calls.
-- Endpoint states (`openai` and `openai-cli`) are published to `IAiEndpointCatalog` for
+- Endpoint states (`openai`, `openai-cli`, and `glm`) are published to `IAiEndpointCatalog` for
   `Ai.Sources.All()` and `GET /ai/sources` inspection.
 - When neither Cloud credentials nor an authenticated CLI is available, the provider logs inactive
   and leaves routing to other configured providers.
-- Cancellation, authentication, CLI subprocess, and HTTP errors propagate directly to the caller.
+- Provider HTTP failures surface as `Koan.AI.Resilience.AiProviderException`, which derives from
+  `HttpRequestException` and keeps `StatusCode`. Its `Kind` is one of `Unauthenticated`,
+  `Forbidden`, `RateLimited`, `Overloaded`, `InvalidRequest`, `NotFound`, or `Upstream`, and it also
+  carries `RetryAfter`. Its message names the configuration key or environment variable to set. It
+  never contains the key or the upstream body. An `error` payload inside a 200 SSE stream raises the
+  same exception mid-stream.
+- HTTP 429 and 503 are retried within `Koan:Ai:Retry` (`MaxAttempts` 3, `MaxDelaySeconds` 30),
+  honouring `Retry-After`. Retries happen only before a response is returned, never after a stream
+  has started. Cancellation and CLI subprocess errors propagate directly.
+- Failure log lines carry the provider, status, kind, and redacted vendor code, never the upstream body.
 
 ## Boundaries
 
-The provider does not manufacture API credentials, retry failed requests, or guarantee non-OpenAI
-proxies implement every media endpoint beyond `/v1/chat/completions` and `/v1/embeddings`.
+The provider does not manufacture API credentials, retry anything but HTTP 429/503 (bounded), or
+guarantee non-OpenAI proxies implement every media endpoint beyond `/v1/chat/completions` and
+`/v1/embeddings`. Streaming emits text deltas only: streamed tool-call deltas are not surfaced, and
+tool calling is served by the non-streaming `Chat` path, which the agent runner uses.
 
 See [TECHNICAL.md](./TECHNICAL.md) for wire mapping and capability details.

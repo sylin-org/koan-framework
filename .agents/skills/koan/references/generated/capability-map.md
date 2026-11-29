@@ -198,7 +198,7 @@ Prefer the local Storage path for a single node whose disk is backed up. Pick S3
 For "I want to add AI", start from the [recipe index](../recipes/index.md) rather than this table.
 "Add AI" is several different projects with different runtimes and operating costs, and the index says
 which ones this application is actually close to. Koan supports both local-first providers (Ollama,
-LM Studio, ONNX, llama.cpp, ComfyUI) and hosted frontier providers (OpenAI, Anthropic, Gemini).
+LM Studio, ONNX, llama.cpp, ComfyUI) and hosted frontier providers (OpenAI, Anthropic, Gemini, and GLM through the OpenAI package).
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
@@ -208,6 +208,7 @@ LM Studio, ONNX, llama.cpp, ComfyUI) and hosted frontier providers (OpenAI, Anth
 | ONNX (in-process embeddings, System-1 `Judge`, `Rerank`) | `Sylin.Koan.AI.Connector.Onnx` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Onnx/README.md) |
 | llama.cpp (llama-server) | `Sylin.Koan.AI.Connector.LlamaCpp` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/LlamaCpp/README.md) |
 | OpenAI & Codex CLI (chat, streaming, embeddings, vision, PDF, tools, JSON schema, `Imagine`/`Edit`, transcribe, speak) | `Sylin.Koan.AI.Connector.OpenAI` | **an OpenAI API key** (`OPENAI_API_KEY` or `Koan:Ai:OpenAI:ApiKey`) **or** authenticated `codex` CLI outside Production | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/OpenAI/README.md) |
+| GLM — Zhipu AI / Z.ai (chat, streaming, tools, JSON mode, vision, embeddings on the mainland endpoint); provider id `glm`, shipped inside the OpenAI package | `Sylin.Koan.AI.Connector.OpenAI` (no separate package) | **a GLM API key** (`GLM_API_KEY`, `ZHIPU_API_KEY`, or `Koan:Ai:Glm:ApiKey`); route with `Koan:Providers:Ai=glm`, `ChatOptions.Source = "glm"`, or `Ai.Scope("glm")` | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/OpenAI/README.md) · [Reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/ai/index.md#glm-zhipu-ai--zai) |
 | Anthropic Claude & Claude CLI (chat, streaming, vision, PDF, tools, JSON schema) | `Sylin.Koan.AI.Connector.Anthropic` | **an Anthropic API key** (`ANTHROPIC_API_KEY` or `Koan:Ai:Anthropic:ApiKey`) **or** authenticated `claude` CLI outside Production | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Anthropic/README.md) |
 | Google Gemini, Nano Banana & Gemini/Agy CLI (chat, streaming, embeddings, vision, audio, PDF, tools, JSON schema, `Imagine`/`Edit`) | `Sylin.Koan.AI.Connector.Gemini` | **a Gemini API key** (`GEMINI_API_KEY`, `GOOGLE_API_KEY`, or `Koan:Ai:Gemini:ApiKey`) **or** authenticated `gemini`/`agy` CLI outside Production | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/Gemini/README.md) |
 | ComfyUI (local workflow image generation & editing) | `Sylin.Koan.AI.Connector.ComfyUi` | **a reachable ComfyUI instance** (local port 8188 or configured endpoint) | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/AI/ComfyUi/README.md) |

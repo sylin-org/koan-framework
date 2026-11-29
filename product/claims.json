@@ -480,9 +480,9 @@
     },
     {
       "id": "hosted-and-generative-ai-providers",
-      "title": "OpenAI, Anthropic, Gemini, and ComfyUI AI providers",
-      "summary": "Hosted OpenAI, Anthropic, and Gemini providers plus local ComfyUI image workflows join the compiled AddKoan topology with zero-network key activation or local discovery, capability-scoped routing, structured output, multimodal input, and image generation and editing within their stated runtime boundaries.",
-      "maturity": "demonstrated",
+      "title": "OpenAI, GLM, Anthropic, Gemini, and ComfyUI AI providers",
+      "summary": "Hosted OpenAI, GLM, Anthropic, and Gemini providers plus local ComfyUI image workflows join the compiled AddKoan topology with zero-network key activation or local discovery, capability-scoped routing, structured output, multimodal input, bounded transient retry, typed provider failures, and image generation and editing, proven by hermetic wire-protocol suites within their stated runtime boundaries.",
+      "maturity": "supported-extension",
       "packages": [
         "Sylin.Koan.AI.Connector.OpenAI",
         "Sylin.Koan.AI.Connector.Anthropic",
@@ -497,14 +497,18 @@
         "src/Connectors/AI/ComfyUi/README.md"
       ],
       "evidence": [
+        "docs/decisions/AI-0047-dual-tier-frontier-ai-certification-shared-provider-failure-and-glm-preset.md",
+        "tests/Suites/AI/Connectors/Koan.AI.Connector.OpenAI.Tests",
+        "tests/Suites/AI/Connectors/Koan.AI.Connector.Anthropic.Tests",
+        "tests/Suites/AI/Connectors/Koan.AI.Connector.Gemini.Tests",
         "tests/Suites/AI/Unit/Koan.Tests.AI.Unit"
       ]
     },
     {
       "id": "ai-prompt-and-http-projection",
       "title": "AI HTTP projection",
-      "summary": "Inspectable prompt values live in Sylin.Koan.AI and remain inert until used, while a Web package reference projects the compiled AI runtime over HTTP without registration ceremony.",
-      "maturity": "demonstrated",
+      "summary": "Inspectable prompt values live in Sylin.Koan.AI and remain inert until used, while a Web package reference projects the compiled AI runtime over HTTP without registration ceremony, with fail-closed authorization and provider failures translated to redacted Problems.",
+      "maturity": "supported-extension",
       "packages": [
         "Sylin.Koan.AI.Web"
       ],
@@ -513,6 +517,7 @@
         "src/Koan.AI.Web/README.md"
       ],
       "evidence": [
+        "docs/decisions/AI-0047-dual-tier-frontier-ai-certification-shared-provider-failure-and-glm-preset.md",
         "tests/Suites/AI/Web/Koan.AI.Web.Tests",
         "docs/initiatives/koan-v1/work-items/r11/R11-05-package-family-graduation.md"
       ]

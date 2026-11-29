@@ -22,8 +22,33 @@ Referencing the package contributes provider ids `anthropic` (Cloud HTTP) and `a
 - `system` messages are extracted into the top-level `system` block array; blocks with length >= 1024 receive `cache_control: { type: "ephemeral" }` when `EnablePromptCaching` is true.
 - Message parts map `text`, `image` (`base64` or `url`), `pdf` (`document` with `application/pdf` base64 source), `tool-call` (`tool_use`), and `tool` / `tool-result` (`tool_result` in `user` turns with consecutive-turn coalescing).
 - When `ResponseSchema` is provided, the adapter injects tool `__koan_structured_output` with `input_schema`, sets `tool_choice: { type: "tool", name: "__koan_structured_output" }`, and returns the matched `tool_use.input` JSON as `AiChatResponse.Text` with `ToolCalls = null`.
-- `Stream` parses Anthropic SSE `content_block_delta` events where `delta.type == "text_delta"`.
+- `Stream` reads SSE `event:` and `data:` fields per event (a blank line resets the event name).
+  - `message_start` sets the model.
+  - `content_block_delta` with `delta.type == "text_delta"` yields a text chunk.
+  - `message_delta` with `usage.output_tokens` yields a text-free chunk whose `TokensOutInc` is the increment over what was already reported.
+  - `message_stop` ends the stream.
+  - `ping`, `content_block_start` and `content_block_stop` are ignored.
+- Before parsing, every event is passed to `AiProviderFailure.TryCreateFromStreamEvent`. An `event: error` (or a payload whose root carries `error`) throws `AiProviderException`, and `overloaded_error` classifies as `Overloaded`.
+
+## Failures and retries
+
+- `AnthropicAiModule` builds the adapter's client with `AiHttpClientFactory.Create(sp, timeout)`. The chain is `AiTransientRetryHandler` over `SocketsHttpHandler`, with cookies off.
+  - The adapter receives the host's `AiRetryOptions` and `TimeProvider`, so per-endpoint clients (`InternalConnectionString`) retry the same way.
+  - The handler retries 429, 503 and 529 only. It honours `Retry-After`, is bounded by `Koan:Ai:Retry`, and resends only replayable `StringContent`. A 200 whose stream fails later is never resent.
+- Chat, stream (before the first chunk) and model listing replace `EnsureSuccessStatusCode` with `AiProviderFailure.Create`.
+  - The exception carries `Provider = "anthropic"`, `Kind`, `StatusCode`, `RetryAfter`, `Attempts`, and the redacted vendor `error.type` as `ProviderErrorCode`.
+  - The setup hint names `Koan:Ai:Anthropic:ApiKey` and `ANTHROPIC_API_KEY`.
+- Warning logs carry the operation, kind, status, vendor code and attempts. They never carry the error body.
 
 ## Boundaries
 
-The package does not perform startup network probing, store credentials outside standard configuration/environment variables, or add automatic retries.
+- The package does not perform startup network probing, or store credentials outside standard configuration and environment variables.
+- It does not stream `tool_use` input (`input_json_delta`). Tool loops are non-streaming.
+- It does not mark `cache_control` on tools or messages, and does not surface cache usage tokens.
+- The 1024-character system-block rule is a character heuristic. Anthropic's documented minimum cacheable prefix is a model-specific token count, and a marked block below it is not rejected.
+- Anthropic's Messages API has no embeddings endpoint, so the adapter does not implement `IEmbedAdapter` or advertise `Embed`.
+
+## Evidence
+
+- `tests/Suites/AI/Connectors/Koan.AI.Connector.Anthropic.Tests` drives the adapter and a real `AddKoan()` host against a loopback Kestrel wire server: request shape, SSE framing, the tool loop, structured output, prompt-cache boundary, 429/529 retry, in-stream `overloaded_error`, 401 mapping and activation.
+- Its `LiveAi` cells run only when `KOAN_AI_LIVE=1` and `ANTHROPIC_API_KEY` are both set.
