@@ -35,7 +35,7 @@ The referenced module registers its controllers with Koan Web during `AddKoan()`
 | `POST` | `/ai/embeddings` | Provider-neutral embedding request/response. |
 | `POST` | `/ai/ocr` | Multipart image OCR through an OCR-capable provider. |
 | `GET` | `/ai/sources` | Provider endpoints with state, capabilities, priority, selection, and setup hints. |
-| `POST` | `/ai/sources/select` | Live source selection (globally or per capability) or reset. |
+| `POST` | `/ai/sources/select` | Live source selection (globally or per capability) or reset; `404` (word `absent`) for an unregistered source, `409` (word `unready`) for a registered source that cannot be selected. |
 | `POST` | `/ai/adapters/{adapterId}/models/{install|refresh|flush}` | Explicit provider model management. |
 
 ## Hosted provider failures

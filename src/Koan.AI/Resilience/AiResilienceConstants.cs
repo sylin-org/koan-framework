@@ -55,6 +55,9 @@ internal static class AiResilienceConstants
 
         public const string Cookie = "Cookie";
 
+        /// <summary>The content header a replayed buffer recomputes from its own bytes rather than copying.</summary>
+        public const string ContentLength = "Content-Length";
+
         /// <summary>
         /// Request headers whose values are credentials or account identifiers and are scrubbed by exact value from any
         /// provider text: an OpenAI 403 can echo the organization or project id the request named.
@@ -99,7 +102,8 @@ internal static class AiResilienceConstants
         public static readonly string[] Overloaded = ["overloaded_error", "UNAVAILABLE", "server_overloaded", "1305"];
         public static readonly string[] RateLimited = ["rate_limit_error", "rate_limit_exceeded", "RESOURCE_EXHAUSTED", "1302"];
         public static readonly string[] Unauthenticated = ["authentication_error", "invalid_api_key", "UNAUTHENTICATED", "API_KEY_INVALID"];
-        public static readonly string[] Forbidden = ["permission_error", "PERMISSION_DENIED", "insufficient_quota", "billing_error", "1113", "1316", "1317"];
+        // credit_balance_exhausted: observed live from OpenAI on a 429 for an account whose prepaid balance ran out.
+        public static readonly string[] Forbidden = ["permission_error", "PERMISSION_DENIED", "insufficient_quota", "billing_error", "credit_balance_exhausted", "1113", "1316", "1317"];
     }
 
     internal static class Redaction

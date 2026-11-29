@@ -441,7 +441,7 @@ Add `Sylin.Koan.AI.Web` and keep the same `AddKoan()` bootstrap. The routes, all
 | Method and route | Purpose |
 |---|---|
 | `GET /ai/health` (anonymous), `GET /ai/adapters`, `GET /ai/models`, `GET /ai/capabilities` | Projection state, active adapters, model inventory, capabilities |
-| `GET /ai/sources`, `POST /ai/sources/select` | Runtime Cloud/CLI/local endpoint discovery (including `glm`) and live selection or reset; selecting a non-functional endpoint answers `409` |
+| `GET /ai/sources`, `POST /ai/sources/select` | Runtime Cloud/CLI/local endpoint discovery (including `glm`) and live selection or reset; selecting an unregistered source answers `404` (word `absent`), a registered but non-functional, disabled, or capability-lacking source answers `409` (word `unready`) |
 | `POST /ai/chat`, `POST /ai/chat/stream` | Chat; the stream carries text deltas over server-sent events |
 | `POST /ai/embeddings` | Provider-neutral embeddings (there is no `/ai/embed` route) |
 | `POST /ai/ocr` | Multipart image OCR, bounded by `Koan:AI:Web:MaxOcrFileBytes` |

@@ -25,6 +25,16 @@ public sealed class AnthropicLiveSpec(ITestOutputHelper output)
     private const string SkipReason = "Live Anthropic cells run only when KOAN_AI_LIVE=1 and ANTHROPIC_API_KEY is set.";
     private const int MaxOutputTokens = 32;
     private const string LivePrompt = "Reply with the single word: pong";
+    private const int StructuredMaxOutputTokens = 64;
+    private const string StructuredPrompt = "Return the word pong and the number 7.";
+    private const string StructuredSchema = """
+        {
+          "type": "object",
+          "properties": { "word": { "type": "string" }, "number": { "type": "integer" } },
+          "required": ["word", "number"],
+          "additionalProperties": false
+        }
+        """;
 
     /// <summary>Optional model override for the live cells; unset means the adapter's DefaultModel.</summary>
     private const string ModelVariable = "KOAN_AI_ANTHROPIC_MODEL";
@@ -68,6 +78,36 @@ public sealed class AnthropicLiveSpec(ITestOutputHelper output)
         text.ToString().Should().NotBeNullOrWhiteSpace();
         tokensOut.Should().BeInRange(1, MaxOutputTokens);
         WriteReceipt("stream", model, stopwatch.Elapsed, tokensIn: null, tokensOut);
+        session.AssertRecorded();
+    }
+
+    [Fact]
+    public async Task Live_structured_output_returns_a_two_field_object_that_parses()
+    {
+        Assert.SkipUnless(AiLive.Ready(KeyVariable), SkipReason);
+
+        await using var session = await LiveSession.Open(TestContext.Current.CancellationToken);
+        using var schema = JsonDocument.Parse(StructuredSchema);
+        var request = new AiChatRequest
+        {
+            Messages = [new AiMessage("user", StructuredPrompt)],
+            Options = new AiPromptOptions
+            {
+                MaxOutputTokens = StructuredMaxOutputTokens,
+                ResponseSchema = schema.RootElement.Clone(),
+                ResponseSchemaName = "LivePair"
+            }
+        };
+
+        var stopwatch = Stopwatch.StartNew();
+        var response = await session.Adapter.Chat(request, TestContext.Current.CancellationToken);
+        stopwatch.Stop();
+
+        using var parsed = JsonDocument.Parse(response.Text);
+        parsed.RootElement.GetProperty("word").GetString().Should().NotBeNullOrWhiteSpace();
+        parsed.RootElement.GetProperty("number").ValueKind.Should().Be(JsonValueKind.Number);
+        response.TokensOut.Should().BeInRange(1, StructuredMaxOutputTokens);
+        WriteReceipt("structured", response.Model, stopwatch.Elapsed, response.TokensIn, response.TokensOut);
         session.AssertRecorded();
     }
 

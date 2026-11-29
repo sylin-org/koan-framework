@@ -154,7 +154,7 @@ public static class AiProviderFailure
     /// of status: <c>overloaded_error</c>/<c>UNAVAILABLE</c> (Overloaded); <c>rate_limit_error</c>/<c>rate_limit_exceeded</c>/
     /// <c>RESOURCE_EXHAUSTED</c> (RateLimited); <c>authentication_error</c>/<c>invalid_api_key</c>/<c>UNAUTHENTICATED</c>/
     /// <c>API_KEY_INVALID</c> (Unauthenticated); <c>permission_error</c>/<c>PERMISSION_DENIED</c>/<c>insufficient_quota</c>/
-    /// <c>billing_error</c> (Forbidden). Otherwise 401 Unauthenticated, 403 Forbidden, 404 NotFound, 429 RateLimited,
+    /// <c>billing_error</c>/<c>credit_balance_exhausted</c> and GLM <c>1113</c>/<c>1316</c>/<c>1317</c> (Forbidden). Otherwise 401 Unauthenticated, 403 Forbidden, 404 NotFound, 429 RateLimited,
     /// 503 and 529 Overloaded, 400/409/413/415/422 InvalidRequest, anything else Upstream.
     /// </summary>
     /// <param name="statusCode">The HTTP status, or null for a stream error without one.</param>

@@ -9,12 +9,14 @@ using Microsoft.Extensions.Options;
 using Minio;
 using Minio.DataModel.Args;
 using MinioItem = Minio.DataModel.Item;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
+using System.Net.Mime;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 
 namespace Koan.Storage.Connector.S3;
@@ -31,9 +33,14 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     private readonly ILogger<S3StorageProvider>? _logger;
     private readonly HttpClient _presignHttpClient;
     private readonly object _clientGate = new();
-    private readonly ConcurrentDictionary<string, Task> _ensuredBuckets = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<Task>> _ensuredBuckets = new(StringComparer.Ordinal);
+
+    // Shared work (one bucket creation awaited by every concurrent writer) belongs to the provider, not to whichever
+    // caller happened to start it; it stops only when the provider is disposed.
+    private readonly CancellationTokenSource _lifetime = new();
     private IMinioClient? _client;
     private HttpClient? _dataClient;
+    private int _disposed;
 
     public S3StorageProvider(
         IOptions<S3StorageOptions> options,
@@ -410,18 +417,42 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     /// Creates <paramref name="bucket"/> once per provider lifetime when <see cref="S3StorageOptions.AutoCreateBuckets"/>
     /// is on. Off by default: on a real account a missing bucket is a deployment error worth seeing.
     /// </summary>
+    /// <remarks>
+    /// Concurrent writers share one attempt, started exactly once. No single caller can cancel it: each caller's
+    /// <paramref name="ct"/> abandons only that caller's wait. A failed attempt forgets itself before any caller
+    /// observes the failure, so the next write asks again instead of replaying it.
+    /// </remarks>
     private Task EnsureBucket(IMinioClient client, string bucket, CancellationToken ct)
     {
         if (!_options.Value.AutoCreateBuckets) return Task.CompletedTask;
 
-        var ensured = _ensuredBuckets.GetOrAdd(bucket, name => CreateBucketIfMissing(client, name, ct));
-        if (ensured.IsFaulted || ensured.IsCanceled)
-        {
-            // A failed attempt is not remembered: the next write asks again instead of replaying it.
-            _ensuredBuckets.TryRemove(new KeyValuePair<string, Task>(bucket, ensured));
-        }
+        // GetOrAdd may build a losing Lazy under a race, but only the stored one is ever started.
+        var attempt = _ensuredBuckets.GetOrAdd(bucket, name => NewBucketAttempt(client, name));
+        return attempt.Value.WaitAsync(ct);
+    }
 
-        return ensured;
+    private Lazy<Task> NewBucketAttempt(IMinioClient client, string bucket)
+    {
+        Lazy<Task>? attempt = null;
+        attempt = new Lazy<Task>(
+            () => CreateBucketOrForget(client, bucket, attempt!),
+            LazyThreadSafetyMode.ExecutionAndPublication);
+        return attempt;
+    }
+
+    private async Task CreateBucketOrForget(IMinioClient client, string bucket, Lazy<Task> attempt)
+    {
+        try
+        {
+            await CreateBucketIfMissing(client, bucket, _lifetime.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Evicted before the failure completes this task, so no caller can see it and still find it cached.
+            // Compare-and-remove: a newer attempt stored under the same bucket is never evicted by this one.
+            _ensuredBuckets.TryRemove(new KeyValuePair<string, Lazy<Task>>(bucket, attempt));
+            throw;
+        }
     }
 
     private static async Task CreateBucketIfMissing(IMinioClient client, string bucket, CancellationToken ct)
@@ -621,16 +652,10 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         var bucket = ResolveBucket(container);
         var url = $"{mossEndpoint.TrimEnd('/')}/api/v1/storage/s3/presign";
 
-        var payload = new
-        {
-            bucket,
-            key,
-            method,
-            expiry_seconds = (int)expiry.TotalSeconds,
-            content_type = contentType
-        };
+        using var body = new ByteArrayContent(MossPresignBody(bucket, key, method, expiry, contentType));
+        body.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json) { CharSet = Encoding.UTF8.WebName };
 
-        var response = await _presignHttpClient.PostAsJsonAsync(url, payload, ct);
+        using var response = await _presignHttpClient.PostAsync(url, body, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
         var json = await response.Content.ReadAsStringAsync(ct);
@@ -661,8 +686,45 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         return new Uri(presignedUrl);
     }
 
+    /// <summary>
+    /// The Moss presign request, written field by field so no serializer reflects over a type (NativeAOT):
+    /// <c>{"bucket","key","method","expiry_seconds":&lt;int&gt;,"content_type":&lt;string or null&gt;}</c>, the exact shape the
+    /// previous serializer-based body had, a missing content type included as JSON <c>null</c>.
+    /// </summary>
+    private static byte[] MossPresignBody(string bucket, string key, string method, TimeSpan expiry, string? contentType)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            json.WriteStartObject();
+            json.WriteString(MossPresignFields.Bucket, bucket);
+            json.WriteString(MossPresignFields.Key, key);
+            json.WriteString(MossPresignFields.Method, method);
+            json.WriteNumber(MossPresignFields.ExpirySeconds, (int)expiry.TotalSeconds);
+            if (contentType is null) json.WriteNull(MossPresignFields.ContentType);
+            else json.WriteString(MossPresignFields.ContentType, contentType);
+            json.WriteEndObject();
+        }
+
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Property names of the Moss presign request body.</summary>
+    private static class MossPresignFields
+    {
+        public const string Bucket = "bucket";
+        public const string Key = "key";
+        public const string Method = "method";
+        public const string ExpirySeconds = "expiry_seconds";
+        public const string ContentType = "content_type";
+    }
+
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         (_client as IDisposable)?.Dispose();
         _presignHttpClient.Dispose();
         _dataClient?.Dispose();

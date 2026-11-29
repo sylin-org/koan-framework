@@ -21,7 +21,7 @@ public sealed class S3MossPresignSpec : IAsyncLifetime
     private const string DelegatedUrl = "https://moss.example.test/signed/doc.txt?token=moss";
 
     private readonly List<S3StorageProvider> _providers = [];
-    private readonly List<(string Method, string Path, string Body)> _received = [];
+    private readonly List<(string Method, string Path, string? ContentType, string Body)> _received = [];
     private readonly object _gate = new();
     private WebApplication? _moss;
     private S3WireOracle? _oracle;
@@ -31,7 +31,7 @@ public sealed class S3MossPresignSpec : IAsyncLifetime
 
     private string MossEndpoint => $"http://127.0.0.1:{_mossPort.ToString(CultureInfo.InvariantCulture)}";
 
-    private IReadOnlyList<(string Method, string Path, string Body)> Received
+    private IReadOnlyList<(string Method, string Path, string? ContentType, string Body)> Received
     {
         get { lock (_gate) return _received.ToArray(); }
     }
@@ -49,7 +49,7 @@ public sealed class S3MossPresignSpec : IAsyncLifetime
         {
             using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);
             var body = await reader.ReadToEndAsync(context.RequestAborted);
-            lock (_gate) _received.Add((context.Request.Method, context.Request.Path.Value ?? string.Empty, body));
+            lock (_gate) _received.Add((context.Request.Method, context.Request.Path.Value ?? string.Empty, context.Request.ContentType, body));
             context.Response.StatusCode = StatusCodes.Status200OK;
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync("{\"url\":\"" + DelegatedUrl + "\"}", context.RequestAborted);
@@ -104,6 +104,53 @@ public sealed class S3MossPresignSpec : IAsyncLifetime
         received[0].Body.Should().Contain("GET");
         received[1].Body.Should().Contain("PUT");
         Wire.Journal.Should().BeEmpty("delegated presigning never talks to S3");
+    }
+
+    [Fact]
+    public async Task The_Moss_request_body_is_JSON_with_exact_property_names_types_and_a_null_content_type()
+    {
+        var provider = Provider(MossEndpoint);
+
+        await provider.PresignRead("docs", "doc.txt", TimeSpan.FromMinutes(5));
+        await provider.PresignWrite("docs", "doc.txt", TimeSpan.FromMinutes(5), "text/plain");
+
+        var received = Received;
+        received.Should().HaveCount(2);
+        received.Should().OnlyContain(request => request.ContentType != null
+            && request.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase));
+
+        // The shape the serializer-based body had: declaration order, snake_case names, an integer expiry, and a
+        // missing content type written as JSON null rather than omitted.
+        AssertBody(received[0].Body, "GET", contentType: null);
+        AssertBody(received[1].Body, "PUT", contentType: "text/plain");
+    }
+
+    private static void AssertBody(string body, string method, string? contentType)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(body);
+        var root = document.RootElement;
+        root.ValueKind.Should().Be(System.Text.Json.JsonValueKind.Object);
+        root.EnumerateObject().Select(static property => property.Name).Should().Equal(
+            "bucket", "key", "method", "expiry_seconds", "content_type");
+
+        root.GetProperty("bucket").GetString().Should().Be("moss-docs");
+        root.GetProperty("key").GetString().Should().Be("doc.txt");
+        root.GetProperty("method").GetString().Should().Be(method);
+        var expiry = root.GetProperty("expiry_seconds");
+        expiry.ValueKind.Should().Be(System.Text.Json.JsonValueKind.Number);
+        expiry.TryGetInt32(out var seconds).Should().BeTrue("the expiry is an integer number of seconds");
+        seconds.Should().Be(300);
+
+        var type = root.GetProperty("content_type");
+        if (contentType is null)
+        {
+            type.ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+        }
+        else
+        {
+            type.ValueKind.Should().Be(System.Text.Json.JsonValueKind.String);
+            type.GetString().Should().Be(contentType);
+        }
     }
 
     [Fact]

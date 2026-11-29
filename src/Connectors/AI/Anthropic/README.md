@@ -86,8 +86,13 @@ or configure `Koan:Ai:Anthropic`:
   caching for blocks of 1024+ characters when `EnablePromptCaching` is enabled.
 - Consecutive `"tool"` result messages are coalesced into a single `"user"` turn to satisfy
   Anthropic's alternating-role specification.
-- `ResponseSchema` (`Ai.Understand<T>`, `Ai.Chat<T>`) uses forced tool calling
-  (`__koan_structured_output`) and returns the resulting tool input JSON as `AiChatResponse.Text`.
+- `ResponseSchema` (`Ai.Understand<T>`, `Ai.Chat<T>`) uses Anthropic's native structured output.
+  The request carries `output_config.format` (`json_schema`), and the JSON comes back as ordinary text
+  in `AiChatResponse.Text`. No tool is synthesized and `tool_choice` is never forced, so real tools
+  and thinking still work beside a schema.
+- A structured answer that stops on `refusal`, `max_tokens` or `model_context_window_exceeded` throws a corrective
+  `InvalidOperationException` and is not returned as a result. For truncation, raise
+  `MaxOutputTokens` or `DefaultMaxTokens`.
 - Streaming yields text deltas in order. The output token count from `message_delta` arrives as
   `AiChatChunk.TokensOutInc` on a final chunk that carries no text.
 
@@ -115,10 +120,15 @@ or configure `Koan:Ai:Anthropic`:
   tool-calling loops run on non-streaming `Chat`.
 - Prompt caching marks only the system block, and only at 1024 characters or more. Anthropic caches
   by a model-specific token minimum, so a marked block below that minimum is simply sent uncached.
-- Structured output forces a tool choice. The default model, `claude-sonnet-4-6`, accepts a forced
-  `tool_choice`. Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.1 and 5.2 and the matching
-  Mythos models do not. Pointing `DefaultModel` at one of them makes `Ai.Chat<T>` and
-  `Ai.Understand<T>` answer 400, which surfaces as `Kind` `InvalidRequest`. The same applies to
-  `Temperature` and `TopP` on models that reject sampling parameters.
+- Structured output accepts only the JSON Schema subset Anthropic documents. Objects must close with
+  `additionalProperties: false`; the adapter adds it where a schema leaves it out. A schema that
+  declares any other `additionalProperties` value is rejected before sending with an
+  `InvalidOperationException` that names its location. A dictionary-typed member of `T` produces
+  such an open object, so `Ai.Chat<T>` with a `Dictionary<,>` property fails on Anthropic; use a list
+  of key/value records instead. Unsupported keywords, for example `minLength`, `minimum` or `oneOf`,
+  are rejected with HTTP 400, which surfaces as `Kind` `InvalidRequest`. `AiShape<T>` already moves
+  `[Range]` and length limits into descriptions.
+- `Temperature` and `TopP` are sent as given, so a model that rejects sampling parameters answers
+  400 with `Kind` `InvalidRequest`.
 
 See [TECHNICAL.md](./TECHNICAL.md) for wire mapping details.
