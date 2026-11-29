@@ -19,6 +19,21 @@ internal static class KoanAiProvenanceItems
         "Default Routing Policy",
         "Pipeline policy used when no explicit AI route is supplied.");
 
+    internal static readonly ProvenanceItem RetryEnabled = new(
+        "AiRetryEnabled",
+        "Transient Retry Enabled",
+        "Whether hosted AI provider calls retry HTTP 429, 503, and 529 (Koan:Ai:Retry:Enabled).");
+
+    internal static readonly ProvenanceItem RetryMaxAttempts = new(
+        "AiRetryMaxAttempts",
+        "Transient Retry Max Attempts",
+        "Total sends per hosted AI provider request, including the first (Koan:Ai:Retry:MaxAttempts).");
+
+    internal static readonly ProvenanceItem RetryMaxDelaySeconds = new(
+        "AiRetryMaxDelaySeconds",
+        "Transient Retry Max Delay",
+        "Longest single wait in seconds before a retry; longer Retry-After values are capped (Koan:Ai:Retry:MaxDelaySeconds).");
+
     internal static readonly ProvenanceItem ConfiguredSources = new(
         "AiConfiguredSources",
         "Configured Sources",

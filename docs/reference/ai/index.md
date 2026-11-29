@@ -7,9 +7,9 @@ status: current
 last_updated: 2026-11-28
 framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-11-27
+  date_last_tested: 2026-11-28
   status: demonstrated
-  scope: Wave 8 Ai facade, declarative IAiWork verbs, dual Cloud/CLI endpoints, Koan:Providers switchboard, and HTTP/SSE projection
+  scope: Wave 8 Ai facade, declarative IAiWork verbs, dual Cloud/CLI endpoints, GLM provider, Koan:Providers switchboard, transient retry and provider failure shape, HTTP/SSE projection, and dual-tier (hermetic wire plus opt-in live) connector verification
 ---
 
 # Add model-powered operations
@@ -244,6 +244,7 @@ and runtime execution enforce this exact rule — see
 | Package | Endpoint(s) | Capabilities & activation |
 |---|---|---|
 | `Sylin.Koan.AI.Connector.OpenAI` | `openai` (Priority 52) + `openai-cli` via `codex` (Priority 31) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, Embed, `Imagine`/`Edit`, Transcribe, Speak (`codex` supports Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, `Imagine`) |
+| `Sylin.Koan.AI.Connector.OpenAI` (same package) | `glm` (Priority 49): GLM from Zhipu AI / Z.ai | Chat, Streaming, Vision, Tools, JsonMode, and Embed on the mainland endpoint only; requires a GLM key, otherwise inactive |
 | `Sylin.Koan.AI.Connector.Anthropic` | `anthropic` (Priority 51) + `anthropic-cli` via `claude` (Priority 32) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools |
 | `Sylin.Koan.AI.Connector.Gemini` | `gemini` (Priority 50) + `gemini-cli` via `gemini` or `agy` (Priority 30) | Chat, Streaming, Vision, AudioIn, PdfIn, JsonSchema, Tools, Embed, Nano Banana `Imagine`/`Edit` (`gemini`/`agy` CLI supports Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, `Imagine`) |
 | `Sylin.Koan.AI.Connector.ComfyUi` | `comfyui` (Priority 55) | Local workflow `Imagine` and `Edit`; auto-probes port `8188` |
@@ -256,6 +257,64 @@ CLI endpoints (`openai-cli`, `anthropic-cli`, `gemini-cli`) are gated in Product
 `AllowCliInProduction = true` (or `Transport = "cli"`). When `Transport = "auto"` (default),
 authenticated local CLIs activate automatically outside Production so developers can run with zero
 API keys.
+
+### GLM (Zhipu AI / Z.ai)
+
+`glm` is a second provider id inside the OpenAI package: no extra package, its own options, its own source,
+and its own `AiEndpointDescriptor`, so it appears in `GET /ai/sources` and in the startup facts. It is
+inactive until a key exists, looked up in this order: `Koan:Ai:Glm:ApiKey`, the `GLM_API_KEY`
+environment variable, then `ZHIPU_API_KEY`. Every key, with its default:
+
+```json
+{
+  "Koan": {
+    "Ai": {
+      "Glm": {
+        "ApiKey": "<your GLM key>",
+        "BaseUrl": "https://open.bigmodel.cn/api/paas/v4",
+        "DefaultModel": "glm-5.1",
+        "VisionModel": "glm-5.3-flash",
+        "EmbeddingModel": "embedding-3",
+        "Priority": 49,
+        "RequestTimeoutSeconds": 120
+      }
+    }
+  }
+}
+```
+
+- **Endpoints.** The mainland endpoint is `https://open.bigmodel.cn/api/paas/v4` (default). For the
+  international Z.ai endpoint set `BaseUrl` to `https://api.z.ai/api/paas/v4`. Requests go to
+  `{BaseUrl}/chat/completions` and `{BaseUrl}/embeddings`; the `/api/paas/v4` segment is kept as configured.
+- **Capabilities are only what GLM documents.** `Chat`, `Streaming`, `Tools`, `JsonMode`, and `Vision`
+  (an image-bearing request that names only the text default is sent with `VisionModel`). `Embed`
+  (`embedding-3`, 2048 dimensions) is advertised only off `api.z.ai`, whose API reference lists no embeddings
+  route. `JsonSchema` is not advertised: GLM documents `response_format` `text` and `json_object` only, so a
+  requested schema is sent as `json_object` plus an instruction, guided but not provider-enforced.
+  Image generation, editing, transcription, speech, and model listing are not served.
+- **Routing.** Target it per call with `ChatOptions.Source`, per async flow with `Ai.Scope`, or for the
+  whole host with `Koan:Providers:Ai`:
+
+```csharp
+using Koan.AI;
+using Koan.AI.Contracts.Options;
+
+string reply = await Ai.Chat("Summarize today's orders.", new ChatOptions { Source = "glm" }, ct);
+
+using (Ai.Scope("glm"))
+{
+    DeliveryPlan plan = await Ai.Chat<DeliveryPlan>("Plan tomorrow's delivery route.", ct);
+}
+
+public sealed record DeliveryPlan(string Route, int Stops);
+```
+
+```json
+{ "Koan": { "Providers": { "Ai": "glm" } } }
+```
+
+The model ids, response formats, and documentation links GLM's capabilities rest on are recorded, with the date
+they were verified, in the [OpenAI package technical notes](../../../src/Connectors/AI/OpenAI/TECHNICAL.md).
 
 ## Routing and the `Koan:Providers` switchboard
 
@@ -289,8 +348,10 @@ using (Ai.Scope(chat: "ollama", imagine: "comfyui"))
 }
 ```
 
-Explicit source/model/endpoint intent wins. Koan does not promise automatic retry, budget
-enforcement, rate limiting, or cost routing unless a separately documented capability implements it.
+Explicit source/model/endpoint intent wins. Koan retries only the transient hosted-provider statuses
+described under [Transient retry and provider failures](#transient-retry-and-provider-failures); it does
+not promise budget enforcement, rate limiting, or cost routing unless a separately documented capability
+implements it.
 
 ### Operate a changing source catalog
 
@@ -308,18 +369,151 @@ if (inspection.Available)
     sourceControl.Apply(candidateSource);
 ```
 
+## Transient retry and provider failures
+
+Every hosted HTTP connector (`openai`, `glm`, `anthropic`, `gemini`) builds its `HttpClient` through one
+owner in `Sylin.Koan.AI` (`Koan.AI.Resilience`): a retry handler over `SocketsHttpHandler`. Policy binds
+from `Koan:Ai:Retry`; every key is shown with its default:
+
+```json
+{
+  "Koan": {
+    "Ai": {
+      "Retry": {
+        "Enabled": true,
+        "MaxAttempts": 3,
+        "MaxDelaySeconds": 30,
+        "BaseDelayMilliseconds": 1000
+      }
+    }
+  }
+}
+```
+
+- **What retries.** Only HTTP `429`, `503`, and Anthropic's `529`. No other status and no network exception
+  is retried. `MaxAttempts` counts total sends (3 means one send plus at most two retries; range 1 to 10).
+- **How long it waits.** The provider's `Retry-After` (delta-seconds or HTTP-date), then `retry-after-ms`;
+  without a hint, `BaseDelayMilliseconds` doubled per retry. Every wait is capped by `MaxDelaySeconds`.
+  Waits run through the host `TimeProvider` and observe cancellation. `RequestTimeoutSeconds` on a connector
+  bounds the whole exchange, waits included.
+- **When it does not retry.** `Enabled = false`; a request body that cannot be replayed; and never once
+  response headers of a success have been returned, so a stream that has started is never resent and a
+  failure inside it is not retried.
+- **Failure shape.** Every non-2xx answer, and an `error` event inside a `200` SSE stream, becomes a
+  `Koan.AI.Resilience.AiProviderException`. It derives from `HttpRequestException`, so code that catches that
+  type and reads `StatusCode` keeps working, and adds `Provider`, `Kind`, `RetryAfter`, `Attempts`, and the
+  bounded, redacted vendor `ProviderErrorCode` and `ProviderMessage`. Its message is corrective: it names the
+  configuration key or environment variable to set and never contains a credential or the upstream body.
+
+| `Kind` | Meaning |
+|---|---|
+| `Unauthenticated` | The provider rejected this application's credentials (401 or a vendor "invalid key" code) |
+| `Forbidden` | Credentials understood but the account, key, or quota may not do this (403, quota or billing codes) |
+| `RateLimited` | 429, or a vendor rate-limit code |
+| `Overloaded` | 503, 529, or a vendor overloaded/unavailable code |
+| `InvalidRequest` | 400, 409, 413, 415, 422 |
+| `NotFound` | 404, for example an unknown model |
+| `Upstream` | Any other failure, including unrecognized stream errors |
+
+```csharp
+using Koan.AI;
+using Koan.AI.Resilience;
+
+try
+{
+    string answer = await Ai.Chat("Summarize today's orders.", ct);
+}
+catch (AiProviderException failure) when (failure.Kind == AiProviderFailureKind.RateLimited)
+{
+    // failure.Provider, failure.RetryAfter, and failure.Attempts say who, how long, and how often.
+}
+```
+
+Deliberately not done: no retry after a stream has started, no retry of any other status or of a network
+exception, and streamed tool-call deltas are not surfaced (`Stream` and `Ai.Stream` yield text deltas only). Tool calling,
+including the `AiAgent` multi-turn loop, runs through non-streaming `Chat`. GLM answers HTTP 429 for both rate
+limits and an exhausted balance, and the shared classifier reads the status, so both surface as `RateLimited`.
+
 ## HTTP projection (`Sylin.Koan.AI.Web`)
 
-Add `Sylin.Koan.AI.Web` and keep the same `AddKoan()` bootstrap. The reference exposes:
+Add `Sylin.Koan.AI.Web` and keep the same `AddKoan()` bootstrap. The routes, all under `/ai`:
 
-- `GET /ai/health`, `GET /ai/adapters`, `GET /ai/models`, `GET /ai/capabilities`
-- `GET /ai/sources` and `POST /ai/sources/select` (runtime Cloud/CLI/local endpoint discovery and live selection)
-- `POST /ai/chat`, `POST /ai/chat/stream`, `POST /ai/embeddings`, `POST /ai/ocr`, and adapter model-management routes
-- `this.StreamAiTrace(...)` on `ControllerBase` for streaming `AiTraceEvent` progress over SSE
+| Method and route | Purpose |
+|---|---|
+| `GET /ai/health` (anonymous), `GET /ai/adapters`, `GET /ai/models`, `GET /ai/capabilities` | Projection state, active adapters, model inventory, capabilities |
+| `GET /ai/sources`, `POST /ai/sources/select` | Runtime Cloud/CLI/local endpoint discovery (including `glm`) and live selection or reset; selecting a non-functional endpoint answers `409` |
+| `POST /ai/chat`, `POST /ai/chat/stream` | Chat; the stream carries text deltas over server-sent events |
+| `POST /ai/embeddings` | Provider-neutral embeddings (there is no `/ai/embed` route) |
+| `POST /ai/ocr` | Multipart image OCR, bounded by `Koan:AI:Web:MaxOcrFileBytes` |
+| `POST /ai/adapters/{adapterId}/models/{install\|refresh\|flush}` | Explicit model management, off unless enabled |
 
-The projection adds no authorization, quotas, retry policy, CORS policy, or universal error
-translation. Compose those through ASP.NET Core / Koan Web policies before exposing AI routes
-outside a trusted boundary.
+`this.StreamAiTrace(...)` on `ControllerBase` streams `AiTraceEvent` progress over SSE.
+
+Authentication is required in Production unless `Koan:AI:Web:AllowAnonymousInProduction` or
+`Koan:AI:Web:RequireAuthentication` decides otherwise, and `Policy` and `ModelManagementPolicy` name optional
+authorization policies. The projection adds no quotas, rate limiter, or CORS policy; compose those through
+ASP.NET Core / Koan Web policies before exposing AI routes outside a trusted boundary.
+
+A hosted provider failure on `POST /ai/chat`, `POST /ai/embeddings`, or before the first byte of
+`POST /ai/chat/stream` answers one Problem. A credential failure is a `502`, not a `401`: the caller did
+nothing wrong, the server is misconfigured.
+
+| `AiProviderException.Kind` | Status | Problem word |
+|---|---|---|
+| `Unauthenticated`, `Forbidden` | `502` | `provider-unauthenticated`, `provider-forbidden` |
+| `RateLimited` | `429` with `Retry-After` (the provider's hint, else `Koan:Ai:Retry:MaxDelaySeconds`) | `provider-rate-limited` |
+| `Overloaded` | `503`, with `Retry-After` when the provider sent one | `provider-overloaded` |
+| `InvalidRequest` | `400` | `provider-invalid-request` |
+| `NotFound`, `Upstream` | `502` | `provider-not-found`, `provider-failed` |
+
+The corrective detail (which key to set), the provider id, the attempt count, and the vendor error code appear
+only in Development (`KoanEnv.Gate.DevelopmentOnly`); elsewhere the Problem carries one generic sentence. No
+credential or upstream body ever reaches the response. A failure after a stream has opened ends the stream, because
+its status line is already sent. Other exceptions are not mapped.
+
+## Verifying against live providers
+
+Hosted connectors are certified in two tiers, so the claim "OpenAI, Anthropic, Gemini, and GLM work" rests on
+evidence rather than on a stub of the code's own making:
+
+1. **Hermetic wire suites, on every ratchet, no key.** One project per connector under
+   `tests/Suites/AI/Connectors` (`Koan.AI.Connector.OpenAI.Tests`, which also holds GLM,
+   `Koan.AI.Connector.Anthropic.Tests`, `Koan.AI.Connector.Gemini.Tests`) talks real HTTP to a loopback Kestrel
+   server and asserts what crossed the wire (method, path, headers, exact JSON, SSE framing) and what came back:
+   chat, streaming, tool-call loop, structured output, embeddings, `429`/`503` retry with recorded delays, the
+   `401` failure shape, and activation through a real `AddKoan()` host. `Koan.AI.Web.Tests` proves the Problem
+   mapping above.
+
+   ```powershell
+   dotnet test tests/Suites/AI/Connectors/Koan.AI.Connector.OpenAI.Tests/Koan.AI.Connector.OpenAI.Tests.csproj -p:NuGetAudit=false
+   pwsh -NoProfile -File scripts/green-ratchet.ps1 -CoreOnly
+   ```
+
+2. **Opt-in live cells, with your own keys.** The same projects hold `[Trait("Category","LiveAi")]` cells that
+   self-skip unless `KOAN_AI_LIVE=1` and the provider key are both present, so the ratchet never spends a token
+   even on a machine whose environment holds real keys. Each cell sends a one-line prompt with at most 64 output
+   tokens. `scripts/verify-ai-live.ps1` runs them, one provider at a time:
+
+   ```powershell
+   pwsh scripts/set-ai-live-keys.ps1                           # writes the git-ignored local/.env.ai
+   pwsh scripts/verify-ai-live.ps1                             # every provider that has a key
+   pwsh scripts/verify-ai-live.ps1 -Provider glm,anthropic -NoBuild
+   pwsh scripts/verify-ai-live.ps1 -RecordSanitizedFixtures    # also writes and scans sanitized fixtures
+   ```
+
+   Keys come from `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), and
+   `GLM_API_KEY` (or `ZHIPU_API_KEY`), in the process environment or in `local/.env.ai`; the script refuses an
+   env file that git does not ignore and never prints a key. It prints which providers were skipped, then a table
+   of provider, operation, model, latency, tokens in and out, and result, and exits non-zero when a provider
+   with a key fails. With `-RecordSanitizedFixtures` each cell routes through the loopback server's recording
+   proxy, which writes one JSON fixture per exchange under
+   `tests/Suites/AI/Connectors/<project>/Fixtures/Recorded/<provider>` with credential, organization, project,
+   and cookie headers removed and IP addresses and key-shaped tokens replaced; the script then scans them and
+   fails if anything key-shaped remains. For a Z.ai international key set `Koan__Ai__Glm__BaseUrl` to
+   `https://api.z.ai/api/paas/v4`; the GLM embedding cell skips there because that endpoint documents no
+   embeddings route. Create dedicated low-limit keys and revoke them afterwards.
+
+Run these scripts alone: every project builds into one shared output path.
 
 ## Startup and failures
 
@@ -327,7 +521,8 @@ outside a trusted boundary.
   explicit placement fails startup.
 - `Ai.IsAvailable` and `Ai.TryResolve()` are optional host probes. Required operations without an
   active capable source fail correctively.
-- Provider HTTP, CLI subprocess, and cancellation failures remain visible to the caller.
+- Hosted provider HTTP failures surface as `AiProviderException` after bounded transient retry (see above).
+  CLI subprocess and cancellation failures remain visible to the caller unchanged.
 - `Koan:Ai` never automatically redacts, authorizes, or encrypts prompts, attachments, or outputs.
 
 ## Related reading

@@ -16,13 +16,13 @@ using Koan.AI.Web.Authorization;
 using Koan.AI.Web.Options;
 using Koan.Core.Hosting.App;
 using Koan.Web.Controllers;
-using Koan.Web.Sse;
 
 namespace Koan.AI.Web.Controllers;
 
 [ApiController]
 [Route(Constants.Routes.Base)]
 [TypeFilter(typeof(AiWebAuthorizationFilter))]
+[TypeFilter(typeof(AiProviderExceptionFilter))]
 public sealed class AiController : ControllerBase
 {
     private readonly IAiPipeline _ai;
@@ -432,9 +432,13 @@ public sealed class AiController : ControllerBase
         return Ok(res);
     }
 
+    /// <summary>
+    /// Streams text deltas over server-sent events. The first delta is read before the response opens, so a provider
+    /// failure before the first byte answers the same Problem as <c>POST /ai/chat</c>.
+    /// </summary>
     [HttpPost(Constants.Routes.ChatStream)]
     public IActionResult ChatStream([FromBody] AiChatRequest request, CancellationToken ct)
-        => Sse.Stream(StreamDeltas(request, ct));
+        => new AiPrimedStreamResult(StreamDeltas(request, ct));
 
     private async IAsyncEnumerable<string> StreamDeltas(
         AiChatRequest request,

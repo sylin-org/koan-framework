@@ -1,0 +1,115 @@
+using System.Globalization;
+using Koan.AI.Resilience;
+using Koan.Web.Controllers;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+
+namespace Koan.AI.Web.Controllers;
+
+/// <summary>
+/// The one mapping from a hosted provider's <see cref="AiProviderException"/> to the Problem the AI HTTP projection
+/// answers: upstream Unauthenticated/Forbidden become 502 (the caller did nothing wrong, the server is misconfigured),
+/// RateLimited 429 with <c>Retry-After</c>, Overloaded 503 with <c>Retry-After</c> when known, InvalidRequest 400, and
+/// anything else 502. The exception's corrective message and the provider id/code appear only where
+/// <see cref="KoanEnv.Gate.DevelopmentOnly"/> allows; elsewhere a generic sentence. No credential or upstream body is
+/// ever written: the exception never carries either.
+/// </summary>
+internal static class AiProviderProblem
+{
+    /// <summary>The provider failure inside <paramref name="exception"/> (itself, an inner exception, or an aggregate
+    /// member), or null when it is not one.</summary>
+    public static AiProviderException? Find(Exception? exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is AiProviderException failure)
+            {
+                return failure;
+            }
+
+            if (current is AggregateException aggregate)
+            {
+                foreach (var inner in aggregate.Flatten().InnerExceptions)
+                {
+                    if (Find(inner) is { } nested)
+                    {
+                        return nested;
+                    }
+                }
+
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Writes the <c>Retry-After</c> header (when one applies) onto <paramref name="httpContext"/>'s response and
+    /// returns the Problem result for <paramref name="failure"/>.
+    /// </summary>
+    public static IActionResult ToResult(AiProviderException failure, HttpContext httpContext, IHostEnvironment? environment)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        var (status, word, generic) = failure.Kind switch
+        {
+            AiProviderFailureKind.Unauthenticated => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.Unauthenticated, Constants.ProviderProblemMessages.Misconfigured),
+            AiProviderFailureKind.Forbidden => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.Forbidden, Constants.ProviderProblemMessages.Misconfigured),
+            AiProviderFailureKind.RateLimited => (StatusCodes.Status429TooManyRequests, Constants.ProviderProblemWords.RateLimited, Constants.ProviderProblemMessages.RateLimited),
+            AiProviderFailureKind.Overloaded => (StatusCodes.Status503ServiceUnavailable, Constants.ProviderProblemWords.Overloaded, Constants.ProviderProblemMessages.Overloaded),
+            AiProviderFailureKind.InvalidRequest => (StatusCodes.Status400BadRequest, Constants.ProviderProblemWords.InvalidRequest, Constants.ProviderProblemMessages.InvalidRequest),
+            AiProviderFailureKind.NotFound => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.NotFound, Constants.ProviderProblemMessages.Failed),
+            _ => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.Failed, Constants.ProviderProblemMessages.Failed)
+        };
+
+        var retryAfter = ResolveRetryAfterSeconds(failure, httpContext);
+        if (retryAfter is { } seconds)
+        {
+            httpContext.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+        }
+
+        var corrective = KoanEnv.Gate.DevelopmentOnly(environment);
+        var errors = corrective ? BuildErrors(failure) : null;
+        return new Problem(status, corrective ? failure.Message : generic, Word: word, Errors: errors).ToResult();
+    }
+
+    private static long? ResolveRetryAfterSeconds(AiProviderException failure, HttpContext httpContext)
+    {
+        if (failure.RetryAfter is { } known)
+        {
+            return (long)Math.Ceiling(known.TotalSeconds);
+        }
+
+        if (failure.Kind != AiProviderFailureKind.RateLimited)
+        {
+            return null;
+        }
+
+        // A 429 always tells the caller when to come back: without a provider hint, the configured longest single
+        // retry wait (Koan:Ai:Retry:MaxDelaySeconds) is the honest upper bound this server itself would wait.
+        var fallback = httpContext.RequestServices?.GetService<IOptions<AiRetryOptions>>()?.Value.MaxDelaySeconds
+            ?? new AiRetryOptions().MaxDelaySeconds;
+        return fallback > 0 ? fallback : null;
+    }
+
+    private static Dictionary<string, string[]> BuildErrors(AiProviderException failure)
+    {
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            [Constants.ProviderProblemErrors.Provider] = [failure.Provider],
+            [Constants.ProviderProblemErrors.Attempts] = [failure.Attempts.ToString(CultureInfo.InvariantCulture)]
+        };
+
+        if (!string.IsNullOrWhiteSpace(failure.ProviderErrorCode))
+        {
+            errors[Constants.ProviderProblemErrors.ProviderCode] = [failure.ProviderErrorCode];
+        }
+
+        return errors;
+    }
+}

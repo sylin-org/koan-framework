@@ -191,7 +191,7 @@
       "shape": "library",
       "role": "provider",
       "status": "structurally-ready",
-      "description": "OpenAI and OpenAI-compatible cloud frontier provider for Koan AI (chat, streaming, embeddings, vision, tools, JSON schema, image generation/editing, transcription, and speech).",
+      "description": "OpenAI and OpenAI-compatible cloud frontier provider for Koan AI (chat, streaming, embeddings, vision, tools, JSON schema, image generation/editing, transcription, and speech), plus the GLM (Zhipu AI / Z.ai) provider over the same wire.",
       "targetFrameworks": [
         "net10.0"
       ],

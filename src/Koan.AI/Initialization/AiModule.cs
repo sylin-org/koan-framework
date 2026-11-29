@@ -6,6 +6,7 @@ using Koan.AI.Contracts.Options;
 using Koan.AI.Infrastructure;
 using Koan.AI.Pillars;
 using Koan.AI.Providers;
+using Koan.AI.Resilience;
 using Koan.AI.Testing;
 using Koan.Core;
 using Koan.Core.Hosting.App;
@@ -149,6 +150,17 @@ public sealed class AiModule : KoanModule
         module.PublishConfigValue(KoanAiProvenanceItems.AutoDiscoveryEnabled, autoDiscoveryOption);
         module.PublishConfigValue(KoanAiProvenanceItems.AllowDiscoveryOutsideDevelopment, allowNonDevOption);
         module.PublishConfigValue(KoanAiProvenanceItems.DefaultRoutingPolicy, policyOption);
+
+        var retryDefaults = new AiRetryOptions();
+        module.PublishConfigValue(
+            KoanAiProvenanceItems.RetryEnabled,
+            Configuration.ReadWithSource(configuration, ConfigurationConstants.Retry.Enabled, retryDefaults.Enabled));
+        module.PublishConfigValue(
+            KoanAiProvenanceItems.RetryMaxAttempts,
+            Configuration.ReadWithSource(configuration, ConfigurationConstants.Retry.MaxAttempts, retryDefaults.MaxAttempts));
+        module.PublishConfigValue(
+            KoanAiProvenanceItems.RetryMaxDelaySeconds,
+            Configuration.ReadWithSource(configuration, ConfigurationConstants.Retry.MaxDelaySeconds, retryDefaults.MaxDelaySeconds));
 
         DescribeConfiguredSources(module, configuration);
         DescribeCategoryRouting(module, configuration);

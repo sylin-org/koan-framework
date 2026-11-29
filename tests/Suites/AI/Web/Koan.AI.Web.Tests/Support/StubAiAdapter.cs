@@ -1,0 +1,88 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using Koan.AI.Contracts;
+using Koan.AI.Contracts.Adapters;
+using Koan.AI.Contracts.Models;
+
+namespace Koan.AI.Web.Tests.Support;
+
+/// <summary>
+/// A chat + embedding adapter that records every request the AI pipeline hands it (after routing stamped the member
+/// connection string and the effective model) and answers through replaceable delegates.
+/// </summary>
+internal sealed class StubAiAdapter(string id) : IChatAdapter, IEmbedAdapter
+{
+    private readonly ConcurrentQueue<AiChatRequest> _chatRequests = new();
+    private readonly ConcurrentQueue<AiChatRequest> _streamRequests = new();
+    private readonly ConcurrentQueue<AiEmbeddingsRequest> _embedRequests = new();
+
+    public string Id { get; } = id;
+    public string Name => Id;
+    public string Type => Id;
+
+    public IReadOnlySet<string> Capabilities { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        AiCapability.Chat,
+        AiCapability.Streaming,
+        AiCapability.Embed
+    };
+
+    public Func<AiChatRequest, CancellationToken, Task<AiChatResponse>>? OnChat { get; set; }
+
+    public Func<AiChatRequest, CancellationToken, IAsyncEnumerable<AiChatChunk>>? OnStream { get; set; }
+
+    public Func<AiEmbeddingsRequest, CancellationToken, Task<AiEmbeddingsResponse>>? OnEmbed { get; set; }
+
+    public IReadOnlyList<AiChatRequest> ChatRequests => _chatRequests.ToArray();
+
+    public IReadOnlyList<AiChatRequest> StreamRequests => _streamRequests.ToArray();
+
+    public IReadOnlyList<AiEmbeddingsRequest> EmbedRequests => _embedRequests.ToArray();
+
+    public bool CanServe(AiChatRequest request) => true;
+
+    public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
+
+    public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
+    {
+        _chatRequests.Enqueue(request);
+        return OnChat is { } answer
+            ? answer(request, ct)
+            : Task.FromResult(new AiChatResponse { Text = "ok", FinishReason = "stop", Model = request.Model, AdapterId = Id });
+    }
+
+    public async IAsyncEnumerable<AiChatChunk> Stream(
+        AiChatRequest request,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        _streamRequests.Enqueue(request);
+        var source = OnStream ?? DefaultStream;
+        await foreach (var chunk in source(request, ct).WithCancellation(ct))
+        {
+            yield return chunk;
+        }
+    }
+
+    public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
+    {
+        _embedRequests.Enqueue(request);
+        return OnEmbed is { } answer
+            ? answer(request, ct)
+            : Task.FromResult(new AiEmbeddingsResponse
+            {
+                Vectors = request.Input.Select(_ => new[] { 1f, 0f }).ToList(),
+                Model = request.Model,
+                Dimension = 2
+            });
+    }
+
+    private async IAsyncEnumerable<AiChatChunk> DefaultStream(
+        AiChatRequest request,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        await Task.Yield();
+        ct.ThrowIfCancellationRequested();
+        yield return new AiChatChunk { DeltaText = "ok", Index = 0, Model = request.Model, AdapterId = Id };
+    }
+}

@@ -284,7 +284,8 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
             req.Headers.GetValues("anthropic-version").Should().ContainSingle().Which.Should().Be("2023-06-01");
 
             var payload = JsonNode.Parse(await req.Content!.ReadAsStringAsync(ct))!.AsObject();
-            payload["model"]!.GetValue<string>().Should().Be("claude-sonnet-4-5");
+            // AI-0047: the default moved off claude-sonnet-4-5, which Anthropic retires on 2026-11-30.
+            payload["model"]!.GetValue<string>().Should().Be("claude-sonnet-4-6");
 
             var systemBlocks = payload["system"]!.AsArray();
             systemBlocks.Should().HaveCount(1);

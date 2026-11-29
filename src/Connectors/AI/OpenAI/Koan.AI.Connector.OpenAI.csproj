@@ -3,11 +3,12 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Description>OpenAI and OpenAI-compatible cloud frontier provider for Koan AI (chat, streaming, embeddings, vision, tools, JSON schema, image generation/editing, transcription, and speech).</Description>
-    <PackageTags>$(CommonPackageTags);ai;openai;provider</PackageTags>
+    <Description>OpenAI and OpenAI-compatible cloud frontier provider for Koan AI (chat, streaming, embeddings, vision, tools, JSON schema, image generation/editing, transcription, and speech), plus the GLM (Zhipu AI / Z.ai) provider over the same wire.</Description>
+    <PackageTags>$(CommonPackageTags);ai;openai;glm;zhipu;provider</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Koan.Tests.AI.Unit" />
+    <InternalsVisibleTo Include="Koan.AI.Connector.OpenAI.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />

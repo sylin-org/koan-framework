@@ -34,15 +34,43 @@ The referenced module registers its controllers with Koan Web during `AddKoan()`
 | `POST` | `/ai/chat/stream` | Text deltas over server-sent events. |
 | `POST` | `/ai/embeddings` | Provider-neutral embedding request/response. |
 | `POST` | `/ai/ocr` | Multipart image OCR through an OCR-capable provider. |
+| `GET` | `/ai/sources` | Provider endpoints with state, capabilities, priority, selection, and setup hints. |
+| `POST` | `/ai/sources/select` | Live source selection (globally or per capability) or reset. |
 | `POST` | `/ai/adapters/{adapterId}/models/{install|refresh|flush}` | Explicit provider model management. |
+
+## Hosted provider failures
+
+A hosted provider failure (`AiProviderException` from `Sylin.Koan.AI`) on `POST /ai/chat`, `POST /ai/embeddings`, or
+before the first byte of `POST /ai/chat/stream` answers one Problem shape:
+
+| Provider failure | Status | Word |
+|---|---|---|
+| Credentials rejected (`Unauthenticated`) or refused (`Forbidden`) | `502` | `provider-unauthenticated` / `provider-forbidden` |
+| Rate limited (`RateLimited`) | `429` with `Retry-After` | `provider-rate-limited` |
+| Overloaded (`Overloaded`) | `503`, with `Retry-After` when the provider sent one | `provider-overloaded` |
+| Request rejected as invalid (`InvalidRequest`) | `400` | `provider-invalid-request` |
+| Anything else, including an unknown model (`NotFound`, `Upstream`) | `502` | `provider-not-found` / `provider-failed` |
+
+A credential failure is a `502`, not a `401`: the caller did nothing wrong, the server is misconfigured. In
+Development the Problem `detail` is the corrective message (which configuration key or environment variable to set)
+and `errors` carries the provider id, attempt count, and vendor error code; in every other environment `detail` is a
+generic sentence and `errors` is absent. No credential, request header, or upstream body ever reaches the response.
+A 429 without a provider hint answers `Retry-After` with `Koan:Ai:Retry:MaxDelaySeconds`. A failure after the stream
+has opened ends the stream, because its status line is already sent. Other exceptions are not mapped.
 
 ## Guarantees and boundaries
 
 - The projection does not select, wrap, or own providers; it uses the AI runtime's compiled registry and pipeline.
-- Cancellation reaches AI operations. Provider errors remain visible; model inventory returns explicit per-provider
-  failures instead of silently dropping them.
-- This package does not add authentication, authorization, quotas, retries, CORS policy, request-size policy, or a
-  universal provider-error mapping. Compose those concerns through their owning ASP.NET Core/Koan modules.
+- Cancellation reaches AI operations. Model inventory returns explicit per-provider failures instead of silently
+  dropping them; outside Development each failure says only that listing failed.
+- Authentication is required in Production unless `Koan:AI:Web:AllowAnonymousInProduction=true`, or
+  `Koan:AI:Web:RequireAuthentication` decides explicitly; `Policy` and `ModelManagementPolicy` name optional
+  authorization policies. Model management is refused when `EnableModelManagement=false` and in Production unless it
+  is `true`.
+- Transient retries of HTTP 429, 503, and 529 happen inside the hosted connectors' HTTP clients under
+  `Koan:Ai:Retry`, owned by `Sylin.Koan.AI`; this package adds no retry of its own.
+- This package does not add quotas, a rate limiter, CORS policy, or a general request-size policy (only OCR uploads are
+  bounded, by `Koan:AI:Web:MaxOcrFileBytes`). Compose those concerns through their owning ASP.NET Core/Koan modules.
 - `/ai/health` describes projection/provider availability, not an external provider reachability SLA. Framework health
   and readiness remain owned by Koan AI's health contributor.
 

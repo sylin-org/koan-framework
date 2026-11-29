@@ -2,6 +2,7 @@ using Koan.AI.Cli;
 using Koan.AI.Connector.Gemini.Infrastructure;
 using Koan.AI.Connector.Gemini.Options;
 using Koan.AI.Providers;
+using Koan.AI.Resilience;
 using Koan.Core;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
@@ -27,9 +28,11 @@ public sealed class GeminiAiModule : KoanModule, IContributeTo<AiProviderContrib
                 ? options.RequestTimeoutSeconds
                 : Constants.Defaults.RequestTimeoutSeconds;
             return new GeminiAdapter(
-                new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSeconds) },
+                AiHttpClientFactory.Create(sp, TimeSpan.FromSeconds(timeoutSeconds)),
                 sp.GetRequiredService<ILogger<GeminiAdapter>>(),
-                options);
+                options,
+                AiHttpClientFactory.ResolveRetryOptions(sp),
+                AiHttpClientFactory.ResolveTimeProvider(sp));
         });
         services.TryAddSingleton(sp =>
         {

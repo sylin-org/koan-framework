@@ -2,6 +2,7 @@ using Koan.AI.Cli;
 using Koan.AI.Connector.Anthropic.Infrastructure;
 using Koan.AI.Connector.Anthropic.Options;
 using Koan.AI.Providers;
+using Koan.AI.Resilience;
 using Koan.Core;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
@@ -29,9 +30,11 @@ public sealed class AnthropicAiModule : KoanModule, IContributeTo<AiProviderCont
                 : Constants.Defaults.RequestTimeoutSeconds;
 
             return new AnthropicAdapter(
-                new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSeconds) },
+                AiHttpClientFactory.Create(sp, TimeSpan.FromSeconds(timeoutSeconds)),
                 sp.GetRequiredService<ILogger<AnthropicAdapter>>(),
-                options);
+                options,
+                AiHttpClientFactory.ResolveRetryOptions(sp),
+                AiHttpClientFactory.ResolveTimeProvider(sp));
         });
         services.TryAddSingleton(sp =>
         {

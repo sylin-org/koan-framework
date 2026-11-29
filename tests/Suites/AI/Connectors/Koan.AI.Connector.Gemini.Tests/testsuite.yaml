@@ -1,0 +1,5 @@
+suite: Koan.AI.Connector.Gemini.Tests
+lane: fast
+scope: connector
+module: Koan.AI.Connector.Gemini
+description: Hermetic Gemini wire conformance over a loopback Kestrel server (generateContent, SSE streaming, function calling, structured output, embeddings, multimodal, failure mapping, retry, activation) plus opt-in LiveAi cells.

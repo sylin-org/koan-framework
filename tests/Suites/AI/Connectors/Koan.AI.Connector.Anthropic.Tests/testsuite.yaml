@@ -1,0 +1,5 @@
+suite: Koan.AI.Connector.Anthropic.Tests
+lane: fast
+scope: connector
+module: Koan.AI.Connector.Anthropic
+description: Hermetic Anthropic Messages API wire conformance over a loopback Kestrel server, plus opt-in LiveAi cells gated by KOAN_AI_LIVE=1 and ANTHROPIC_API_KEY.
