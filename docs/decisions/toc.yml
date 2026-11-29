@@ -506,7 +506,7 @@
       href: DATA-0181-renamedfrom-zero-ceremony-schema-evolution-and-backfill.md
     - name: DATA-0182 Introduce an entity-backed transactional outbox for .Emits, .EmitsOnRemove, and .Enqueue<TJob> across held database transactions
       href: DATA-0182-entity-backed-transactional-outbox-for-events-and-jobs.md
-    - name: DATA-0183 (proposed) Bind Entities to tables Koan did not shape through storage overlays - Columns layout, declared names and encodings, a row converter, read-only storage, and schema investigation
+    - name: DATA-0183 Bind Entities to tables Koan did not shape through storage overlays - Columns layout, declared names and encodings, a row converter, read-only storage, and schema investigation
       href: DATA-0183-storage-overlays-columns-layout-read-only-and-schema-investigation.md
 - name: Web (WEB)
   items:

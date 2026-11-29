@@ -1,81 +1,183 @@
 ---
 type: GUIDE
 domain: framework
-title: "T3 design contract 03a - internal seam: binding"
+title: "T3 implementation contract 03a - internal seam: policy, binding and codecs"
 audience: [maintainers, architects, ai-agents]
-status: draft
+status: current
 last_updated: 2026-11-29
 framework_version: v2.0
 validation:
   date_last_tested: 2026-11-29
   status: reviewed
-  scope: synthesized design evidence; not implemented; amended by DATA-0183
+  scope: implementation contract for T3a and T3b under accepted DATA-0183; not implemented; anchors verified at 0aae5ab73
 ---
 
-> **Superseded in part.** This file was synthesized on 2026-11-28 before the owner's decisions of 2026-11-29.
-> Where it disagrees with [DATA-0183](../../../decisions/DATA-0183-storage-overlays-columns-layout-read-only-and-schema-investigation.md),
-> the ADR wins. See the [amendment list](README.md#amendments-the-contract-still-needs).
+# 03a - Internal seam: storage policy, catalog binding, name resolution and codecs
 
-# 03a — Internal seam: decision, binding, resolution, value conversion
+Every relational type here is `internal` to `Koan.Data.Relational` unless stated otherwise;
+`Koan.Data.Relational.Tests` has `InternalsVisibleTo` (`Koan.Data.Relational.csproj:21`). Line numbers are taken at
+0aae5ab73 (its `src/` is identical to e00856c11); other workers edit the tree concurrently, so the **member name is the
+anchor** and the line is a hint.
 
-Every type here is `internal` to `Koan.Data.Relational` unless stated otherwise. `Koan.Data.Relational.Tests`
-already has `InternalsVisibleTo` (`Koan.Data.Relational.csproj:21`).
+## 1. Storage policy resolution [T3a] (`src/Koan.Data.Core/Storage/EffectiveStoragePolicy.cs`)
 
-## 1. Layout decision: one owner, static, decided once per repository
-
-`src/Koan.Data.Relational/Mapping/RelationalLayoutDecision.cs`:
+### 1.1 `EffectiveStoragePolicy.Resolve(Type entityType, DataSourcePlan? source)`
 
 ```csharp
-internal sealed record RelationalLayoutDecision(RelationalLayout Layout, string ReasonCode, bool IsDefault)
-{
-    internal const string SourceKey = "Layout";   // Koan:Data:Sources:{name}:Layout, kept in DataSourcePlan.Settings
+var own = entityType.GetCustomAttribute<StorageAttribute>(inherit: false);          // ADR rule 1 (trap 1)
+var framework = entityType.IsDefined(typeof(FrameworkEntityAttribute), inherit: false);
+var name = source?.Source ?? DataSourcePlan.Default.Source;
+```
 
-    internal static RelationalLayoutDecision Decide(Type entityType, DataSourcePlan source, MappingPlan? declared);
-    internal static RelationalLayout? ReadSourceSetting(DataSourcePlan source);          // throws F0
-    internal static void ValidateConfiguration(IConfiguration configuration);          // throws F0 at boot
+**Layout, first match wins:**
+
+| # | Condition | Layout | Reason (`StoragePolicyCodes`) |
+|---|---|---|---|
+| L1 | `framework && source?.Layout is not null` | `own?.Layout ?? Document` | `LayoutShielded` |
+| L2 | `source?.Layout is { } s` | `s` | `s == Columns ? LayoutSourceColumns : LayoutSourceDocument` |
+| L3 | `own?.Layout == StorageLayout.Columns` | `Columns` | `LayoutEntityColumns` |
+| L4 | otherwise | `Document` | `LayoutDefault` |
+
+An explicit `Document` on the attribute is indistinguishable from the enum default and therefore lands in L4.
+
+**Read-only, first match wins (ruling Q2):**
+
+| # | Condition | ReadOnly | Reason |
+|---|---|---|---|
+| R1 | `source?.Access == DataSourceAccess.ReadOnly` | `true` | `ReadOnlyAccess` (the ceiling; nothing loosens it) |
+| R2 | `framework && source?.EntityReadOnly is not null` | `own?.ReadOnly ?? false` | `ReadOnlyShielded` |
+| R3 | `source?.EntityReadOnly is { } r` | `r` | `r ? ReadOnlySource : WritableSource` |
+| R4 | `own?.ReadOnly == true` | `true` | `ReadOnlyEntity` |
+| R5 | otherwise | `false` | `WritableDefault` |
+
+`Source = name`. The function is pure and allocation-light; it is not memoized because every caller is already cached
+(the pipeline per route, the relational repository per (entity, source)).
+
+### 1.2 `EntityStoragePolicies.For(Type)` and `Data<TEntity, TKey>.StoragePolicy`
+
+**The outward policy is pure: it never constructs a repository.** Repository construction is the readiness activation
+boundary (`DataService.CreateRepository`, `DataService.cs:114-124`, `ObserveSourcePlan`/`ObserveParticipation`), so a
+policy read through `Data<,>.Repo` would make `client.mjs`, OpenAPI and MCP `tools/list` activate the route of every exposed
+Entity. The policy is therefore resolved from the pure route decision, the same inputs `DataService` hands the pipeline:
+
+```csharp
+public static EffectiveStoragePolicy For(Type entityType)
+{
+    ArgumentNullException.ThrowIfNull(entityType);
+    var descriptor = EntityRootDescriptor.For(entityType);            // a family variant takes its root's policy
+    if (descriptor.IsVariant) RefuseVariantDeclaration(entityType);   // F0e (04 section 3); internal static
+    var root = descriptor.RootType;
+    var registry = AppHost.GetRequiredService<DataSourceRegistry>(PolicyOperation); // throws KoanHostContextException without a host
+    var services = AppHost.Current!;
+    var binding = AdapterResolver.ResolveDecisionForEntity(root, services, registry).Binding
+        ?? throw new InvalidOperationException("The resolved Data route did not carry an operation binding.");
+    return EffectiveStoragePolicy.Resolve(root, binding.Plan);
 }
 ```
 
-**Rules in `Decide`, in order:**
-1. If `declared is not null`, return `(Document, "layout-explicit-map", IsDefault: true)`. `EffectiveLayout` is
-   `Document`, `BoundPlan` returns `Plan()`, the DATA-0110 path is byte-for-byte unchanged, and no fact is recorded.
-2. If `ReadSourceSetting(source)` is non-null, return `(value, value == Columns ? "layout-columns-source" : "layout-document-source", IsDefault: false)`.
-3. If `entityType.GetCustomAttribute<StorageLayoutAttribute>(inherit: false)` is non-null, return `(attr.Layout, attr.Layout == Columns ? "layout-columns-entity" : "layout-document-entity", IsDefault: false)`.
-4. Otherwise return `(Document, "layout-default-document", IsDefault: true)`.
+- `EntityStoragePolicies` (`Storage/EntityStoragePolicies.cs`, Core, so it may call the internal `AdapterResolver`):
+  `private const string PolicyOperation = "entity storage policy";`. `AdapterResolver.ResolveDecisionForEntity(Type,
+  IServiceProvider, DataSourceRegistry)` (`AdapterResolver.cs:27`) is pure: it reads `EntityContext.Current`, the source
+  registry and the provider catalog and observes nothing, which is why `DataService.DemandForEntity` (`:224-229`) and the
+  cascade route walk (`EntityInterceptorPipeline.Mutations.cs:1193`) already use it. It honours the ambient `EntityContext`,
+  so after a DATA-0111 cutover the new default route's plan answers (ruling Q2, "resolved against the active default
+  route"). The enforcing pipeline computes `EffectiveStoragePolicy.Resolve(typeof(TRoot), binding.Plan)` from the same
+  decision (below), so outward and enforced policies are one function of one route decision. `AppHost`
+  (`src/Koan.Core/Hosting/App/AppHost.cs:24`, `GetRequiredService<T>(string)` at `:46`) is the accessor `Data.cs:34` uses.
+  No cache: `Resolve` is pure and allocation-light, and the route decision is the one `GetRepository` already makes on
+  every call.
+- **Entity families.** A variant (`EntityRootDescriptor.For(type).IsVariant`, `Polymorphism/EntityRootDescriptor.cs:32`) has
+  no pipeline of its own: `DataService.GetRepository` returns `EntityVariantRepository<TRoot, TVariant, TKey>`
+  (`DataService.cs:77-84`), which delegates every write to the root's pipeline (`EntityVariantRepository.cs:17-30`). Its
+  policy is therefore the root's, on the root's route; trap 1's `inherit: false` applies only to an Entity that is its own
+  root (it derives from an **abstract** base). A variant that declares its own `[Storage(Layout = ...)]` other than
+  `Document`, or `[Storage(ReadOnly = true)]`, is refused: `RefuseVariantDeclaration(Type)` (internal static) reads
+  `GetCustomAttribute<StorageAttribute>(inherit: false)` and throws the F0e text when `own.Layout != StorageLayout.Document
+  || own.ReadOnly`. The same check runs at startup over every discovered variant (section 1.3), so the failure is a boot
+  failure; `For` repeats it so a host without `Start` (unit hosts) still refuses.
+- `Data<TEntity, TKey>.StoragePolicy` (new partial `Data.StoragePolicy.cs`) is `=> EntityStoragePolicies.For(typeof(TEntity));`.
+  There is no `EntityShape.StoragePolicyUntyped` and no `IEntityTransitionOps` member: `For` needs no `TKey`, so no
+  generic dispatch and no `MakeGenericType` is involved.
+- The pipeline (`Pipeline/Interceptors/EntityInterceptorPipeline.cs`) gains `internal EffectiveStoragePolicy StoragePolicy { get; }`.
+  Its internal constructor gains a trailing parameter `EffectiveStoragePolicy? storagePolicy = null` (the constructor is
+  `internal`, so the public-member optional-parameter law is not engaged; every existing argument is already optional);
+  `StoragePolicy = storagePolicy ?? EffectiveStoragePolicy.Resolve(typeof(TEntity), _sourcePlan)`.
+- `DataService.CreateRepository` (`DataService.cs:104-160`) computes the policy once, passes it, and records the facts
+  of 04 section 9 through `Storage/StorageFacts.cs` (internal static) when `!policy.IsDefault`, and the
+  `LayoutNotApplicable` fact when `policy.Layout == Columns` and
+  `!DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Schema.ColumnsLayout)` (logging one Information line
+  through the existing logger factory). It also passes `repo as IStoreGeneratedIdentity` (section 3.3).
 
-**`ReadSourceSetting`:**
-- Read `source.Settings.TryGetValue("Layout", out var raw)` (the dictionary is OrdinalIgnoreCase, verified at `DataSourceRegistry.cs:128-134`).
-- Empty or whitespace means null.
-- Otherwise call `Enum.TryParse<RelationalLayout>(raw, ignoreCase: true)` and require `Enum.IsDefined`. If that fails, throw F0 (§04).
+### 1.3 Framework-entity shielding and the startup failures [T3a] (ADR rule 2, trap 2)
 
-**`ValidateConfiguration`:**
-- Iterate `configuration.GetSection("Koan:Data:Sources").GetChildren()`.
-- For each child with a non-empty `Layout`, apply the same parse.
-- It is called from `RelationalModule.Report` (boot) before `module.Describe(Version)`, so a typo fails startup and names the key.
+- `[FrameworkEntity]` is applied to the 44 Entity types enumerated in [08](08-work-packages.md) (every concrete Entity
+  a Koan package declares under `src/` at 0aae5ab73, found with
+  `git grep -nE "(class|record) \w+.*:\s*(Entity|StorageEntity)\b" -- 'src/*.cs'`).
+- **Outbox** (`Initialization/KoanDataCoreModule.cs`, `Start`, beside `EnsureOutboxBootReadyAsync` at `:80`): when
+  `OutboxOptions.Mode != OutboxMode.Disabled`, the default binding's adapter is an `IHeldTransactionProvider` (the same
+  predicate as `:89-91`), and `Data<KoanOutboxEntry, string>.StoragePolicy.ReadOnly`, throw the 04 section 3 text. Run it
+  **before** `EnsureOutboxBootReadyAsync` and **outside** its `catch` (`:99`), which swallows every exception.
+- **Jobs** (`KoanJobsModule.Start`, new override): resolve `IJobLedger`; when it is `RoutingJobLedger` or `DataJobLedger`
+  (the predicate `JobWorkerService.cs:125` uses), enter `JobsStorageScope.Enter()` (`JobDataRoute.cs`) and read
+  `Data<JobRecord, string>.StoragePolicy`; when `ReadOnly`, throw the 04 section 3 text.
+- Because R2 shields framework entities from the overlay key, both failures fire only on `Access=ReadOnly` (R1).
+- **Variant declarations** (`KoanDataCoreModule.Start`, first, before the outbox check): over
+  `KoanRegistry.GetDiscoveredImplementors(typeof(IEntity))` (`src/Koan.Core/Hosting/Registry/KoanRegistry.cs:96`) filtered
+  `IsClass && !IsAbstract && !ContainsGenericParameters` (the filter of `DataApplicationManifest.cs:47-48`), every type whose
+  `EntityRootDescriptor.For(type).IsVariant` goes through `EntityStoragePolicies.RefuseVariantDeclaration` (internal), which
+  throws F0e. Reflection here is `GetCustomAttribute` only. The outbox and jobs checks read `Data<,>.StoragePolicy`, which is
+  pure (section 1.2), so neither activates a route at startup.
 
-**Constructor wiring** (`RelationalRepositoryBase` ctor, after `DeclaredMapping` at `:64`):
+### 1.4 Source keys [T3a] (`src/Koan.Data.Core/DataSourceRegistry.cs`, `Infrastructure/ConfigurationConstants.cs`)
+
+- `ConfigurationConstants.Sources` gains `public const string Layout = "Layout";` and `public const string ReadOnly = "ReadOnly";`.
+- `IsFrameworkSourceKey` (`:410-415`) gains both, so neither reaches `DataSourcePlan.Settings`.
+- `DiscoverFromConfiguration` (`:94-150`) reads, beside `access`:
+  `var layout = ReadOptionalPolicyValue<StorageLayout>(sourceConfig, ConfigurationConstants.Sources.Layout);` and
+  `var entityReadOnly = ReadOptionalBoolean(sourceConfig, ConfigurationConstants.Sources.ReadOnly);`, then registers
+  `new SourceDefinition(...) { Layout = layout, ReadOnly = entityReadOnly }`.
+- `ReadOptionalPolicyValue<T>` (new private static, beside `ReadPolicyValue` at `:398`) returns `T?`: null when blank,
+  otherwise the same `Enum.TryParse(..., ignoreCase: true)` plus `Enum.IsDefined` rule and the same exception text.
+  `ReadOptionalBoolean` returns `bool?` via `bool.TryParse` and throws the text of 04 section 3.
+- `CompilePlan` (`:376-396`) sets `new DataSourcePlan(...) { Layout = source?.Layout, EntityReadOnly = source?.ReadOnly }`.
+
+## 2. Relational layout decision [T3a] (`src/Koan.Data.Relational/Mapping/RelationalLayoutDecision.cs`)
+
+```csharp
+internal sealed record RelationalLayoutDecision(StorageLayout Layout, string ReasonCode, EffectiveStoragePolicy Policy)
+{
+    internal static RelationalLayoutDecision Decide(Type entityType, DataSourcePlan source, MappingPlan? declared)
+    {
+        var policy = EffectiveStoragePolicy.Resolve(entityType, source);
+        return declared is not null
+            ? new(StorageLayout.Document, StoragePolicyCodes.LayoutExplicitMap, policy)
+            : new(policy.Layout, policy.LayoutReason, policy);
+    }
+}
+```
+
+The relational spine decides nothing but the explicit-map rule; the policy is the one owner. There is no
+`ValidateConfiguration`: an invalid `Layout` value fails in `DataSourceRegistry` (section 1.4).
+
+**Constructor wiring** (`RelationalRepositoryBase` constructor, after `DeclaredMapping` at `:64`):
 
 ```csharp
 _layout = RelationalLayoutDecision.Decide(typeof(TEntity), sourcePlan, DeclaredMapping);
 EffectiveLayout = _layout.Layout;
-SchemaPolicy = (schemaPolicy ?? throw ...) with
+SchemaPolicy = (schemaPolicy ?? throw new ArgumentNullException(nameof(schemaPolicy))) with
 {
     TableOwnership = DeclaredMapping is not null ? RelationalTableOwnership.Unspecified
-        : _layout.Layout == RelationalLayout.Columns ? RelationalTableOwnership.Foreign
+        : _layout.Layout == StorageLayout.Columns ? RelationalTableOwnership.Foreign
         : RelationalTableOwnership.Framework
 };
 ```
 
-`SchemaPolicy` keeps its get-only declaration; only the assignment expression changes. All six adapters pass
-`SchemaPolicy` (the base property) into `Schema.ValidateAsync/EnsureCreatedAsync`, verified in the
-Sqlite/Npgsql reads, so the orchestrator receives ownership with **zero adapter edits**.
+`SchemaPolicy` keeps its get-only declaration (`:79`). All six adapters pass the base `SchemaPolicy` to the orchestrator,
+so ownership reaches it with no adapter edit. A repository is per (entity, source), so the decision is immutable.
 
-A repository is per (entity, source): `factory.Create<TEntity,TKey>(services, source)`. The decision is therefore
-per (source, entity) and immutable. That is "one derivation per key".
+## 3. The plan accessor [T3a]
 
-## 2. The plan accessor: the `BoundPlan` two-phase
-
-Fields added to `RelationalRepositoryBase`:
+### 3.1 Fields
 
 ```csharp
 private readonly RelationalLayoutDecision _layout;
@@ -83,28 +185,29 @@ private readonly SemaphoreSlim _bindGate = new(1, 1);
 private volatile RelationalEntityPlan<TEntity, TKey>? _columnsPlan;   // set once; never replaced
 ```
 
-**`Plan()`** (`:306-322`) changes only at its top:
+### 3.2 `Plan()` and `BoundPlan(ct)`
+
+`Plan()` (`:306-322`) changes only at its top:
 
 ```csharp
-if (_layout.Layout == RelationalLayout.Columns)
+if (_layout.Layout == StorageLayout.Columns)
 {
-    if (!string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)) throw F-partition;   // §04
+    if (!string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)) throw PartitionRefusal();   // F4
     return _columnsPlan ?? throw new InvalidOperationException(
         $"Koan defect: the Columns binding for '{typeof(TEntity).FullName}' on source '{SourcePlan.Source}' " +
         "was read before it was bound. Every operation must obtain its plan through BoundPlan.");
 }
-// existing body unchanged below
 ```
-
-**`BoundPlan(ct)`:**
 
 ```csharp
 protected ValueTask<RelationalEntityPlan<TEntity, TKey>> BoundPlan(CancellationToken ct)
 {
-    if (_layout.Layout != RelationalLayout.Columns) return ValueTask.FromResult(Plan());
-    if (!string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)) throw F-partition;
+    if (_layout.Layout != StorageLayout.Columns) return ValueTask.FromResult(Plan());
+    if (!string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)) throw PartitionRefusal();
     var bound = _columnsPlan;
-    return bound is not null ? ValueTask.FromResult(bound) : new ValueTask<...>(BindColumns(ct));
+    return bound is not null
+        ? ValueTask.FromResult(bound)
+        : new ValueTask<RelationalEntityPlan<TEntity, TKey>>(BindColumns(ct));
 }
 
 private async Task<RelationalEntityPlan<TEntity, TKey>> BindColumns(CancellationToken ct)
@@ -119,8 +222,7 @@ private async Task<RelationalEntityPlan<TEntity, TKey>> BindColumns(Cancellation
         var resolution = RelationalColumnsMapping.Resolve(new RelationalColumnsRequest(
             typeof(TEntity), typeof(TKey), SourcePlan.Source, address, catalog,
             probe.Dialect.ForeignValues, JsonTextColumnsQueryable, Scope.For(typeof(TEntity)),
-            ReportMode: false));
-        // Resolve throws SchemaMismatchException (corrective) in non-report mode when it cannot bind.
+            SchemaPolicy.Matching, ReportMode: false));
         var plan = CreateEntityPlan(resolution.Mapping!);
         plan.AttachColumns(resolution.Binding!);
         RelationalFacts.RecordColumnsBound(Services, typeof(TEntity), SourcePlan.Source, _layout, resolution);
@@ -137,24 +239,35 @@ private async Task<RelationalEntityPlan<TEntity, TKey>> BindColumns(Cancellation
 ```
 
 - **A failure is never cached.** The next call re-reads the catalog, so a DBA fix heals without a restart.
-- **Ambient transaction units.** `DescribeCatalog` runs on the unit's connection when one is ambient. SQLite's and DuckDb's `Describe` already do this, and their `DescribeCatalog` overrides must too.
-- **Cache identity.** The bound plan's `Mapping.Id` comes from `MappingPlanCompiler.Identify` over physical names and codec ids, so it can never collide with the Document plan key. Readiness targets (`plan.Target` embeds `mapping.Id`) and receipts stay distinct, and `_plans` (the Document LRU) is never written for a Columns entity.
-- **Lifetime.** `DataService` caches repositories. If a repository is evicted, its successor binds again with one catalog read. That is acceptable.
+- **Ambient transaction units.** `DescribeCatalog` runs on the unit's connection when one is ambient, as SQLite's and
+  DuckDb's `Describe` already do.
+- **Cache identity.** The bound plan's `Mapping.Id` comes from `MappingPlanCompiler.Identify` over physical names and
+  codec ids, so it never collides with the Document plan; `_plans` (the Document LRU) is never written for Columns.
+- **Lifetime.** If `DataService` evicts a repository, its successor binds again with one catalog read.
 
-## 3. Probe plan
+### 3.3 Store-generated identity (ADR rule 5, trap 5)
 
-`RelationalColumnsMapping.Probe(Type entityType, string source, StorageAddress address)` returns a
-`MappingPlan` holding **only** the key binding:
-- Binding id: `Key:{keyPath}->{declared key column ?? keyProperty.Name}`.
-- Shape `Scalar`, no codec.
-- `MappingIdentityDescriptor` over that one binding.
-- Compiled with `MappingPlanCompiler.Compile`.
+```csharp
+public async ValueTask<bool> IdentityIsStoreGenerated(CancellationToken ct)
+{
+    if (DeclaredMapping is not null) return DeclaredMapping.Identity.IsGenerated;
+    if (_layout.Layout != StorageLayout.Columns) return false;
+    return (await BoundPlan(ct).ConfigureAwait(false)).Columns!.KeyGenerated;
+}
+```
 
-The probe exists only so an adapter can build its executor (SQLite, DuckDb, SqlServer and Firebird need
-`plan.Dialect`; MySQL also passes `plan.Mapping`). It is never cached, never readied and never written through.
-It uses the real source name. Its id differs from every real plan because its binding list holds only the key.
+The pipeline consults it (03b section P3). `IdentityWriteStamp` needs no edit: `EntityShape.BuildEnsureIdentity`
+(`:1241-1271`) stamps only `string` and `Guid` keys, and R6 below refuses a store-generated non-integral key, so a
+store-generated key is never stamped. `SqliteColumnsGeneratedKeySpec` pins this.
 
-`CatalogTable(plan)` is implemented as:
+## 4. Probe plan and catalog table [T3a]
+
+`RelationalColumnsMapping.Probe(Type entityType, string source, StorageAddress address)` returns a `MappingPlan`
+holding only the key binding (`Key:{keyPath}->{declared key column ?? keyProperty.Name}`, `Scalar`, no codec), compiled
+with `MappingPlanCompiler.Compile`. It exists so an adapter can build its executor; it is never cached, readied or
+written through.
+
+`CatalogTable(plan)`:
 
 ```csharp
 new RelationalTableDefinition(
@@ -164,26 +277,27 @@ new RelationalTableDefinition(
     plan.Mapping.Container.Name, [], [])
 ```
 
-This mirrors `RelationalSchemaOrchestrator.Plan` (`:108-114`) and `ResolveSchema` (`:455-456`) character for
-character.
+This mirrors `RelationalSchemaOrchestrator.Plan` (`:107-114`) and `ResolveSchema` (`:455-456`).
 
-## 4. The binding record carried by the plan
-
-`src/Koan.Data.Relational/Mapping/RelationalColumnsBinding.cs`:
+## 5. The binding record [T3a] (`Mapping/RelationalColumnsBinding.cs`)
 
 ```csharp
 internal sealed class RelationalColumnsBinding
 {
-    public required string Container { get; init; }                        // catalog spelling
-    public required IReadOnlyList<string> PrimaryKey { get; init; }        // catalog spelling, store order
+    public required string Container { get; init; }                          // catalog spelling
+    public required IReadOnlyList<string> PrimaryKey { get; init; }          // catalog spelling, store order
     public required bool KeyGenerated { get; init; }
-    public required bool KeyIntegral { get; init; }                        // TKey is an integral CLR type
-    public required IReadOnlyDictionary<string, RelationalColumnTraits> Traits { get; init; } // by binding Id
-    public required IReadOnlyList<string> UnmappedColumns { get; init; }   // catalog spelling
-    public required IReadOnlyList<string> RequiredUnmapped { get; init; }  // NOT NULL, no default, not generated/projected
+    public required bool KeyIntegral { get; init; }
+    public required IReadOnlyDictionary<string, RelationalColumnTraits> Traits { get; init; }  // by binding Id
+    public required IReadOnlyList<string> UnmappedColumns { get; init; }
+    public required IReadOnlyList<string> RequiredUnmapped { get; init; }    // NOT NULL, no default, not generated/projected
+    public required bool HasWritableColumn { get; init; }                    // any non-key write binding (or converter column)
     public required IReadOnlyList<SchemaInvestigationFinding> Findings { get; init; }
-    public required string Fingerprint { get; init; }                      // sha256 of "name|family|nullable|default|gen|proj;" in catalog order
+    public required string Fingerprint { get; init; }
+    public IReadOnlySet<string> ClaimedProperties { get; init; } = new HashSet<string>(StringComparer.Ordinal);  // T3b
     public bool InsertsRefused => RequiredUnmapped.Count != 0;
+    public string? RefuseOperator(MappingBindingPlan binding, FilterOperator op);   // 03b D12
+    public string? RefuseField(FieldPath field);                                  // T3b: claimed property, else null
 }
 
 internal sealed record RelationalColumnTraits(
@@ -192,7 +306,7 @@ internal sealed record RelationalColumnTraits(
     string? Caveat);
 ```
 
-The `RelationalEntityPlan` addition (internal, set once before publication):
+`RelationalEntityPlan` addition (set once before publication):
 
 ```csharp
 internal RelationalColumnsBinding? Columns { get; private set; }
@@ -203,205 +317,230 @@ internal void AttachColumns(RelationalColumnsBinding binding)
 }
 ```
 
-## 5. Column-resolution algorithm (`RelationalColumnsMapping.Resolve`)
+## 6. Column resolution (`RelationalColumnsMapping.Resolve`) [T3a, R18 in T3b]
 
-**Input:** a `RelationalColumnsRequest` with these fields:
-- `EntityType`, `KeyType`, `Source`, `Address`;
-- `RelationalTableShape? Catalog`;
-- `RelationalForeignValueRules Rules`;
-- `bool JsonTextQueryable`;
-- `DataSubjectScope Scope`. This is the verified return type of `DataScopePlan.For(Type)` (`DataScopePlan.cs:30`), used as `Scope.For(typeof(TEntity))` in `SqliteRepository.ValidateDeclaredMapping` (`:98-104`);
-- `bool ReportMode`.
+**Input** `RelationalColumnsRequest`: `EntityType`, `KeyType`, `Source`, `Address`, `RelationalTableShape? Catalog`,
+`RelationalForeignValueRules Rules`, `bool JsonTextQueryable`, `DataSubjectScope Scope` (`DataScopePlan.For(Type)`,
+`DataScopePlan.cs:30`), `RelationalSchemaMatchingMode Matching`, `bool ReportMode`.
 
-**Output:** a `RelationalColumnsResolution`:
+**Output** `RelationalColumnsResolution(MappingPlan? Mapping, RelationalColumnsBinding? Binding,
+IReadOnlyList<SchemaPropertyBinding> Properties, IReadOnlyList<SchemaPhysicalColumn> Columns,
+IReadOnlyList<SchemaInvestigationFinding> Findings, string? SuggestedEntitySource)`.
 
-```csharp
-internal sealed record RelationalColumnsResolution(
-    MappingPlan? Mapping, RelationalColumnsBinding? Binding,
-    IReadOnlyList<SchemaPropertyBinding> Properties, IReadOnlyList<SchemaPhysicalColumn> Columns,
-    IReadOnlyList<SchemaInvestigationFinding> Findings, string? SuggestedEntitySource);
-```
+**Modes.** Non-report mode throws `SchemaMismatchException` carrying every refusal found so far (each a
+`RelationalSchemaFinding { Code = ... }`, `Kind = Drift`, `Corrective = true`, table = `CatalogTable`,
+`ddlAllowed: false`). Report mode never throws and leaves `Mapping`/`Binding` null when any refusal exists.
 
-**Modes:**
-- In non-report mode, the **first** refusal-severity finding throws `SchemaMismatchException` carrying every refusal found so far as `RelationalSchemaFinding { Code = ... }` (`Kind = Drift`, `Corrective = true`). The table is `CatalogTable`, and `ddlAllowed` is `false`.
-- In report mode, nothing throws. Everything is collected, and `Mapping`/`Binding` are null whenever any refusal exists.
+Notation: `Cols` = `Catalog.Columns.Keys` (stored spelling); `State(c)` = `Catalog.Columns[c]`;
+`Fold(s)` = `s` without `_` and spaces, `ToLowerInvariant()`.
 
-The notation below:
-- `Cols` is the catalog's column names, taken from `Catalog.Columns.Keys` in the stored spelling.
-- `State(c)` is `Catalog.Columns[c]`, which may be null.
-- `Fold(s)` is `s` with `_` and spaces removed, then `ToLowerInvariant()`.
-
-### Rules, numbered
-
-**R1. Table.** `Catalog is null` gives `table-absent` (refusal). Stop.
-
-**R2. Entity-level refusals**, all evaluated so that report mode lists all of them:
-- `ManagedFieldRegistry.ForType(EntityType).Count != 0 || Scope.HasLogicalFields` gives `managed-fields-unsupported`, naming each managed field's storage name.
-- `EntityRootDescriptor.TryFor(EntityType, out var d) && (d.IsVariant || EntityTypeCatalog.HasVariants(d.RootType))` gives `polymorphism-unsupported`.
-- Any property with `TtlAttribute`, or the type or a property with `ExpiresAfterAttribute` (both verified in `Koan.Data.Abstractions.Annotations`), gives `ttl-unsupported`.
-- These two are evaluated **after** R16 compiles the plan, from the compiled plan rather than from attribute guessing:
-  - `plan.Lexical is not null` gives `lexical-unsupported`;
-  - `plan.Indexes.Any(i => i.Required && !i.Primary)` gives `required-index-unsupported`.
-  - Non-required declared indexes are kept, never built, and reported as Unverified by the orchestrator (§03b).
-
-**R3. Key property.** Use `[Identifier]`, else `Id`, with the same lookup as `MappingPlanCompiler.Convention:21-25`.
-
-**R4. Primary key.** Let `Pk = Catalog.Identity`.
-- `Pk.Count == 0` gives `no-primary-key`.
-- `Pk.Count > 1` gives `composite-key` (correction: "declare an explicit map with CompositeKey").
-
-**R5. Key column**, first match wins:
-- a. Declared (`ProjectionResolver.TryExplicitColumnName(key)`): Ordinal match in `Cols`, else a unique OrdinalIgnoreCase match. Otherwise `key-unresolved` (no fallback, because a declaration is a promise).
-- b. `key.Name` through tiers T1–T3 (R7).
-- c. `Fold(EntityType.Name + key.Name)` matched by T3 only (for example `Customer` + `Id` gives `customerid`, which matches `customer_id` / `CustomerID`).
-- d. `Pk[0]` (Rule `primary-key`).
-
-Afterwards:
-- If the resolved column is not `Pk[0]` (OrdinalIgnoreCase), raise `key-not-primary`.
-- If `State(col)` has `Family` incompatible with `KeyType` per the §6 table, raise `key-type-mismatch`.
-
-**R6. Key generation.**
-- `KeyGenerated = State(col)?.IsGenerated == true`.
-- If `KeyGenerated` and `KeyType` is not integral (`byte`..`ulong`), raise `generated-key-type`.
-- Key binding: `Generation = KeyGenerated ? MappingGeneration.Provider : MappingGeneration.Application`, `Direction = ReadWrite`.
-- `KeyIntegral = KeyType` is integral.
-
-**R7. Name tiers (T1–T3)** for one candidate name `n` over `Cols` minus already-claimed columns:
-- **T1** Ordinal equality.
-- **T2** OrdinalIgnoreCase equality.
-- **T3** `Fold(c) == Fold(n)` (Ordinal on folded strings).
-
-Take the first tier that yields any candidate:
-- exactly one candidate binds, with Rule `exact` / `case` / `fold`;
-- two or more give `ambiguous-column`, naming the property and every candidate (Postgres can hold both `"Email"` and `email`).
-
-**R8. Persisted properties.**
-- Included: `EntityType.GetProperties(Instance | Public)` where `GetIndexParameters().Length == 0`, `GetMethod is not null`, and `ProjectionResolver.IsExcludedFromStorage(p)` is false.
-- Order: `DeclarationOrder.Of(p)`. Never `MetadataToken`.
-- The key property is excluded.
-- A property with `SetMethod is null` is reported `NotPersisted` and is not bound.
-
-**R9. Each persisted property `p`:**
-- a. Declared: Ordinal, else a unique OrdinalIgnoreCase match (Rule `declared`). Otherwise `declared-column-absent`. No further tiers.
-- b. Otherwise T1–T3 on `p.Name`.
-- c. Otherwise each prior name `EntityShape.For(EntityType).RenamedAliases.Where(a => a.PropertyName == p.Name).SelectMany(a => a.PriorNames)`, in declaration order, through T1–T3. The first single hit binds: Rule `renamed-from`, state `BoundByAlias`, and an Info finding `renamed-from`.
-  - The canonical name always beats a prior name. If both columns exist, the canonical one binds and the prior one becomes unmapped (it blocks Cutover unless acknowledged, §06).
-- d. Otherwise `unresolved-property` (refusal). Its Detail lists the tried names. Its Correction offers `[Column("<nearest>")]`, where nearest is up to 3 unclaimed columns whose `Fold` contains or is contained in `Fold(p.Name)`, plus `[NotMapped]`.
-
-**R10. One claim per column.** A column matched by two properties, or by the key and a property, gives `duplicate-column`, naming both.
-
-**R11. Value choice.** Call `Choose(p.PropertyType, State(col), Rules, JsonTextQueryable, classified: p.IsDefined(typeof(ClassifiedAttribute), true))` (§6). It returns `(Shape, Codec?, Traits)` or a refusal code (`type-incompatible` and the specific codes in §6).
-
-"Complex or collection" means `!IsScalarValue(type)`. `IsScalarValue` is a private static in `RelationalColumnsMapping` that copies **verbatim** the predicate of the private `MappingPlanCompiler.IsScalar` (`MappingPlanCompiler.cs:366-374`), together with `IsCollection` (`:375-381`). It must agree exactly: `ValidateBinding` (`:214-217`) rejects a Scalar binding of a type it considers complex when the binding has no codec.
-
-**R12. Read-only columns.**
-- When `State(col)?.IsGenerated == true || State(col)?.IsProjected == true` for a non-key column, the binding is `Direction = ReadOnly, Generation = Provider` (hydrated, never written; `MappingPlan._writeBindings`, `MappingPlan.cs:34-37`, already excludes it).
-- Add an Info finding `column-store-computed`.
-
-**R13. Binding descriptors.**
-- Scalar: `new MappingBindingDescriptor($"Column:{p.Name}->{col}", MappingPath.Of(p.Name), MappingRole.Property, p.PropertyType, new PhysicalPath(col), Shape, direction, generation, MappingAuthority.Canonical, codec)`.
-- JSON-value Object: `$"Object:{p.Name}->{col}"` with `MappingValueShape.Object`, no codec, and a non-nested `PhysicalPath(col)`. These are the same descriptors the explicit `.Object(col)` builder produces.
-- Every physical name is the **catalog spelling**.
-
-**R14. Unmapped columns.** `Cols` minus the claimed columns.
-- `RequiredUnmapped` = those with `State.Nullable == false && State.HasDefault == false && !State.IsGenerated && !State.IsProjected`.
-- `HasDefault == null` on a NOT NULL unmapped column gives a Warning `column-default-unknown`, and the column is **not** fenced, because the store will fail loudly rather than Koan refusing falsely.
-- Every unmapped column gets an Info finding `column-unmapped`. Its correction is a suggested property (§05 suggestion rule).
-
-**R15. Nullability.** A non-nullable value-type property on a `Nullable == true` column gives a Warning `nullable-mismatch`. A NULL row then fails loudly as a `MappingValueException` from `HydrateWithReceipt` (existing wrap at `MappingPlan.cs` "The physical value could not be assigned.").
-
-**R16. Compile.**
+- **R1 Table.** `Catalog is null` gives `table-absent`. Stop.
+- **R2 Entity-level refusals** (all collected): managed fields (`ManagedFieldRegistry.ForType(EntityType).Count != 0 ||
+  Scope.HasLogicalFields`) `managed-fields-unsupported`; a polymorphic family (`EntityRootDescriptor.TryFor` and
+  `IsVariant || EntityTypeCatalog.HasVariants`) `polymorphism-unsupported`; `TtlAttribute` or `ExpiresAfterAttribute`
+  `ttl-unsupported`. After R16 compiles: `plan.Lexical is not null` gives `lexical-unsupported`; a required non-primary
+  index gives `required-index-unsupported`.
+- **R3 Key property.** `[Identifier]`, else `Id` (the lookup of `MappingPlanCompiler.Convention`, `:21-25`).
+- **R4 Primary key.** `Pk = Catalog.Identity`: empty gives `no-primary-key`; more than one gives `composite-key`.
+- **R5 Key column**, first match: (a) declared (`ProjectionResolver.TryExplicitColumnName(key)`): Ordinal, else unique
+  OrdinalIgnoreCase, else `key-unresolved`; (b) `key.Name` through T1-T3; (c) `Fold(EntityType.Name + key.Name)` by T3
+  only; (d) `Pk[0]` (rule `primary-key`). Then a column that is not `Pk[0]` gives `key-not-primary`, and a family
+  incompatible with `KeyType` per section 7 gives `key-type-mismatch`.
+- **R6 Key generation (trap 5).** `KeyGenerated = State(col)?.IsGenerated == true` (for SQLite this includes the rowid
+  alias, 03b L.1). `KeyGenerated` with a non-integral `KeyType` gives `generated-key-type`. Key binding:
+  `Generation = KeyGenerated ? Provider : Application`, `Direction = ReadWrite`. `KeyIntegral` = `KeyType` is
+  `byte`..`ulong`.
+- **R7 Name tiers** for a candidate `n` over unclaimed `Cols`: T1 Ordinal; T2 OrdinalIgnoreCase; T3 `Fold(c) == Fold(n)`.
+  The first tier with a candidate decides; two or more candidates give `ambiguous-column`.
+- **R8 Persisted properties.** `GetProperties(Instance | Public)`, no index parameters, `GetMethod` present, not
+  `ProjectionResolver.IsExcludedFromStorage`, ordered by `DeclarationOrder.Of(p)` (`src/Koan.Core/Reflection/DeclarationOrder.cs`;
+  never `MetadataToken`), key excluded. No setter gives state `NotPersisted`. In T3b, a property in the converter's
+  `ClaimedProperties` is removed here and reported `Converted`.
+- **R9 Each persisted property** `p`: (a) declared: Ordinal, else unique OrdinalIgnoreCase (rule `declared`), else
+  `declared-column-absent`; (b) T1-T3 on `p.Name`; (c) each prior name from
+  `EntityShape.For(EntityType).RenamedAliases` (`EntityShape.cs:842`) through T1-T3: rule `renamed-from`, state
+  `BoundByAlias`, Info `renamed-from`; the canonical name always beats a prior name; (d) `unresolved-property`, with up to
+  three nearest unclaimed columns and `[NotMapped]` in the correction.
+- **R10 One claim per column.** Two claimants give `duplicate-column`.
+- **R11 Value choice.** `Choose(p, State(col), Rules, JsonTextQueryable)` (section 7; in T3b first section 8) returns
+  `(Shape, Codec?, Traits)` or a refusal code. `IsScalarValue` copies `MappingPlanCompiler.IsScalar` (`:366-374`) and
+  `IsCollection` (`:375-381`) verbatim.
+- **R12 Read-only columns.** A non-key `IsGenerated` or `IsProjected` column binds `Direction = ReadOnly,
+  Generation = Provider` with Info `column-store-computed`.
+- **R13 Descriptors.** Scalar and JSON-value Object descriptors, with catalog-spelling physical names:
 
 ```csharp
-MappingPlanCompiler.Compile(new MappingDescriptor(
-    Source, EntityType, Address,
-    new MappingIdentityDescriptor(MappingPath.Of(key.Name), key.PropertyType, [keyBinding]),
-    [keyBinding, ..propertyBindings]))
+new MappingBindingDescriptor($"Column:{p.Name}->{col}", MappingPath.Of(p.Name), MappingRole.Property, p.PropertyType,
+    new PhysicalPath(col), shape, direction, generation, MappingAuthority.Canonical, codec);
+new MappingBindingDescriptor($"Object:{p.Name}->{col}", MappingPath.Of(p.Name), MappingRole.Property, p.PropertyType,
+    new PhysicalPath(col), MappingValueShape.Object, direction, generation, MappingAuthority.Canonical, codec: null);
 ```
 
-The constructor call shape is copied from `RelationalManagedMapping.Compile` (`:38-43`). Wrap `MappingCompilationException` as a `type-incompatible` refusal naming the member.
+- **R14 Unmapped columns.** `Cols` minus claimed (T3b: minus converter columns). `RequiredUnmapped` = NOT NULL, `HasDefault == false`,
+  not generated, not projected. `HasDefault == null` on such a column gives Warning `column-default-unknown` and no fence.
+  Each unmapped column gets Info `column-unmapped` with a suggested property ([05](05-investigation.md) section 4).
+- **R15 Nullability.** A non-nullable value type on a nullable column gives Warning `nullable-mismatch`.
+- **R15a Writable column (trap 8).** `HasWritableColumn` = any non-key binding with `Direction != ReadOnly` (T3b: or any
+  converter `WriteColumns`). False gives Info `no-writable-column`; Save then refuses W6.
+- **R16 Compile.** `MappingPlanCompiler.Compile(new MappingDescriptor(Source, EntityType, Address,
+  new MappingIdentityDescriptor(MappingPath.Of(key.Name), key.PropertyType, [keyBinding]), [keyBinding, ..propertyBindings]))`
+  (shape of `RelationalManagedMapping.Compile`, `:38-43`). `MappingCompilationException` becomes `type-incompatible`.
+- **R17 Fingerprint and suggestion.** sha256 of `name|family|nullable|default|gen|proj;` in catalog order; in report mode
+  `SuggestedEntitySource`.
+- **Strict matching.** `Matching == Strict` promotes `nullable-mismatch`, `column-unmapped` and `column-default-unknown`
+  to refusals.
+- **R18 Row converter [T3b].** Section 9.
 
-**R17. Fingerprint and suggestion.** Compute `Fingerprint`, and in report mode `SuggestedEntitySource` (§05).
+## 7. Automatic codec table (`Choose`, T3a): CLR type x column family
 
-## 6. Value-conversion table (`Choose`): CLR type × column family
-
-**Notation:**
-- `F` is `State?.Family ?? Unknown`. `E` is the CLR type with `Nullable<>` unwrapped.
-- **pass** means no codec: the CLR value goes to the driver untouched, because foreign plans skip `EncodeScalar` (§03b).
-- Enum without a codec still goes through `MappingBindingPlan.Encode`'s name formatting (`MappingBindingPlan.cs:42`).
-
-**Traits:** Eq = Equatable, Rg = Rangeable, Or = Orderable, Ag = Aggregable (Sum/Avg/Min/Max).
-
-**Dialect families:**
-- SQLite: `Rules.DriverWritesTextScalars = true`.
-- Npgsql (Postgres, Cockroach): `TimestampTzRequiresUtc = true`.
-- DuckDb, MySql, SqlServer, Firebird: neither.
+`F` = `State?.Family ?? Unknown`; `E` = CLR type with `Nullable<>` unwrapped. **pass** = no codec: the value reaches the
+driver untouched, because foreign plans skip `EncodeScalar` (03b D11). Traits: Eq, Rg, Or, Ag (Sum/Avg/Min/Max);
+`Ag(Min/Max)` means Sum/Avg refused. Count is always allowed. Rules: SQLite `DriverWritesTextScalars`; Npgsql
+`TimestampTzRequiresUtc`; DuckDb, MySql, SqlServer, Firebird neither.
 
 | E | F accepted | Shape / codec | Traits | Refused F (code) |
 |---|---|---|---|---|
-| string | Text, Json, Unknown | Scalar, pass | Eq Rg Or Ag(Min/Max only) | Integer/Real/Decimal/Boolean/Binary/Uuid/temporal (`type-incompatible`) |
-| string + `[Classified]` | Text, Json, Unknown | Scalar, pass (ciphertext from the existing transform) | Eq only; Caveat `classified-foreign-readers` | any other F (`classified-requires-text`) |
+| string | Text, Json, Unknown | Scalar, pass | Eq Rg Or Ag(Min/Max) | others (`type-incompatible`) |
+| string + `[Classified]` | Text, Json, Unknown | Scalar, pass (ciphertext from the existing transform) | **none** (trap 7: ciphertext is not deterministic); Caveat `classified-foreign-readers` | others (`classified-requires-text`) |
 | bool | Boolean, Unknown | pass | Eq | Text, Real, Binary (`type-incompatible`) |
-| bool | Integer | codec `bool-integer`: encode `true→1L,false→0L`; decode `0→false, 1→true`, any other value throws `InvalidCastException` | Eq | — |
-| sbyte…ulong | Integer, Decimal, Unknown | pass | Eq Rg Or Ag | Real, Text, others (`type-incompatible`) |
-| float, double | Real, Decimal, Unknown | pass | Eq Rg Or Ag | Integer, Text (`type-incompatible`) |
-| decimal | Decimal, Unknown | pass | Eq Rg Or Ag | — |
-| decimal | Real | pass; Caveat `decimal-on-real` (15 significant digits) | Eq Rg Or Ag | — |
-| decimal | Text | when `DriverWritesTextScalars`: pass (driver text form); else refuse | Eq only; Caveat `text-scalar-driver-form` | Text on non-SQLite (`text-scalar-unsupported`), Integer (`type-incompatible`) |
-| enum | Integer, Decimal | codec `enum-integer` (underlying value; `PhysicalType long`; decode `Enum.ToObject(type, Convert.ToInt64(v))`; an undefined value without `[Flags]` throws `InvalidCastException`). A codec disables the Rank CASE (`SqlFilterTranslator.Compare :289`, `RelationalEnumOrder.Read`) | Eq Rg Or | — |
-| enum | Text | no codec (Koan name via `EnumStorageEncoding`; Rank CASE keeps declared order) | Eq Rg Or | — |
-| enum | Unknown, others | — | — | `enum-storage-unknown` / `type-incompatible` |
-| Guid | Uuid | pass | Eq | Binary (`guid-binary-unsupported`) |
-| Guid | Text | `DriverWritesTextScalars` ? pass (Microsoft.Data.Sqlite writes upper "D") : codec `guid-text` (lower "D" string; decode `Guid.Parse`) | Eq; Caveat `guid-text-form` | — |
-| Guid | Unknown | pass | Eq | — |
+| bool | Integer | codec `bool-integer` (true 1L, false 0L; decode 0/1, else throws) | Eq | - |
+| sbyte..ulong | Integer, Decimal, Unknown | pass | Eq Rg Or Ag | others |
+| float, double | Real, Decimal, Unknown | pass | Eq Rg Or Ag | Integer, Text |
+| decimal | Decimal, Unknown | pass | Eq Rg Or Ag | - |
+| decimal | Real | pass; Caveat `decimal-on-real` | Eq Rg Or Ag | - |
+| decimal | Text | `DriverWritesTextScalars` ? pass : refuse | Eq; Caveat `text-scalar-driver-form` | Text elsewhere (`text-scalar-unsupported`) |
+| enum | Integer, Decimal | codec `enum-integer` (trap 9 below); disables the Rank CASE | Eq Rg Or | enum backed by `ulong` (`type-incompatible`) |
+| enum | Text | no codec (Koan name via `EnumStorageEncoding`; Rank CASE keeps declared order) | Eq Rg Or | - |
+| enum | Unknown, others | - | - | `enum-storage-unknown` / `type-incompatible` |
+| Guid (primary key) | Uuid, Text, Unknown | as the non-key rows | Eq Rg Or; Caveat `guid-key-store-order` (trap 6) | Binary |
+| Guid | Uuid, Unknown | pass | Eq | Binary (`guid-binary-unsupported`) |
+| Guid | Text | `DriverWritesTextScalars` ? pass : codec `guid-text` (lower "D"; decode `Guid.Parse`) | Eq; Caveat `guid-text-form` | - |
 | DateTime | Timestamp, Unknown | pass | Eq Rg Or Ag(Min/Max) | Integer (`temporal-integer-ambiguous`) |
-| DateTime | TimestampTz | `TimestampTzRequiresUtc` ? codec `datetime-utc` (encode: Local→`ToUniversalTime()`, Unspecified→`SpecifyKind(Utc)`; decode passthrough) : pass | Eq Rg Or Ag(Min/Max) | — |
-| DateTime | Date | pass; Caveat `date-drops-time` | Eq Rg Or | — |
-| DateTime | Text | `DriverWritesTextScalars` ? pass (driver `yyyy-MM-dd HH:mm:ss.FFFFFFF`, lexically ordered) : refuse | Eq Rg Or Ag(Min/Max) | Text on non-SQLite (`text-scalar-unsupported`) |
-| DateTimeOffset | TimestampTz | `TimestampTzRequiresUtc` ? codec `dto-utc` (encode `ToUniversalTime()`; decode `DateTime`(Utc)→DTO, DTO passthrough) : pass | Eq Rg Or Ag(Min/Max) | — |
-| DateTimeOffset | Timestamp | codec `dto-naive-utc` (encode `DateTime.SpecifyKind(v.UtcDateTime, Unspecified)`; decode `new DateTimeOffset(DateTime.SpecifyKind(dt, Utc))`); Caveat `naive-timestamp-utc` | Eq Rg Or Ag(Min/Max) | — |
-| DateTimeOffset | Text | `DriverWritesTextScalars` ? pass (driver `yyyy-MM-dd HH:mm:ss.FFFFFFFzzz`) : refuse | **none** (an instant spans offset renderings; EF Core SQLite refuses too) | non-SQLite Text (`text-scalar-unsupported`) |
-| DateTimeOffset | Unknown | pass | Eq Rg Or | — |
-| DateOnly | Date, Timestamp | codec `dateonly-datetime` (encode `ToDateTime(TimeOnly.MinValue)`; decode DateTime→`FromDateTime`, DateOnly passthrough, string→`DateOnly.Parse` invariant) | Eq Rg Or Ag(Min/Max) | — |
-| DateOnly | Text | `DriverWritesTextScalars` ? pass (`yyyy-MM-dd`) : refuse | Eq Rg Or Ag(Min/Max) | — |
-| TimeOnly | Time | codec `timeonly-timespan` (encode `ToTimeSpan()`; decode TimeSpan→`FromTimeSpan`, TimeOnly passthrough, string→`TimeOnly.Parse`) | Eq Rg Or Ag(Min/Max) | — |
-| TimeOnly | Text | `DriverWritesTextScalars` ? pass : refuse | Eq Rg Or Ag(Min/Max) | — |
+| DateTime | TimestampTz | `TimestampTzRequiresUtc` ? codec `datetime-utc` : pass | Eq Rg Or Ag(Min/Max) | - |
+| DateTime | Date | pass; Caveat `date-drops-time` | Eq Rg Or | - |
+| DateTime | Text | `DriverWritesTextScalars` ? pass : refuse | Eq Rg Or Ag(Min/Max) | `text-scalar-unsupported` |
+| DateTimeOffset | TimestampTz | `TimestampTzRequiresUtc` ? codec `dto-utc` : pass | Eq Rg Or Ag(Min/Max) | - |
+| DateTimeOffset | **Timestamp** | **refused (ruling Q3)** in T3a; T3b: codec `stored-zone` when `[Stored(Zone)]` | - | `naive-timestamp-zone-required` |
+| DateTimeOffset | Text | `DriverWritesTextScalars` ? pass : refuse | **none** | `text-scalar-unsupported` |
+| DateTimeOffset | Unknown | **refused (ruling Q3)**: a column with no declared type gives no offset guarantee, and a driver `DateTime` would otherwise read as `+00:00`; T3b: codec `stored-zone` when `[Stored(Zone)]` | - | `naive-timestamp-zone-required` |
+| DateOnly | Date, Timestamp | codec `dateonly-datetime` | Eq Rg Or Ag(Min/Max) | - |
+| DateOnly | Text | `DriverWritesTextScalars` ? pass : refuse | Eq Rg Or Ag(Min/Max) | - |
+| TimeOnly | Time | codec `timeonly-timespan` | Eq Rg Or Ag(Min/Max) | - |
+| TimeOnly | Text | `DriverWritesTextScalars` ? pass : refuse | Eq Rg Or Ag(Min/Max) | - |
 | TimeSpan | Time, Interval, Unknown | pass | Eq Rg Or Ag(Min/Max) | Integer (`timespan-unit-ambiguous`) |
-| TimeSpan | Text | `DriverWritesTextScalars` ? pass : refuse | Eq only | — |
-| byte[] | Binary, Unknown | pass (DuckDb `ReadColumnValue` already drains streams) | Eq | others (`type-incompatible`) |
-| complex or collection (not `IsScalar`) | Json | **Object** binding (canonical, non-root) | collection operators when the element type is string/number/bool/Guid (`CollectionQueryable`) | — |
-| complex or collection | Text | `JsonTextQueryable` ? Object binding : Scalar + codec `json-text` (serialize/deserialize through `RelationalStructuredValueCodec`; `PhysicalType string`) | Object: as Json row. JsonText: none | — |
-| complex or collection | Unknown | Scalar + codec `json-text` | none | others (`type-incompatible`) |
-| char, Half, BigInteger, Uri, or any other | — | — | — | `type-incompatible` (correction: an explicit `Map<T>` with a codec) |
+| TimeSpan | Text | `DriverWritesTextScalars` ? pass : refuse | Eq | - |
+| byte[] | Binary, Unknown | pass | Eq | others |
+| complex or collection | Json | Object binding (canonical, non-root) | collection operators for string/number/bool/Guid elements | - |
+| complex or collection | Text | `JsonTextQueryable` ? Object : Scalar + codec `json-text` | Object: as Json. json-text: none | - |
+| complex or collection | Unknown | Scalar + codec `json-text` | none | others |
+| char, Half, BigInteger, Uri, other | - | - | - | `type-incompatible` |
 
-**Row rules not visible in the table:**
-- `DuckDb` TIMESTAMPTZ with `pass` is **UNVERIFIED**: does DuckDB.NET bind `DateTimeOffset` parameters? `DuckDbColumnsNativeTypesSpec` settles it.
-  - If it does not, WP4 sets `DuckDbDialect.ForeignValues = new() { TimestampTzRequiresUtc = true }`, so DuckDb takes the `dto-utc` codec, whose output is also a DateTimeOffset.
-  - If DuckDB.NET rejects DateTimeOffset entirely, WP4 adds a third rule flag. **Do not guess:** the spec decides.
-- Objects in JSON columns are written through `RelationalStructuredValueCodec` with Koan's document converters (DATA-0100 forms inside the JSON). A JSON value another writer stored is read leniently.
-  - Nested scalar filters are never pushed (`RelationalFilterSupport.NestedPaths = false`), so the in-memory floor compares CLR values and stays correct.
-  - Collection operators are allowed only for string/number/bool/Guid elements (enum and temporal elements: `json-collection-element-unsupported`).
-  - Report Info `json-member-koan-encoding`.
-- `Ag(Min/Max)` means Sum/Avg are refused (`aggregate-unsupported`) and only Min/Max/Count are allowed.
-- Count is always allowed.
+**`enum-integer` codec (trap 9).** Constructed with the exact enum property type. Encode: `Convert.ToInt64(value,
+CultureInfo.InvariantCulture)`. Decode:
 
-**Codec classes** live in `src/Koan.Data.Relational/Mapping/RelationalColumnCodecs.cs`:
-- One `internal sealed class` per row kind, implementing `IDataMappingCodec`.
-- Each is non-generic and constructed with the exact property type (nullable included), so `LogicalType == binding.LogicalType`. `MappingPlanCompiler.ValidateBinding` (`:222-224`) throws otherwise.
-- `Id = $"koan.relational.columns.{kind}.v1"`, and `CanEncode = CanDecode = true`.
-- `Encode(null) => null`. `Decode(null)` returns null for a nullable logical type; otherwise it throws `InvalidCastException`, which `HydrateWithReceipt` wraps.
-- No `Expression.Compile`, no reflection beyond `Enum.ToObject`/`Enum.GetUnderlyingType`.
+```csharp
+var underlying = Enum.GetUnderlyingType(_enumType);
+object raw;
+try { raw = Convert.ChangeType(physical, underlying, CultureInfo.InvariantCulture); }
+catch (Exception error) when (error is OverflowException or FormatException or InvalidCastException)
+{ throw new InvalidCastException($"The column value is not a defined {_enumType.Name} value."); } // no inner: .NET's FormatException quotes its input
+if (!_flags && !Enum.IsDefined(_enumType, raw)) throw new InvalidCastException($"The column value is not a defined {_enumType.Name} value.");
+if (_flags && (Convert.ToUInt64(raw, CultureInfo.InvariantCulture) & ~_definedBits) != 0) throw new InvalidCastException(...);
+return Enum.ToObject(_enumType, raw);
+```
 
-**Core read conversions** go in `src/Koan.Data.Core/Mapping/Runtime/MappingValueConversion.cs`. Add these before the final `IConvertible` fallback. Every one of them throws `InvalidCastException` today, so no existing behaviour changes:
-- `DateTime` → `DateTimeOffset`: Kind Utc or Unspecified gives offset 0; Kind Local gives the local offset.
-- `DateTime` → `DateOnly`.
-- `TimeSpan` → `TimeOnly`.
-- `DateTimeOffset` → `DateTime`: `UtcDateTime`.
+`Enum.IsDefined(Type, object)` throws `ArgumentException` when the boxed value is not of the underlying type (a driver
+`long` for an `int` enum); converting first is the fix. `_flags` and `_definedBits` are computed once in the codec
+constructor.
 
-They must go **before** the line `if (value is IConvertible && typeof(IConvertible).IsAssignableFrom(effective))`, because DateTime is `IConvertible`.
+**Other rules.** DuckDb TIMESTAMPTZ `pass` is UNVERIFIED (does DuckDB.NET bind `DateTimeOffset`?):
+`DuckDbColumnsNativeTypesSpec` decides; if it does not, T3a-4 sets `DuckDbDialect.ForeignValues = new() {
+TimestampTzRequiresUtc = true }`, and if DuckDB.NET rejects the type entirely it adds one rule flag. Objects in JSON
+columns are written through `RelationalStructuredValueCodec`; nested JSON scalars are never pushed down
+(`RelationalFilterSupport.NestedPaths = false`); Info `json-member-koan-encoding`.
 
-## 7. Report mode reuse
+**Codec classes** (`Mapping/RelationalColumnCodecs.cs`): one `internal sealed class` per kind implementing
+`IDataMappingCodec`, non-generic, constructed with the exact property type (so `LogicalType == binding.LogicalType`;
+`MappingPlanCompiler.ValidateBinding`, `:212-241`, throws otherwise), `Id = $"koan.relational.columns.{kind}.v1"`,
+`Encode(null) => null`, `Decode(null)` null for a nullable type else `InvalidCastException`. **No codec exception message
+carries the physical value** (04 section 2): inner exceptions reach `ToString()` and therefore every log that records the
+exception. No `Expression.Compile`;
+no reflection beyond `Enum.ToObject`, `Enum.GetUnderlyingType` and `Enum.IsDefined`.
 
-`RelationalSchemaInvestigator` (§05) calls `Resolve` with `ReportMode: true`, both for Columns entities and as a
-**dry run** for Document entities. The binder and the investigator therefore can never disagree: they are the
-same function.
+**Core read conversions** (`src/Koan.Data.Core/Mapping/Runtime/MappingValueConversion.cs`), inserted before the line
+`if (value is IConvertible && typeof(IConvertible).IsAssignableFrom(effective))` (`:33`): DateTime to DateTimeOffset
+**only when `Kind == DateTimeKind.Utc`** (offset 0); a `DateTime` of `Kind` `Unspecified` or `Local` falls through and keeps
+throwing `InvalidCastException` (ruling Q3: Koan never assumes a zone, and this conversion also serves explicit-map and
+Document reads); DateTime to DateOnly, TimeSpan to TimeOnly, DateTimeOffset to DateTime (`UtcDateTime`). Each throws
+`InvalidCastException` today, so no behaviour changes. A `TimestampTz` driver that returns `DateTime` (Npgsql returns
+`Kind = Utc`) is served by the Utc case; anything naive reaches a `DateTimeOffset` property only through T3b's
+`stored-zone` codec, which builds the offset from the declared zone.
+
+## 8. Declared encodings [T3b] (`Mapping/RelationalStoredCodecs.cs`)
+
+`Choose` first reads `p.GetCustomAttribute<StoredAttribute>(inherit: true)` and, for an enum, its members'
+`[StoredValue]`. A declaration replaces the automatic row of section 7.
+
+**Combination rules** (else `stored-declaration-invalid`, naming the property and the conflicting members): at most one of
+{`True`/`False`, `Format`, `Epoch != None`, `EnumForm != Automatic` or any `[StoredValue]`, `Codec`}; `True` and `False`
+together and only on bool; `Format` only on DateTime, DateOnly, TimeOnly, DateTimeOffset (DateTimeOffset only when the
+format contains `zzz`, `zz`, `z` or `K`); `Epoch` only on DateTime and DateTimeOffset; `EnumForm` and `[StoredValue]`
+only on an enum; `Zone` only on DateTimeOffset and only on a Timestamp or Unknown column; `Null` and `Trim` combine with any
+built-in form; `Fallback` only with a bool pair or an enum, and must equal `True`, `False`, a `[StoredValue]` or a member
+name (else `stored-fallback-invalid`); `CodecPreservesOrder` only with `Codec`.
+
+| Declaration | CLR | Families | Codec id | Traits |
+|---|---|---|---|---|
+| `True`/`False` | bool | Text, Unknown | `stored-bool-text` | Eq |
+| `True`/`False` (tokens parse as `long`) | bool | Integer | `stored-bool-integer` | Eq |
+| `Format` | temporal | Text, Unknown | `stored-format` | Eq; Rg Or Ag(Min/Max) iff order-preserving |
+| `Format` (digits only) | DateTime, DateOnly | Integer | `stored-format-integer` | as above |
+| `Epoch` | DateTime (Utc), DateTimeOffset | Integer, Decimal | `stored-epoch` | Eq Rg Or Ag(Min/Max) |
+| `EnumForm = Name` | enum | Text | (name formatting) | Eq Rg Or (Rank CASE) |
+| `EnumForm = Number` | enum | Integer, Decimal | `enum-integer` | Eq Rg Or |
+| `EnumForm = Number` | enum | Text | `stored-enum-number-text` | Eq |
+| `EnumForm = Code` or any `[StoredValue]` | enum | Text, Integer | `stored-enum-code` | Eq |
+| `Zone` | DateTimeOffset | Timestamp | `stored-zone` | Eq; Rg Or Ag(Min/Max) iff the zone has no daylight saving |
+| `Zone` | DateTimeOffset | Unknown | `stored-zone` | Eq (the stored form of an untyped column does not order reliably) |
+| `Null` | any built-in | per base | wraps the base | base traits; comparisons with null (`Eq null`, `Ne null`, `Exists`) refused F1 |
+| `Trim` | string, enum code/name | Text | wraps the base | StartsWith only; Eq Rg Or refused (padding differs by store) |
+| `Codec = typeof(T)` | `T.LogicalType` | by `T.PhysicalType`: string Text/Json/Unknown; integral Integer/Decimal; floating Real; decimal Decimal; bool Boolean; byte[] Binary; Guid Uuid; DateTime Timestamp | `T.Id` | Eq; Rg Or iff `CodecPreservesOrder` |
+
+- A family outside the row gives `stored-encoding-family`, naming property, column, family and encoding.
+- **Order-preserving format:** remove the literal separators `-`, `/`, `:`, `.`, `T` and space; the rest must be a prefix of
+  `yyyyMMddHHmmssfffffff` with fixed-width tokens. `yyyyMMdd` and `yyyy-MM-dd HH:mm` preserve order; `dd/MM/yyyy` does not.
+- **Zone:** `TimeZoneInfo.FindSystemTimeZoneById(Zone)`; `TimeZoneNotFoundException` gives `stored-zone-unknown`. Encode:
+  `TimeZoneInfo.ConvertTime(value, zone).DateTime` with `DateTimeKind.Unspecified`. Decode: `new DateTimeOffset(dt,
+  zone.GetUtcOffset(dt))`; an ambiguous wall time takes `GetUtcOffset`'s standard offset and the binding records Caveat
+  `zone-ambiguous-hour`. On an Unknown column the physical value may be text: decode accepts a `DateTime` (wall time) or a
+  string parsed with `DateTime.ParseExact(s, StoredZoneTextForms, CultureInfo.InvariantCulture, DateTimeStyles.None)`
+  (`private static readonly string[] StoredZoneTextForms = ["yyyy-MM-dd HH:mm:ss.FFFFFFF", "yyyy-MM-ddTHH:mm:ss.FFFFFFF"]`,
+  offset-free forms only); anything else throws `StoredValueDecodeException`. Encode writes the Unspecified `DateTime`.
+- **Custom codec:** the type must implement `IDataMappingCodec`, have a public parameterless constructor (read through
+  `[DynamicallyAccessedMembers(PublicParameterlessConstructor)]` on `StoredAttribute.Codec`), report
+  `LogicalType == p.PropertyType` and `CanEncode && CanDecode`; else `codec-type-invalid`. It is created once per bound plan.
+- **Fallback:** a stored value no token or code matches decodes as the fallback's logical value; nothing is logged per row.
+- **Decode failure:** every stored codec throws the internal `StoredValueDecodeException(object? raw)`, whose message is the
+  constant "The stored value is not recognized by the declared encoding." and which keeps `raw` in a property only; T3a's automatic
+  `bool-integer` and `enum-integer` are upgraded to throw it too. 03b section N turns it into `StoredValueException`.
+- **On the Document layout** `[Stored]` is inert: no binding exists. The investigation reports Info `stored-not-applicable`.
+
+## 9. Row converter binding [T3b] (R18)
+
+1. `var attribute = EntityType.GetCustomAttribute<RowConverterAttribute>(inherit: false);` null means no converter.
+2. `attribute.CreateConverter() as EntityRowConverter<TEntity>`; null gives `converter-type-invalid`.
+3. `ClaimedProperties`: each must be an R8 persisted property, else `converter-property-unknown`; each is removed from
+   R9 and its report state is `Converted`.
+4. `ReadColumns` and `WriteColumns`: each resolves by T1, then T2, against `Cols` (catalog spelling), else
+   `converter-column-absent`; a column also claimed by the key or by an R9 binding gives `converter-column-claimed`; a
+   `WriteColumns` entry that is `IsGenerated` or `IsProjected` gives `converter-column-computed`.
+5. R14 treats both lists as claimed; `RequiredUnmapped` excludes `WriteColumns`; R15a counts `WriteColumns`.
+6. The binding stores `ClaimedProperties`; the plan gets a `RelationalRowTransform<TEntity>` (03b section M).
+7. The lists are copied when bound and never read again (ruling Q5).
+8. On the Document layout a converter is inert: `StorageFacts` records 04 section 9's converter fact, and the
+   investigation reports Info `converter-not-applicable`.
+
+## 10. Report mode reuse
+
+`RelationalRepositoryBase.Schema.cs` (05 section 3) calls `Resolve` with `ReportMode: true` for Columns entities and as a
+dry run for Document entities, so the binder and the investigator are the same function.

@@ -1,46 +1,40 @@
 ---
 type: GUIDE
 domain: framework
-title: "T3 design contract 06 - cutover"
+title: "T3 implementation contract 06 - cutover"
 audience: [maintainers, architects, ai-agents]
-status: draft
+status: current
 last_updated: 2026-11-29
 framework_version: v2.0
 validation:
   date_last_tested: 2026-11-29
   status: reviewed
-  scope: synthesized design evidence; not implemented; amended by DATA-0183
+  scope: implementation contract for T3a under accepted DATA-0183; not implemented; anchors verified at 0aae5ab73
 ---
 
-> **Superseded in part.** This file was synthesized on 2026-11-28 before the owner's decisions of 2026-11-29.
-> Where it disagrees with [DATA-0183](../../../decisions/DATA-0183-storage-overlays-columns-layout-read-only-and-schema-investigation.md),
-> the ADR wins. See the [amendment list](README.md#amendments-the-contract-still-needs).
+# 06 - Cutover [T3a]: what changes and the proof
 
-# 06 — Cutover: what changes and the proof
+## 1. Why Cutover must change
 
-## 1. Why Cutover must change, not merely "already work"
-
-**The DATA-0111 conflict.** DATA-0111 rejects roots with an explicit compatibility mapping (`DefaultRouteTransitionService.cs:286-292`). A Columns binding *is* a compatibility mapping, so letting it pass because it is not registered in `IDataMappingPlans` would be evasion by naming. DATA-0183 therefore **amends DATA-0111's mapping clause explicitly**. A Columns root is admitted as a cutover **source** under three conditions:
-- Every source column is either bound or explicitly acknowledged as left behind.
-- The binding refuses nothing, so reads are serviceable.
-- The proof asserts equivalence against **raw seed literals**, not only Koan-to-Koan equality. Canonical verification compares decoded entities on both sides, so a lossy decode (an EF text DTO, an unspecified DateTime Kind, an enum integer) would verify green while the data is wrong.
-
-**The target side.** A Columns **target** is refused:
-- The target must be empty (`:237-242`), and Columns never creates tables (v1).
-- Document-to-flat ("vice versa") is deferred; see §01.
-
-**The legacy inventory problem.** Every EF database has `__EFMigrationsHistory`, which today blocks `source-inventory` (`:262-272`). DATA-0111's own correction text names the remedy: "graduate an explicit physical-slice inventory".
+- **The DATA-0111 conflict.** DATA-0111 rejects roots with an explicit compatibility mapping
+  (`DefaultRouteTransitionService.cs:286-292`). A Columns binding is a compatibility mapping, so letting it pass because it is
+  not registered in `IDataMappingPlans` would be evasion by naming. DATA-0183 amends DATA-0111's mapping clause: a Columns
+  root is a cutover **source** when every source column is bound or acknowledged, the binding refuses nothing, and the proof
+  asserts against **raw seed literals** (a lossy decode would verify green Koan-to-Koan).
+- **The target.** A Columns target is refused: targets must be empty (`:237-242`) and Columns never creates tables.
+- **The legacy inventory.** Every EF database has `__EFMigrationsHistory`, which blocks `source-inventory` (`:262-272`) today.
+- **Read-only (ruling Q2).** A legacy Entity declared `[Storage(ReadOnly = true)]` stays read-only on the legacy source and is
+  made writable on the target with `Koan:Data:Sources:{target}:ReadOnly=false`, recorded as the `writable-source-setting`
+  election. The copy itself goes through the raw typed repository (`DataApplicationManifest.cs:215-216`), which bypasses the
+  pipeline: it is a migration operation governed by the target's `Access` ceiling (DATA-0111 already requires Managed +
+  ReadWrite), not by the Entity's overlay.
 
 ## 2. Code changes
 
-### 2.1 Core accessor (`src/Koan.Data.Core/Composition/DataApplicationManifest.cs`; WP3 owns this file)
+### 2.1 Core accessor (`src/Koan.Data.Core/Composition/DataApplicationManifest.cs`; T3a-2)
 
-`internal interface IDataEntityRootAccessor` (`:179-185`) gains:
-
-```csharp
-Task<SchemaInvestigationReport?> Investigate(IDataAdapterFactory factory, string source, CancellationToken ct);
-```
-
+`internal interface IDataEntityRootAccessor` (`:179-192`) gains
+`Task<SchemaInvestigationReport?> Investigate(IDataAdapterFactory factory, string source, CancellationToken ct);`.
 `DataEntityRootAccessor<TEntity>` (`:198`) implements it:
 
 ```csharp
@@ -54,14 +48,14 @@ public async Task<SchemaInvestigationReport?> Investigate(IDataAdapterFactory fa
 }
 ```
 
-This raw repository bypasses the pipeline, exactly as `Open` does (`:215-216`). The relational `ExecuteAsync` case
-still applies `SourcePlan.Demand(Read)`.
+The raw repository bypasses the pipeline, as `Open` does; the relational `ExecuteAsync` case still demands Read.
+`Koan.Data.Cutover` has `InternalsVisibleTo` from Core (`src/Koan.Data.Core/AssemblyInfo.cs:10`).
 
 ### 2.2 Options (`src/Koan.Data.Cutover/Options/DataCutoverOptions.cs`)
 
-Add `AcknowledgedSourceContainers` and `AcknowledgedUnmappedColumns` (§02 §6). They bind from `Koan:Data:Cutover:*` with no module change, through the binding verified at `DataCutoverModule.cs:17`: `services.AddKoanOptions<DataCutoverOptions>(Constants.ConfigurationSection)`.
-
-`ConfigurationBinder` fills get-only `List<string>` properties. The spec enum is `public enum CustomerTier { Free = 0, Silver = 1, Gold = 2 }`.
+`AcknowledgedSourceContainers` and `AcknowledgedUnmappedColumns` ([02](02-public-surface.md) section 10), bound from
+`Koan:Data:Cutover:*` by the existing `services.AddKoanOptions<DataCutoverOptions>(Constants.ConfigurationSection)`
+(`DataCutoverModule.cs:17`); `ConfigurationBinder` fills get-only `List<string>` properties.
 
 ### 2.3 Codes (`src/Koan.Data.Cutover/Infrastructure/Constants.cs`, `FailureCodes`)
 
@@ -73,13 +67,15 @@ internal const string ColumnsTarget   = "koan.data.cutover.columns-target";
 
 ### 2.4 `DefaultRouteTransitionService.Prepare` (`src/Koan.Data.Cutover/Runtime/DefaultRouteTransitionService.cs`)
 
-**(a) Source inventory** (`:262-272`). Before adding the `SourceInventory` blocker for a container, skip it when `_options.AcknowledgedSourceContainers` contains (OrdinalIgnoreCase) either `container.DisplayPath` or the container address's last segment. Collect the acknowledged ones into a list `acknowledgedContainers`.
+**(a) Source inventory** (`:262-272`): skip the `SourceInventory` blocker for a container whose `DisplayPath` or address last
+segment is in `AcknowledgedSourceContainers` (OrdinalIgnoreCase); collect those into `acknowledgedContainers`.
 
-**(b) Per-root checks**, inside the `if (root.RouteScope == DataEntityRouteScope.Default)` block (`:279-307`), after the mapping blocker, and only when `root.Accessor is not null`:
+**(b) Per-root checks**, inside `if (root.RouteScope == DataEntityRouteScope.Default)` (`:279-307`), after the mapping blocker,
+when `root.Accessor is not null`:
 
 ```csharp
 var sourceReport = await root.Accessor.Investigate(sourceFactory, current.Plan.Source, ct).ConfigureAwait(false);
-if (sourceReport is { Layout: "columns" })
+if (sourceReport is { Layout: ColumnsLayoutName })        // const "columns", shared with the report writer
 {
     if (!sourceReport.ReadsServiceable)
         rootBlockers.Add(Block(FailureCodes.ColumnsBinding, root.RootIdentity,
@@ -93,31 +89,31 @@ if (sourceReport is { Layout: "columns" })
         rootBlockers.Add(Block(FailureCodes.ColumnsUnmapped, root.RootIdentity,
             $"Source columns [{string.Join(", ", unmapped)}] have no Entity property and would be left behind by promotion.",
             "Map them on the Entity, or list them in Koan:Data:Cutover:AcknowledgedUnmappedColumns to accept leaving them behind."));
-    acknowledgedColumns.AddRange(/* the acknowledged qualified names of this root */);
+    acknowledgedColumns.AddRange(/* this root's acknowledged qualified names */);
 }
 var targetReport = await root.Accessor.Investigate(targetFactory, targetPlan.Source, ct).ConfigureAwait(false);
-if (targetReport is { Layout: "columns" })
+if (targetReport is { Layout: ColumnsLayoutName })
     rootBlockers.Add(Block(FailureCodes.ColumnsTarget, root.RootIdentity,
         "The root resolves to the Columns layout on the target; Koan never creates a flat table, and the target must be empty.",
         $"Set Koan:Data:Sources:{targetPlan.Source}:Layout=Document so the target holds Koan's document layout."));
 ```
 
-`Prepare` is already `async` (it awaits `StoreMarkers.Compare` and `Inspect`). Bind `acknowledgedContainers` and `acknowledgedColumns` into `DefaultRouteTransitionPlan` via `with { AcknowledgedContainers = ..., AcknowledgedColumns = ... }` at `:328-334`. Copy them to the receipt where the receipt is constructed.
+`ColumnsLayoutName` is the report's layout word; it is a `public const string` on `SchemaInvestigationCodes`
+(`LayoutColumns = "columns"`, with `LayoutDocument = "document"` and `LayoutDeclaredMap = "declared-map"`), written by
+`RelationalRepositoryBase.Schema.cs` and read here. Bind `acknowledgedContainers` and `acknowledgedColumns` into the plan with
+`with { AcknowledgedContainers = ..., AcknowledgedColumns = ... }` (`:328-334`) and copy them to the receipt.
 
-**(c) Unchanged.** The mapping blocker, the key-type blocker, provider-envelope paging and the DATA-0148 marker logic stay as they are.
-- **Copy and verification need no change.** `Open` uses the raw typed repository (`factory.Create<TEntity,string>`), which binds Columns through `BoundPlan`.
-- **Paging stays honest.** `ReadPage` (`DataApplicationManifest.cs:234-262`) sorts by `Id` and seeks `Id > after`. For a Columns plan the key is a Text/Integer/Uuid column:
-  - **Text key:** Eq and Rg hold, so the sort and seek push down and the receipts are honest.
-  - **Uuid key or Guid-as-text key:** Rg is false, so the seek filter is refused with F1. That is loud. Cutover roots must be string keys anyway (`DataApplicationManifest.cs:83-87`), so a Guid property never reaches here.
-- **The DATA-0148 marker.** It is created only on a Managed source, and the recipe mandates `StorageLifecycle=External` for a legacy source. DATA-0183 states that a Managed source hosting Columns roots can receive the marker table. This is a documented exception to "Koan creates nothing in a database it binds foreign tables in": the guarantee is scoped to the bound tables.
+**(c) Unchanged:** the mapping blocker, the key-type blocker, provider-envelope paging and the DATA-0148 marker. `ReadPage`
+(`DataApplicationManifest.cs:237-262`) sorts by `Id` and seeks `Id > after`; a Text key pushes both down. Cutover roots are
+`string`-keyed (`:83-87`), so the Guid-key rule of trap 6 does not arise here. The DATA-0148 marker is created only on a
+Managed source; the recipe mandates `StorageLifecycle=External` for a legacy source.
 
-## 3. CoreOnly proof (`tests/Suites/Data/Cutover/Koan.Data.Cutover.Tests/ColumnsSourceCutoverSpec.cs`)
+## 3. Docker-free proof (`tests/Suites/Data/Cutover/Koan.Data.Cutover.Tests/ColumnsSourceCutoverSpec.cs`)
 
-The project is `Koan.Data.Cutover.Tests`. It already references Sqlite and InMemory, and its name does not match the container-lane pattern.
+The project references Sqlite and InMemory and does not match the container-lane pattern.
 
-### Fixture
-
-Create a temporary `legacy-{guid}.db` and `next-{guid}.db` and delete both in `finally`. Seed `legacy` with **raw SQL**: `Microsoft.Data.Sqlite`, with no Koan involved.
+**Fixture.** Temporary `legacy-{guid}.db` and `next-{guid}.db`, deleted in `finally`; `legacy` seeded with raw
+`Microsoft.Data.Sqlite`:
 
 ```sql
 CREATE TABLE "__EFMigrationsHistory" ("MigrationId" TEXT NOT NULL PRIMARY KEY, "ProductVersion" TEXT NOT NULL);
@@ -135,10 +131,10 @@ INSERT INTO "customers" VALUES ('C-001','Ada Lovelace',2,150000,'2024-03-01 10:1
 INSERT INTO "customers" VALUES ('C-002','Grace Hopper',0,NULL,'2023-11-20 08:00:00','[]',NULL);
 ```
 
-### Entity (in the spec project)
+**Entity** (in the spec project; `public enum CustomerTier { Free = 0, Silver = 1, Gold = 2 }`):
 
 ```csharp
-[Storage(Name = "customers")] [StorageLayout(RelationalLayout.Columns)]
+[Storage(Name = "customers", Layout = StorageLayout.Columns, ReadOnly = true)]
 public class CutoverCustomer : Entity
 {
     public string DisplayName { get; set; } = "";
@@ -149,50 +145,39 @@ public class CutoverCustomer : Entity
 }
 ```
 
-### Settings
+**Settings.** `Default`: sqlite, `legacy`, `StorageLifecycle=External`, `Access=ReadWrite`. `Next`: sqlite, `next`, Managed,
+ReadWrite, `Layout=Document`, `ReadOnly=false`. `Koan:Data:Cutover:WriterOwnership=HostExclusiveOrExternallyQuiesced`.
 
-- `Default`:
-  - Adapter `sqlite`; `legacy` connection string;
-  - `StorageLifecycle=External`, `Access=ReadWrite`.
-- `Next`:
-  - Adapter `sqlite`; `next` connection string;
-  - Managed, ReadWrite, `Layout=Document`.
-- `Koan:Data:Cutover:WriterOwnership=HostExclusiveOrExternallyQuiesced`.
+**Facts asserted.**
+1. **Read-only on the legacy source.** `new CutoverCustomer { ... }.Save()` throws `StorageReadOnlyException` with reason
+   `read-only-entity`; the raw `customers` row count is unchanged.
+2. **Blocked by inventory.** `Plan("Next")` blocks with `koan.data.cutover.source-inventory` for `__EFMigrationsHistory` and with
+   `koan.data.cutover.columns-unmapped` naming `customers.legacy_flag`; no `mapping` blocker appears.
+3. **Unblocked by acknowledgement.** With both acknowledgements, `Plan` has zero blockers and the plan carries both values.
+4. **Run.** `Run` returns a verified receipt listing both acknowledgements.
+5. **Values match the raw literals after a restart** against the same settings (Default resolves to Next): `Get("C-001")` gives
+   `"Ada Lovelace"`, `CustomerTier.Gold`, `150000`, `new DateTime(2024, 3, 1, 10, 15, 0, 500)`, `["vip","early"]`; C-002
+   likewise. Every expected value is a seed literal.
+6. **Writable on the target.** On the restarted host `Save` of a changed C-002 succeeds, and the facts include
+   `koan.data.storage.read-only` with reason `writable-source-setting` for `CutoverCustomer` at `Next`.
+7. **The target holds the document layout.** Raw `PRAGMA table_info("customers")` on `next` lists exactly `Id` and `Json`.
+8. **The legacy file is untouched.** `SELECT name, sql FROM sqlite_master ORDER BY name` and `SELECT * FROM customers ORDER BY
+   customer_no` are byte-identical before and after; no `__koan_store` table exists in `legacy`.
+9. **A Columns target is blocked.** With `Koan:Data:Sources:Next:Layout=Columns`, `Plan` blocks `koan.data.cutover.columns-target`.
+10. **The key-type blocker is unchanged.** An `Entity<long>` root over an INTEGER key blocks `koan.data.cutover.key-unsupported`.
 
-### Facts asserted
+**How it fails (production reverts).** Removing the `columns-unmapped` check reddens 2; ignoring the acknowledgement lists
+reddens 3; any DDL or write on the legacy file reddens 8; a lossy decode reddens 5; resolving `ReadOnly` with
+`inherit: true` or ignoring the source `ReadOnly` key reddens 6; dropping `DemandWritable` reddens 1.
 
-1. **Blocked by inventory.** `Plan("Next")` blocks with `koan.data.cutover.source-inventory` for `__EFMigrationsHistory` and with `koan.data.cutover.columns-unmapped` naming `customers.legacy_flag`. No `mapping` blocker appears.
-2. **Unblocked by acknowledgement.** With `AcknowledgedSourceContainers=["__EFMigrationsHistory"]` and `AcknowledgedUnmappedColumns=["customers.legacy_flag"]`, `Plan` has zero blockers, and `plan.AcknowledgedContainers`/`AcknowledgedColumns` carry both values.
-3. **Run.** `Run` returns a verified receipt listing both acknowledgements.
-4. **Values match the raw literals after a restart.** On a host restarted against the same settings (Default now resolves to Next per DATA-0111), `CutoverCustomer.Get("C-001")` returns `DisplayName == "Ada Lovelace"`, `Tier == CustomerTier.Gold` (value 2), `Balance == 150000`, `CreatedUtc == new DateTime(2024, 3, 1, 10, 15, 0, 500)`, and `Tags` equal to `["vip","early"]`. C-002 likewise. Every expected value is a **literal from the seed**, never a Koan read.
-5. **The target holds the document layout.** Raw on `next`: `PRAGMA table_info("customers")` lists exactly `Id` and `Json`.
-   - **Check before writing:** the target table name is `factory.ResolveStorage(typeof(CutoverCustomer))`, i.e. `customers`, because `[Storage(Name)]` is honoured by both layouts.
-6. **The legacy file is untouched.**
-   - `SELECT name, sql FROM sqlite_master ORDER BY name` on `legacy` is byte-identical before and after.
-   - `SELECT * FROM customers ORDER BY customer_no` is byte-identical, `legacy_flag` included.
-   - No `__koan_store` (the DATA-0148 marker) exists in `legacy`.
-7. **A Columns target is blocked.** With `Koan:Data:Sources:Next:Layout=Columns`, `Plan` blocks `koan.data.cutover.columns-target`.
-8. **The key-type blocker is unchanged.** An `Entity<long>` root over an INTEGER key blocks `koan.data.cutover.key-unsupported`.
+## 4. Container lane (written in T3a, certified only by the Docker lane)
 
-### How it fails
+`tests/Suites/Data/Cutover/Koan.Data.Cutover.CrossProvider.Tests/ColumnsToDocumentCrossProviderSpec.cs` (excluded from CoreOnly
+by `CrossProvider`): SQLite(Columns, External) to Mongo and to Postgres (`Layout=Document`) with the same literal assertions,
+and a 7-fractional-digit `created_utc` that must make the Mongo verification **refuse activation** (Mongo keeps milliseconds).
 
-- If Columns writes or alters the legacy file, (6) goes red.
-- If the decode is lossy (for example DateTime parsed with the wrong Kind or format), (4) goes red against the literal.
-- If the acknowledgement were ignored, (2) goes red.
-- **Removal check.** Remove the `columns-unmapped` check; (1) must go red, and the Verifier performs this removal once (MEMORY 2026-08-22).
+## 5. Claims
 
-## 4. Docker lane (written in this commit, certified only by the container lane)
-
-`tests/Suites/Data/Cutover/Koan.Data.Cutover.CrossProvider.Tests/ColumnsToDocumentCrossProviderSpec.cs` is excluded from CoreOnly by the `CrossProvider` name.
-
-| Case | What it proves |
-|---|---|
-| SQLite(Columns, External) → Mongo | Same seed, same literal assertions |
-| SQLite(Columns, External) → Postgres (`Layout=Document`) | Same seed, same literal assertions |
-| Sub-millisecond precision | A `created_utc` with 7 fractional digits must make the **Mongo** verification **refuse activation**, because Mongo keeps milliseconds. Canonical inequality has to surface; it must not be hidden by whole-second seeds. |
-
-## 5. Claims and PROGRESS
-
-- **CoreOnly proves only SQLite(Columns) → SQLite(Document).**
-- "Cutover to a document store / PostgreSQL" is recorded in `docs/initiatives/koan-v2-1/PROGRESS.md` and in the `product/claims.json` evidence as a **Docker-lane** claim, unpromoted until that lane runs.
-- **SQL Server is not a Cutover source in this release.** It needs an `IDataSourceStatusInspector`. The recipe says so.
+CoreOnly proves only SQLite(Columns) to SQLite(Document). "Cutover to a document store / PostgreSQL" is recorded in
+`docs/initiatives/koan-v2-1/PROGRESS.md` and `product/claims.json` as a Docker-lane claim, unpromoted. SQL Server is not a
+Cutover source in this release (no `IDataSourceStatusInspector`); the recipe says so.

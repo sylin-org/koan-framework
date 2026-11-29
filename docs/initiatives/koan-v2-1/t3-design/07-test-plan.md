@@ -1,165 +1,131 @@
 ---
 type: GUIDE
 domain: framework
-title: "T3 design contract 07 - test plan"
+title: "T3 implementation contract 07 - test plan"
 audience: [maintainers, architects, ai-agents]
-status: draft
+status: current
 last_updated: 2026-11-29
 framework_version: v2.0
 validation:
   date_last_tested: 2026-11-29
   status: reviewed
-  scope: synthesized design evidence; not implemented; amended by DATA-0183
+  scope: implementation contract for T3a and T3b under accepted DATA-0183; not implemented; project names verified at 0aae5ab73
 ---
 
-> **Superseded in part.** This file was synthesized on 2026-11-28 before the owner's decisions of 2026-11-29.
-> Where it disagrees with [DATA-0183](../../../decisions/DATA-0183-storage-overlays-columns-layout-read-only-and-schema-investigation.md),
-> the ADR wins. See the [amendment list](README.md#amendments-the-contract-still-needs).
-
-# 07 — Test plan
+# 07 - Test plan
 
 ## Laws for every spec
 
-1. **Seed foreign tables with raw SQL** (`Microsoft.Data.Sqlite` / DuckDB.NET), in the foreign writer's form. A write-then-read through Koan is self-consistent by construction (MEMORY 2026-08-21).
-2. **Read back raw after Koan writes.** Use `typeof(col)`, the exact text, and `sqlite_master`.
-3. **Assert receipts.** That means `SortHandled`, `PaginationHandled`, `PushdownGuard.NothingFallsBack`, and no `koan.data.query.fallback` fact where pushdown is claimed.
-4. **Prove every correctness spec by removing its guarantee once** (MEMORY 2026-08-22). The Verifier does this before committing, for each spec marked **[R]**, and records it in PROGRESS.md.
-5. **Ratchet eligibility.** A project is Docker-free (CoreOnly) only if its name does not match `Postgres|SqlServer|MySql|Cockroach|Firebird|Mongo|Redis|Couchbase|CouchDb|DynamoDb|AwsEmulator|RabbitMq|Chroma|Qdrant|Milvus|Weaviate|ElasticSearch|OpenSearch|PgVector|LlamaCpp|CrossProvider`.
-6. **Verification order** (MEMORY 2026-08-22, "run the suite that owns the project you edited first"):
-   1. `Koan.Tests.Data.Core`
-   2. `Koan.Data.Relational.Tests`
-   3. `Koan.Data.Connector.Sqlite.Tests`
-   4. `Koan.Data.Connector.DuckDb.Tests`
-   5. `Koan.Data.Cutover.Tests`
-   6. `Koan.Web.Admin.Tests`
-   7. `Koan.Mcp.Operations.IntegrationTests`
-   8. the full `green-ratchet -CoreOnly -FullDocs`
+1. xUnit v3 and AwesomeAssertions, in the **existing** test project that owns the code. No new test project.
+2. Seed foreign tables with raw SQL (`Microsoft.Data.Sqlite` / DuckDB.NET) in the foreign writer's form; read back raw after
+   Koan writes (`typeof(col)`, exact text, `sqlite_master`). Assert receipts (`SortHandled`, `PaginationHandled`,
+   `PushdownGuard.NothingFallsBack`).
+3. **Every spec can fail.** Each row names the production revert that turns it red. The gatekeeper performs each **[R]**
+   revert once and records it in PROGRESS.md (MEMORY 2026-08-22).
+4. Never assert wall-clock time; use the injected `TimeProvider` or delay seams.
+5. **Lanes.** A project is Docker-free (CoreOnly) only when its name matches none of
+   `Postgres|SqlServer|MySql|Cockroach|Firebird|Mongo|Redis|Couchbase|CouchDb|DynamoDb|AwsEmulator|RabbitMq|Chroma|Qdrant|Milvus|Weaviate|ElasticSearch|OpenSearch|PgVector|LlamaCpp|CrossProvider`.
+   Every Docker-free project below was checked against that list.
+6. **Gatekeeper order** (owner suite first): `Koan.Tests.Data.Core`, `Koan.Data.Relational.Tests`,
+   `Koan.Data.Connector.Sqlite.Tests`, `Koan.Data.Connector.DuckDb.Tests`, `Koan.Jobs.Adapter.Sqlite.Tests`, `Koan.Data.Cutover.Tests`,
+   `Koan.Web.Extensions.Tests`, `Koan.Web.OpenApi.Tests`, `Koan.Mcp.Verbs.Tests`, `Koan.Web.Admin.Tests`,
+   `Koan.Mcp.Operations.IntegrationTests`, then `green-ratchet -CoreOnly -FullDocs` (which includes `aot-lint`). T3b adds
+   `Koan.Web.AdapterSurface.Sqlite.Tests` after `Koan.Data.Connector.DuckDb.Tests` and reruns `Koan.Mcp.Verbs.Tests`.
 
-## 1. Reuse of the existing relational oracle (SQLite, Columns layout, TestKit untouched)
+## T3a - Docker-free
 
-**Spec:** `tests/Suites/Data/Connector.Sqlite/Koan.Data.Connector.Sqlite.Tests/Specs/Columns/SqliteColumnsFilterConvergenceSpec.cs`
+### `Koan.Tests.Data.Core` (`tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Storage/`, `.../Specs/Schema/`)
 
-**Host setup:**
-- Boot `KoanIntegrationHost` with the fixture's `SettingsForBoot()`, overridden with a fresh temp-file connection string for `Default`.
-- Set `Koan:Data:Sources:Default:StorageLifecycle=External` and `Koan:Data:Sources:Default:Layout=Columns`. The source-level layout is what lets unannotatable TestKit types run under Columns.
-
-**Tables:**
-- Before boot, create **both** tables the oracle touches, with raw SQL.
-- Resolve their names exactly as the adapter does: `((INamingProvider)factory).ResolveStorage(typeof(ConvergenceWidget), null, services)` and the same for `HasContainsProbe`. The resolution needs a booted host, so resolve first, then create with raw SQL; Columns binds lazily on the first operation.
-
-```sql
-CREATE TABLE "<widget>" ("id" TEXT NOT NULL PRIMARY KEY, "name" TEXT NOT NULL, "level" INTEGER NOT NULL,
-                         "score" INTEGER NULL, "tier" INTEGER NOT NULL, "tags" TEXT NULL);
-CREATE TABLE "<probe>"  ("id" TEXT NOT NULL PRIMARY KEY, "name" TEXT NOT NULL, "ingredients" TEXT NULL);
-```
-
-**Facts asserted:**
-
-| Fact | Assertion | How it fails |
+| Spec | Facts | Revert that reddens it |
 |---|---|---|
-| A | `await FilterConvergence.AssertPushesDownAsync(host.Services);` passes. It exercises the lowercase names (case tier), the `tier` INTEGER (`enum-integer` codec, with Rank disabled), and the `tags`/`ingredients` JSON-text Object bindings (`json_each`). | Collection membership over a bare TEXT column (`json_each` correlation), Rank over an int column, null JSON, or any silent fallback (`PushdownGuard`) |
-| B | After the oracle seeds: `SELECT typeof("tier") FROM "<widget>" LIMIT 1` equals `'integer'`, and `SELECT "tags" FROM ...` is JSON array text. | Disabling the foreign-plan bypass of `EncodeScalar` (03b §D11) writes `'Gold'` text, so this goes red **[R]** |
-| C (variant) | The same oracle with `"tier" TEXT`. | The Rank CASE path over Koan enum names |
-| D | `sqlite_master` is byte-identical before and after the whole oracle. | Any DDL |
+| `EffectiveStoragePolicySpec.cs` | Pure `Resolve` over constructed `DataSourcePlan`s (public constructor plus `Layout`/`EntityReadOnly` init): every row L1-L4 and R1-R5 of 03a section 1.1; a concrete root deriving from an **abstract** `[Storage(Layout = Columns, ReadOnly = true)]` base resolves Document and writable; `Access=ReadOnly` with `ReadOnly=false` stays read-only; a `[FrameworkEntity]` ignores both source keys. Through `EntityStoragePolicies.For` on an InMemory host: a variant of a `[Storage(ReadOnly = true)]` concrete root is read-only with the root's reason; a variant of a writable root is writable; a variant declaring `[Storage(ReadOnly = true)]` throws F0e from `For` and host start throws F0e | **[R]** read with `inherit: true` (trap 1); **[R]** evaluate R3 before R1 (Q2 ceiling); remove L1/R2; **[R]** resolve `For` for the variant type instead of `RootType`; **[R]** remove the startup variant scan |
+| `StoragePolicyActivationSpec.cs` (InMemory, two sources) | an Entity routed by `[DataSource("Other")]` and never used: `EntityStoragePolicies.For(typeof(Unused))` and `Data<Unused, string>.StoragePolicy` return its policy while `IDataDiagnostics.GetEntityConfigsSnapshot()` has no entry for it and `GetAdapterParticipationsSnapshot()` / `GetSourcePlansSnapshot()` are unchanged; after `Unused.Get(id)` the entry appears | **[R]** resolve through `Data<,>.Repo` (repository construction is the activation boundary) |
+| `DataSourceStorageKeysSpec.cs` | `Koan:Data:Sources:X:Layout`/`ReadOnly` reach `DataSourcePlan.Layout`/`EntityReadOnly` (case-insensitive) and are absent from `Settings`; `Layout=Flat` and `ReadOnly=maybe` fail with the F0a/F0b texts | **[R]** drop the keys from `IsFrameworkSourceKey` |
+| `ReadOnlyChokepointSpec.cs` (InMemory) | For a `[Storage(ReadOnly = true)]` entity with a `[Timestamp]` and a `[Trim]` property and an empty `Id`: `Save`, `Insert`, `UpsertMany`, a batch, `Remove`, `RemoveAll`, `DeleteWhere`, conditional replace, `Patch`, and the clear instruction each throw `StorageReadOnlyException` with reason `read-only-entity`; afterwards `Id` is still empty, the timestamp is unchanged and the untrimmed value is intact; a `Save` inside `EntityContext.Transaction` throws at the call and leaves `Id` empty | **[R]** move `DemandWritable` after `WritePlanFor(...).ApplyAll(...)`; **[R]** remove it from `IDataOperationGate.Demand` |
+| `ReadOnlyCascadeSpec.cs` (InMemory) | A writable parent with a read-only child under `[Parent<P>(OnDelete = Cascade)]`: parent `Remove` throws the RO2 text, and parent and child both remain; the same for `SetNull`; a writable child cascades as today; **order:** a parent on an `Access=ReadOnly` source with a read-only child throws `DataSourcePolicyException` (not RO2); a `[Storage(ReadOnly = true)]` parent with a read-only child throws RO1 naming the parent (not RO2) | **[R]** remove `DemandWritableCascade`; **[R]** call `DemandWritableCascade` before `_sourcePlan.Demand` in `DemandDeleteAdmissible` |
+| `ReadOnlyTtlPurgeSpec.cs` (InMemory) | A read-only `[Ttl]` entity with expired rows: `PurgeExpiredAsync` returns 0 and the rows remain | remove the `StoragePolicy.ReadOnly` return |
+| `StorageFactsSpec.cs` | Facts of 04 section 10 for entity Columns, source ReadOnly=false loosening, shielding and not-applicable; none for a default entity | record unconditionally |
+| `FrameworkEntityInventorySpec.cs` | Scans `src/**/*.cs` from the repository root (walk up from `AppContext.BaseDirectory` to `Directory.Build.props`) for concrete Entity declarations and asserts each carries `[FrameworkEntity]`, except the application bases `StorageEntity`, `MediaEntity`, `CanonEntity` | **[R]** remove the attribute from one type |
+| `SchemaInvestigationFallbackSpec.cs` | InMemory entity: `Paradigm == Unknown`, one `investigation-unsupported` finding, `ReadOnly` from the policy, no instruction call; `TryResolve` full name, unique short name, ambiguous/unknown | throw or invent a shape |
+| `MappingValueConversionReadSpec.cs` | DateTime(`Kind = Utc`) to DTO at offset 0; DateTime(`Unspecified`) and DateTime(`Local`) to DTO throw `InvalidCastException` (ruling Q3); DateTime to DateOnly; TimeSpan to TimeOnly; DTO to DateTime; existing conversions unchanged | place the cases after the `IConvertible` fallback; **[R]** accept `Unspecified` as offset 0 |
 
-**Not run unchanged under Columns:**
-- `SortPushdownConvergence`: `-Sightings.LastChangedAt` falls to the floor by design, because the non-root collection order is deferred.
-- `TemporalConvergence` on SQLite: DateTimeOffset-as-TEXT comparisons are refused by design.
-- `EntityConformanceSpecs`: every fact runs inside a partition, which F4 refuses.
+### `Koan.Data.Relational.Tests` (`tests/Suites/Data/Relational/Koan.Data.Relational.Tests/Columns/`)
 
-This is stated in the TECHNICAL.md of `Koan.Data.Relational` and recorded in PROGRESS.
-
-## 2. Docker-free specs (CoreOnly)
-
-### 2.1 `Koan.Data.Relational.Tests` (no database)
-
-These live under `tests/Suites/Data/Relational/Koan.Data.Relational.Tests/Columns/`.
-
-| Spec file | Facts | How each can fail |
+| Spec | Facts | Revert |
 |---|---|---|
-| `RelationalColumnsResolutionSpec.cs` (fake `RelationalTableShape`) | T1/T2/T3 tier order; T2 ambiguity (`Email` and `email`); fold (`DisplayName`→`display_name`, `HTTPCode`→`httpcode`/`http_code`); declared exact/case and the no-fallback refusal; `[RenamedFrom]` used only when canonical is absent; canonical beats prior with the prior reported unmapped; key rules R5a–d including `CustomerId`→`customer_id` and PK fallback; `no-primary-key`, `composite-key`, `key-not-primary`, `generated-key-type`; `duplicate-column`; `unresolved-property` nearest-name text; `NotPersisted` for get-only properties; Strict promotes warnings; report mode collects every refusal while non-report mode throws `SchemaMismatchException` with `Code`s | A misbinding or a silent drop turns a named case red |
-| `RelationalColumnsValueChoiceSpec.cs` (theory over the §03a table) | Every CLR × Family row yields the documented shape, codec id and traits, or refusal code, for both rule sets (`DriverWritesTextScalars` on/off, `TimestampTzRequiresUtc` on/off); codec round trips including nullable types; `bool-integer` rejects 2; `enum-integer` rejects an undefined value and accepts `[Flags]` combinations | A wrong codec or a trait that is too permissive |
-| `RelationalForeignOwnershipSpec.cs` (an orchestrator with its own `ProbeDdl` that counts `Describe`, `DescribeCatalog` and mutations, following `RelationalOwnershipSpec.cs:326`) | (1) Foreign + existing table + Managed/AutoCreate: `Mutations == 0`, `DescribeCatalog` called, `Describe` not called. (2) Foreign + absent column: corrective Absent and `Mutations == 0`. (3) Foreign + fully described MySQL-style states with mismatched CLR types: no drift (Matches skipped). (4) Foreign + Required index: refused; non-required index: `IndexNotBuilt` unverified, no CreateIndex. (5) **F11**: Framework + existing table without `Json`: corrective `foreign-table`, `Mutations == 0` **[R]**. (6) Unspecified (explicit map) + existing table missing a column: `AddColumn` still issued (pins DATA-0110). (7) Projection-over-value: expected projected, actual `IsProjected=false`: corrective, no `RebuildProjection` **[R]**. (8) Framework/Unspecified never call `DescribeCatalog` (zero extra I/O on the Document path) | Each case names one schema law |
-| `RelationalColumnsCodecPlanSpec.cs` | The compiled Columns `MappingPlan.Id` differs from the Document plan's for the same entity; the Document plan (via `RelationalManagedMapping.Compile`) has exactly bindings `Key:Id->Id`, `Object:$->Json` plus derived ones, and no `Columns` attachment; a collection-typed non-root Object binding mints **no** `Derived` bindings (`Capacity`/`Count`) after the `ExpandStructuredBindings` fix | Two derivations on one cache key; the Firebird shadow-column regression |
+| `RelationalColumnsResolutionSpec.cs` (fake `RelationalTableShape`) | tiers T1-T3 and ambiguity; fold; declared and no-fallback; `[RenamedFrom]`; key rules R5a-d; B7-B16; `NotPersisted`; Strict promotion; report mode collects, non-report mode throws with `Code`s | misbind or silent drop |
+| `RelationalColumnsValueChoiceSpec.cs` (theory over 03a section 7) | every row's shape, codec id, traits or refusal for both rule sets; **trap 7:** `[Classified]` string has no traits; **trap 6:** a Guid key on Text/Uuid is Eq Rg Or, a non-key Guid Eq only; **Q3:** DTO on Timestamp **and on Unknown** refused `naive-timestamp-zone-required`; **trap 9:** an `int` enum decodes a driver `long` 2, a `byte` enum given 300 fails with `InvalidCastException` (not `ArgumentException`), a string `"x"` fails with `InvalidCastException` whose message and `InnerException` chain do not contain `"x"`, `[Flags]` combinations accepted | **[R]** decode without `Enum.GetUnderlyingType`; **[R]** give `[Classified]` Eq; **[R]** pass DTO on Unknown with a caveat |
+| `RelationalEntityPlanAotSourceSpec.cs` | **Trap 9 (`_generatedSetter`):** reads `src/Koan.Data.Relational/RelationalEntityPlan.cs` from the repository root (walk up from `AppContext.BaseDirectory` to `Directory.Build.props`, as `FrameworkEntityInventorySpec`) and asserts it contains neither `System.Linq.Expressions` nor `.Compile(`; behaviourally, `AssignGenerated` on a plan with a generated `long` key sets `Id` from a driver `long` | **[R]** reintroduce the `Expression.Lambda(...).Compile()` block |
+| `RelationalForeignOwnershipSpec.cs` (`ProbeDdl` counting `Describe`, `DescribeCatalog`, mutations; pattern of `RelationalOwnershipSpec.cs`) | Foreign: no mutations, `DescribeCatalog` only, `Matches` skipped, required index refused, `IndexNotBuilt`; **F11** corrective with no mutation; explicit map still `AddColumn`s; **projection over value** corrective with no `RebuildProjection`; Framework/Unspecified never call `DescribeCatalog` | **[R]** drop the F11 block; **[R]** drop the projection guard |
+| `RelationalProjectionColumnNameSpec.cs` | Ruling Q1: with features `SupportsPersistedComputedColumns = SupportsJsonFunctions = true`, a `[Column("cust_nm")]` scalar's projected column is `cust_nm`, `ProjectedFrom` unchanged; without `[Column]` it is the CLR name | **[R]** revert to `binding.LogicalPath.Leaf` |
+| `RelationalColumnsCodecPlanSpec.cs` | the Columns plan id differs from the Document plan's; the Document plan has exactly `Key:Id->Id`, `Object:$->Json` plus derived bindings and no `Columns`; a collection non-root Object mints no `Derived` bindings | two derivations on one key |
 
-### 2.2 `Koan.Tests.Data.Core` (`tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Schema/`)
+### `Koan.Data.Connector.Sqlite.Tests` (`.../Specs/Columns/`)
 
-| Spec file | Facts | How it can fail |
+| Spec | Facts | Revert |
 |---|---|---|
-| `SchemaInvestigationFallbackSpec.cs` | InMemory entity: `Customer.Schema.Investigate()` returns `Paradigm == Unknown` with one `investigation-unsupported` finding, no exception, and no repository instruction call. `EntitySchemaInvestigation.TryResolve` handles the full name, a unique short name, and an ambiguous or unknown name (false) | The fallback throws or invents a shape |
-| `MappingValueConversionReadSpec.cs` | DateTime(Utc/Unspecified/Local)→DTO offsets; DateTime→DateOnly; TimeSpan→TimeOnly; DTO→DateTime; every existing conversion unchanged (enum from string and number, Guid from string, TimeSpan from ticks) | Ordering after the `IConvertible` fallback would make DateTime→DTO throw |
+| `SqliteColumnsFilterConvergenceSpec.cs` | the existing `FilterConvergence.AssertPushesDownAsync` under `Default:Layout=Columns`, `StorageLifecycle=External`, over raw tables; raw `typeof("tier") = 'integer'`; `sqlite_master` byte-identical | **[R]** keep `EncodeScalar` for foreign plans (03b D11) |
+| `SqliteColumnsBrownfieldSpec.cs` | the EF-form seed of the earlier contract (decimal, DateTime, DTO and upper-case Guid as TEXT, a trigger): `Get` to literals; pushdown receipts; `Save`/insert raw forms; `RemoveAll()` fires the trigger, `RemoveAll(Fast)` W5; `[Version]` CAS; `[Column]`/`[RenamedFrom]`/fold; refusals F1/F3; facts | each lettered fact is one guarantee |
+| `SqliteColumnsGeneratedKeySpec.cs` | **Trap 5:** `INTEGER PRIMARY KEY AUTOINCREMENT` **and** plain `INTEGER PRIMARY KEY` with `Entity<long>`: `Save` with Id 0 inserts and reads the rowid back, `Save` of an existing id updates, an absent id gives W2 with count unchanged, `Insert` with an explicit id W4; a `WITHOUT ROWID` integer key is application-supplied (Id 0 gives W1); an `[Range(1, long.MaxValue)]` Id validates on a generated insert (`_isProviderGeneratedId` alignment); a table holding only `id INTEGER PRIMARY KEY` bound to an Entity with no other persisted property: `Save` with Id 0 and `Insert` both throw W6 before SQL and the raw row count is unchanged | **[R]** require `AUTOINCREMENT` again; **[R]** drop `_storeGeneratedId` from `ValidateModel`; **[R]** restore the generated-key exemption from W6 in `RouteOf`/`GuardForeignInsert` (the store then raises a syntax error) |
+| `SqliteColumnsGuidKeyPagingSpec.cs` | **Trap 6:** an EF Core table `"Id" TEXT NOT NULL PRIMARY KEY` holding upper-case Guids with `Entity<Guid>`: `Page`, `FirstPage`, `QueryStream`, `AllStream` and a DATA-0170 keyset page return every row once, in one stable order, with `SortHandled` and `PaginationHandled` true | **[R]** drop Rg/Or from the Guid key traits |
+| `SqliteColumnsWriteFenceSpec.cs` | unmapped `region TEXT NOT NULL`: update preserves it, insert W3, `WritesServiceable == false`; **trap 8:** for an entity whose only non-key column is store-computed (`CREATE TABLE t (id TEXT PRIMARY KEY, code TEXT GENERATED ALWAYS AS (upper(id)) VIRTUAL)`), `Save` gives W6 before SQL (through `RouteOf`), and `Data<TEntity, TKey>.ReplaceIf(model, x => x.Id == id)` on an existing row gives W6 before SQL with the row byte-identical (through `ConditionalReplaceAsync`, which bypasses `RouteOf` and reaches only the `ReplaceCore` guard); `UpsertMany` of three models with one default integral key writes **none** (raw count unchanged) | **[R]** remove the `UpsertMany` pre-check; **[R]** remove the `ReplaceCore` guard (the `ReplaceIf` case then raises the store's syntax error instead of W6) |
+| `SqliteColumnsRefusalSpec.cs` | B1 (no table, no file), B2-B6, B13-B17, B24, F4, F5; each message names entity, source, subject and the correction keyword | silent acceptance |
+| `SqliteColumnsFirstVerbSpec.cs` | every verb of the earlier contract as the first operation on a fresh host completes without the `Koan defect` exception | **[R]** revert one migrated `Plan()` site |
+| `SqliteDocumentForeignTableSpec.cs` | a Document entity under Managed+ReadWrite on raw `X(Id TEXT PK, name TEXT)`: `SchemaMismatchException` with `foreign-table`; no `Json` added | **[R]** drop F11 |
+| `SqliteSchemaInvestigationSpec.cs` | **On a `Managed` + `ReadWrite` source (the default lifecycle, where `UsesLegacyProvisioningReadiness` is true):** Columns and Document reports as before; **zero row I/O:** the table holds a row whose `tier` is `'X'` (undecodable), and `Investigate` still succeeds; an absent DB file gives `Absent` and creates no file; a Document entity whose table is absent from an existing file gives `Absent` and `sqlite_master` is byte-identical afterwards; a Columns entity whose binding refuses (B14 `unresolved-property`) returns a report with that Refusal finding and does not throw `SchemaMismatchException`; tenant-scoped entity works; readiness memo untouched | **[R]** hydrate rows in `InvestigateCore`; **[R]** restore `ensureReadiness` for the `SchemaInvestigate` instruction (03b P5) |
+| `SqliteColumnsReadOnlySpec.cs` | a Columns entity with `[Storage(ReadOnly = true)]`: `Save` refused, raw table byte-identical; with `Koan:Data:Sources:Default:ReadOnly=false` it saves | ignore the source key |
+| `SqliteOutboxReadOnlyStartupSpec.cs` | `Default` `Access=ReadOnly`, outbox `Auto`: host start throws F0c; with `Koan:Data:Outbox:Mode=Disabled` it starts | **[R]** remove the startup check |
 
-### 2.3 `Koan.Data.Connector.Sqlite.Tests` (`.../Specs/Columns/`)
+### Other Docker-free projects
 
-| Spec file | Facts | How it fails |
-|---|---|---|
-| `SqliteColumnsFilterConvergenceSpec.cs` | §1 | §1 |
-| `SqliteColumnsBrownfieldSpec.cs` | Raw EF-form seed in `customers(customer_no TEXT PK, display_name TEXT NOT NULL, tier INTEGER NOT NULL, bal_cents INTEGER, amount TEXT /*decimal EF*/, created_utc TEXT /*DateTime EF*/, seen_at TEXT /*DTO EF*/, ref_id TEXT /*Guid upper*/, tags TEXT, legacy_flag INTEGER NULL)` plus an AFTER UPDATE trigger. (a) `Get` hydrates every value to the seeded literal. (b) `Query(c => c.Tier == Gold && c.Balance > 100)` pushes down (receipt + `PushdownGuard`). (c) `Count`, `Sum(Balance)`, `Min/Max(CreatedUtc)`; `Select` of two fields with `ProjectionHandled`. (d) `Save` of an existing row: raw `typeof(tier)='integer'`, `amount` text `'12.50'` in driver form, `ref_id` upper-case, `created_utc` in `yyyy-MM-dd HH:mm:ss.FFFFFFF` form, `legacy_flag` unchanged, and the trigger fired (audit row) **[R]**. (e) A new entity insert: raw forms as in (d). (f) `Remove`; `RemoveAll()` issues DELETE and the trigger fires; `RemoveAll(Fast)` is refused W5. (g) `[Version] long` conditional replace refuses a stale write. (h) `[Column]` declared, a `[RenamedFrom("disp_nm")]` alias, and fold binding. (i) `sqlite_master` is byte-identical across boot plus every operation. (j) Refusals: `Where(c => c.SeenAt > x)` gives F1; `OrderBy(SeenAt)` gives `SortHandled == false` and a paged one throws `QueryReceiptRejectedException`; `Sum(Amount)` gives F3; `Where(c => c.Amount == 12.50m)` pushes down (Eq allowed). (k) Facts: `koan.data.schema.layout` Selected, and `koan.data.schema.columns` Degraded naming `seen_at` | Each lettered fact is one guarantee |
-| `SqliteColumnsGeneratedKeySpec.cs` | `orders(order_id INTEGER PRIMARY KEY AUTOINCREMENT, ...)` with `Entity<long>`: `Save` with Id 0 inserts and reads back the generated id; `Save` of an existing id issues UPDATE (raw row changes, count unchanged); `Save` of an absent id gives W2 with count unchanged **[R]**; `Insert` with an explicit id gives W4. A plain `INTEGER PRIMARY KEY` (no AUTOINCREMENT): application-supplied key; Id 0 gives W1 | Never insert an explicit identity |
-| `SqliteColumnsWriteFenceSpec.cs` | An unmapped `region TEXT NOT NULL` with no default: `Get` works; `Save` of an existing row updates and preserves `region`; `Save` of a new row gives W3 with count unchanged **[R]**; `Investigate().WritesServiceable == false` | The fence |
-| `SqliteColumnsRefusalSpec.cs` | B1 (External and Managed: no table created, no file created for an absent DB), B2 (tenant trait), B3 (polymorphic family), B4, B5, B6, B13–B17, F4 (partition), F5 (analytics question throws `NotSupportedException` with the `analytics-unsupported` code); each message contains entity, source, subject and the correction keyword | Silent acceptance |
-| `SqliteColumnsFirstVerbSpec.cs` | On a fresh host per fact, each of these as the **first** operation completes without the `Koan defect` `InvalidOperationException`: `Get`, `GetMany`, `Query`, `Count`, `Sum`, `Min`, `Save`, `UpsertMany`, `SaveBatch` (Batch), `Remove`, `RemoveAll`, conditional replace (`[Version]`), `Insert`, `UpsertWithOutcome` (through the facade path that uses it), `EnsureReady`, the `relational.schema.validate` instruction, `Investigate`, and lexical `Search` (expects B5, not the defect) | A missed `Plan()` site (the two-phase audit) **[R: revert one migrated site]** |
-| `SqliteDocumentForeignTableSpec.cs` | A Document entity (no attribute, no source layout) under Managed+ReadWrite against a raw table `X(Id TEXT PK, name TEXT)`: first op throws `SchemaMismatchException` with code `koan.data.schema.foreign-table` and the F11 text; `sqlite_master` unchanged (no `Json` added) **[R]** | Today's silent `ALTER ADD Json` |
-| `SqliteSchemaInvestigationSpec.cs` | Columns entity: report `Paradigm == RelationalFlatColumns`, `Layout == "columns"`, PK `[customer_no]`, every property `Bound` with its Rule, `legacy_flag` unmapped with `SuggestedProperty == "public long? LegacyFlag { get; set; }"`, the `seen_at` caveat. Document entity on the same table: `layout-detected-columns` plus a dry-run `SuggestedEntitySource` that compiles in the reader's head (asserted by substring). A Koan Document table gives `RelationalDocument`. An absent DB file gives `Absent` and **no file created**. A `ReadOnly`+External source works. A tenant-scoped entity works (pipeline carve-out). `sqlite_master` is unchanged, and the readiness memo is untouched: a later first operation still validates | Investigation that provisions, or that refuses under scope |
+| Project | Spec | Facts | Revert |
+|---|---|---|---|
+| `Koan.Data.Connector.DuckDb.Tests` | `DuckDbColumnsFilterConvergenceSpec.cs`, `DuckDbColumnsNativeTypesSpec.cs` | oracle over `tier INTEGER`, `tags JSON`; native temporal pushdown; settles the DuckDB.NET `DateTimeOffset` row | **[R]** decline native order |
+| `Koan.Jobs.Adapter.Sqlite.Tests` (`tests/Suites/Jobs/Adapter.Sqlite/`; references Sqlite, so the durable ledger is elected; `Koan.Jobs.Tests` references only InMemory and would elect the in-memory ledger) | `JobsReadOnlyStartupSpec.cs` | `Default` `Access=ReadOnly` with the Sqlite durable ledger: start throws F0d; `Access=ReadWrite` starts | **[R]** remove the check |
+| `Koan.Data.Cutover.Tests` | `ColumnsSourceCutoverSpec.cs` | [06](06-cutover.md) section 3 | as listed there |
+| `Koan.Web.Extensions.Tests` (InMemory referenced) | `ReadOnlyHttpSpec.cs` | for a read-only entity with a state machine: `POST ""`, `PUT`/`PATCH`/`DELETE "{id}"`, `POST`/`DELETE "bulk"`, `DELETE ""`, `DELETE "all"`, `POST "{id}/{verb}"` answer **405** with `Allow: GET, HEAD` and word `koan.data.storage.read-only-refused`; `GET` answers 200; an unauthenticated write answers the gate's 401 first; `Koan-Access` and the access manifest list `read` only; `/_koan/client.mjs` exports no write function for it and keeps them for a writable entity; **families:** a controller over a variant of the read-only root answers 405 on `POST ""` and `client.mjs` exports no write for it; **activation:** fetching `/_koan/client.mjs` adds no `IDataDiagnostics` entity config or participation for an exposed Entity that was never used | **[R]** remove the write actions instead of filtering (404); **[R]** drop the `coarseWrite` term; drop `readOnly` in the client builder; **[R]** resolve the variant's own type; **[R]** resolve through `Data<,>.Repo` |
+| `Koan.Web.OpenApi.Tests` (gains an InMemory `ProjectReference`) | `ReadOnlyOpenApiSpec.cs` | the document has no write operation for the read-only entity's paths and keeps them for a writable one | **[R]** drop the `ShouldInclude` term |
+| `Koan.Mcp.Verbs.Tests` (Sqlite referenced) | `ReadOnlyMcpToolsSpec.cs` | `tools/list` for an HTTP principal and for the STDIO null principal lists no mutation tool for the read-only entity; `tools/call` of one returns `read_only`; the catalog resource omits them | **[R]** move the `Hides` check after the `_user is null` shortcut |
+| `Koan.Web.Admin.Tests` (gains an InMemory `ProjectReference`) | `KoanStudioSchemaSpec.cs` | 404 outside Development and when disabled; 404 unknown/missing entity; 200 with `no-store` and the fallback report; `studio/context` carries `SchemaUrl`; unauthenticated 401/403 | ungate the route |
+| `Koan.Mcp.Operations.IntegrationTests` | `SchemaToolsetSpec.cs` | flag off: absent; no grant/anonymous/STDIO: refused; with grant: the report, `entity-unknown`; read-only hint; module report lists `schema` | exempt STDIO |
 
-### 2.4 `Koan.Data.Connector.DuckDb.Tests` (`.../Specs/Columns/`)
-
-| Spec file | Facts | How it fails |
-|---|---|---|
-| `DuckDbColumnsFilterConvergenceSpec.cs` | The same oracle as §1 on DuckDb: raw tables with `tier INTEGER`, `tags JSON` | DuckDb JSON functions over a JSON column |
-| `DuckDbColumnsNativeTypesSpec.cs` | Raw `items(id VARCHAR PK, amount DECIMAL(18,4), seen_at TIMESTAMPTZ, day DATE, tod TIME, dur INTERVAL, ref UUID, ok BOOLEAN, tier INTEGER)`. Round trip against literals; `Where`/`OrderBy`/`Page` on `seen_at`, `day`, `amount` pushed down (`SortHandled` and `PaginationHandled` true) **[R]**; raw `typeof(seen_at)` stays `TIMESTAMP WITH TIME ZONE`. This spec **settles the UNVERIFIED DuckDB.NET DateTimeOffset binding** (03a §6) | Native temporal pushdown |
-
-### 2.5 `Koan.Data.Cutover.Tests`
-
-`ColumnsSourceCutoverSpec.cs`; see §06 §3.
-
-### 2.6 `Koan.Web.Admin.Tests`
-
-**Project edit:** `Koan.Web.Admin.Tests.csproj` gains a `ProjectReference` to `src/Connectors/Data/InMemory/Koan.Data.Connector.InMemory.csproj`.
-
-**Spec:** `tests/Suites/Web/Koan.Web.Admin.Tests/KoanStudioSchemaSpec.cs`. Facts:
-- 404 in Production, with `Enabled=false`, and with `StudioEnabled=false`;
-- 404 for an unknown entity and for a missing `entity`;
-- 200 in Development with admin authorization, with `Cache-Control: no-store` and a body with `Paradigm == Unknown` (the InMemory fallback);
-- `studio/context` carries `SchemaUrl`;
-- unauthenticated gives the filter's existing 401/403.
-
-### 2.7 `Koan.Mcp.Operations.IntegrationTests`
-
-`SchemaToolsetSpec.cs` (InMemory, already referenced). Facts:
-- with the flag off, the tool is absent from `tools/list`;
-- with it on, a call with no grant is refused by `OpsGate`, and an anonymous or STDIO caller is refused;
-- with a grant, the result is the report, with an unknown entity giving `entity-unknown`;
-- the tool is marked read-only;
-- `McpOperationsModule.Report` lists `schema`.
-
-Extend `OpsHarness.cs` only if it hard-codes the toolset keys.
-
-## 3. Container lanes (written in this commit; certified only by Docker lanes; claims stay unpromoted)
+## T3a - Container lanes (written in T3a; certified only by Docker; claims stay unpromoted)
 
 | Project | Spec | Settles |
 |---|---|---|
-| `Koan.Data.Connector.Postgres.Tests` | `PostgresColumnsBrownfieldSpec.cs`, `PostgresColumnsFilterConvergenceSpec.cs` | `DescribeCatalog` via `information_schema`; case-sensitive quoted names (`"Email"` and `email`); `timestamptz` UTC codec; `GENERATED ALWAYS` identity: Save of an existing row issues UPDATE and Koan never inserts an explicit identity; `CAST(@ AS jsonb)` into a `json` column; enum over `integer` |
-| `Koan.Data.Connector.Cockroach.Tests` | `CockroachColumnsBrownfieldSpec.cs` | the hidden `rowid` exclusion; `SERIAL`/`unique_rowid()` |
-| `Koan.Data.Connector.MySql.Tests` | `MySqlColumnsBrownfieldSpec.cs`, `MySqlLegacyMappingSpec.cs` (the first explicit-map evidence) | `tinyint(1)`→Boolean; unsigned; CI-collation equality (`foldsCase: true`); Matches skipped for Foreign; the projection-over-value guard against a real generated column |
-| `Koan.Data.Connector.SqlServer.Tests` | `SqlServerColumnsBrownfieldSpec.cs` | `IDENTITY` + UPDATE path; `rowversion` read-only binding; `datetimeoffset`; legacy `datetime` equality at 1/300 s (**expected to expose risk R5; record the result**); `OUTPUT` on a table with triggers (a loud store error, recorded) |
-| `Koan.Data.Connector.Firebird.Tests` | `FirebirdColumnsBrownfieldSpec.cs`, `FirebirdLegacyMappingSpec.cs` | upper-case catalog names; BOOLEAN vs SMALLINT; JSON members as `json-text`; empty shadow columns |
-| `Koan.Data.Cutover.CrossProvider.Tests` | `ColumnsToDocumentCrossProviderSpec.cs` | §06 §4 |
-| `tests/Fixtures/AotRelational` (scheduled `aot-verify`) | add one `[StorageLayout(Columns)]` entity over a raw-created SQLite table in `Program.cs`, printing `adapter=` and the layout fact | Reflection-free binding under ILC (`DeclarationOrder`, no `MetadataToken`); `aot-lint` leg F runs in the ratchet |
+| `Koan.Data.Connector.Postgres.Tests` | `PostgresColumnsBrownfieldSpec.cs`, `PostgresColumnsFilterConvergenceSpec.cs` | `DescribeCatalog`; quoted case; `timestamptz` UTC codec; `GENERATED ALWAYS`; jsonb into `json` |
+| `Koan.Data.Connector.Cockroach.Tests` | `CockroachColumnsBrownfieldSpec.cs` | hidden `rowid`; `unique_rowid()` |
+| `Koan.Data.Connector.MySql.Tests` | `MySqlColumnsBrownfieldSpec.cs`, `MySqlLegacyMappingSpec.cs`, `MySqlProjectedColumnNameSpec.cs` | `tinyint(1)`; CI collation; projection over value against a real column; **Q1** projected column takes the `[Column]` name |
+| `Koan.Data.Connector.SqlServer.Tests` | `SqlServerColumnsBrownfieldSpec.cs`, `SqlServerProjectedColumnNameSpec.cs` | `IDENTITY` update path; rowversion read-only; legacy `datetime` (risk R5); **Q1** |
+| `Koan.Data.Connector.Firebird.Tests` | `FirebirdColumnsBrownfieldSpec.cs`, `FirebirdLegacyMappingSpec.cs` | upper-case catalog; JSON as `json-text`; **`DescribeCatalog` on an absent database file returns null and creates no file** (revert: `OpenOrCreateAsync`) |
+| `Koan.Data.Cutover.CrossProvider.Tests` | `ColumnsToDocumentCrossProviderSpec.cs` | 06 section 4 |
+| `tests/Fixtures/AotRelational` (scheduled `aot-verify`) | one `[Storage(Layout = StorageLayout.Columns)]` entity over a raw SQLite table in `Program.cs` | reflection-free binding under ILC. `aot-lint` (leg F) rejects only `MetadataToken` and `(dynamic)` (`scripts/aot-lint.ps1:56-62`) and cannot see an `Expression.Compile`; trap 9's setter is held by `RelationalEntityPlanAotSourceSpec` (CoreOnly, above) |
 
-## 4. What CoreOnly certifies, and what it does not
+## T3b - Docker-free
 
-**Certifies:**
-- the spine;
-- SQLite and DuckDb Columns end to end;
-- F11 and the projection guard (orchestrator, Docker-free);
-- investigation via SQLite plus the Core fallback;
-- Studio and MCP gating;
-- SQLite(Columns) → SQLite(Document) cutover.
+| Project | Spec | Facts | Revert |
+|---|---|---|---|
+| `Koan.Data.Relational.Tests` | `RelationalStoredEncodingSpec.cs` | each row of 03a section 8: codec id, traits, accepted families; B25-B29; the order-preserving format rule (`yyyyMMdd` yes, `dd/MM/yyyy` no); zone traits (UTC orders, a daylight-saving zone does not); `Fallback` validity | **[R]** treat every format as order-preserving |
+| `Koan.Data.Relational.Tests` | `RelationalRowConverterBindingSpec.cs` | B30-B34; claimed properties absent from bindings and `Converted` in the report; `RefuseField` gives F6; the plan-guard overload accepts `Converter:*` ids and still rejects an unknown id | **[R]** let the guard overload skip every id |
+| `Koan.Data.Connector.Sqlite.Tests` | `SqliteStoredEncodingsSpec.cs` | raw seed `'Y'/'N'`, `'20240301'`, epoch milliseconds, enum codes `'A'/'S'`, a `''` null sentinel, `CHAR(10)` padding, a `Europe/Paris` wall time: each hydrates to its literal and writes back the raw form; `Where(Opened > x)` pushes down; a Y/N equality pushes down; `'y'` decodes to the fallback; `'Q'` without a fallback throws `StoredValueException` whose `Message` contains the row key and the column, whose `StoredValue` is `"Q"`, and whose `ToString()` (message, inner chain and stack) does not contain `'Q'`; no fact carries `'Q'`; a naive `opened_at` with `[Stored(Zone = "Europe/Paris")]` on an untyped (Unknown) column hydrates with the Paris offset | **[R]** drop the 03b N wrap (a bare `MappingValueException`); **[R]** ignore `Fallback`; **[R]** interpolate the value into the message; **[R]** keep the original inner chain |
+| `Koan.Data.Connector.Sqlite.Tests` | `SqliteRowConverterSpec.cs` | `first_name`/`last_name` combine into `FullName` on read and split on write (raw read-back); an unmapped column survives `Save`; `Where(p => p.FullName == x)` and `OrderBy(FullName)` throw F6 and no row is read; `Select(p => p.FullName)` projects through the converter | **[R]** fall through `RefuseField` |
+| `Koan.Data.Connector.DuckDb.Tests` | `DuckDbStoredEncodingsSpec.cs` | the boolean pair, a format and an epoch on native DuckDb types | as SQLite |
+| `Koan.Web.AdapterSurface.Sqlite.Tests` (`tests/Suites/Web/AdapterSurface/`; references Sqlite) | `StoredValueRedactionHttpSpec.cs` | a Columns entity with `[Stored(True = "Y", False = "N")]` over a raw row holding `'Q'`: `GET /api/x` and `GET /api/x/{id}` fail, and neither the response body nor any captured log line contains `'Q'` | **[R]** interpolate the value into `StoredValueException.Message` |
+| `Koan.Mcp.Verbs.Tests` (Sqlite referenced) | `StoredValueRedactionMcpSpec.cs` | the same row through the MCP `get` tool: the result is `execution_error` and neither the result nor a captured log line contains `'Q'` | as above |
 
-**Does not certify:**
-- Postgres, Cockroach, MySql, SqlServer and Firebird Columns;
-- cross-provider cutover;
-- AOT publish-and-run.
+## T3b - Container lanes
 
-PROGRESS.md and `product/claims.json` evidence must say this in those words.
+`PostgresStoredEncodingsSpec.cs` and `SqlServerStoredEncodingsSpec.cs` (a `CHAR(1)` boolean pair, a `CHAR(n)` trim, a
+naive `timestamp`/`datetime2` with `Zone`), certified only by the Docker lanes.
+
+## What CoreOnly certifies, and what it does not
+
+**Certifies:** the spine; SQLite and DuckDb Columns end to end; F11 and the projection guard (orchestrator); the read-only
+policy at the pipeline and its HTTP, OpenAPI, `client.mjs`, `Koan-Access` and MCP projections; framework-entity shielding;
+investigation via SQLite (on a Managed+ReadWrite source, without readiness) and the Core fallback; the pure, variant-aware
+policy resolution; Studio and MCP gating; SQLite(Columns) to SQLite(Document) cutover; in T3b
+the declared encodings, decode errors and the row converter on SQLite and DuckDb.
+
+**Does not certify:** Postgres, Cockroach, MySql, SqlServer and Firebird Columns (including ruling Q1's projected column name,
+which only MySQL and SQL Server build); cross-provider cutover; AOT publish-and-run. PROGRESS.md and `product/claims.json`
+say this in those words.
