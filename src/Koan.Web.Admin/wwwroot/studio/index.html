@@ -60,6 +60,7 @@
         <button type="button" role="tab" id="tab-entities" aria-selected="false" tabindex="-1">Entities &amp; State Machines</button>
         <button type="button" role="tab" id="tab-client" aria-selected="false" tabindex="-1">Typed Client</button>
         <button type="button" role="tab" id="tab-surfaces" aria-selected="false" tabindex="-1">Surfaces (OpenAPI &amp; MCP)</button>
+        <button type="button" role="tab" id="tab-capabilities" aria-selected="false" tabindex="-1">Capabilities &amp; Needs</button>
       </div>
 
       <section role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" class="tabpanel">
@@ -424,6 +425,36 @@ onScopeDispose(() =&gt; store.close());
               <div id="mcp-tools-container" class="stack"></div>
             </article>
           </div>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="panel-capabilities" aria-labelledby="tab-capabilities" class="tabpanel" hidden="until-found">
+        <div class="panel-surface">
+          <div class="card-head">
+            <div>
+              <p class="eyebrow">STATE YOUR NEED, NOT PACKAGE IDS</p>
+              <h2 id="capabilities-heading">Capabilities &amp; Needs</h2>
+            </div>
+            <search class="toolbar-controls" aria-label="Capabilities and needs">
+              <label for="capabilities-filter" class="visually-hidden">Filter needs, recipes, and packages</label>
+              <input id="capabilities-filter" type="search" placeholder="Filter needs, recipes, packages, status...">
+            </search>
+          </div>
+          <p class="muted">Each need maps to recipes (<code>docs/recipes</code>), the Outcome Quick-Router in <code>docs/reference/capability-map.md</code>, and <code>docs/reference/outcomes.json</code>. Status compares every recipe with the modules this host composed.</p>
+          <p id="capabilities-status" class="muted" role="status"></p>
+
+          <article class="card" aria-labelledby="active-modules-heading">
+            <div class="card-head">
+              <div>
+                <p class="eyebrow">COMPOSED BY THIS HOST</p>
+                <h3 id="active-modules-heading">Active Modules</h3>
+              </div>
+              <span id="active-modules-count" class="pill">0</span>
+            </div>
+            <ul id="active-modules" class="badge-row module-list" aria-label="Active module identities"></ul>
+          </article>
+
+          <div id="capabilities-intents" class="stack"></div>
         </div>
       </section>
     </div>

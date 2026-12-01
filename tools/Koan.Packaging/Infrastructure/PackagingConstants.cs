@@ -9,6 +9,61 @@ internal static class PackagingConstants
     public const string MsBuildDisableNodeReuseEnvironmentValue = "1";
     public const int EvaluationParallelism = 8;
 
+    public static class Outcomes
+    {
+        public const int Schema = 1;
+        public const int IntentsSchema = 1;
+        public const string Command = "outcomes";
+        public const string RecipesDirectory = "docs/recipes";
+        public const string RecipesIndexName = "index";
+        public const string RecipeExtension = ".md";
+        public const string RecipeSearchPattern = "*.md";
+        public const string IntentsPath = "product/outcome-intents.json";
+        public const string GeneratedPath = "docs/reference/outcomes.json";
+        /// <summary>The package that embeds <see cref="GeneratedPath"/>, so a change to it releases that package.</summary>
+        public const string EmbeddingPackageId = "Sylin.Koan.Web.Admin";
+        public const string CapabilityMapPath = "docs/reference/capability-map.md";
+        public const string QuickRouterHeading = "Outcome Quick-Router";
+        public const string RegenerateCommand =
+            "dotnet run --project tools/Koan.Packaging -- outcomes --output docs/reference/outcomes.json";
+        public const string InstallPrefix = "dotnet add package ";
+        public const string NewLine = "\n";
+        public const string FrontmatterFence = "---";
+        public const string IngredientsKey = "ingredients";
+        public const string RecipeKey = "recipe";
+        public const string TitleKey = "title";
+        public const string DomainKey = "domain";
+        public const string GetsYouKey = "gets_you";
+        public const string WorksIfKey = "works_if";
+        public const string CostsKey = "costs";
+        public const char IngredientSeparator = '|';
+        public const char AlternativeSeparator = ',';
+        public const char CombinedSeparator = '+';
+        public const string RoleOne = "one";
+        public const string RoleOneOrMore = "one-or-more";
+        public const string RoleOptional = "optional";
+        public const string CombineSingle = "single";
+        public const string CombineAny = "any";
+        public const string CombineAll = "all";
+
+        public static readonly IReadOnlyList<string> Sources =
+        [
+            RecipesDirectory,
+            IntentsPath,
+            ProductSurface.ClaimsPath
+        ];
+
+        public static readonly IReadOnlyList<string> RequiredScalarKeys =
+        [
+            RecipeKey,
+            TitleKey,
+            DomainKey,
+            GetsYouKey,
+            WorksIfKey,
+            CostsKey
+        ];
+    }
+
     public static class ProductSurface
     {
         public const int ClaimsSchema = 1;

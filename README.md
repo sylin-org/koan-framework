@@ -253,6 +253,14 @@ public class GardenSteward : AiAgent;
 
 ---
 
+## State Your Need, Not Package IDs
+
+Tell Koan (or your coding agent) what the application should do — *"search by meaning"*, *"let people sign in"*, *"bind the SQL tables we already have"*, *"store photos on S3"*. The [Outcome Quick-Router](docs/reference/capability-map.md#outcome-quick-router-start-here) turns that need into recipes, a **Recommended Default Stack**, and the **Additional Supported Engines** you can swap in without touching Entity code. The same routing ships as data in [`docs/reference/outcomes.json`](docs/reference/outcomes.json), and a running app shows it in the Development Studio (`GET /_koan`) under **Capabilities & Needs**: what this host composed, which recipes are active, partial, or available, and the install lines and agent prompt for the next step.
+
+One Entity grammar spans paradigms: flat SQL tables you already own through the Columns layout (CoreOnly-proven on SQLite and DuckDB), document stores, vector indexes, and AI and agent surfaces. Moving between them changes a package reference, configuration, and at most the Entity's storage declaration (data moves through verified Cutover), with each backend's real guarantees negotiated and reported rather than assumed. [Read the overview](docs/getting-started/overview.md).
+
+---
+
 ## Explore Capabilities
 
 | You want to… | Explore… |

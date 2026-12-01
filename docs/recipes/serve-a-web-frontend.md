@@ -16,7 +16,7 @@ costs: "Embedded static files cost nothing. A client build adds a node toolchain
 ingredients:
   - "one | the web layer this UI talks to | Sylin.Koan.Web"
   - "one | durable rows behind the API - without it every Entity call fails with \"Koan Data has no provider candidates. Reference a Data connector and call AddKoan().\" | any Koan Data connector (e.g. Sylin.Koan.Data.Connector.Sqlite)"
-  - "optional | entity-owned files behind upload UIs | Sylin.Koan.Storage, Sylin.Koan.Media.Web"
+  - "optional | entity-owned files behind upload UIs | Sylin.Koan.Storage+Sylin.Koan.Media.Web"
   - "optional | OpenAPI 3.1 contract and Swagger UI | Sylin.Koan.Web.OpenApi"
   - "optional | Development Studio at GET /_koan and admin status | Sylin.Koan.Web.Admin"
   - "optional | HTML form posts with _method override and 303 Post/Redirect/Get | Sylin.Koan.Web.Forms"

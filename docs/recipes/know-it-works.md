@@ -14,7 +14,7 @@ gets_you: "Tests through a real host, plus liveness, readiness, and an account o
 works_if: "Always. Facts and health arrive with the foundation; the rest is what you choose to add."
 costs: "Facts and health cost nothing. Container-backed tests need a container runtime on the machine running them."
 ingredients:
-  - "one | tests through a real host | Sylin.Koan.Testing, Sylin.Koan.Testing.Hosting"
+  - "one | tests through a real host | Sylin.Koan.Testing+Sylin.Koan.Testing.Hosting"
   - "optional | real backing services in tests | Sylin.Koan.Testing.Containers"
   - "optional | OpenTelemetry export | Sylin.Koan.Observability"
   - "optional | Development Studio at GET /_koan and admin status | Sylin.Koan.Web.Admin"

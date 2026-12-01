@@ -18,8 +18,8 @@ ingredients:
   - "one | [Storage(Layout = StorageLayout.Columns, ReadOnly = ...)], TEntity.Schema.Investigate, and ReadOnly storage policy | Sylin.Koan.Data.Core"
   - "optional | [Stored(...)] declared encodings, [StoredValue] enum codes, custom codecs, multi-column row converters (RowConverterAttribute, EntityRowConverter), and StoredValueException | Sylin.Koan.Data.Abstractions"
   - "one | relational entity store (CoreOnly-proven on SQLite and DuckDB; container-lane coverage for PostgreSQL, CockroachDB, MySQL, SQL Server, and Firebird) | Sylin.Koan.Data.Connector.Sqlite, Sylin.Koan.Data.Connector.DuckDb, Sylin.Koan.Data.Connector.Postgres, Sylin.Koan.Data.Connector.Cockroach, Sylin.Koan.Data.Connector.MySql, Sylin.Koan.Data.Connector.SqlServer, Sylin.Koan.Data.Connector.Firebird"
-  - "optional | read-only HTTP 405, OpenAPI 3.1, and /_koan/client.mjs projections | Sylin.Koan.Web, Sylin.Koan.Web.OpenApi"
-  - "optional | read-only MCP tool hiding and koan_schema_investigate | Sylin.Koan.Mcp, Sylin.Koan.Mcp.Operations"
+  - "optional | read-only HTTP 405, OpenAPI 3.1, and /_koan/client.mjs projections | Sylin.Koan.Web+Sylin.Koan.Web.OpenApi"
+  - "optional | read-only MCP tool hiding and koan_schema_investigate | Sylin.Koan.Mcp+Sylin.Koan.Mcp.Operations"
   - "optional | verified cutover from Columns to a Document target (SQLite, DuckDB, PostgreSQL, or MongoDB) | Sylin.Koan.Data.Cutover, Sylin.Koan.Data.Connector.Mongo"
 ---
 

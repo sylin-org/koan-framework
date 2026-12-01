@@ -15,8 +15,8 @@ gets_you: "A running, seeded application built from an idea described in plain l
 works_if: "You can say who uses it and what it should do. Code can come later; the conversation comes first."
 costs: "Nothing beyond the local floor: SQLite, embedded vectors, in-process ONNX. No accounts, no services, everything stays on your machine."
 ingredients:
-  - "one | the application bundle and a local database | Sylin.Koan.App, Sylin.Koan.Data.Connector.Sqlite"
-  - "optional | meaning-based search from day one | Sylin.Koan.Data.AI, Sylin.Koan.Data.Vector.Connector.SqliteVec, Sylin.Koan.AI.Connector.Onnx"
+  - "one | the application bundle and a local database | Sylin.Koan.App+Sylin.Koan.Data.Connector.Sqlite"
+  - "optional | meaning-based search from day one | Sylin.Koan.Data.AI+Sylin.Koan.Data.Vector.Connector.SqliteVec+Sylin.Koan.AI.Connector.Onnx"
 ---
 
 # Turn an idea into a running application

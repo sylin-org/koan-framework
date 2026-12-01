@@ -3,6 +3,8 @@
 - name: Start
   href: getting-started/quickstart.md
   items:
+    - name: State your need, not package IDs
+      href: getting-started/overview.md
     - name: Make your first application
       href: getting-started/quickstart.md
     - name: Bring Koan into an existing app

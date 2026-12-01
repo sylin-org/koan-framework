@@ -579,3 +579,40 @@ pre {
     transition: none;
   }
 }
+
+/* --- Capabilities & Needs --- */
+search {
+  display: block;
+}
+
+.module-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.capability-intent {
+  gap: 1rem;
+}
+
+.capability-recipe p {
+  font-size: 0.88rem;
+}
+
+.capability-snippet {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.capability-snippet h5 {
+  margin: 0;
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.capability-snippet pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

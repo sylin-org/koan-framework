@@ -1,0 +1,2383 @@
+{
+  "schema": 1,
+  "sources": [
+    "docs/recipes",
+    "product/outcome-intents.json",
+    "product/claims.json"
+  ],
+  "intents": [
+    {
+      "id": "store-and-query-data",
+      "title": "Store & Query Data",
+      "need": "I want to save my things, read them back, relate them to each other, and serve them quickly over HTTP.",
+      "recipes": [
+        "store-and-expose",
+        "model-things-that-relate",
+        "make-repeated-reads-fast",
+        "expire-and-evolve-records",
+        "publish-to-a-named-channel",
+        "poc-an-idea"
+      ],
+      "defaultStack": [
+        "Sylin.Koan.App",
+        "Sylin.Koan.Cache",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Web"
+      ],
+      "additionalEngines": [
+        "Sylin.Koan.AI.Connector.Onnx",
+        "Sylin.Koan.Cache.Adapter.Redis",
+        "Sylin.Koan.Cache.Adapter.Sqlite",
+        "Sylin.Koan.Data.AI",
+        "Sylin.Koan.Data.Connector.Cockroach",
+        "Sylin.Koan.Data.Connector.CouchDb",
+        "Sylin.Koan.Data.Connector.Couchbase",
+        "Sylin.Koan.Data.Connector.Firebird",
+        "Sylin.Koan.Data.Connector.InMemory",
+        "Sylin.Koan.Data.Connector.Json",
+        "Sylin.Koan.Data.Connector.Mongo",
+        "Sylin.Koan.Data.Connector.MySql",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Connector.Redis",
+        "Sylin.Koan.Data.Connector.SqlServer",
+        "Sylin.Koan.Data.Cutover",
+        "Sylin.Koan.Data.SoftDelete",
+        "Sylin.Koan.Data.Vector.Connector.SqliteVec",
+        "Sylin.Koan.Testing.Hosting"
+      ]
+    },
+    {
+      "id": "adopt-or-cut-over-legacy-databases",
+      "title": "Adopt or Cut Over Legacy Databases",
+      "need": "I already have databases and imperfect data, and I want to use them as they are or move them safely.",
+      "recipes": [
+        "adopt-and-migrate-legacy-databases",
+        "reconcile-messy-arrivals"
+      ],
+      "defaultStack": [
+        "Sylin.Koan.Canon",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Core"
+      ],
+      "additionalEngines": [
+        "Sylin.Koan.Canon.Web",
+        "Sylin.Koan.Data.Abstractions",
+        "Sylin.Koan.Data.Connector.Cockroach",
+        "Sylin.Koan.Data.Connector.DuckDb",
+        "Sylin.Koan.Data.Connector.Firebird",
+        "Sylin.Koan.Data.Connector.Mongo",
+        "Sylin.Koan.Data.Connector.MySql",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Connector.SqlServer",
+        "Sylin.Koan.Data.Cutover",
+        "Sylin.Koan.Jobs",
+        "Sylin.Koan.Mcp",
+        "Sylin.Koan.Mcp.Operations",
+        "Sylin.Koan.Web",
+        "Sylin.Koan.Web.OpenApi"
+      ]
+    },
+    {
+      "id": "search-by-keyword-or-meaning",
+      "title": "Search by Keyword or Meaning",
+      "need": "I want people and agents to find records by the words they contain or by what they mean.",
+      "recipes": [
+        "search-by-keyword",
+        "search-by-meaning"
+      ],
+      "defaultStack": [
+        "Sylin.Koan.AI",
+        "Sylin.Koan.AI.Connector.Ollama",
+        "Sylin.Koan.Data.AI",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Data.Vector",
+        "Sylin.Koan.Data.Vector.Connector.SqliteVec"
+      ],
+      "additionalEngines": [
+        "Sylin.Koan.AI.Connector.Gemini",
+        "Sylin.Koan.AI.Connector.LMStudio",
+        "Sylin.Koan.AI.Connector.LlamaCpp",
+        "Sylin.Koan.AI.Connector.Onnx",
+        "Sylin.Koan.AI.Connector.OpenAI",
+        "Sylin.Koan.Data.Connector.InMemory",
+        "Sylin.Koan.Data.Connector.Json",
+        "Sylin.Koan.Data.Connector.Mongo",
+        "Sylin.Koan.Data.Connector.MySql",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Connector.SqlServer",
+        "Sylin.Koan.Data.Vector.Connector.Chroma",
+        "Sylin.Koan.Data.Vector.Connector.InMemory",
+        "Sylin.Koan.Data.Vector.Connector.Milvus",
+        "Sylin.Koan.Data.Vector.Connector.MongoAtlasVector",
+        "Sylin.Koan.Data.Vector.Connector.PgVector",
+        "Sylin.Koan.Data.Vector.Connector.Qdrant",
+        "Sylin.Koan.Data.Vector.Connector.RedisVector",
+        "Sylin.Koan.Data.Vector.Connector.Weaviate",
+        "Sylin.Koan.Mcp",
+        "Sylin.Koan.Web"
+      ]
+    },
+    {
+      "id": "workflows-jobs-and-outbox",
+      "title": "Add Workflows, Jobs & Outbox",
+      "need": "I want records to move through states, slow work to finish reliably in the background, and other systems to hear when something happens.",
+      "recipes": [
+        "model-workflows-and-states",
+        "run-work-in-background",
+        "tell-another-system"
+      ],
+      "defaultStack": [
+        "Sylin.Koan.Communication",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Jobs",
+        "Sylin.Koan.Web"
+      ],
+      "additionalEngines": [
+        "Sylin.Koan.Communication.Connector.RabbitMq",
+        "Sylin.Koan.Jobs.Testing",
+        "Sylin.Koan.Mcp"
+      ]
+    },
+    {
+      "id": "protect-identity-tenants-and-fields",
+      "title": "Protect Identity, Tenants & Sensitive Fields",
+      "need": "I want people to sign in, see only what they are allowed to, stay separated by customer, and never leak sensitive fields.",
+      "recipes": [
+        "let-people-sign-in",
+        "control-who-can-do-what",
+        "isolate-tenants",
+        "protect-sensitive-fields"
+      ],
+      "defaultStack": [
+        "Sylin.Koan.Classification",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Identity",
+        "Sylin.Koan.Identity.Tenancy",
+        "Sylin.Koan.Tenancy",
+        "Sylin.Koan.Web",
+        "Sylin.Koan.Web.Auth",
+        "Sylin.Koan.Web.Auth.Connector.Google"
+      ],
+      "additionalEngines": [
+        "Sylin.Koan.Identity.Web",
+        "Sylin.Koan.Mcp",
+        "Sylin.Koan.Security.Trust",
+        "Sylin.Koan.Tenancy.Web",
+        "Sylin.Koan.Web.Auth.Connector.Atproto",
+        "Sylin.Koan.Web.Auth.Connector.Discord",
+        "Sylin.Koan.Web.Auth.Connector.Microsoft",
+        "Sylin.Koan.Web.Auth.Connector.Test",
+        "Sylin.Koan.Web.Auth.Server",
+        "Sylin.Koan.Web.Extensions",
+        "Sylin.Koan.Web.Sse"
+      ]
+    },
+    {
+      "id": "ai-and-durable-agents",
+      "title": "Add AI & Durable Agents",
+      "need": "I want AI to read, judge, and act on my data in steps that survive crashes, and outside agents to use my application safely.",
+      "recipes": [
+        "build-durable-ai-workflows",
+        "read-an-image",
+        "let-an-agent-use-my-app"
+      ],
+      "defaultStack": [
+        "Sylin.Koan.AI",
+        "Sylin.Koan.AI.Connector.Ollama",
+        "Sylin.Koan.AI.Connector.OpenAI",
+        "Sylin.Koan.Data.AI",
+        "Sylin.Koan.Mcp"
+      ],
+      "additionalEngines": [
+        "Sylin.Koan.AI.Connector.Anthropic",
+        "Sylin.Koan.AI.Connector.Gemini",
+        "Sylin.Koan.AI.Connector.LMStudio",
+        "Sylin.Koan.AI.Connector.LlamaCpp",
+        "Sylin.Koan.AI.Connector.Onnx",
+        "Sylin.Koan.AI.Web",
+        "Sylin.Koan.Jobs",
+        "Sylin.Koan.Mcp.Explorer",
+        "Sylin.Koan.Mcp.Operations",
+        "Sylin.Koan.Testing",
+        "Sylin.Koan.Web.Auth"
+      ]
+    },
+    {
+      "id": "files-and-media",
+      "title": "Store Files & Media",
+      "need": "I want people to upload files and photos, keep them with the records they belong to, and get them back in the sizes and formats I need.",
+      "recipes": [
+        "accept-and-serve-files",
+        "photo-pipeline"
+      ],
+      "defaultStack": [
+        "Sylin.Koan.AI",
+        "Sylin.Koan.AI.Connector.Ollama",
+        "Sylin.Koan.Data.AI",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Vector",
+        "Sylin.Koan.Data.Vector.Connector.SqliteVec",
+        "Sylin.Koan.Jobs",
+        "Sylin.Koan.Media.Core",
+        "Sylin.Koan.Media.Web",
+        "Sylin.Koan.Storage",
+        "Sylin.Koan.Storage.Connector.Local"
+      ],
+      "additionalEngines": [
+        "Sylin.Koan.Storage.Connector.S3",
+        "Sylin.Koan.Web.Sse"
+      ]
+    },
+    {
+      "id": "apis-live-clients-and-analytics",
+      "title": "Expose APIs, Live Clients & Analytics",
+      "need": "I want typed API contracts, live browser frontends, a link I can share, and answers to questions about my own data.",
+      "recipes": [
+        "publish-api-contracts-and-clients",
+        "connect-spa-frontends",
+        "serve-a-web-frontend",
+        "share-a-prototype",
+        "entity-analytics"
+      ],
+      "defaultStack": [
+        "Sylin.Koan.Data.Analytics",
+        "Sylin.Koan.Data.Analytics.Web",
+        "Sylin.Koan.Data.Connector.DuckDb",
+        "Sylin.Koan.Data.Connector.DuckDb.Native",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Web",
+        "Sylin.Koan.Web.Auth.Connector.Test"
+      ],
+      "additionalEngines": [
+        "Sylin.Koan.Media.Web",
+        "Sylin.Koan.Storage",
+        "Sylin.Koan.Tenancy",
+        "Sylin.Koan.Web.Admin",
+        "Sylin.Koan.Web.Auth.Connector.Google",
+        "Sylin.Koan.Web.Auth.Connector.Microsoft",
+        "Sylin.Koan.Web.Forms",
+        "Sylin.Koan.Web.OpenApi",
+        "Sylin.Koan.Web.Sse"
+      ]
+    },
+    {
+      "id": "operate-and-ship",
+      "title": "Operate, Observe & Ship",
+      "need": "I want to know the application works, harden it for real users, and ship it as one self-contained artifact.",
+      "recipes": [
+        "know-it-works",
+        "harden-for-production",
+        "ship-a-single-binary"
+      ],
+      "defaultStack": [
+        "Sylin.Koan.App",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Cutover",
+        "Sylin.Koan.Observability",
+        "Sylin.Koan.Testing",
+        "Sylin.Koan.Testing.Hosting"
+      ],
+      "additionalEngines": [
+        "Sylin.Koan.AI.Connector.Onnx",
+        "Sylin.Koan.Classification",
+        "Sylin.Koan.Data.SoftDelete",
+        "Sylin.Koan.Data.Vector.Connector.SqliteVec",
+        "Sylin.Koan.Testing.Containers",
+        "Sylin.Koan.Web.Admin"
+      ]
+    }
+  ],
+  "recipes": [
+    {
+      "id": "store-and-expose",
+      "title": "Store my things and expose them over HTTP",
+      "domain": "data",
+      "intent": "store-and-query-data",
+      "path": "docs/recipes/store-and-expose.md",
+      "getsYou": "A persisted, queryable HTTP API over a model you wrote, with no plumbing in between.",
+      "worksIf": "Always. This is where most applications start.",
+      "costs": "Nothing to operate on the embedded path. A server-backed store adds a process to run.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "web application bundle",
+          "packages": [
+            "Sylin.Koan.App"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "entity store, user's choice",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite",
+            "Sylin.Koan.Data.Connector.Json",
+            "Sylin.Koan.Data.Connector.InMemory",
+            "Sylin.Koan.Data.Connector.Mongo",
+            "Sylin.Koan.Data.Connector.Postgres",
+            "Sylin.Koan.Data.Connector.MySql",
+            "Sylin.Koan.Data.Connector.SqlServer",
+            "Sylin.Koan.Data.Connector.Firebird",
+            "Sylin.Koan.Data.Connector.Couchbase",
+            "Sylin.Koan.Data.Connector.CouchDb",
+            "Sylin.Koan.Data.Connector.Cockroach",
+            "Sylin.Koan.Data.Connector.Redis"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "optional",
+          "provides": "recoverable deletion",
+          "packages": [
+            "Sylin.Koan.Data.SoftDelete"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "move the store later, verifiably",
+          "packages": [
+            "Sylin.Koan.Data.Cutover"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.App",
+        "Sylin.Koan.Data.Connector.Cockroach",
+        "Sylin.Koan.Data.Connector.CouchDb",
+        "Sylin.Koan.Data.Connector.Couchbase",
+        "Sylin.Koan.Data.Connector.Firebird",
+        "Sylin.Koan.Data.Connector.InMemory",
+        "Sylin.Koan.Data.Connector.Json",
+        "Sylin.Koan.Data.Connector.Mongo",
+        "Sylin.Koan.Data.Connector.MySql",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Connector.Redis",
+        "Sylin.Koan.Data.Connector.SqlServer",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Cutover",
+        "Sylin.Koan.Data.SoftDelete"
+      ],
+      "claims": [
+        "cockroachdb-data-provider",
+        "couchbase-data-provider",
+        "couchdb-data-provider",
+        "firebird-data-provider",
+        "local-data-providers",
+        "mongodb-data-provider",
+        "mysql-mariadb-data-provider",
+        "package-first-installation",
+        "postgresql-data-provider",
+        "recoverable-entity-deletion",
+        "redis-data-provider",
+        "sqlite-data-foundation",
+        "sqlserver-data-provider",
+        "verified-default-data-cutover"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.App",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "model-things-that-relate",
+      "title": "Model things that belong to other things",
+      "domain": "data",
+      "intent": "store-and-query-data",
+      "path": "docs/recipes/model-things-that-relate.md",
+      "getsYou": "Parent and child Entities that read naturally one at a time, as a set, or as a stream.",
+      "worksIf": "Anything in the domain belongs to something else — items to a list, posts to an author.",
+      "costs": "Nothing to operate. Unbounded child reads are the cost, which is why paging belongs here too.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "any entity store",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite",
+            "Sylin.Koan.Data.Connector.Postgres",
+            "Sylin.Koan.Data.Connector.MySql",
+            "Sylin.Koan.Data.Connector.Mongo"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "one",
+          "provides": "HTTP conventions and EntityController",
+          "packages": [
+            "Sylin.Koan.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "cache a rarely-changing lookup",
+          "packages": [
+            "Sylin.Koan.Cache"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Cache",
+        "Sylin.Koan.Data.Connector.Mongo",
+        "Sylin.Koan.Data.Connector.MySql",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Web"
+      ],
+      "claims": [
+        "cache-distributed-state",
+        "declarative-entity-state-machines",
+        "mongodb-data-provider",
+        "mysql-mariadb-data-provider",
+        "postgresql-data-provider",
+        "sqlite-data-foundation",
+        "web-api-conventions"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite",
+        "dotnet add package Sylin.Koan.Web"
+      ]
+    },
+    {
+      "id": "make-repeated-reads-fast",
+      "title": "Make repeated reads fast",
+      "domain": "data",
+      "intent": "store-and-query-data",
+      "path": "docs/recipes/make-repeated-reads-fast.md",
+      "getsYou": "Expensive reads served from memory or a shared tier, without changing what is true.",
+      "worksIf": "Something is read far more often than it changes, and you can say which thing.",
+      "costs": "Nothing to operate — a process-memory floor ships in the box. A shared tier adds a service to run.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "cache and derived state",
+          "packages": [
+            "Sylin.Koan.Cache"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "durable local tier",
+          "packages": [
+            "Sylin.Koan.Cache.Adapter.Sqlite"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "shared tier across nodes",
+          "packages": [
+            "Sylin.Koan.Cache.Adapter.Redis"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Cache",
+        "Sylin.Koan.Cache.Adapter.Redis",
+        "Sylin.Koan.Cache.Adapter.Sqlite"
+      ],
+      "claims": [
+        "cache-distributed-state",
+        "durable-local-cache",
+        "redis-distributed-cache"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Cache"
+      ]
+    },
+    {
+      "id": "expire-and-evolve-records",
+      "title": "Expire temporary records and evolve entity schemas",
+      "domain": "data",
+      "intent": "store-and-query-data",
+      "path": "docs/recipes/expire-and-evolve-records.md",
+      "getsYou": "Millisecond-accurate [Ttl] record expiration across all 14 stores, plus zero-downtime property renames with [RenamedFrom] and bounded TEntity.Schema.Backfill.",
+      "worksIf": "Your Entities hold expiring sessions, tokens, or staging rows, or you need to rename persisted properties without breaking live reads and queries.",
+      "costs": "Nothing extra to operate. Non-native TTL stores run an in-process background purge sweep; [RenamedFrom] adds zero runtime cost to unaliased Entities.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "[Ttl], [ExpiresAfter], [RenamedFrom], TEntity.Schema.Backfill, and KOAN014/KOAN016",
+          "packages": [
+            "Sylin.Koan.Data.Core"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "entity store, user's choice (native TTL on MongoDB/Redis; portable read-filter + purge on SQL and all other stores)",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite",
+            "Sylin.Koan.Data.Connector.Postgres",
+            "Sylin.Koan.Data.Connector.SqlServer",
+            "Sylin.Koan.Data.Connector.MySql",
+            "Sylin.Koan.Data.Connector.Mongo",
+            "Sylin.Koan.Data.Connector.Redis",
+            "Sylin.Koan.Data.Connector.InMemory",
+            "Sylin.Koan.Data.Connector.Json"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "optional",
+          "provides": "deterministic FakeTimeProvider clock testing via KoanWebTestHost.AdvanceTime(...)",
+          "packages": [
+            "Sylin.Koan.Testing.Hosting"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Data.Connector.InMemory",
+        "Sylin.Koan.Data.Connector.Json",
+        "Sylin.Koan.Data.Connector.Mongo",
+        "Sylin.Koan.Data.Connector.MySql",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Connector.Redis",
+        "Sylin.Koan.Data.Connector.SqlServer",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Testing.Hosting"
+      ],
+      "claims": [
+        "backend-negotiation",
+        "declarative-entity-state-machines",
+        "entity-data-semantics",
+        "koan-web-test-host",
+        "local-data-providers",
+        "mongodb-data-provider",
+        "mysql-mariadb-data-provider",
+        "postgresql-data-provider",
+        "progressive-entity-search",
+        "redis-data-provider",
+        "sqlite-data-foundation",
+        "sqlserver-data-provider",
+        "testing-local-infrastructure",
+        "transactional-outbox-and-durable-steps"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Data.Core",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "publish-to-a-named-channel",
+      "title": "Publish approved records to a separate store",
+      "domain": "data",
+      "intent": "store-and-query-data",
+      "path": "docs/recipes/publish-to-a-named-channel.md",
+      "getsYou": "A second, named store that only receives what you approved — without a second model or a copy job.",
+      "worksIf": "Some records are drafts and some are published, and readers should only ever see the published ones.",
+      "costs": "A second store to configure and back up. Both can be embedded files, so this need not add a service.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "entity store for the working set",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite",
+            "Sylin.Koan.Data.Connector.Postgres",
+            "Sylin.Koan.Data.Connector.MySql",
+            "Sylin.Koan.Data.Connector.Mongo"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "one",
+          "provides": "a second configured source for the channel",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite",
+            "Sylin.Koan.Data.Connector.Postgres",
+            "Sylin.Koan.Data.Connector.MySql",
+            "Sylin.Koan.Data.Connector.Mongo"
+          ],
+          "combine": "any"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Data.Connector.Mongo",
+        "Sylin.Koan.Data.Connector.MySql",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Connector.Sqlite"
+      ],
+      "claims": [
+        "mongodb-data-provider",
+        "mysql-mariadb-data-provider",
+        "postgresql-data-provider",
+        "sqlite-data-foundation"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "poc-an-idea",
+      "title": "Turn an idea into a running application",
+      "domain": "core",
+      "intent": "store-and-query-data",
+      "path": "docs/recipes/poc-an-idea.md",
+      "getsYou": "A running, seeded application built from an idea described in plain language - entities named as nouns, one flow chosen to feel great, the first slice alive before the coffee cools.",
+      "worksIf": "You can say who uses it and what it should do. Code can come later; the conversation comes first.",
+      "costs": "Nothing beyond the local floor: SQLite, embedded vectors, in-process ONNX. No accounts, no services, everything stays on your machine.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "the application bundle and a local database",
+          "packages": [
+            "Sylin.Koan.App",
+            "Sylin.Koan.Data.Connector.Sqlite"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "optional",
+          "provides": "meaning-based search from day one",
+          "packages": [
+            "Sylin.Koan.Data.AI",
+            "Sylin.Koan.Data.Vector.Connector.SqliteVec",
+            "Sylin.Koan.AI.Connector.Onnx"
+          ],
+          "combine": "all"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.AI.Connector.Onnx",
+        "Sylin.Koan.App",
+        "Sylin.Koan.Data.AI",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Vector.Connector.SqliteVec"
+      ],
+      "claims": [
+        "entity-ai-embeddings-and-search",
+        "local-ai-provider-composition",
+        "local-vector-providers",
+        "package-first-installation",
+        "sqlite-data-foundation"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.App",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "adopt-and-migrate-legacy-databases",
+      "title": "Adopt and migrate legacy SQL databases",
+      "domain": "data",
+      "intent": "adopt-or-cut-over-legacy-databases",
+      "path": "docs/recipes/adopt-and-migrate-legacy-databases.md",
+      "getsYou": "Bind existing flat SQL tables with no Json column to ordinary Entities, declare how legacy columns encode values ('Y'/'N' booleans, date formats, epochs, enum codes, padded text, naive wall times) and how several columns form one property, protect legacy tables as read-only across Data, HTTP, OpenAPI, client.mjs, and MCP, inspect catalog bindings without reading rows, and cut over to a Koan Document store.",
+      "worksIf": "You have a pre-existing EF Core or SQL database table you want Koan to query, expose, or migrate without adding a Json column or rewriting application code.",
+      "costs": "Nothing extra to operate for read-only or in-place binding (catalog metadata is read once per host shape). Cutover requires a single-host maintenance window with external writers stopped and an empty Managed + ReadWrite target.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "[Storage(Layout = StorageLayout.Columns, ReadOnly = ...)], TEntity.Schema.Investigate, and ReadOnly storage policy",
+          "packages": [
+            "Sylin.Koan.Data.Core"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "[Stored(...)] declared encodings, [StoredValue] enum codes, custom codecs, multi-column row converters (RowConverterAttribute, EntityRowConverter), and StoredValueException",
+          "packages": [
+            "Sylin.Koan.Data.Abstractions"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "relational entity store (CoreOnly-proven on SQLite and DuckDB; container-lane coverage for PostgreSQL, CockroachDB, MySQL, SQL Server, and Firebird)",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite",
+            "Sylin.Koan.Data.Connector.DuckDb",
+            "Sylin.Koan.Data.Connector.Postgres",
+            "Sylin.Koan.Data.Connector.Cockroach",
+            "Sylin.Koan.Data.Connector.MySql",
+            "Sylin.Koan.Data.Connector.SqlServer",
+            "Sylin.Koan.Data.Connector.Firebird"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "optional",
+          "provides": "read-only HTTP 405, OpenAPI 3.1, and /_koan/client.mjs projections",
+          "packages": [
+            "Sylin.Koan.Web",
+            "Sylin.Koan.Web.OpenApi"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "optional",
+          "provides": "read-only MCP tool hiding and koan_schema_investigate",
+          "packages": [
+            "Sylin.Koan.Mcp",
+            "Sylin.Koan.Mcp.Operations"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "optional",
+          "provides": "verified cutover from Columns to a Document target (SQLite, DuckDB, PostgreSQL, or MongoDB)",
+          "packages": [
+            "Sylin.Koan.Data.Cutover",
+            "Sylin.Koan.Data.Connector.Mongo"
+          ],
+          "combine": "any"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Data.Abstractions",
+        "Sylin.Koan.Data.Connector.Cockroach",
+        "Sylin.Koan.Data.Connector.DuckDb",
+        "Sylin.Koan.Data.Connector.Firebird",
+        "Sylin.Koan.Data.Connector.Mongo",
+        "Sylin.Koan.Data.Connector.MySql",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Connector.SqlServer",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Data.Cutover",
+        "Sylin.Koan.Mcp",
+        "Sylin.Koan.Mcp.Operations",
+        "Sylin.Koan.Web",
+        "Sylin.Koan.Web.OpenApi"
+      ],
+      "claims": [
+        "backend-negotiation",
+        "cockroachdb-data-provider",
+        "declarative-entity-state-machines",
+        "embedded-analytics-duckdb",
+        "entity-data-semantics",
+        "firebird-data-provider",
+        "mcp-agent-surface",
+        "mongodb-data-provider",
+        "mysql-mariadb-data-provider",
+        "postgresql-data-provider",
+        "progressive-entity-search",
+        "sqlite-data-foundation",
+        "sqlserver-data-provider",
+        "transactional-outbox-and-durable-steps",
+        "truthful-openapi-contracts",
+        "verified-default-data-cutover",
+        "web-api-conventions",
+        "web-projection-addons"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Data.Core",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "reconcile-messy-arrivals",
+      "title": "Turn inconsistent arrivals into one trusted record",
+      "domain": "canon",
+      "intent": "adopt-or-cut-over-legacy-databases",
+      "path": "docs/recipes/reconcile-messy-arrivals.md",
+      "getsYou": "One trusted Entity assembled from several imperfect sources, with the reasoning kept.",
+      "worksIf": "The same real-world thing arrives more than once, from places that disagree.",
+      "costs": "Adds no service. Adds a review path for ambiguity, which needs someone to work it.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "reconcile imperfect arrivals",
+          "packages": [
+            "Sylin.Koan.Canon"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "review and commit over HTTP",
+          "packages": [
+            "Sylin.Koan.Canon.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "durable ingestion of arrivals",
+          "packages": [
+            "Sylin.Koan.Jobs"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Canon",
+        "Sylin.Koan.Canon.Web",
+        "Sylin.Koan.Jobs"
+      ],
+      "claims": [
+        "canonical-entities",
+        "jobs-scheduling",
+        "transactional-outbox-and-durable-steps"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Canon"
+      ]
+    },
+    {
+      "id": "search-by-keyword",
+      "title": "Search text by keyword, phrase, and relevance",
+      "domain": "data",
+      "intent": "search-by-keyword-or-meaning",
+      "path": "docs/recipes/search-by-keyword.md",
+      "getsYou": "Ranked, scoped keyword and phrase search across every store — with BM25 scoring, highlighted snippets, automatic HTTP and MCP search surfaces, and zero-blocking writes.",
+      "worksIf": "Your Entities hold text fields (titles, descriptions, codes, notes) that users or agents search by words, prefixes, or exact phrases.",
+      "costs": "Nothing extra to operate. SQLite FTS5, PostgreSQL tsvector, MySQL FULLTEXT, and MongoDB text indexes run inside the store you already have; other stores use portable in-app BM25 filtering.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "[Searchable], Entity.Search, Entity.SearchScored, and Entity.Where(...).Search(...)",
+          "packages": [
+            "Sylin.Koan.Data.Core"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "entity store, user's choice (native FTS on Sqlite, Postgres, MySql, Mongo; portable BM25 on all 14 stores)",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite",
+            "Sylin.Koan.Data.Connector.Postgres",
+            "Sylin.Koan.Data.Connector.MySql",
+            "Sylin.Koan.Data.Connector.Mongo",
+            "Sylin.Koan.Data.Connector.SqlServer",
+            "Sylin.Koan.Data.Connector.InMemory",
+            "Sylin.Koan.Data.Connector.Json"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "optional",
+          "provides": "GET /api/{entities}/search?q=... HTTP projection",
+          "packages": [
+            "Sylin.Koan.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "{entity}_search MCP tool projection",
+          "packages": [
+            "Sylin.Koan.Mcp"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "Tier 1 hybrid vector + keyword fusion when paired with [Embed]",
+          "packages": [
+            "Sylin.Koan.Data.AI"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Data.AI",
+        "Sylin.Koan.Data.Connector.InMemory",
+        "Sylin.Koan.Data.Connector.Json",
+        "Sylin.Koan.Data.Connector.Mongo",
+        "Sylin.Koan.Data.Connector.MySql",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Connector.SqlServer",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Mcp",
+        "Sylin.Koan.Web"
+      ],
+      "claims": [
+        "backend-negotiation",
+        "declarative-entity-state-machines",
+        "entity-ai-embeddings-and-search",
+        "entity-data-semantics",
+        "local-data-providers",
+        "mcp-agent-surface",
+        "mongodb-data-provider",
+        "mysql-mariadb-data-provider",
+        "postgresql-data-provider",
+        "progressive-entity-search",
+        "sqlite-data-foundation",
+        "sqlserver-data-provider",
+        "transactional-outbox-and-durable-steps",
+        "web-api-conventions"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Data.Core",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "search-by-meaning",
+      "title": "Search by meaning",
+      "domain": "ai",
+      "intent": "search-by-keyword-or-meaning",
+      "path": "docs/recipes/search-by-meaning.md",
+      "getsYou": "Find Entities similar to a phrase, not a keyword.",
+      "worksIf": "The application has Entity types carrying text worth matching on.",
+      "costs": "Local models run offline with no service to operate (ONNX) or a local model server (Ollama); hosted embeddings (OpenAI, Gemini) require an API key.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "AI runtime",
+          "packages": [
+            "Sylin.Koan.AI"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one-or-more",
+          "provides": "model runtime, user's choice",
+          "packages": [
+            "Sylin.Koan.AI.Connector.Ollama",
+            "Sylin.Koan.AI.Connector.Onnx",
+            "Sylin.Koan.AI.Connector.LMStudio",
+            "Sylin.Koan.AI.Connector.LlamaCpp",
+            "Sylin.Koan.AI.Connector.OpenAI",
+            "Sylin.Koan.AI.Connector.Gemini"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "one",
+          "provides": "embedding ownership on the Entity",
+          "packages": [
+            "Sylin.Koan.Data.AI"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "vector runtime",
+          "packages": [
+            "Sylin.Koan.Data.Vector"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "vector index, user's choice",
+          "packages": [
+            "Sylin.Koan.Data.Vector.Connector.SqliteVec",
+            "Sylin.Koan.Data.Vector.Connector.InMemory",
+            "Sylin.Koan.Data.Vector.Connector.PgVector",
+            "Sylin.Koan.Data.Vector.Connector.RedisVector",
+            "Sylin.Koan.Data.Vector.Connector.MongoAtlasVector",
+            "Sylin.Koan.Data.Vector.Connector.Qdrant",
+            "Sylin.Koan.Data.Vector.Connector.Weaviate",
+            "Sylin.Koan.Data.Vector.Connector.Milvus",
+            "Sylin.Koan.Data.Vector.Connector.Chroma"
+          ],
+          "combine": "any"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.AI",
+        "Sylin.Koan.AI.Connector.Gemini",
+        "Sylin.Koan.AI.Connector.LMStudio",
+        "Sylin.Koan.AI.Connector.LlamaCpp",
+        "Sylin.Koan.AI.Connector.Ollama",
+        "Sylin.Koan.AI.Connector.Onnx",
+        "Sylin.Koan.AI.Connector.OpenAI",
+        "Sylin.Koan.Data.AI",
+        "Sylin.Koan.Data.Vector",
+        "Sylin.Koan.Data.Vector.Connector.Chroma",
+        "Sylin.Koan.Data.Vector.Connector.InMemory",
+        "Sylin.Koan.Data.Vector.Connector.Milvus",
+        "Sylin.Koan.Data.Vector.Connector.MongoAtlasVector",
+        "Sylin.Koan.Data.Vector.Connector.PgVector",
+        "Sylin.Koan.Data.Vector.Connector.Qdrant",
+        "Sylin.Koan.Data.Vector.Connector.RedisVector",
+        "Sylin.Koan.Data.Vector.Connector.SqliteVec",
+        "Sylin.Koan.Data.Vector.Connector.Weaviate"
+      ],
+      "claims": [
+        "ai-runtime-semantics",
+        "entity-ai-embeddings-and-search",
+        "external-vector-providers",
+        "hosted-and-generative-ai-providers",
+        "local-ai-provider-composition",
+        "local-vector-providers",
+        "mongoatlas-vector-provider",
+        "pgvector-vector-provider",
+        "redis-vector-provider",
+        "transactional-outbox-and-durable-steps",
+        "vector-runtime-semantics"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.AI",
+        "dotnet add package Sylin.Koan.AI.Connector.Ollama",
+        "dotnet add package Sylin.Koan.Data.AI",
+        "dotnet add package Sylin.Koan.Data.Vector",
+        "dotnet add package Sylin.Koan.Data.Vector.Connector.SqliteVec"
+      ]
+    },
+    {
+      "id": "model-workflows-and-states",
+      "title": "Model workflows, state machines, and idempotent commands",
+      "domain": "data",
+      "intent": "workflows-jobs-and-outbox",
+      "path": "docs/recipes/model-workflows-and-states.md",
+      "getsYou": "An Entity with declared state transitions, automatic HTTP and MCP transition verbs, commit-safe side effects, and idempotent write commands.",
+      "worksIf": "Your domain objects move through named states (draft, submitted, approved, archived) or need multi-step atomic writes.",
+      "costs": "Nothing extra to operate. State rules, transitions, and idempotency live inside the application.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "state machines, EntityContext.Atomic, and Entity.Mutate",
+          "packages": [
+            "Sylin.Koan.Data.Core"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "automatic POST /api/{entities}/{id}/{verb} and [Command] endpoints",
+          "packages": [
+            "Sylin.Koan.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "automatic {entity}_{verb} and command MCP tools",
+          "packages": [
+            "Sylin.Koan.Mcp"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "commit-safe .Emits(...) and .EmitsOnRemove(...) domain events",
+          "packages": [
+            "Sylin.Koan.Communication"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "commit-safe .Enqueue<TJob>(...) background work",
+          "packages": [
+            "Sylin.Koan.Jobs"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Communication",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Jobs",
+        "Sylin.Koan.Mcp",
+        "Sylin.Koan.Web"
+      ],
+      "claims": [
+        "backend-negotiation",
+        "declarative-entity-state-machines",
+        "entity-communication",
+        "entity-data-semantics",
+        "jobs-scheduling",
+        "mcp-agent-surface",
+        "progressive-entity-search",
+        "transactional-outbox-and-durable-steps",
+        "web-api-conventions"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Data.Core",
+        "dotnet add package Sylin.Koan.Web"
+      ]
+    },
+    {
+      "id": "run-work-in-background",
+      "title": "Return quickly and finish the work reliably",
+      "domain": "jobs",
+      "intent": "workflows-jobs-and-outbox",
+      "path": "docs/recipes/run-work-in-background.md",
+      "getsYou": "Slow work moved off the request, surviving restarts, with progress and failure you can see.",
+      "worksIf": "Something takes long enough that a caller should not wait for it.",
+      "costs": "Adds no service on the local path. Adds a second thing to operate and observe.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "durable and scheduled work",
+          "packages": [
+            "Sylin.Koan.Jobs"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "deterministic Job tests",
+          "packages": [
+            "Sylin.Koan.Jobs.Testing"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Jobs",
+        "Sylin.Koan.Jobs.Testing"
+      ],
+      "claims": [
+        "jobs-scheduling",
+        "transactional-outbox-and-durable-steps"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Jobs"
+      ]
+    },
+    {
+      "id": "tell-another-system",
+      "title": "Tell another system when something happens",
+      "domain": "messaging",
+      "intent": "workflows-jobs-and-outbox",
+      "path": "docs/recipes/tell-another-system.md",
+      "getsYou": "A business event other code can react to, in this process or another one.",
+      "worksIf": "Something happens to an Entity that a different part of the system should know about.",
+      "costs": "Nothing to operate in-process. A broker adds a service to run, secure, and monitor.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "Entity events and snapshot transport",
+          "packages": [
+            "Sylin.Koan.Communication"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "carry events between processes",
+          "packages": [
+            "Sylin.Koan.Communication.Connector.RabbitMq"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Communication",
+        "Sylin.Koan.Communication.Connector.RabbitMq"
+      ],
+      "claims": [
+        "entity-communication",
+        "rabbitmq-communication",
+        "transactional-outbox-and-durable-steps"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Communication"
+      ]
+    },
+    {
+      "id": "let-people-sign-in",
+      "title": "Let people sign in",
+      "domain": "identity",
+      "intent": "protect-identity-tenants-and-fields",
+      "path": "docs/recipes/let-people-sign-in.md",
+      "getsYou": "Real users authenticated through a provider they already have an account with.",
+      "worksIf": "The application serves HTTP.",
+      "costs": "Adds a credential to hold and rotate per provider, and a callback URL per environment.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "authentication runtime",
+          "packages": [
+            "Sylin.Koan.Web.Auth"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one-or-more",
+          "provides": "identity provider, user's choice",
+          "packages": [
+            "Sylin.Koan.Web.Auth.Connector.Google",
+            "Sylin.Koan.Web.Auth.Connector.Microsoft",
+            "Sylin.Koan.Web.Auth.Connector.Discord",
+            "Sylin.Koan.Web.Auth.Connector.Atproto",
+            "Sylin.Koan.Web.Auth.Connector.Test"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "optional",
+          "provides": "issue tokens from this application instead",
+          "packages": [
+            "Sylin.Koan.Web.Auth.Server"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "a durable person that survives provider changes",
+          "packages": [
+            "Sylin.Koan.Identity",
+            "Sylin.Koan.Identity.Web"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "optional",
+          "provides": "trust tokens minted elsewhere",
+          "packages": [
+            "Sylin.Koan.Security.Trust"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Identity",
+        "Sylin.Koan.Identity.Web",
+        "Sylin.Koan.Security.Trust",
+        "Sylin.Koan.Web.Auth",
+        "Sylin.Koan.Web.Auth.Connector.Atproto",
+        "Sylin.Koan.Web.Auth.Connector.Discord",
+        "Sylin.Koan.Web.Auth.Connector.Google",
+        "Sylin.Koan.Web.Auth.Connector.Microsoft",
+        "Sylin.Koan.Web.Auth.Connector.Test",
+        "Sylin.Koan.Web.Auth.Server"
+      ],
+      "claims": [
+        "atproto-authentication",
+        "authentication-authorization",
+        "deterministic-authentication-testing",
+        "external-social-authentication"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Web.Auth",
+        "dotnet add package Sylin.Koan.Web.Auth.Connector.Google"
+      ]
+    },
+    {
+      "id": "control-who-can-do-what",
+      "title": "Control who can do what",
+      "domain": "identity",
+      "intent": "protect-identity-tenants-and-fields",
+      "path": "docs/recipes/control-who-can-do-what.md",
+      "getsYou": "One rule about who may read or change a thing, enforced everywhere that thing is exposed.",
+      "worksIf": "People can already sign in, or will be able to before this ships.",
+      "costs": "Adds no service. Adds a decision you must make per operation, which is the work.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "HTTP conventions and EntityController",
+          "packages": [
+            "Sylin.Koan.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "authentication and authorization",
+          "packages": [
+            "Sylin.Koan.Web.Auth"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "durable rows the rules protect - without a store there is no Entity to govern",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite"
+          ],
+          "combine": "any",
+          "note": "any Koan Data connector (e.g. Sylin.Koan.Data.Connector.Sqlite)"
+        },
+        {
+          "role": "optional",
+          "provides": "shaping and projection add-ons",
+          "packages": [
+            "Sylin.Koan.Web.Extensions"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "live SSE change stream with delete access parity",
+          "packages": [
+            "Sylin.Koan.Web.Sse"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Web",
+        "Sylin.Koan.Web.Auth",
+        "Sylin.Koan.Web.Extensions",
+        "Sylin.Koan.Web.Sse"
+      ],
+      "claims": [
+        "authentication-authorization",
+        "declarative-entity-state-machines",
+        "sqlite-data-foundation",
+        "web-api-conventions",
+        "web-projection-addons"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Web",
+        "dotnet add package Sylin.Koan.Web.Auth",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "isolate-tenants",
+      "title": "Keep customers from seeing each other's data",
+      "domain": "identity",
+      "intent": "protect-identity-tenants-and-fields",
+      "path": "docs/recipes/isolate-tenants.md",
+      "getsYou": "Every read and write scoped to one customer, by construction rather than by remembering a filter.",
+      "worksIf": "More than one customer will ever use this application. Decide before there is data.",
+      "costs": "Adds no service. Adds a boundary that every new surface must respect — retrofitting it later is the expensive path.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "tenant isolation",
+          "packages": [
+            "Sylin.Koan.Tenancy"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "authentication, to know whose request this is",
+          "packages": [
+            "Sylin.Koan.Web.Auth"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "resolve the tenant from an HTTP request - without this there is no way at all to scope HTTP callers to a tenant",
+          "packages": [
+            "Sylin.Koan.Identity.Tenancy",
+            "Sylin.Koan.Identity"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "optional",
+          "provides": "operator console for tenant lifecycle",
+          "packages": [
+            "Sylin.Koan.Tenancy.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "protect specific fields at rest",
+          "packages": [
+            "Sylin.Koan.Classification"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Classification",
+        "Sylin.Koan.Identity",
+        "Sylin.Koan.Identity.Tenancy",
+        "Sylin.Koan.Tenancy",
+        "Sylin.Koan.Tenancy.Web",
+        "Sylin.Koan.Web.Auth"
+      ],
+      "claims": [
+        "authentication-authorization",
+        "entity-field-at-rest-classification",
+        "tenant-isolation-administration"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Tenancy",
+        "dotnet add package Sylin.Koan.Web.Auth",
+        "dotnet add package Sylin.Koan.Identity.Tenancy",
+        "dotnet add package Sylin.Koan.Identity"
+      ]
+    },
+    {
+      "id": "protect-sensitive-fields",
+      "title": "Protect sensitive fields, secrets, and PII across every surface",
+      "domain": "security",
+      "intent": "protect-identity-tenants-and-fields",
+      "path": "docs/recipes/protect-sensitive-fields.md",
+      "getsYou": "One property declaration that controls at-rest encryption, REST wire visibility, queryability, and automatic stripping from AI, MCP, SSE, and Vector metadata.",
+      "worksIf": "Your Entities hold API keys, webhook secrets, PII/PHI/PCI fields, or internal business metrics that must not leak to callers or models.",
+      "costs": "Nothing extra to operate in Development. Production needs a key provider for encrypted [Classified] / [Secret] fields.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "[Privileged], [Secret], [Pii], [Phi], [Pci], and WirePolicy declarations",
+          "packages": [
+            "Sylin.Koan.Data.Core"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "AES-256-GCM at-rest encryption for [Classified] and [Secret] fields",
+          "packages": [
+            "Sylin.Koan.Classification"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "REST WirePolicy enforcement and [Access] gating",
+          "packages": [
+            "Sylin.Koan.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "automatic stripping from MCP tool outputs and schemas",
+          "packages": [
+            "Sylin.Koan.Mcp"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Classification",
+        "Sylin.Koan.Data.Core",
+        "Sylin.Koan.Mcp",
+        "Sylin.Koan.Web"
+      ],
+      "claims": [
+        "backend-negotiation",
+        "declarative-entity-state-machines",
+        "entity-data-semantics",
+        "entity-field-at-rest-classification",
+        "mcp-agent-surface",
+        "progressive-entity-search",
+        "transactional-outbox-and-durable-steps",
+        "web-api-conventions"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Data.Core",
+        "dotnet add package Sylin.Koan.Classification"
+      ]
+    },
+    {
+      "id": "build-durable-ai-workflows",
+      "title": "Build crash-resumable AI workflows and agents",
+      "domain": "ai",
+      "intent": "ai-and-durable-agents",
+      "path": "docs/recipes/build-durable-ai-workflows.md",
+      "getsYou": "Typed structured extraction, claim verification and System-1/System-2 evaluation gates, bounded tool-calling agents, and crash-resumable multi-step playbooks with live SSE traces.",
+      "worksIf": "Your application runs multi-step LLM work (triage, extraction, verification, tool use) that must survive crashes, stream progress, and stay deterministically testable offline.",
+      "costs": "Hosted frontier providers (OpenAI, Anthropic, Gemini) require API keys and per-token spend; local Ollama or in-process ONNX runs free of API charges for RAM and disk; durable checkpoints use the Entity store you already run.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "Ai.Understand<T>, AiJudge<T>, .Verify, AiAgent, AiPlaybook<TIn, TOut>, and AiPlaybook.RunDurable",
+          "packages": [
+            "Sylin.Koan.AI"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one-or-more",
+          "provides": "AI model runtime, user's choice",
+          "packages": [
+            "Sylin.Koan.AI.Connector.OpenAI",
+            "Sylin.Koan.AI.Connector.Anthropic",
+            "Sylin.Koan.AI.Connector.Gemini",
+            "Sylin.Koan.AI.Connector.Ollama",
+            "Sylin.Koan.AI.Connector.Onnx"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "one",
+          "provides": "PlaybookRunRecord durable checkpoint store",
+          "packages": [
+            "Sylin.Koan.Data.AI"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "this.StreamAiTrace(...) SSE progress endpoint",
+          "packages": [
+            "Sylin.Koan.AI.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "JobContext.Step(..., durable: true) background execution",
+          "packages": [
+            "Sylin.Koan.Jobs"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "[Tools<...>] governed entity tools and [Mcp] playbook exposure",
+          "packages": [
+            "Sylin.Koan.Mcp"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "InMemoryAi offline test harness and KoanWebTestHost",
+          "packages": [
+            "Sylin.Koan.Testing"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.AI",
+        "Sylin.Koan.AI.Connector.Anthropic",
+        "Sylin.Koan.AI.Connector.Gemini",
+        "Sylin.Koan.AI.Connector.Ollama",
+        "Sylin.Koan.AI.Connector.Onnx",
+        "Sylin.Koan.AI.Connector.OpenAI",
+        "Sylin.Koan.AI.Web",
+        "Sylin.Koan.Data.AI",
+        "Sylin.Koan.Jobs",
+        "Sylin.Koan.Mcp",
+        "Sylin.Koan.Testing"
+      ],
+      "claims": [
+        "ai-prompt-and-http-projection",
+        "ai-runtime-semantics",
+        "entity-ai-embeddings-and-search",
+        "hosted-and-generative-ai-providers",
+        "jobs-scheduling",
+        "koan-web-test-host",
+        "local-ai-provider-composition",
+        "mcp-agent-surface",
+        "testing-local-infrastructure",
+        "transactional-outbox-and-durable-steps"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.AI",
+        "dotnet add package Sylin.Koan.AI.Connector.OpenAI",
+        "dotnet add package Sylin.Koan.Data.AI"
+      ]
+    },
+    {
+      "id": "read-an-image",
+      "title": "Read or describe an image",
+      "domain": "ai",
+      "intent": "ai-and-durable-agents",
+      "path": "docs/recipes/read-an-image.md",
+      "getsYou": "Text out of a picture — the words on a receipt, or a description of what is in a photo.",
+      "worksIf": "The application already has images, or a way for users to send them.",
+      "costs": "Local multimodal models need extra RAM and disk; hosted providers (OpenAI, Anthropic, Gemini) need an API key and network access.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "AI runtime",
+          "packages": [
+            "Sylin.Koan.AI"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one-or-more",
+          "provides": "multimodal model runtime, user's choice",
+          "packages": [
+            "Sylin.Koan.AI.Connector.Ollama",
+            "Sylin.Koan.AI.Connector.LMStudio",
+            "Sylin.Koan.AI.Connector.LlamaCpp",
+            "Sylin.Koan.AI.Connector.OpenAI",
+            "Sylin.Koan.AI.Connector.Anthropic",
+            "Sylin.Koan.AI.Connector.Gemini"
+          ],
+          "combine": "any"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.AI",
+        "Sylin.Koan.AI.Connector.Anthropic",
+        "Sylin.Koan.AI.Connector.Gemini",
+        "Sylin.Koan.AI.Connector.LMStudio",
+        "Sylin.Koan.AI.Connector.LlamaCpp",
+        "Sylin.Koan.AI.Connector.Ollama",
+        "Sylin.Koan.AI.Connector.OpenAI"
+      ],
+      "claims": [
+        "ai-runtime-semantics",
+        "hosted-and-generative-ai-providers",
+        "local-ai-provider-composition",
+        "transactional-outbox-and-durable-steps"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.AI",
+        "dotnet add package Sylin.Koan.AI.Connector.Ollama"
+      ]
+    },
+    {
+      "id": "let-an-agent-use-my-app",
+      "title": "Let an outside agent use my application",
+      "domain": "mcp",
+      "intent": "ai-and-durable-agents",
+      "path": "docs/recipes/let-an-agent-use-my-app.md",
+      "getsYou": "Your Entities exposed as MCP tools and resources, under the rules the rest of the app already has.",
+      "worksIf": "The application has Entities and operations worth exposing, and a rule about who may use them.",
+      "costs": "Local transport adds nothing to operate. Remote transport is a public surface to secure like any API.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "MCP tools, resources, and transports",
+          "packages": [
+            "Sylin.Koan.Mcp"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "human console over the same surface",
+          "packages": [
+            "Sylin.Koan.Mcp.Explorer"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "operational tools for the running app",
+          "packages": [
+            "Sylin.Koan.Mcp.Operations"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "authorization for the exposed operations",
+          "packages": [
+            "Sylin.Koan.Web.Auth"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Mcp",
+        "Sylin.Koan.Mcp.Explorer",
+        "Sylin.Koan.Mcp.Operations",
+        "Sylin.Koan.Web.Auth"
+      ],
+      "claims": [
+        "authentication-authorization",
+        "mcp-agent-surface"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Mcp"
+      ]
+    },
+    {
+      "id": "accept-and-serve-files",
+      "title": "Let people upload files and serve them back",
+      "domain": "media",
+      "intent": "files-and-media",
+      "path": "docs/recipes/accept-and-serve-files.md",
+      "getsYou": "Files owned by an Entity, stored once, and served back — including resized or converted versions.",
+      "worksIf": "Users need to send you a file, or the application produces one worth keeping.",
+      "costs": "The local path needs disk you must back up. Derivatives cost CPU on first request or on ingest.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "Entity-owned files",
+          "packages": [
+            "Sylin.Koan.Storage"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "somewhere to put the bytes, user's choice",
+          "packages": [
+            "Sylin.Koan.Storage.Connector.Local",
+            "Sylin.Koan.Storage.Connector.S3"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "one",
+          "provides": "durable metadata row for the owning Entity",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite"
+          ],
+          "combine": "any",
+          "note": "any Koan Data connector (e.g. Sylin.Koan.Data.Connector.Sqlite)"
+        },
+        {
+          "role": "optional",
+          "provides": "recipes and derivatives over HTTP",
+          "packages": [
+            "Sylin.Koan.Media.Core",
+            "Sylin.Koan.Media.Web"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "optional",
+          "provides": "durable ingest and processing",
+          "packages": [
+            "Sylin.Koan.Jobs"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Jobs",
+        "Sylin.Koan.Media.Core",
+        "Sylin.Koan.Media.Web",
+        "Sylin.Koan.Storage",
+        "Sylin.Koan.Storage.Connector.Local",
+        "Sylin.Koan.Storage.Connector.S3"
+      ],
+      "claims": [
+        "jobs-scheduling",
+        "media-processing",
+        "owned-blob-and-media-refs",
+        "s3-object-storage",
+        "sqlite-data-foundation",
+        "storage-local-foundation",
+        "transactional-outbox-and-durable-steps"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Storage",
+        "dotnet add package Sylin.Koan.Storage.Connector.Local",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "photo-pipeline",
+      "title": "Let people upload photos and find them by what's in them",
+      "domain": "media",
+      "intent": "files-and-media",
+      "path": "docs/recipes/photo-pipeline.md",
+      "getsYou": "Upload once; get web and thumbnail versions, a description of the contents, and search by describing what you remember.",
+      "worksIf": "Users send you images and will later want to find them without having tagged anything.",
+      "costs": "Disk for originals, CPU for derivatives, and a local vision model that is large — plan for RAM and disk.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "Entity-owned files",
+          "packages": [
+            "Sylin.Koan.Storage",
+            "Sylin.Koan.Storage.Connector.Local"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "one",
+          "provides": "named derivative recipes over HTTP",
+          "packages": [
+            "Sylin.Koan.Media.Core",
+            "Sylin.Koan.Media.Web"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "one",
+          "provides": "durable ingest that survives restarts",
+          "packages": [
+            "Sylin.Koan.Jobs"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "vision and embedding runtime",
+          "packages": [
+            "Sylin.Koan.AI",
+            "Sylin.Koan.AI.Connector.Ollama"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "one",
+          "provides": "embedding ownership and vector search",
+          "packages": [
+            "Sylin.Koan.Data.AI",
+            "Sylin.Koan.Data.Vector",
+            "Sylin.Koan.Data.Vector.Connector.SqliteVec"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "optional",
+          "provides": "live upload progress",
+          "packages": [
+            "Sylin.Koan.Web.Sse"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.AI",
+        "Sylin.Koan.AI.Connector.Ollama",
+        "Sylin.Koan.Data.AI",
+        "Sylin.Koan.Data.Vector",
+        "Sylin.Koan.Data.Vector.Connector.SqliteVec",
+        "Sylin.Koan.Jobs",
+        "Sylin.Koan.Media.Core",
+        "Sylin.Koan.Media.Web",
+        "Sylin.Koan.Storage",
+        "Sylin.Koan.Storage.Connector.Local",
+        "Sylin.Koan.Web.Sse"
+      ],
+      "claims": [
+        "ai-runtime-semantics",
+        "entity-ai-embeddings-and-search",
+        "jobs-scheduling",
+        "local-ai-provider-composition",
+        "local-vector-providers",
+        "media-processing",
+        "owned-blob-and-media-refs",
+        "storage-local-foundation",
+        "transactional-outbox-and-durable-steps",
+        "vector-runtime-semantics",
+        "web-projection-addons"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Storage",
+        "dotnet add package Sylin.Koan.Storage.Connector.Local",
+        "dotnet add package Sylin.Koan.Media.Core",
+        "dotnet add package Sylin.Koan.Media.Web",
+        "dotnet add package Sylin.Koan.Jobs",
+        "dotnet add package Sylin.Koan.AI",
+        "dotnet add package Sylin.Koan.AI.Connector.Ollama",
+        "dotnet add package Sylin.Koan.Data.AI",
+        "dotnet add package Sylin.Koan.Data.Vector",
+        "dotnet add package Sylin.Koan.Data.Vector.Connector.SqliteVec"
+      ]
+    },
+    {
+      "id": "publish-api-contracts-and-clients",
+      "title": "Publish OpenAPI contracts and typed clients",
+      "domain": "web",
+      "intent": "apis-live-clients-and-analytics",
+      "path": "docs/recipes/publish-api-contracts-and-clients.md",
+      "getsYou": "Wire-faithful OpenAPI 3.1 specs and Swagger UI, a zero-build live ES module + TypeScript client at /_koan/client.mjs, a typed C# KoanEntityClient<TEntity>, and the unified /_koan Development Studio.",
+      "worksIf": "Your application serves HTTP Entities or [Command] routes to browsers, TypeScript frontends, external SDK generators, or other .NET services.",
+      "costs": "Nothing extra to operate. OpenAPI, Swagger UI, /_koan/client.mjs, and /_koan Studio run inside your web host and stay disabled or auth-gated outside Development by default.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "EntityController<T>, /_koan/client.mjs, /_koan/client.d.ts, and KoanEntityClient<TEntity>",
+          "packages": [
+            "Sylin.Koan.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "wire-faithful OpenAPI 3.1 (/openapi/v1.json) and Swagger UI (/swagger)",
+          "packages": [
+            "Sylin.Koan.Web.OpenApi"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "unified Development Studio (GET /_koan) with live client and facts explorer",
+          "packages": [
+            "Sylin.Koan.Web.Admin"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "real-time [StreamChanges] SSE feed consumed by koan.<entities>.live(...)",
+          "packages": [
+            "Sylin.Koan.Web.Sse"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Web",
+        "Sylin.Koan.Web.Admin",
+        "Sylin.Koan.Web.OpenApi",
+        "Sylin.Koan.Web.Sse"
+      ],
+      "claims": [
+        "declarative-entity-state-machines",
+        "development-runtime-diagnostics",
+        "truthful-openapi-contracts",
+        "web-api-conventions",
+        "web-projection-addons"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Web"
+      ]
+    },
+    {
+      "id": "connect-spa-frontends",
+      "title": "Connect a React, Svelte, or Vue frontend",
+      "domain": "web",
+      "intent": "apis-live-clients-and-analytics",
+      "path": "docs/recipes/connect-spa-frontends.md",
+      "getsYou": "A Vite + TypeScript single-page frontend (React 19, Svelte 5, or Vue 3) with full IntelliSense from /_koan/client.d.ts and live, SSE-synced Entity collections through koan.<entities>.watch() - with zero framework-specific npm packages and no codegen step.",
+      "worksIf": "Your application already serves HTTP Entities through EntityController<T>, and the UI is a detached Vite project with its own dev server rather than static files in wwwroot.",
+      "costs": "A node toolchain for the frontend project only; nothing extra on the server. /_koan/client.mjs is served automatically in Development; a production build that imports it needs Koan:Web:ExposeTypedClient opted in deliberately.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "EntityController<T>, /_koan/client.mjs, /_koan/client.d.ts, and koan.<entities>.watch()",
+          "packages": [
+            "Sylin.Koan.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "durable rows behind the API - without it every Entity call fails with \"Koan Data has no provider candidates. Reference a Data connector and call AddKoan().\"",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite"
+          ],
+          "combine": "any",
+          "note": "any Koan Data connector (e.g. Sylin.Koan.Data.Connector.Sqlite)"
+        },
+        {
+          "role": "optional",
+          "provides": "[StreamChanges] SSE feed that keeps watch() stores live; without it a store degrades to initial fetch plus manual refresh()",
+          "packages": [
+            "Sylin.Koan.Web.Sse"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Web",
+        "Sylin.Koan.Web.Sse"
+      ],
+      "claims": [
+        "declarative-entity-state-machines",
+        "sqlite-data-foundation",
+        "web-api-conventions",
+        "web-projection-addons"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Web",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "serve-a-web-frontend",
+      "title": "Give the application a web frontend",
+      "domain": "web",
+      "intent": "apis-live-clients-and-analytics",
+      "path": "docs/recipes/serve-a-web-frontend.md",
+      "getsYou": "A real UI for your API - embedded static pages, a self-opening local executable, or a detached frontend project - with the asset strategy chosen deliberately instead of improvised.",
+      "worksIf": "The application needs pixels in a browser: a tool page, an admin surface, a gallery, a dashboard.",
+      "costs": "Embedded static files cost nothing. A client build adds a node toolchain to every build and CI. CDN scripts add a runtime network dependency and third-party script running on your origin.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "the web layer this UI talks to",
+          "packages": [
+            "Sylin.Koan.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "durable rows behind the API - without it every Entity call fails with \"Koan Data has no provider candidates. Reference a Data connector and call AddKoan().\"",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite"
+          ],
+          "combine": "any",
+          "note": "any Koan Data connector (e.g. Sylin.Koan.Data.Connector.Sqlite)"
+        },
+        {
+          "role": "optional",
+          "provides": "entity-owned files behind upload UIs",
+          "packages": [
+            "Sylin.Koan.Storage",
+            "Sylin.Koan.Media.Web"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "optional",
+          "provides": "OpenAPI 3.1 contract and Swagger UI",
+          "packages": [
+            "Sylin.Koan.Web.OpenApi"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "Development Studio at GET /_koan and admin status",
+          "packages": [
+            "Sylin.Koan.Web.Admin"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "HTML form posts with _method override and 303 Post/Redirect/Get",
+          "packages": [
+            "Sylin.Koan.Web.Forms"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "live SSE change streams powering live() sync",
+          "packages": [
+            "Sylin.Koan.Web.Sse"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Media.Web",
+        "Sylin.Koan.Storage",
+        "Sylin.Koan.Web",
+        "Sylin.Koan.Web.Admin",
+        "Sylin.Koan.Web.Forms",
+        "Sylin.Koan.Web.OpenApi",
+        "Sylin.Koan.Web.Sse"
+      ],
+      "claims": [
+        "declarative-entity-state-machines",
+        "development-runtime-diagnostics",
+        "media-processing",
+        "owned-blob-and-media-refs",
+        "sqlite-data-foundation",
+        "storage-local-foundation",
+        "truthful-openapi-contracts",
+        "web-api-conventions",
+        "web-projection-addons"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Web",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "share-a-prototype",
+      "title": "Let people outside your machine test it",
+      "domain": "web",
+      "intent": "apis-live-clients-and-analytics",
+      "path": "docs/recipes/share-a-prototype.md",
+      "getsYou": "Real sign-in, deliberate access rules, and a URL other people can click - without standing up production infrastructure.",
+      "worksIf": "The idea survived contact: you are using it daily, and someone else wants in.",
+      "costs": "Authentication adds one sign-in decision and an access rule per exposed operation. Exposure adds a process the internet (or your circle) can reach - patch it and mind it like any server from then on.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "sign-in, starting development-friendly",
+          "packages": [
+            "Sylin.Koan.Web.Auth.Connector.Test"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "access rules on exposed entities",
+          "packages": [
+            "Sylin.Koan.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "real identity providers when testers arrive",
+          "packages": [
+            "Sylin.Koan.Web.Auth.Connector.Google",
+            "Sylin.Koan.Web.Auth.Connector.Microsoft"
+          ],
+          "combine": "any"
+        },
+        {
+          "role": "optional",
+          "provides": "tenant isolation when circles must not overlap",
+          "packages": [
+            "Sylin.Koan.Tenancy"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Tenancy",
+        "Sylin.Koan.Web",
+        "Sylin.Koan.Web.Auth.Connector.Google",
+        "Sylin.Koan.Web.Auth.Connector.Microsoft",
+        "Sylin.Koan.Web.Auth.Connector.Test"
+      ],
+      "claims": [
+        "declarative-entity-state-machines",
+        "deterministic-authentication-testing",
+        "external-social-authentication",
+        "tenant-isolation-administration",
+        "web-api-conventions"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Web.Auth.Connector.Test",
+        "dotnet add package Sylin.Koan.Web"
+      ]
+    },
+    {
+      "id": "entity-analytics",
+      "title": "Ask analytics questions about my own entities",
+      "domain": "data",
+      "intent": "apis-live-clients-and-analytics",
+      "path": "docs/recipes/entity-analytics.md",
+      "getsYou": "Declared, named questions over your entities — runnable from code, listed over HTTP, and askable by agents — where every answer says which store produced it and how old it is.",
+      "worksIf": "Entities live on a relational store (SQLite on the local path), and the questions are aggregations — counts, sums, min/max/average — optionally grouped by a property.",
+      "costs": "On-demand asks are free to operate; they run against the store that owns the data. Materialized projections add a per-host engine file under .koan/analytics/ that rebuilds from the record store, plus a background refresh loop.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "declared questions, catalog, and the analytics grammar",
+          "packages": [
+            "Sylin.Koan.Data.Analytics"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "HTTP catalog, read-model door, and agent tools",
+          "packages": [
+            "Sylin.Koan.Data.Analytics.Web"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "elected analytics engine (materialization store)",
+          "packages": [
+            "Sylin.Koan.Data.Connector.DuckDb",
+            "Sylin.Koan.Data.Connector.DuckDb.Native"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "one",
+          "provides": "the record store the entities live on",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Data.Analytics",
+        "Sylin.Koan.Data.Analytics.Web",
+        "Sylin.Koan.Data.Connector.DuckDb",
+        "Sylin.Koan.Data.Connector.DuckDb.Native",
+        "Sylin.Koan.Data.Connector.Sqlite"
+      ],
+      "claims": [
+        "embedded-analytics-duckdb",
+        "sqlite-data-foundation"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Data.Analytics",
+        "dotnet add package Sylin.Koan.Data.Analytics.Web",
+        "dotnet add package Sylin.Koan.Data.Connector.DuckDb",
+        "dotnet add package Sylin.Koan.Data.Connector.DuckDb.Native",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    },
+    {
+      "id": "know-it-works",
+      "title": "Know it works, and know why when it doesn't",
+      "domain": "observability",
+      "intent": "operate-and-ship",
+      "path": "docs/recipes/know-it-works.md",
+      "getsYou": "Tests through a real host, plus liveness, readiness, and an account of what the app composed.",
+      "worksIf": "Always. Facts and health arrive with the foundation; the rest is what you choose to add.",
+      "costs": "Facts and health cost nothing. Container-backed tests need a container runtime on the machine running them.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "tests through a real host",
+          "packages": [
+            "Sylin.Koan.Testing",
+            "Sylin.Koan.Testing.Hosting"
+          ],
+          "combine": "all"
+        },
+        {
+          "role": "optional",
+          "provides": "real backing services in tests",
+          "packages": [
+            "Sylin.Koan.Testing.Containers"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "OpenTelemetry export",
+          "packages": [
+            "Sylin.Koan.Observability"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "Development Studio at GET /_koan and admin status",
+          "packages": [
+            "Sylin.Koan.Web.Admin"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Observability",
+        "Sylin.Koan.Testing",
+        "Sylin.Koan.Testing.Containers",
+        "Sylin.Koan.Testing.Hosting",
+        "Sylin.Koan.Web.Admin"
+      ],
+      "claims": [
+        "development-runtime-diagnostics",
+        "koan-web-test-host",
+        "operations-diagnostics",
+        "testing-local-infrastructure"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Testing",
+        "dotnet add package Sylin.Koan.Testing.Hosting"
+      ]
+    },
+    {
+      "id": "harden-for-production",
+      "title": "Harden for production and scale",
+      "domain": "operations",
+      "intent": "operate-and-ship",
+      "path": "docs/recipes/harden-for-production.md",
+      "getsYou": "Graduated providers with verified migration, a declared secrets posture, observability export, protection for sensitive fields - and a hardening receipt that names what is proved and what is not.",
+      "worksIf": "The prototype earned trust: real usage, data worth keeping, and someone accountable when it is down.",
+      "costs": "Production asks for evidence at every step: container-backed conformance runs, a maintenance window for cutover, credentials for telemetry endpoints. Time shifts from writing code to proving it.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "a networked database once SQLite stops fitting",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Postgres"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "the verified move itself",
+          "packages": [
+            "Sylin.Koan.Data.Cutover"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "observability export",
+          "packages": [
+            "Sylin.Koan.Observability"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "field-at-rest protection for sensitive strings",
+          "packages": [
+            "Sylin.Koan.Classification"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "recoverable deletion",
+          "packages": [
+            "Sylin.Koan.Data.SoftDelete"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.Classification",
+        "Sylin.Koan.Data.Connector.Postgres",
+        "Sylin.Koan.Data.Cutover",
+        "Sylin.Koan.Data.SoftDelete",
+        "Sylin.Koan.Observability"
+      ],
+      "claims": [
+        "entity-field-at-rest-classification",
+        "operations-diagnostics",
+        "postgresql-data-provider",
+        "recoverable-entity-deletion",
+        "verified-default-data-cutover"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.Data.Connector.Postgres",
+        "dotnet add package Sylin.Koan.Data.Cutover",
+        "dotnet add package Sylin.Koan.Observability"
+      ]
+    },
+    {
+      "id": "ship-a-single-binary",
+      "title": "Ship a runtime-self-contained artifact",
+      "domain": "platform",
+      "intent": "operate-and-ship",
+      "path": "docs/recipes/ship-a-single-binary.md",
+      "getsYou": "A native artifact that starts fast, needs no .NET installed, and has no service to run beside it - one executable when no capability needs content sidecars, otherwise an offline bundle.",
+      "worksIf": "Every capability the application uses can run in-process — embedded store, in-process AI, local files.",
+      "costs": "Longer publish times, per-platform builds, and reflection-dependent code needs trim roots declared.",
+      "ingredients": [
+        {
+          "role": "one",
+          "provides": "any Koan application",
+          "packages": [
+            "Sylin.Koan.App"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "one",
+          "provides": "an embedded store",
+          "packages": [
+            "Sylin.Koan.Data.Connector.Sqlite"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "in-process embeddings, no model server",
+          "packages": [
+            "Sylin.Koan.AI.Connector.Onnx"
+          ],
+          "combine": "single"
+        },
+        {
+          "role": "optional",
+          "provides": "durable local vector index",
+          "packages": [
+            "Sylin.Koan.Data.Vector.Connector.SqliteVec"
+          ],
+          "combine": "single"
+        }
+      ],
+      "packages": [
+        "Sylin.Koan.AI.Connector.Onnx",
+        "Sylin.Koan.App",
+        "Sylin.Koan.Data.Connector.Sqlite",
+        "Sylin.Koan.Data.Vector.Connector.SqliteVec"
+      ],
+      "claims": [
+        "local-ai-provider-composition",
+        "local-vector-providers",
+        "package-first-installation",
+        "sqlite-data-foundation"
+      ],
+      "install": [
+        "dotnet add package Sylin.Koan.App",
+        "dotnet add package Sylin.Koan.Data.Connector.Sqlite"
+      ]
+    }
+  ]
+}

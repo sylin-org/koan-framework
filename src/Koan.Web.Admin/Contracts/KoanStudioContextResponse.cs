@@ -22,6 +22,9 @@ public sealed record KoanStudioEndpoints(
 {
     /// <summary>The Development-only schema investigation route; append <c>?entity=</c> and an Entity name (DATA-0183).</summary>
     public string? SchemaUrl { get; init; }
+
+    /// <summary>The Development-only "Capabilities &amp; Needs" route: composed modules and the outcome catalog.</summary>
+    public string? CapabilitiesUrl { get; init; }
 }
 
 public sealed record KoanStudioEntityDescriptor(

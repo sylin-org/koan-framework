@@ -18,6 +18,7 @@ internal static class PackagingProgram
             var productSurfaceCompiler = new ProductSurfaceCompiler(root);
             var generatedOutputVerifier = new GeneratedOutputVerifier(root);
             var packageQualityCompiler = new PackageQualityCompiler(root);
+            var outcomeManifestCompiler = new OutcomeManifestCompiler(root);
             var command = args.FirstOrDefault()?.ToLowerInvariant() ?? "help";
             var options = CommandOptions.Parse(args.Skip(1));
 
@@ -82,6 +83,43 @@ internal static class PackagingProgram
 
                     Console.WriteLine(
                         $"surface    {surface.Claims.Count} claim(s), {surface.Packages.Count} package(s)" +
+                        (options.Has("check") ? ", generated outputs current" : string.Empty));
+                    return 0;
+                }
+                case PackagingConstants.Outcomes.Command:
+                {
+                    var packages = await repository.DiscoverPackagesAsync(cancellationToken);
+                    var manifest = outcomeManifestCompiler.Compile(
+                        packages.Select(package => package.PackageId).ToArray());
+                    var json = OutcomeManifestCompiler.ToJson(manifest);
+                    if (options.Has("check"))
+                    {
+                        if (options.Has("output"))
+                        {
+                            throw new InvalidOperationException(
+                                "outcomes --check uses the canonical generated path and cannot write outputs.");
+                        }
+                        generatedOutputVerifier.RequireMatch(
+                            PackagingConstants.Outcomes.GeneratedPath,
+                            json,
+                            PackagingConstants.Outcomes.RegenerateCommand);
+                    }
+                    else
+                    {
+                        var output = options.Value("output");
+                        if (output is null)
+                        {
+                            Console.Write(json);
+                        }
+                        else
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
+                            await File.WriteAllTextAsync(output, json, cancellationToken);
+                        }
+                    }
+
+                    Console.WriteLine(
+                        $"outcomes   {manifest.Intents.Count} intent(s), {manifest.Recipes.Count} recipe(s)" +
                         (options.Has("check") ? ", generated outputs current" : string.Empty));
                     return 0;
                 }
@@ -172,6 +210,7 @@ internal static class PackagingProgram
           plan-release    [--inventory PATH] [--output PATH] [--props PATH] [--markdown PATH] [--head-sha SHA] [--offline]
           quality         [--output PATH] [--markdown PATH]
           product-surface [--output PATH] [--markdown PATH] [--check]
+          outcomes        [--output PATH] [--check]
         """);
 
     private static async Task WriteOutputAsync(string? path, string content, CancellationToken cancellationToken)

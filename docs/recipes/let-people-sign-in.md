@@ -21,7 +21,7 @@ ingredients:
   - "one | authentication runtime | Sylin.Koan.Web.Auth"
   - "one-or-more | identity provider, user's choice | Sylin.Koan.Web.Auth.Connector.Google, Sylin.Koan.Web.Auth.Connector.Microsoft, Sylin.Koan.Web.Auth.Connector.Discord, Sylin.Koan.Web.Auth.Connector.Atproto, Sylin.Koan.Web.Auth.Connector.Test"
   - "optional | issue tokens from this application instead | Sylin.Koan.Web.Auth.Server"
-  - "optional | a durable person that survives provider changes | Sylin.Koan.Identity, Sylin.Koan.Identity.Web"
+  - "optional | a durable person that survives provider changes | Sylin.Koan.Identity+Sylin.Koan.Identity.Web"
   - "optional | trust tokens minted elsewhere | Sylin.Koan.Security.Trust"
 ---
 

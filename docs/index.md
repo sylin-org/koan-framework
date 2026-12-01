@@ -4,7 +4,7 @@ domain: framework
 title: "Koan documentation"
 audience: [developers, operators, architects, ai-agents]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-01
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
@@ -33,6 +33,17 @@ durable work (`JobContext.Step`, `AiPlaybook.RunDurable`), transactional-outbox 
 with `EntityAccess<T>` parity, `BlobRef` / `MediaRef` attachments with automatic cleanup, structured
 AI workflows (`Understand<T>`, `Verify`, `AiImage`, `AiAgent`, `AiPlaybook`), a zero-build typed client (`/_koan/client.mjs`), Unified Development Studio (`/_koan`), or a governed agent
 surface (`[Mcp]`) without turning into a different application at every layer.
+
+## State your need, not package IDs
+
+Say what the application should do — *"search by meaning"*, *"keep customers apart"*, *"bind the
+SQL tables we already have"* — and route it through the
+[Outcome Quick-Router](reference/capability-map.md#outcome-quick-router-start-here): nine needs, each
+with its recipes, a Recommended Default Stack, and the Additional Supported Engines that keep the same
+code. The same routing is data in [outcomes.json](reference/outcomes.json) and, in a running
+application, the Development Studio's **Capabilities & Needs** tab. Flat SQL tables through the
+Columns layout, document stores, vector indexes, and agent surfaces share one Entity grammar —
+[see how](getting-started/overview.md).
 
 ## Start where you are
 
