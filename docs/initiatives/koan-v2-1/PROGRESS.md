@@ -33,7 +33,7 @@ validation:
 | **T2.5** | Principal Review fixes for T1/T2 | `done` | — | `8befbef3a` | Ratchet `-CoreOnly -FullDocs` 9/9: `83` suites, `6,917` passed, `37` skipped, `0` failed. Cache topology `147`, AI unit `411`, AI.Web `29`, OpenAI+GLM `58`, Anthropic `53`, S3 hermetic `117`. Live 2026-11-29: Anthropic chat, stream and native structured output pass on `claude-sonnet-4-6`. Container: S3 on AWS Emulator `35` | Six findings resolved; see audit log |
 | **T3** | Storage Overlays: Columns Layout, Read-Only Storage, Schema Investigation & Columns-Source Cutover | `done` | `DATA-0183` | `f69bece5f` (`T3a`); `T3b`: this commit | `T3b` ratchet `-CoreOnly -FullDocs` 9/9: `83` suites, `7,272` passed, `37` skipped, `0` failed. `Data.Core` `957`, `Relational` `384`, `Sqlite` `316`, `DuckDb` `75`, `Web.AdapterSurface.Sqlite` `118`, `Mcp.Verbs` `196`. (`T3a`: `7,138` passed.) | `100` packages, `60` claims, `0` repair / `0` review. CoreOnly certified, including `T3b`'s declared encodings, decode errors and row converter on SQLite and DuckDb. Docker container lanes (`Postgres`, `Cockroach`, `MySql`, `SqlServer`, `Firebird`, `CrossProvider` cutover, plus `T3b`'s `PostgresStoredEncodingsSpec`/`SqlServerStoredEncodingsSpec`) and NativeAOT `aot-verify` not run here |
 | **T4** | Outcome-First, Agent-Assisted Discovery ("Needs, Not Packages") | `done` | — | this commit | Ratchet `-CoreOnly -FullDocs` 9/9: `83` suites, `7,282` passed, `37` skipped, `0` failed. `Web.Admin` `37`; `Koan.Packaging.Tests` `68`/`69` (the new outcome tests pass; one pre-existing T1 telemetry-policy failure, see audit log) | `outcomes --check` current (9 intents, 30 recipes, zero broken package links); Studio **Capabilities & Needs** tab; Outcome Quick-Router in `capability-map.md`; front door and `koan` skill aligned. `100` packages, `60` claims, `0` repair / `0` review |
-| **T5** | Reproducible Performance Benchmarks & 4-Replica Contention/Soak Suite | `pending` | — | — | — | `benchmarks/Koan.Benchmarks` + `Koan.Tests.MultiNodeContention` + published report |
+| **T5** | Reproducible Performance Benchmarks & 4-Replica Contention/Soak Suite | `done` | — | this commit | Ratchet `-CoreOnly -FullDocs` 9/9: `84` suites, `7,288` passed, `37` skipped, `0` failed. `MultiNodeContention` `4`/`4` on 3 consecutive runs (12 s, 9 s, 9 s); `run-benchmarks.ps1 -Smoke` 12.4 s measured / 25.9 s wall | `docs/reference/operations/performance-and-scale.md` carries the measured numbers. SQLite index provisioning race fixed and proven deterministically. `100` packages, `0` repair / `0` review |
 | **T6** | Thin SPA Frontend Ergonomics (`watch()` Universal Store for React/Svelte/Vue + Vite) | `done` | `WEB-0095` | this commit | Ratchet `-CoreOnly -FullDocs` 9/9: `83` suites, `7,275` passed, `37` skipped, `0` failed. `Web.WellKnown` `360`/`1` skipped (the Node end-to-end `watch()` fact ran), `Web.Admin` `30`, `Web.OpenApi` `23`/`2` skipped | `watch()` store in `/_koan/client.mjs` + `.d.ts` types, read-only entities get no `mutateOptimistic`; recipe `connect-spa-frontends.md` (30 recipes); Studio Typed Client panel gains the `.d.ts` download, Vite proxy and `watch()` bindings. `100` packages, `60` claims, `0` repair / `0` review |
 | **T6.5** | Principal Review fixes for T6/T4: `watch()` refresh/reconnect coherence, ReleasePlanner outcomes trigger | `done` | `WEB-0095` (amendment) | this commit | Ratchet `-CoreOnly -FullDocs` 9/9: `83` suites, `7,283` passed, `37` skipped, `0` failed. `Web.WellKnown` `361`/`1` skipped, `Koan.Packaging.Tests` `71`/`71`, `Web.Admin` `37` | Two Node reverts turned the new fact red (no delta replay; no reconnect refresh) |
 | **T7** | "60-Second Showstopper" Paradigm-Agnostic & Agent-Native Showcase | `pending` | — | — | — | Flat-SQL → Cutover → Document + Hybrid Search + MCP + Live Client golden spec |
@@ -56,6 +56,48 @@ Every Track commit MUST satisfy all 7 checks sequentially:
 
 ## Audit Log (Appended by Track Coordinators)
 
+- **2026-12-01 (T5):** Verified and closed Track `T5`.
+  - **Benchmarks:** `benchmarks/Koan.Benchmarks` (`IsPackable=false`, outside the package inventory) is a deterministic stopwatch harness. BenchmarkDotNet is not centrally managed and there is no offline package cache, so no package was added.
+    - Four scenario groups: HTTP pipeline (raw minimal API + ADO.NET vs `EntityController<T>` with `[Pii]` and ETag), query projection (Document vs Columns, `Select` vs full hydration), search (FTS5 BM25 vs portable `Bm25Scorer`, InMemory vector k-NN at 1,536 dims vs a `TensorPrimitives` baseline), and startup (JIT cold start; NativeAOT in `-Full` only).
+    - Every case is gated on a correctness check before timing: same ids, same page size, elected search tier from runtime facts, k-NN top-10 identical to the baseline, readiness marker before the clock stops.
+    - `scripts/run-benchmarks.ps1 -Smoke`: 12.4 s of measurement, 25.9 s wall, all cases measured. The numbers are published as measured, including that Document-layout `Select` is not faster than full hydration on SQLite in this run.
+  - **Contention suite:** `tests/Suites/Integration/Concurrency/Koan.Tests.MultiNodeContention` (in `Koan.sln` and the CoreOnly lane).
+    - (a) 4 hosts cold-start together against one empty WAL file.
+    - (b) Outbox lease-CAS: 200 committed plus 100 sweeper-only entries across 4 sweeping replicas are dispatched exactly once and drain to zero. A crashed replica's live lease is left alone (negative control) and recovered exactly once after expiry.
+    - (c) 20 concurrent `POST /{id}/approve` give exactly one `200` and nineteen `409`.
+  - **Production fix:** `SqliteDdlExecutor.CreateIndex`/`CreateLexicalIndex` inspected `sqlite_master` and then issued a bare `CREATE INDEX` outside any transaction, so two replicas sharing a file could both see the index absent and the second failed with "already exists". The inspect-and-create now runs inside `BEGIN IMMEDIATE` (`Exclusively`), or the ambient atomic unit's transaction.
+    - The cold-start spec passed 5/5 with the fix bypassed, because timing rarely lands in the window. The deterministic proof is `SqliteConcurrentIndexProvisioningSpec`: a second connection holds the write lock and creates the index on a lazily provisioned partition table while Koan waits. It is green with the fix and red 2/2 without it, with SQLite's exact "already exists" error.
+  - **Included from the Frontier Chapter 1 dogfood session** (finished and verified there, Lifecycle filter `44/44`; re-verified here by this ratchet): `EntityStateTransitionExecutor` restores the caller's instance state when a guard refuses a transition, plus one assertion in `EntityStateMachineSpec`.
+  - **Verification:**
+    - `dotnet build Koan.sln -p:NuGetAudit=false`: `0` warnings, `0` errors.
+    - `MultiNodeContention` 3 consecutive runs `4`/`4`.
+    - `quality`: `100` packages, `0` repair, `0` review. `product-surface --check` and `outcomes --check` current.
+    - `green-ratchet.ps1 -CoreOnly -FullDocs`: `9/9` (`84` suites, `7,288` passed, `37` skipped, `0` failed).
+    - `docs-lint -ValidateToc` `0` errors; public-docs gate PASS; `skills-verify.ps1 -Structure` PASS.
+  - **Scope narrowed against the Epic text:**
+    - Spec (b) proves the outbox dispatch mechanism, not end-to-end `.Emits(...)`/`.Enqueue<TJob>(...)` exactly-once job execution.
+    - Spec (c) is a single-host race on SQLite. In-process multi-host HTTP races are not testable today, because `AppHost` has one process-wide root on the TestServer path.
+    - AOT cold start and footprint are measured only by `-Full`.
+  - **Found, not fixed (recorded in `performance-and-scale.md` Known limits):**
+    - `EntityEndpointService.Transition` reads, checks and then upserts without a compare-and-set on adapters without held transactions (InMemory, Json and others), so concurrent HTTP transitions there can both succeed. Entity-side `TransitionById` uses `ReplaceIf`.
+    - `KoanOutboxProcessor` deletes a dispatched entry with the sweeper's stopping token and upserts unconditionally on failure, so delivery is at-least-once across a shutdown that lands right after dispatch.
+    - `SqliteDdlExecutor.AddColumn` keeps a check-then-act shape for warm schema evolution across replicas.
+    - A refused or CAS-losing transition can leave mutate/stamp effects on the caller's in-memory instance (dogfood #5).
+  - **Dogfood intake from Frontier Chapter 1 (not actioned in v2.1; full repros in that repository's `DOGFOOD-LOG.md`):**
+    - #3 generator vs manifest module identity mismatch for source consumers.
+    - #6 `[Embed(Async=true)]` on a named non-default source expands an active mutation horizon.
+    - #12 `MongoEntityPlan.ToBson` ignores a type-level `[JsonConverter]` on collection types.
+    - #13 `FieldPathResolver` cannot address metabag/dictionary keys, and `Filter.On` has no string overload.
+    - #19 SQLite `StartsWith` compiles to `substr(...) = p` rather than an indexable range.
+    - #20 `LinqFilterCompiler` does not lower `string.CompareOrdinal`/`CompareTo`.
+    - #4 and #21 external source-consumer recipe (activation targets, `dotnet sln add` pulls references).
+    - #2 SSH.NET advisory reaches ProjectReference consumers of `Koan.Testing.Containers`.
+    - #7 docs promise `Version="2.*"` before 2.x is on nuget.org.
+    - #8 no `IAiPipeline` decorator seam.
+    - #9/#18 effort/think/sampling rules belong to the connectors.
+    - #10 and #1 doc drift (Canon `OnIntake`, AI-0046 `RunDurable`, missing `using` in let-an-agent-use-my-app, WEB-0094 import names).
+    - #16 `AGENTS.md` facts endpoint in Production.
+    - #17 `[Version]` blind upsert from a fresh instance.
 - **2026-12-01 (T6.5):** Resolved the Batch 2 Principal Review items. Recorded as a dated amendment in `WEB-0095`.
   - **`watch()` (generated `/_koan/client.mjs`):**
     - SSE `upserted`/`deleted` deltas that arrive during an in-flight `refresh()` are buffered and replayed in order onto its list result, so an overlapping `GET` never wipes a newer upsert or resurrects a delete.

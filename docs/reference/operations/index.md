@@ -80,4 +80,5 @@ part of readiness according to its capability contract.
 - [Optional OpenTelemetry integration](observability.md)
 - [External infrastructure boundary](external-topology.md)
 - [NativeAOT deployment boundary](native-aot.md)
+- [Performance and multi-replica behavior](performance-and-scale.md)
 - [Product and package surface](../product-surface.md)

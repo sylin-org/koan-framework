@@ -1234,6 +1234,10 @@ internal static class EntityStateTransitionExecutor
 
         if (!sm.EvaluateGuardBoxed(info.Verb, fromState, entity, out var guardMessage))
         {
+            // The guard evaluates the would-be entity, but a refused transition persists nothing: put the state back so
+            // the caller's instance does not claim a state the store never accepted (a retry would otherwise resolve
+            // its transition from the refused to-state).
+            sm.WriteStateBoxed(entity, fromState);
             throw new Refusal(Reason.Conflict(
                 Constants.Lifecycle.Transition,
                 guardMessage ?? $"Transition '{info.Verb}' on {typeof(TEntity).Name} was refused by its guard."));

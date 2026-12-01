@@ -1,0 +1,88 @@
+{
+  "schema": 2,
+  "app": {
+    "name": "Koan.Benchmarks",
+    "koan": "2.0",
+    "tfm": "net10.0"
+  },
+  "modules": [
+    {
+      "id": "Koan.Cache.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Core",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Connector.InMemory",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Connector.Sqlite",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Core",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Relational",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Relational.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Vector",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Vector.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Vector.Connector.InMemory",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Web",
+      "version": "2.0"
+    }
+  ],
+  "directReferences": [
+    {
+      "kind": "project",
+      "id": "Koan.Core"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Connector.InMemory"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Connector.Sqlite"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Core"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Vector"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Vector.Connector.InMemory"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Web"
+    }
+  ]
+}
