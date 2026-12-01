@@ -1,0 +1,120 @@
+{
+  "schema": 2,
+  "app": {
+    "name": "ParadigmShift",
+    "koan": "2.0",
+    "tfm": "net10.0"
+  },
+  "modules": [
+    {
+      "id": "Koan.AI",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Cache.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Core",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Connector.Sqlite",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Core",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Cutover",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Relational",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Relational.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Mcp",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Security.Trust",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Web",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Web.Admin",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Web.Auth",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Web.Auth.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Web.Auth.Connector.Test",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Web.OpenApi",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Web.Sse",
+      "version": "2.0"
+    }
+  ],
+  "directReferences": [
+    {
+      "kind": "project",
+      "id": "Koan.Data.Connector.Sqlite"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Core"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.Cutover"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Mcp"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Web"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Web.Admin"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Web.Auth.Connector.Test"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Web.OpenApi"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Web.Sse"
+    }
+  ]
+}

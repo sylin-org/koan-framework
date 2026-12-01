@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ParadigmShift</AssemblyName>
+    <RootNamespace>ParadigmShift</RootNamespace>
+    <RunWorkingDirectory>$(MSBuildProjectDirectory)</RunWorkingDirectory>
+  </PropertyGroup>
+
+  <!-- References make capabilities available; AddKoan() composes them. Nothing is registered by hand. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Koan.Data.Core\Koan.Data.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\Connectors\Data\Sqlite\Koan.Data.Connector.Sqlite.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Data.Cutover\Koan.Data.Cutover.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Web\Koan.Web.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Web.Sse\Koan.Web.Sse.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Web.OpenApi\Koan.Web.OpenApi.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Web.Admin\Koan.Web.Admin.csproj" />
+    <ProjectReference Include="..\..\..\src\Connectors\Web\Auth\Test\Koan.Web.Auth.Connector.Test.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Mcp\Koan.Mcp.csproj" />
+  </ItemGroup>
+</Project>

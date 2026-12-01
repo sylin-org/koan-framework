@@ -1,7 +1,7 @@
-using System.Reflection;
 using Koan.Core.Hosting.Registry;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Transactions;
+using Koan.Data.Core.Model;
 using Koan.Data.Core.Routing;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
@@ -20,21 +20,17 @@ namespace Koan.Data.Core.Composition;
 /// </summary>
 internal static class TablesAtBoot
 {
-    private static readonly MethodInfo One =
-        typeof(TablesAtBoot).GetMethod(nameof(Ready), BindingFlags.NonPublic | BindingFlags.Static)!;
-
     public static async Task Make(IServiceProvider services, ILogger? logger, CancellationToken ct)
     {
         if (!DefaultRouteHolds(services)) return;
         var scopePlan = services.GetService<DataScopePlan>();
         var refused = new List<string>();
         // In one order, so that two entities declaring one index name settle the same way on every run.
-        foreach (var (root, key) in Roots().Distinct().OrderBy(static entity => entity.Root.FullName, StringComparer.Ordinal))
+        foreach (var root in Roots().Distinct().OrderBy(static root => root.FullName, StringComparer.Ordinal))
         {
             if (DataApplicationManifest.ScopeOf(root, scopePlan) != DataEntityRouteScope.Default) continue;
             if (scopePlan?.For(root).ContainerDimensions.IsEmpty == false) continue;
-            var ready = (Task<Exception?>)One.MakeGenericMethod(root, key).Invoke(null, [services, ct])!;
-            if (await ready.ConfigureAwait(false) is not { } failure) continue;
+            if (await Ready(root, services, ct).ConfigureAwait(false) is not { } failure) continue;
             refused.Add($"{root.Name}: {failure.GetBaseException().Message}");
         }
 
@@ -43,7 +39,7 @@ internal static class TablesAtBoot
     }
 
     /// <summary>Every concrete entity's root. One declared wrongly says so at its first use, as it does without this.</summary>
-    private static IEnumerable<(Type Root, Type Key)> Roots()
+    private static IEnumerable<Type> Roots()
     {
         foreach (var type in KoanRegistry.GetDiscoveredImplementors(typeof(IEntity)))
         {
@@ -58,7 +54,7 @@ internal static class TablesAtBoot
                 continue;
             }
 
-            yield return (descriptor.RootType, descriptor.KeyType);
+            yield return descriptor.RootType;
         }
     }
 
@@ -76,13 +72,15 @@ internal static class TablesAtBoot
         }
     }
 
-    private static async Task<Exception?> Ready<TEntity, TKey>(IServiceProvider services, CancellationToken ct)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+    /// <summary>
+    /// Through the Entity's generated shape, which knows its key type statically, never through a closed generic method
+    /// built at run time: NativeAOT has no code for one whose key is a value type (an <c>Entity&lt;long&gt;</c>).
+    /// </summary>
+    private static async Task<Exception?> Ready(Type root, IServiceProvider services, CancellationToken ct)
     {
         try
         {
-            await services.GetRequiredService<IDataService>().GetRepository<TEntity, TKey>().EnsureReady(ct).ConfigureAwait(false);
+            await EntityShape.For(root).EnsureRepositoryReadyUntyped(services, ct).ConfigureAwait(false);
             return null;
         }
         catch (Exception failure) when (failure is not OperationCanceledException)

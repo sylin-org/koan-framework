@@ -25,6 +25,7 @@ using Koan.Data.Core.Relationships;
 using Koan.Data.Core.Selection;
 using Koan.Data.Core.Sorting;
 using Koan.Data.Core.Transfers;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Core.Model;
 
@@ -179,10 +180,23 @@ internal interface IEntityTransitionOps<TEntity>
     Task<Koan.Data.Abstractions.Diagnostics.SchemaInvestigationReport> InvestigateSchema(CancellationToken ct);
 }
 
-internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>, IEntityTransitionOps<TEntity>
+/// <summary>
+/// Makes the Entity's repository ready (its table exists) without naming its key type, so boot provisioning reaches
+/// every Entity through the generated <see cref="EntityOperations{TEntity, TKey}"/> instead of a closed generic method
+/// built at run time, which NativeAOT cannot provide for a value-type key.
+/// </summary>
+internal interface IEntityRepositoryReadiness
+{
+    Task EnsureRepositoryReady(IServiceProvider services, CancellationToken ct);
+}
+
+internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>, IEntityTransitionOps<TEntity>, IEntityRepositoryReadiness
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
+    public Task EnsureRepositoryReady(IServiceProvider services, CancellationToken ct)
+        => services.GetRequiredService<IDataService>().GetRepository<TEntity, TKey>().EnsureReady(ct);
+
     private static readonly ConcurrentDictionary<Type, Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>>> ChildLoaders = new();
     private static readonly MethodInfo LoadChildrenTypedMethod =
         typeof(EntityOperations<TEntity, TKey>).GetMethod(nameof(LoadChildrenTypedCore), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -1192,6 +1206,9 @@ public abstract class EntityShape
     /// hold only its <see cref="Type"/>.</summary>
     internal abstract Task<Koan.Data.Abstractions.Diagnostics.SchemaInvestigationReport> InvestigateSchemaUntyped(CancellationToken ct);
 
+    /// <summary>Makes the Entity's repository ready on its active route without naming its key type (NativeAOT-safe).</summary>
+    internal abstract Task EnsureRepositoryReadyUntyped(IServiceProvider services, CancellationToken ct);
+
     internal abstract Task<IReadOnlyDictionary<object, object>> LoadByKeysUntyped(IEnumerable keys, CancellationToken ct = default);
 
     internal abstract Task<IReadOnlyList<TChild>> LoadChildrenUntyped<TChild>(
@@ -1488,6 +1505,13 @@ public sealed class EntityShape<TEntity> : EntityShape
 
     internal override Task<Koan.Data.Abstractions.Diagnostics.SchemaInvestigationReport> InvestigateSchemaUntyped(CancellationToken ct)
         => new EntitySchemaStatics<TEntity>().Investigate(ct);
+
+    internal override Task EnsureRepositoryReadyUntyped(IServiceProvider services, CancellationToken ct)
+        => Ops is IEntityRepositoryReadiness readiness
+            ? readiness.EnsureRepositoryReady(services, ct)
+            : throw new InvalidOperationException(
+                $"{typeof(TEntity).Name}'s entity operations cannot make its repository ready; its shape was built without " +
+                "Koan's entity operations.");
 
     internal override async Task<IReadOnlyDictionary<object, object>> LoadByKeysUntyped(IEnumerable keys, CancellationToken ct = default)
     {
