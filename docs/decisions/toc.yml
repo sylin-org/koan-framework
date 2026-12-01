@@ -592,6 +592,8 @@
       href: WEB-0093-truthful-openapi-3-1-entity-and-command-schemas.md
     - name: WEB-0094 Synthesize zero-build live typed Web/C# entity clients (/_koan/client.mjs, client.d.ts, KoanEntityClient<TEntity>) and unify Development Studio at /_koan
       href: WEB-0094-live-typed-web-client-and-unified-koan-dev-studio.md
+    - name: WEB-0095 Emit a framework-agnostic reactive watch() store (subscribe + getSnapshot) from /_koan/client.mjs for React, Svelte, and Vue single-page frontends
+      href: WEB-0095-universal-reactive-watch-store-and-spa-client-ergonomics.md
 - name: Flow (FLOW)
   items:
     - name: FLOW-0070 Flow commands bus

@@ -460,11 +460,33 @@ function renderEntities() {
   container.replaceChildren(...cards);
 }
 
+/* --- Typed client SDK snippets (types download + Vite proxy), bound to this host's origin --- */
+function renderClientSdkSnippets(dtsUrl) {
+  const origin = window.location.origin;
+  const dtsHref = new URL(dtsUrl, origin).href;
+
+  byId('client-dts-download').textContent = `curl -s ${dtsHref} -o src/koan-client.d.ts`;
+  byId('client-vite-proxy').textContent = [
+    '// vite.config.ts',
+    "import { defineConfig } from 'vite';",
+    '',
+    'export default defineConfig({',
+    '  server: {',
+    '    proxy: {',
+    `      '/api': '${origin}',`,
+    `      '/_koan': '${origin}',`,
+    '    },',
+    '  },',
+    '});',
+  ].join('\n');
+}
+
 async function refreshClientSurface() {
   const mjsUrl = state.context?.endpoints?.clientMjsUrl || '/_koan/client.mjs';
   const dtsUrl = state.context?.endpoints?.clientDtsUrl || '/_koan/client.d.ts';
 
   byId('client-import-snippet').textContent = `import { koan } from '${mjsUrl}';`;
+  renderClientSdkSnippets(dtsUrl);
 
   const [dtsRes, mjsRes] = await Promise.all([
     fetchText(dtsUrl).catch(() => ({ ok: false, status: 0, text: '' })),

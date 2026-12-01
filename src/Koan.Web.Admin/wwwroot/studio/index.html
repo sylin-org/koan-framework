@@ -176,6 +176,172 @@
           </article>
 
           <div class="section-grid">
+            <article class="card" aria-labelledby="client-dts-download-heading">
+              <div class="card-head">
+                <h3 id="client-dts-download-heading">TypeScript Types Download</h3>
+                <span class="copy">
+                  <button type="button" class="copy-button" command="--copy" commandfor="client-dts-download" aria-label="Copy TypeScript types download command">
+                    <svg class="icon-copy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <svg class="icon-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span>Copy</span>
+                  </button>
+                  <span class="tip" role="status"></span>
+                </span>
+              </div>
+              <p class="muted">Run from your front-end project root to save the generated declarations next to your sources.</p>
+              <pre tabindex="0"><code id="client-dts-download">curl -s http://localhost:5000/_koan/client.d.ts -o src/koan-client.d.ts</code></pre>
+            </article>
+
+            <article class="card" aria-labelledby="client-vite-proxy-heading">
+              <div class="card-head">
+                <h3 id="client-vite-proxy-heading">Vite Dev Proxy (<code>vite.config.ts</code>)</h3>
+                <span class="copy">
+                  <button type="button" class="copy-button" command="--copy" commandfor="client-vite-proxy" aria-label="Copy Vite server proxy configuration">
+                    <svg class="icon-copy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <svg class="icon-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span>Copy</span>
+                  </button>
+                  <span class="tip" role="status"></span>
+                </span>
+              </div>
+              <p class="muted">Proxies the entity API and the generated client so the SPA dev server stays same-origin.</p>
+              <pre tabindex="0"><code id="client-vite-proxy">// vite.config.ts
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  server: {
+    proxy: {
+      '/api': 'http://localhost:5000',
+      '/_koan': 'http://localhost:5000',
+    },
+  },
+});</code></pre>
+              <p class="muted">For typed imports in TypeScript, map a <code>koan-client</code> alias to the downloaded <code>.d.ts</code> (Vite <code>resolveId</code> plugin plus tsconfig <code>paths</code>) as shown in the recipe <code>docs/recipes/connect-spa-frontends.md</code>.</p>
+            </article>
+          </div>
+
+          <article class="card" aria-labelledby="client-watch-heading">
+            <div class="card-head">
+              <div>
+                <p class="eyebrow">LIVE STORE</p>
+                <h3 id="client-watch-heading">Live Collections (<code>watch()</code>)</h3>
+              </div>
+            </div>
+            <p class="muted">Every listable entity client exposes <code>watch(params?)</code>: a lazy store with <code>subscribe</code>, <code>getSnapshot</code>, <code>refresh</code>, and <code>close</code> that merges server-sent updates when the entity streams. Writable entities also get <code>mutateOptimistic(apply, action)</code>. No npm package is required.</p>
+
+            <div class="section-grid">
+              <section aria-labelledby="client-watch-react-heading">
+                <div class="card-head">
+                  <h4 id="client-watch-react-heading">React 18/19</h4>
+                  <span class="copy">
+                    <button type="button" class="copy-button" command="--copy" commandfor="client-watch-react" aria-label="Copy React watch store snippet">
+                      <svg class="icon-copy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                      </svg>
+                      <svg class="icon-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                      </svg>
+                      <span>Copy</span>
+                    </button>
+                    <span class="tip" role="status"></span>
+                  </span>
+                </div>
+                <pre tabindex="0" class="code-scroll"><code id="client-watch-react">import { useMemo, useSyncExternalStore } from 'react';
+import { koan } from '/_koan/client.mjs';
+
+export function Todos() {
+  const todos = useMemo(() =&gt; koan.todos.watch(), []);
+  const { items, loading } = useSyncExternalStore(todos.subscribe, todos.getSnapshot);
+  if (loading) return &lt;p&gt;Loading…&lt;/p&gt;;
+  return &lt;ul&gt;{items.map((t) =&gt; &lt;li key={t.id}&gt;{t.title}&lt;/li&gt;)}&lt;/ul&gt;;
+}</code></pre>
+              </section>
+
+              <section aria-labelledby="client-watch-svelte-heading">
+                <div class="card-head">
+                  <h4 id="client-watch-svelte-heading">Svelte 5 (and 4)</h4>
+                  <span class="copy">
+                    <button type="button" class="copy-button" command="--copy" commandfor="client-watch-svelte" aria-label="Copy Svelte watch store snippet">
+                      <svg class="icon-copy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                      </svg>
+                      <svg class="icon-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                      </svg>
+                      <span>Copy</span>
+                    </button>
+                    <span class="tip" role="status"></span>
+                  </span>
+                </div>
+                <pre tabindex="0" class="code-scroll"><code id="client-watch-svelte">&lt;script&gt;
+  import { onDestroy } from 'svelte';
+  import { koan } from '/_koan/client.mjs';
+
+  const todos = koan.todos.watch();
+  onDestroy(() =&gt; todos.close());
+&lt;/script&gt;
+
+{#if $todos.loading}
+  &lt;p&gt;Loading…&lt;/p&gt;
+{:else}
+  &lt;ul&gt;
+    {#each $todos.items as t (t.id)}
+      &lt;li&gt;{t.title}&lt;/li&gt;
+    {/each}
+  &lt;/ul&gt;
+{/if}</code></pre>
+              </section>
+
+              <section aria-labelledby="client-watch-vue-heading">
+                <div class="card-head">
+                  <h4 id="client-watch-vue-heading">Vue 3</h4>
+                  <span class="copy">
+                    <button type="button" class="copy-button" command="--copy" commandfor="client-watch-vue" aria-label="Copy Vue watch store snippet">
+                      <svg class="icon-copy" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                      </svg>
+                      <svg class="icon-check" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                      </svg>
+                      <span>Copy</span>
+                    </button>
+                    <span class="tip" role="status"></span>
+                  </span>
+                </div>
+                <pre tabindex="0" class="code-scroll"><code id="client-watch-vue">&lt;script setup&gt;
+import { onScopeDispose, shallowRef } from 'vue';
+import { koan } from '/_koan/client.mjs';
+
+const store = koan.todos.watch();
+const snap = shallowRef(store.getSnapshot());
+onScopeDispose(store.subscribe((s) =&gt; { snap.value = s; }));
+onScopeDispose(() =&gt; store.close());
+&lt;/script&gt;
+
+&lt;template&gt;
+  &lt;p v-if="snap.loading"&gt;Loading…&lt;/p&gt;
+  &lt;ul v-else&gt;
+    &lt;li v-for="t in snap.items" :key="t.id"&gt;{{ t.title }}&lt;/li&gt;
+  &lt;/ul&gt;
+&lt;/template&gt;</code></pre>
+              </section>
+            </div>
+          </article>
+
+          <div class="section-grid">
             <article class="card">
               <div class="card-head">
                 <h3>TypeScript Contract (<code>/_koan/client.d.ts</code>)</h3>
