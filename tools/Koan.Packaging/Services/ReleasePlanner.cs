@@ -433,6 +433,7 @@ internal sealed class ReleasePlanner(
             .Replace('\\', '/')
             .TrimEnd('/') + "/";
         var extraGenerators = string.Equals(project.PackageId, PackagingConstants.CorePackageId, StringComparison.OrdinalIgnoreCase);
+        var embedsOutcomes = string.Equals(project.PackageId, PackagingConstants.Outcomes.EmbeddingPackageId, StringComparison.OrdinalIgnoreCase);
 
         foreach (var file in diff.ChangedFiles)
         {
@@ -445,7 +446,8 @@ internal sealed class ReleasePlanner(
         foreach (var file in diff.ChangedFiles)
         {
             if (file.StartsWith(projectPrefix, StringComparison.OrdinalIgnoreCase) ||
-                (extraGenerators && file.StartsWith("src/Koan.Core.Registry.Generators/", StringComparison.OrdinalIgnoreCase)))
+                (extraGenerators && file.StartsWith("src/Koan.Core.Registry.Generators/", StringComparison.OrdinalIgnoreCase)) ||
+                (embedsOutcomes && string.Equals(file, PackagingConstants.Outcomes.GeneratedPath, StringComparison.OrdinalIgnoreCase)))
             {
                 return "source-changed";
             }

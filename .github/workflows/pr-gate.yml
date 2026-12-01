@@ -40,6 +40,8 @@ jobs:
 
       - name: Compile product surface and reject generated drift
         run: dotnet run --project tools/Koan.Packaging -- product-surface --check
+      - name: Compile outcome manifest and reject generated drift
+        run: dotnet run --project tools/Koan.Packaging -- outcomes --check
       - name: Verify agent skill doc snapshots
         run: pwsh scripts/update-agent-skills.ps1 -Check
 

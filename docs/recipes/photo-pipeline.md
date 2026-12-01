@@ -14,11 +14,11 @@ gets_you: "Upload once; get web and thumbnail versions, a description of the con
 works_if: "Users send you images and will later want to find them without having tagged anything."
 costs: "Disk for originals, CPU for derivatives, and a local vision model that is large — plan for RAM and disk."
 ingredients:
-  - "one | Entity-owned files | Sylin.Koan.Storage, Sylin.Koan.Storage.Connector.Local"
-  - "one | named derivative recipes over HTTP | Sylin.Koan.Media.Core, Sylin.Koan.Media.Web"
+  - "one | Entity-owned files | Sylin.Koan.Storage+Sylin.Koan.Storage.Connector.Local"
+  - "one | named derivative recipes over HTTP | Sylin.Koan.Media.Core+Sylin.Koan.Media.Web"
   - "one | durable ingest that survives restarts | Sylin.Koan.Jobs"
-  - "one | vision and embedding runtime | Sylin.Koan.AI, Sylin.Koan.AI.Connector.Ollama"
-  - "one | embedding ownership and vector search | Sylin.Koan.Data.AI, Sylin.Koan.Data.Vector, Sylin.Koan.Data.Vector.Connector.SqliteVec"
+  - "one | vision and embedding runtime | Sylin.Koan.AI+Sylin.Koan.AI.Connector.Ollama"
+  - "one | embedding ownership and vector search | Sylin.Koan.Data.AI+Sylin.Koan.Data.Vector+Sylin.Koan.Data.Vector.Connector.SqliteVec"
   - "optional | live upload progress | Sylin.Koan.Web.Sse"
 ---
 

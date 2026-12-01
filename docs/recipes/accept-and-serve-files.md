@@ -20,7 +20,7 @@ ingredients:
   - "one | Entity-owned files | Sylin.Koan.Storage"
   - "one | somewhere to put the bytes, user's choice | Sylin.Koan.Storage.Connector.Local, Sylin.Koan.Storage.Connector.S3"
   - "one | durable metadata row for the owning Entity | any Koan Data connector (e.g. Sylin.Koan.Data.Connector.Sqlite)"
-  - "optional | recipes and derivatives over HTTP | Sylin.Koan.Media.Core, Sylin.Koan.Media.Web"
+  - "optional | recipes and derivatives over HTTP | Sylin.Koan.Media.Core+Sylin.Koan.Media.Web"
   - "optional | durable ingest and processing | Sylin.Koan.Jobs"
 ---
 

@@ -13,4 +13,18 @@
     <EmbeddedResource Include="wwwroot\*.*" LogicalName="Koan.Web.Admin.wwwroot.%(Filename)%(Extension)" />
     <EmbeddedResource Include="wwwroot\studio\*.*" LogicalName="Koan.Web.Admin.wwwroot.studio.%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- One source of truth: the generated outcome catalog (tools/Koan.Packaging outcomes) is linked, never copied.
+         A missing file keeps a local build green (the Studio then reports the catalog as unavailable), but packing
+         refuses to ship a package without it. -->
+    <EmbeddedResource Include="..\..\docs\reference\outcomes.json"
+                      Link="outcomes.json"
+                      LogicalName="Koan.Web.Admin.outcomes.json"
+                      Condition="Exists('..\..\docs\reference\outcomes.json')" />
+  </ItemGroup>
+  <Target Name="RequireOutcomeCatalog"
+          BeforeTargets="GenerateNuspec"
+          Condition="!Exists('..\..\docs\reference\outcomes.json')">
+    <Error Text="docs/reference/outcomes.json is missing; run 'dotnet run --project tools/Koan.Packaging -- outcomes --output docs/reference/outcomes.json' before packing Koan.Web.Admin." />
+  </Target>
 </Project>

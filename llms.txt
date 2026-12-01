@@ -53,6 +53,7 @@ hatch, that capability documents it.
 ## Intent-to-document map
 
 - Add a capability, stated as an outcome ("add AI", "let people sign in"): docs/recipes/index.md
+- Route a stated need to recipes, a Recommended Default Stack, and Additional Supported Engines: docs/reference/capability-map.md (Outcome Quick-Router, top of file); the same routing as data: docs/reference/outcomes.json; in a running app, Development Studio (`GET /_koan`) Capabilities & Needs tab; overview: docs/getting-started/overview.md
 - Add a capability, named as a piece ("add Mongo"): docs/reference/capability-map.md
 - Does Koan connect to X? (one screen, every provider): docs/reference/connector-matrix.md
 - Start or orient: README.md, docs/getting-started/quickstart.md, samples/quickstart/README.md (single-file .NET 10 app.cs), docs/index.md

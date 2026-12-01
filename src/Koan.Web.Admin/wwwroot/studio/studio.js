@@ -8,6 +8,9 @@ const state = {
   factQuery: '',
   factPreset: '',
   entityQuery: '',
+  capabilities: null,
+  capabilitiesStatus: 0,
+  capabilityQuery: '',
 };
 
 const byId = (id) => document.getElementById(id);
@@ -170,6 +173,46 @@ function initCopyButtons() {
       if (target) copyTarget(button, target);
     });
   }
+}
+
+const svgNs = 'http://www.w3.org/2000/svg';
+
+function svgIcon(className, children) {
+  const svg = document.createElementNS(svgNs, 'svg');
+  for (const [name, value] of Object.entries({
+    class: className, width: '16', height: '16', viewBox: '0 0 24 24',
+    fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'aria-hidden': 'true',
+  })) {
+    svg.setAttribute(name, value);
+  }
+  for (const [tag, attributes] of children) {
+    const child = document.createElementNS(svgNs, tag);
+    for (const [name, value] of Object.entries(attributes)) child.setAttribute(name, value);
+    svg.append(child);
+  }
+  return svg;
+}
+
+/* Builds the same copy control the static markup uses: a --copy invoker bound to a target id, plus its status tip. */
+function copyControl(targetId, label) {
+  const wrapper = el('span', null, 'copy');
+  const button = el('button', null, 'copy-button');
+  button.type = 'button';
+  button.setAttribute('command', '--copy');
+  button.setAttribute('commandfor', targetId);
+  button.setAttribute('aria-label', label);
+  button.append(
+    svgIcon('icon-copy', [
+      ['rect', { x: '9', y: '9', width: '13', height: '13', rx: '2' }],
+      ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }],
+    ]),
+    svgIcon('icon-check', [['polyline', { points: '20 6 9 17 4 12' }]]),
+    el('span', 'Copy'),
+  );
+  const tip = el('span', null, 'tip');
+  tip.setAttribute('role', 'status');
+  wrapper.append(button, tip);
+  return wrapper;
 }
 
 /* --- Theme selector --- */
@@ -460,6 +503,150 @@ function renderEntities() {
   container.replaceChildren(...cards);
 }
 
+/* --- Capabilities & Needs (outcome catalog vs. composed modules) --- */
+const capabilityStatusClass = { active: 'ok', partial: 'warn', available: '' };
+
+function recipeMatches(recipe, intent, query) {
+  if (!query) return true;
+  return [
+    intent?.title, intent?.need, recipe.id, recipe.title, recipe.domain, recipe.status,
+    recipe.getsYou, recipe.worksIf, ...(recipe.packages || []).map((p) => p.id),
+  ].some((v) => String(v || '').toLowerCase().includes(query));
+}
+
+function snippetBlock(id, heading, text, copyLabel) {
+  const block = el('section', null, 'capability-snippet');
+  const head = el('div', null, 'card-head');
+  head.append(el('h5', heading), copyControl(id, copyLabel));
+  const pre = el('pre');
+  pre.tabIndex = 0;
+  const code = el('code', text);
+  code.id = id;
+  pre.append(code);
+  block.append(head, pre);
+  return block;
+}
+
+function renderRecipe(recipe) {
+  const card = el('article', null, 'entity-card capability-recipe');
+  const headingId = `cap-recipe-${recipe.id}`;
+  card.setAttribute('aria-labelledby', headingId);
+
+  const head = el('div', null, 'card-head');
+  const titleBox = document.createElement('div');
+  const title = el('h4', recipe.title);
+  title.id = headingId;
+  titleBox.append(title, el('p', recipe.path, 'muted'));
+  const status = String(recipe.status || 'available');
+  head.append(titleBox, el('span', status, `pill ${capabilityStatusClass[status] ?? ''}`.trim()));
+  card.append(head);
+
+  if (recipe.getsYou) card.append(el('p', recipe.getsYou));
+  if (recipe.worksIf) card.append(el('p', `Works if: ${recipe.worksIf}`, 'muted'));
+
+  if (recipe.packages?.length) {
+    const row = el('ul', null, 'badge-row module-list');
+    row.setAttribute('aria-label', `${recipe.title} packages`);
+    for (const pkg of recipe.packages) {
+      row.append(el('li', `${pkg.id}${pkg.active ? ' (active)' : ''}`, `pill ${pkg.active ? 'ok' : ''}`.trim()));
+    }
+    card.append(row);
+  }
+
+  if (recipe.install?.length) {
+    card.append(snippetBlock(`cap-install-${recipe.id}`, 'Install', recipe.install.join('\n'), `Copy install commands for ${recipe.title}`));
+  }
+  card.append(snippetBlock(`cap-prompt-${recipe.id}`, 'Agent prompt', recipe.agentPrompt || '', `Copy agent prompt for ${recipe.title}`));
+  return card;
+}
+
+function packagePills(label, packages) {
+  const sec = el('div', null, 'entity-section');
+  sec.append(el('h4', label));
+  const row = el('ul', null, 'badge-row module-list');
+  row.setAttribute('aria-label', label);
+  for (const id of packages) row.append(el('li', id, 'pill'));
+  if (!packages.length) row.append(el('li', 'None', 'pill'));
+  sec.append(row);
+  return sec;
+}
+
+function renderCapabilities() {
+  const statusLine = byId('capabilities-status');
+  const modulesList = byId('active-modules');
+  const container = byId('capabilities-intents');
+  const data = state.capabilities;
+
+  if (!data) {
+    statusLine.textContent = `Capabilities endpoint returned HTTP ${state.capabilitiesStatus || 'error'}.`;
+    modulesList.replaceChildren();
+    byId('active-modules-count').textContent = '0';
+    container.replaceChildren();
+    return;
+  }
+
+  const modules = data.activeModules || [];
+  byId('active-modules-count').textContent = String(modules.length);
+  modulesList.replaceChildren(...modules.map((name) => el('li', name, 'pill ok')));
+
+  const recipes = data.recipes || [];
+  if (!data.catalogAvailable) {
+    statusLine.textContent = `Outcome catalog unavailable: ${data.catalogProblem || 'not embedded in this build.'}`;
+  } else {
+    const counts = recipes.reduce((acc, r) => ({ ...acc, [r.status]: (acc[r.status] || 0) + 1 }), {});
+    statusLine.textContent = `${recipes.length} recipes · ${counts.active || 0} active · ${counts.partial || 0} partial · ${counts.available || 0} available`;
+  }
+
+  const query = state.capabilityQuery.trim().toLowerCase();
+  const recipesById = new Map(recipes.map((r) => [r.id, r]));
+  const cards = [];
+  for (const intent of data.intents || []) {
+    const intentRecipes = (intent.recipes || [])
+      .map((id) => recipesById.get(id))
+      .filter((recipe) => recipe && recipeMatches(recipe, intent, query));
+    if (query && intentRecipes.length === 0) continue;
+
+    const card = el('article', null, 'card capability-intent');
+    const headingId = `cap-intent-${intent.id}`;
+    card.setAttribute('aria-labelledby', headingId);
+    const head = el('div', null, 'card-head');
+    const titleBox = document.createElement('div');
+    const title = el('h3', intent.title);
+    title.id = headingId;
+    titleBox.append(title, el('p', intent.need, 'muted'));
+    head.append(titleBox, el('span', `${intentRecipes.length} recipe(s)`, 'pill'));
+    card.append(head);
+
+    const stacks = el('div', null, 'section-grid');
+    stacks.append(
+      packagePills('Recommended Default Stack', intent.defaultStack || []),
+      packagePills('Additional Supported Engines', intent.additionalEngines || []),
+    );
+    card.append(stacks);
+
+    const grid = el('div', null, 'entity-grid');
+    grid.append(...intentRecipes.map(renderRecipe));
+    card.append(grid);
+    cards.push(card);
+  }
+
+  if (cards.length === 0) {
+    container.replaceChildren(el('p', recipes.length === 0
+      ? 'No outcome recipes are available in this build.'
+      : 'No needs or recipes match this filter.', 'empty'));
+    return;
+  }
+  container.replaceChildren(...cards);
+}
+
+async function refreshCapabilities() {
+  const url = state.context?.endpoints?.capabilitiesUrl || `${studioRoot}/studio/capabilities`;
+  const res = await fetchJson(url).catch(() => ({ ok: false, status: 0, data: null }));
+  state.capabilities = res.data;
+  state.capabilitiesStatus = res.status;
+  renderCapabilities();
+}
+
 /* --- Typed client SDK snippets (types download + Vite proxy), bound to this host's origin --- */
 function renderClientSdkSnippets(dtsUrl) {
   const origin = window.location.origin;
@@ -625,7 +812,7 @@ async function refreshAll() {
     renderFacts();
     renderEntities();
 
-    await Promise.all([refreshClientSurface(), refreshSurfaces()]);
+    await Promise.all([refreshClientSurface(), refreshSurfaces(), refreshCapabilities()]);
   } catch (error) {
     notice.textContent = error instanceof Error ? error.message : String(error);
     notice.hidden = false;
@@ -653,6 +840,11 @@ function initFilters() {
   byId('entities-filter').addEventListener('input', (event) => {
     state.entityQuery = event.target.value;
     renderEntities();
+  });
+
+  byId('capabilities-filter').addEventListener('input', (event) => {
+    state.capabilityQuery = event.target.value;
+    renderCapabilities();
   });
 
   byId('refresh-all').addEventListener('click', refreshAll);

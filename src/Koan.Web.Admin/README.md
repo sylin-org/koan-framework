@@ -33,6 +33,22 @@ Studio (facts, entities, client module preview, and surfaces). The package also 
 - `/_koan/studio/schema?entity=Customer` for how one Entity binds its store's schema, the same report as
   `Customer.Schema.Investigate()`. It reads catalog metadata only: no row, no count, no DDL and no provisioning. An
   unknown or ambiguous name answers 404; pass the Entity's full type name to disambiguate.
+- `/_koan/studio/capabilities` for the **Capabilities & Needs** tab: the module identities this host composed, and
+  every outcome need and recipe from `docs/reference/outcomes.json` marked `active`, `partial`, or `available` here,
+  with the `dotnet add package` lines still missing and a one-line agent prompt.
+
+## State your need, not package IDs
+
+The Studio's **Capabilities & Needs** tab starts from what you want the application to do (store and query data,
+search by meaning, sign people in, add durable AI agents, ship a single binary) rather than from package names. Each
+need lists its recipes, the recommended default stack, and the additional supported engines. Filter the list, copy the
+install lines for anything not yet composed, or copy the agent prompt (`Add <title> to this application: follow
+docs/recipes/<id>.md.`) into a coding agent. The Outcome Quick-Router in
+`docs/reference/capability-map.md` routes the same recipes; `outcomes --check` verifies that it links every
+recipe exactly once.
+
+The catalog is embedded at build time from `docs/reference/outcomes.json`. A build without it still starts: the tab
+reports the catalog as unavailable and lists only the composed modules.
 
 ## Use the application's authorization policy
 

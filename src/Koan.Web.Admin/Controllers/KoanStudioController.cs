@@ -1,6 +1,8 @@
 using System.Reflection;
 using Koan.Core;
+using Koan.Core.Composition;
 using Koan.Core.Hosting.Bootstrap;
+using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Diagnostics;
@@ -11,6 +13,7 @@ using Koan.Web.Admin.Contracts;
 using Koan.Web.Admin.Infrastructure;
 using Koan.Web.Admin.Options;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -24,6 +27,8 @@ public sealed class KoanStudioController(
     IHostEnvironment environment,
     IEnumerable<IEntityStateMachineCatalog>? stateMachines = null) : Controller
 {
+    private const string CapabilitiesRoute = "studio/capabilities";
+
     [HttpGet("")]
     public IActionResult Index()
     {
@@ -98,7 +103,8 @@ public sealed class KoanStudioController(
             SwaggerUrl: "/swagger",
             McpMapUrl: "/mcp/map.json")
         {
-            SchemaUrl = $"/{studioRoute}/studio/schema"
+            SchemaUrl = $"/{studioRoute}/studio/schema",
+            CapabilitiesUrl = $"/{studioRoute}/{CapabilitiesRoute}"
         };
 
         var catalogs = (stateMachines ?? [])
@@ -135,6 +141,53 @@ public sealed class KoanStudioController(
         var report = await EntitySchemaInvestigation.Investigate(type, cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return Ok(report);
+    }
+
+    /// <summary>
+    /// The "Capabilities &amp; Needs" projection: the module identities this host composed and every outcome intent
+    /// and recipe from the embedded catalog with its status here. Module identities and catalog text only: no
+    /// configuration values, connection strings or secrets. Development-only, like every Studio route.
+    /// </summary>
+    [HttpGet(CapabilitiesRoute)]
+    public ActionResult<KoanStudioCapabilitiesResponse> GetCapabilities(CancellationToken cancellationToken)
+    {
+        if (!IsActive())
+        {
+            return NotFound();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // The composed identities, from the public koan.lock sources: the module names the retained KoanModules
+        // report into provenance, plus the build-observed reference manifest (direct references by raw and
+        // canonical identity, and both ends of every dependency edge) that koan.lock records as direct references.
+        // Packages without a KoanModule (meta-packages, native assets, testing kits) appear only through the
+        // manifest. Identities only: no configuration values, connection strings or secrets.
+        var services = HttpContext.RequestServices;
+        var provenance = services.GetService<IProvenanceRegistry>()?.CurrentSnapshot
+                         ?? KoanEnv.Provenance;
+        var composedModules = new List<string>(provenance.Pillars
+            .SelectMany(static pillar => pillar.Modules)
+            .Select(static module => module.Name));
+
+        if (services.GetService<KoanApplicationReferenceManifest>() is { IsPresent: true } manifest)
+        {
+            foreach (var reference in manifest.DirectReferences)
+            {
+                composedModules.Add(reference.RawIdentity);
+                composedModules.Add(reference.CanonicalIdentity);
+            }
+
+            foreach (var dependency in manifest.Dependencies)
+            {
+                composedModules.Add(dependency.Owner);
+                composedModules.Add(dependency.Dependency);
+            }
+        }
+
+        var response = KoanStudioCapabilityProjector.Project(KoanOutcomeCatalog.Shared, composedModules);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(response);
     }
 
     private bool IsActive()

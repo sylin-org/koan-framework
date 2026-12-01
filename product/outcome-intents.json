@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "intents": [
+    {
+      "id": "store-and-query-data",
+      "title": "Store & Query Data",
+      "need": "I want to save my things, read them back, relate them to each other, and serve them quickly over HTTP.",
+      "recipes": [
+        "store-and-expose",
+        "model-things-that-relate",
+        "make-repeated-reads-fast",
+        "expire-and-evolve-records",
+        "publish-to-a-named-channel",
+        "poc-an-idea"
+      ]
+    },
+    {
+      "id": "adopt-or-cut-over-legacy-databases",
+      "title": "Adopt or Cut Over Legacy Databases",
+      "need": "I already have databases and imperfect data, and I want to use them as they are or move them safely.",
+      "recipes": [
+        "adopt-and-migrate-legacy-databases",
+        "reconcile-messy-arrivals"
+      ]
+    },
+    {
+      "id": "search-by-keyword-or-meaning",
+      "title": "Search by Keyword or Meaning",
+      "need": "I want people and agents to find records by the words they contain or by what they mean.",
+      "recipes": [
+        "search-by-keyword",
+        "search-by-meaning"
+      ]
+    },
+    {
+      "id": "workflows-jobs-and-outbox",
+      "title": "Add Workflows, Jobs & Outbox",
+      "need": "I want records to move through states, slow work to finish reliably in the background, and other systems to hear when something happens.",
+      "recipes": [
+        "model-workflows-and-states",
+        "run-work-in-background",
+        "tell-another-system"
+      ]
+    },
+    {
+      "id": "protect-identity-tenants-and-fields",
+      "title": "Protect Identity, Tenants & Sensitive Fields",
+      "need": "I want people to sign in, see only what they are allowed to, stay separated by customer, and never leak sensitive fields.",
+      "recipes": [
+        "let-people-sign-in",
+        "control-who-can-do-what",
+        "isolate-tenants",
+        "protect-sensitive-fields"
+      ]
+    },
+    {
+      "id": "ai-and-durable-agents",
+      "title": "Add AI & Durable Agents",
+      "need": "I want AI to read, judge, and act on my data in steps that survive crashes, and outside agents to use my application safely.",
+      "recipes": [
+        "build-durable-ai-workflows",
+        "read-an-image",
+        "let-an-agent-use-my-app"
+      ]
+    },
+    {
+      "id": "files-and-media",
+      "title": "Store Files & Media",
+      "need": "I want people to upload files and photos, keep them with the records they belong to, and get them back in the sizes and formats I need.",
+      "recipes": [
+        "accept-and-serve-files",
+        "photo-pipeline"
+      ]
+    },
+    {
+      "id": "apis-live-clients-and-analytics",
+      "title": "Expose APIs, Live Clients & Analytics",
+      "need": "I want typed API contracts, live browser frontends, a link I can share, and answers to questions about my own data.",
+      "recipes": [
+        "publish-api-contracts-and-clients",
+        "connect-spa-frontends",
+        "serve-a-web-frontend",
+        "share-a-prototype",
+        "entity-analytics"
+      ]
+    },
+    {
+      "id": "operate-and-ship",
+      "title": "Operate, Observe & Ship",
+      "need": "I want to know the application works, harden it for real users, and ship it as one self-contained artifact.",
+      "recipes": [
+        "know-it-works",
+        "harden-for-production",
+        "ship-a-single-binary"
+      ]
+    }
+  ]
+}
