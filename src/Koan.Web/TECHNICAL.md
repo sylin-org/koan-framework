@@ -143,6 +143,26 @@ expansion no adapter can serve fails closed with `422`; a response past the safe
 - Global Entity cache reads/writes are bypassed while a dynamic read predicate is active. Static model decoration is
   not required for cache safety.
 
+### Watched lists in the generated client
+
+- `KoanClientSurfaceBuilder` emits `api.watch = (params) => store` inside `createEntityClient(cfg)` when `cfg.canList`.
+  `api.live` is unchanged; `watch` is the store-shaped sibling for UI frameworks.
+- The store is closures over one state: `subscribe`, `getSnapshot`, `refresh`, `close`, plus `mutateOptimistic` only
+  when `cfg.canWrite || cfg.canPatch || cfg.canDelete`. Read-only gating therefore removes it with the other mutation
+  helpers, and `/_koan/client.d.ts` types the store as `KoanWatchStore<T>` or `KoanWritableWatchStore<T>`.
+- A snapshot is `Object.freeze({ items, loading, error, connected })` with a shallow-frozen `items` array. The reference
+  changes only when state changes, which is what React's `useSyncExternalStore` requires. `subscribe` calls the
+  listener synchronously with the current snapshot (the Svelte store contract) and returns an idempotent unsubscribe.
+- Activation is lazy and reference-counted. The first subscriber runs `refresh()` and, when `cfg.hasStream`,
+  `cfg.streamRoute` and `globalThis.EventSource` are all present, opens the stream with the same URL and
+  `withCredentials` rule as `live()`. `open` and `error` set `connected`; `upserted` and `deleted` merge by
+  `String(id)` as `live()` does, each into a new frozen array. The last unsubscribe closes the stream.
+- `mutateOptimistic(apply, action)` publishes `apply(items)`, awaits `action()`, restores the previous items and
+  publishes the error on rejection, and otherwise runs `refresh()` when no stream is connected. A failed follow-up
+  refresh is recorded in the snapshot's `error`; the action's result is still returned.
+- `close()` is final: the stream closes, listeners drop, a later `subscribe` delivers the last snapshot once, and
+  `refresh()` resolves the current items without a request.
+
 ## Edge cases and limits
 
 - Large responses: prefer paging/streaming; set appropriate cache/timeout policies

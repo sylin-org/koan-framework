@@ -60,6 +60,18 @@ application and say what each would cost, rather than naming a package.
 
 [Open the recipe](build-durable-ai-workflows.md)
 
+## Connect a React, Svelte, or Vue frontend
+
+**Gets you** — A Vite + TypeScript single-page frontend (React 19, Svelte 5, or Vue 3) with full IntelliSense from /_koan/client.d.ts and live, SSE-synced Entity collections through koan.<entities>.watch() - with zero framework-specific npm packages and no codegen step.
+
+**Works if** — Your application already serves HTTP Entities through EntityController<T>, and the UI is a detached Vite project with its own dev server rather than static files in wwwroot.
+
+**Costs** — A node toolchain for the frontend project only; nothing extra on the server. /_koan/client.mjs is served automatically in Development; a production build that imports it needs Koan:Web:ExposeTypedClient opted in deliberately.
+
+**Needs** — EntityController<T>, /_koan/client.mjs, /_koan/client.d.ts, and koan.<entities>.watch() · durable rows behind the API - without it every Entity call fails with \"Koan Data has no provider candidates. Reference a Data connector and call AddKoan().\" · [StreamChanges] SSE feed that keeps watch() stores live; without it a store degrades to initial fetch plus manual refresh() (optional)
+
+[Open the recipe](connect-spa-frontends.md)
+
 ## Control who can do what
 
 **Gets you** — One rule about who may read or change a thing, enforced everywhere that thing is exposed.

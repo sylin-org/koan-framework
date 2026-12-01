@@ -420,6 +420,33 @@ public IActionResult Reply(string tangent, string topic, ReplyInput input) => ..
 - **The start check:** `Koan:Web:Authorization:RoutesDeclareAccess=true` stops the host at start over any of your routed
   actions that declares neither a gate nor `[Open]`. See [ARCH-0146](https://github.com/sylin-org/koan-framework/blob/main/docs/decisions/ARCH-0146-a-route-that-declares-access-is-judged-before-binding.md).
 
+## A watched list in the browser
+
+Every listable Entity client in the generated `/_koan/client.mjs` has `watch(params)`. It returns one store your
+frontend binds without an npm package: `subscribe(listener)` calls the listener at once and again on every change and
+returns the unsubscribe; `getSnapshot()` returns a frozen `{ items, loading, error, connected }`, the same object until
+something changes; `refresh()` lists again; `close()` stops for good.
+
+```javascript
+import { koan } from "/_koan/client.mjs";
+
+const todos = koan.todos.watch();
+const stop = todos.subscribe(({ items, loading, connected }) => render(items, loading, connected));
+await todos.mutateOptimistic(
+  (items) => items.filter((t) => t.id !== doomed.id),
+  () => koan.todos.remove(doomed));
+```
+
+- Nothing is fetched until the first subscriber. The first one lists the Entity and, when it streams changes, opens the
+  change stream; upserts and deletes then merge into the items. The last unsubscribe closes the stream.
+- Without a change stream, the store lists once and lists again only on `refresh()`, or after a successful optimistic
+  mutation.
+- `mutateOptimistic(apply, action)` exists only on an Entity the client can write. It shows `apply(items)` at once,
+  runs the action, and puts the previous items back and records the error if the action fails. A read-only Entity's
+  store has no such member, in the script or in `/_koan/client.d.ts`.
+- React binds it with `useSyncExternalStore(todos.subscribe, todos.getSnapshot)`, Svelte with `$todos.items`, and Vue
+  with a `shallowRef` updated from `subscribe`. The store's methods work detached from the store.
+
 ## Technical reference
 
 - [Koan.Web technical reference](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Web/TECHNICAL.md)
