@@ -41,6 +41,7 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
     private readonly Dictionary<string, bool> _structuredRoots;
     private readonly Action<TEntity, object?>? _generatedSetter;
     private readonly MappingBindingPlan? _generatedBinding;
+    private readonly List<string> _roots;
     private string? _select;
 
     /// <param name="mapping">The compiled map from entity to table.</param>
@@ -81,8 +82,9 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
                     binding.Shape == MappingValueShape.Object || binding.PhysicalPath.IsNested),
                 StringComparer.Ordinal);
         _structured = new RelationalStructuredValueCodec(scope.For(typeof(TEntity)).Fields);
-        Roots = _readBindings.Select(static binding => binding.PhysicalPath.Name)
-            .Distinct(StringComparer.Ordinal).ToArray();
+        _roots = _readBindings.Select(static binding => binding.PhysicalPath.Name)
+            .Distinct(StringComparer.Ordinal).ToList();
+        Roots = _roots.AsReadOnly();
         IdentityRoots = mapping.Identity.Parts.Select(static part => part.PhysicalPath.Name).ToArray();
 
         if (mapping.Identity.IsGenerated && mapping.Identity.Parts.Count == 1 &&
@@ -118,6 +120,28 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
     {
         if (Columns is not null) throw new InvalidOperationException("Columns binding is attached once.");
         Columns = binding;
+    }
+
+    /// <summary>
+    /// The row converter of a bound Columns plan (DATA-0183, 03b section M), or <see langword="null"/>. Set once, before
+    /// the plan is published; adapters never read it.
+    /// </summary>
+    internal RelationalRowTransform<TEntity>? RowTransform { get; private set; }
+
+    /// <summary>
+    /// Attaches the row converter's transform, once, before the plan is published and before <see cref="Select"/> is first
+    /// built: its read columns join <see cref="Roots"/>, and its writer joins every insert and update.
+    /// </summary>
+    internal void AttachRowTransform(RelationalRowTransform<TEntity> transform)
+    {
+        ArgumentNullException.ThrowIfNull(transform);
+        if (RowTransform is not null) throw new InvalidOperationException("A row transform is attached once.");
+        if (_select is not null)
+            throw new InvalidOperationException("A row transform is attached before the SELECT list is first built.");
+        foreach (var column in transform.ReadColumns)
+            if (!_roots.Contains(column, StringComparer.OrdinalIgnoreCase)) _roots.Add(column);
+        RowTransform = transform;
+        Commands.AttachRowWriter(transform);
     }
 
     public RelationalCommandPlanner Commands { get; }
@@ -181,8 +205,104 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
             else value = raw is DBNull ? null : raw;
             values.Add(new MappedValue(binding.Id, binding.PhysicalPath, binding.Shape, value));
         }
-        return Mapping.Hydrate<TEntity>(values);
+        var entity = Materialize(values, row);
+        ReadConverted(row, entity);
+        return entity;
     }
+
+    /// <summary>
+    /// Runs the row converter (03b section M). A converter parses raw driver values, and .NET's parse and cast messages
+    /// quote their input, so any failure becomes a <see cref="StoredValueException"/> naming the row key and the read
+    /// columns, with no inner exception: neither its message nor its <c>ToString()</c> can carry the stored value.
+    /// </summary>
+    private void ReadConverted(IReadOnlyDictionary<string, object?> row, TEntity entity)
+    {
+        if (RowTransform is not { } transform) return;
+        try
+        {
+            transform.Read(row, entity);
+        }
+        catch (Exception error) when (error is not OperationCanceledException and not StoredValueException)
+        {
+            throw new StoredValueException(
+                typeof(TEntity).Name,
+                Mapping.Source,
+                RowKeyText(row, failingColumn: null),
+                string.Join(",", transform.ClaimedProperties),
+                string.Join(",", transform.ReadColumns),
+                ConverterStoredValue,
+                inner: null);
+        }
+    }
+
+    // A converter reads several columns, so its failure names no single stored value.
+    private const string ConverterStoredValue = "(converter)";
+
+    // The row key a message shows when the key itself is the value its encoding does not recognize.
+    private const string UnreadableKey = "(unreadable key)";
+
+    // The row key a StoredValueException message names: never the failing value itself (an undecodable key column holds
+    // exactly what StoredValue keeps), and truncated like StoredValue.
+    private string RowKeyText(IReadOnlyDictionary<string, object?> row, string? failingColumn)
+    {
+        if (failingColumn is not null && IdentityRoots.Contains(failingColumn, StringComparer.OrdinalIgnoreCase))
+            return UnreadableKey;
+        row.TryGetValue(IdentityRoots[0], out var key);
+        var text = StoredText(key);
+        if (text.Length <= StoredValueException.MaximumValueLength) return text;
+        var length = char.IsHighSurrogate(text[StoredValueException.MaximumValueLength - 1])
+            ? StoredValueException.MaximumValueLength - 1
+            : StoredValueException.MaximumValueLength;
+        return text[..length];
+    }
+
+    private static string StoredText(object? value) =>
+        value is null or DBNull ? "(null)" : Convert.ToString(value, CultureInfo.InvariantCulture) ?? "(null)";
+
+    /// <summary>
+    /// Hydrates <paramref name="values"/>. On a Columns plan a value its encoding does not recognize becomes a
+    /// <see cref="StoredValueException"/> naming the row key and the column (DATA-0183, 03b section N); its inner is a fresh
+    /// <see cref="MappingValueException"/> with no inner chain, because a driver or conversion failure below the original
+    /// can quote the stored text. Document plans keep the <see cref="MappingValueException"/>.
+    /// </summary>
+    private TEntity Materialize(List<MappedValue> values, IReadOnlyDictionary<string, object?> row)
+    {
+        try
+        {
+            return Mapping.Hydrate<TEntity>(values);
+        }
+        catch (MappingValueException error) when (Columns is not null)
+        {
+            var binding = Mapping.Bindings.FirstOrDefault(candidate => candidate.Id == error.BindingId);
+            var column = binding?.PhysicalPath.Name ?? error.BindingId;
+            row.TryGetValue(column, out var stored);
+            throw new StoredValueException(
+                typeof(TEntity).Name,
+                Mapping.Source,
+                RowKeyText(row, column),
+                binding?.LogicalPath.ToString() ?? error.BindingId,
+                column,
+                StoredText(stored),
+                new MappingValueException(error.PlanId, error.BindingId, error.Correction));
+        }
+        // A decode that bypasses MappingPlan's wrap (composite identity parts) throws the conversion's own exception,
+        // whose message can quote the stored text: it is replaced by a fresh one with a constant correction.
+        catch (Exception error) when (Columns is not null &&
+                                      error is FormatException or InvalidCastException or OverflowException or System.Text.Json.JsonException)
+        {
+            var identity = Mapping.Identity.LogicalPath.ToString();
+            throw new StoredValueException(
+                typeof(TEntity).Name,
+                Mapping.Source,
+                UnreadableKey,
+                identity,
+                string.Join(",", IdentityRoots),
+                string.Join(",", IdentityRoots.Select(root => StoredText(row.TryGetValue(root, out var part) ? part : null))),
+                new MappingValueException(Mapping.Id, identity, IdentityUnreadableCorrection));
+        }
+    }
+
+    private const string IdentityUnreadableCorrection = "The physical identity value could not be decoded.";
 
     /// <summary>Reads the current row from <paramref name="reader"/> into an entity instance.</summary>
     public virtual TEntity Hydrate(DbDataReader reader)
@@ -295,11 +415,22 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
 
         var nestedSlots = new List<ProjectedNestedSlot>(fields.Count);
         var selectedNested = new List<PhysicalPath>(fields.Count);
+        var converted = false;
 
         foreach (var field in fields)
         {
             if (field.ManagedClrType is not null || field.Segments.Count == 0)
                 return null;
+
+            // A property the row converter claims has no binding (DATA-0183, 03b M.5): select its read columns and let the
+            // converter fill it. It is never resolved through Mapping.Use.
+            if (RowTransform is { } transform && transform.ClaimedProperties.Contains(field.Segments[0]))
+            {
+                converted = true;
+                foreach (var column in transform.ReadColumns)
+                    if (selectedRoots.Add(column)) selectColumns.Add(Project(column));
+                continue;
+            }
 
             IReadOnlyList<MappingBindingPlan> bindings;
             try
@@ -405,7 +536,7 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
         var selectClause = string.Join(", ", selectColumns);
         return new RelationalProjectionPlan<TEntity>(
             selectClause,
-            reader => HydrateProjected(reader, canonicalPhysical, nestedSlots, rootObjectBinding));
+            reader => HydrateProjected(reader, canonicalPhysical, nestedSlots, rootObjectBinding, converted));
     }
 
     private bool TryFormatAliasedRead(
@@ -441,7 +572,8 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
         DbDataReader reader,
         List<MappingBindingPlan> canonicalPhysical,
         List<ProjectedNestedSlot> nestedSlots,
-        MappingBindingPlan? rootObjectBinding)
+        MappingBindingPlan? rootObjectBinding,
+        bool converted)
     {
         ArgumentNullException.ThrowIfNull(reader);
         var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
@@ -508,7 +640,9 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
         if (rootObjectBinding is not null && !rootObjectAdded)
             values.Add(new MappedValue(rootObjectBinding.Id, rootObjectBinding.PhysicalPath, rootObjectBinding.Shape, new DataObject([])));
 
-        return Mapping.Hydrate<TEntity>(values);
+        var entity = Materialize(values, row);
+        if (converted) ReadConverted(row, entity);
+        return entity;
     }
 
     private (bool Include, object? Value) NormalizeProjectedValue(object? raw, MappingValueShape shape, Type logicalType)

@@ -109,6 +109,13 @@ public class Country : Entity { public string Name { get; set; } = ""; }
 - `DataInstructions.SchemaInvestigate` asks a repository declaring `DataCaps.Schema.Investigation` for a
   `SchemaInvestigationReport` built from catalog metadata only: no row, no DDL, no readiness.
 - `IStoreGeneratedIdentity` lets a repository say that its store assigns the identity.
+- `[Stored(...)]` declares how a legacy column encodes a property: a `True`/`False` token pair, a date `Format`, an
+  `Epoch`, an enum form or `[StoredValue("...")]` codes, a `Null` token, `Trim`, a wall-time `Zone`, a `Fallback`, or a
+  custom `Codec`. The Columns layout honours it; the Document layout ignores it.
+- `[RowConverter<TConverter>]` lets an `EntityRowConverter<TEntity>` produce properties from several columns, with its
+  columns declared statically through `IRowConverterColumns`.
+- A row value the encoding does not recognize raises `StoredValueException`, whose message names the row key and the
+  column but never the value; the value is available only on `StoredValue`, truncated.
 
 The `[ReadOnly]` attribute was removed; declare `[Storage(ReadOnly = true)]` instead.
 

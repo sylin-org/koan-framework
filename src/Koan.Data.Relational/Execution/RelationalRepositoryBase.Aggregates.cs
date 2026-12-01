@@ -31,6 +31,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
 
+        // F6 (DATA-0183): a property the row converter produces never reaches Mapping.Use.
+        if (plan.Columns?.RefuseField(field) is { } claimed)
+            throw new NotSupportedException(claimed);
         var binding = plan.Mapping.Use(MappingPath.Of(field.Segments.ToArray()), MappingConsumer.Projection)
             .Bindings.Single();
         // F3 (DATA-0183): Sum/Average need the store to add the stored form faithfully, Min/Max to order it.
@@ -44,8 +47,42 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
 
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         var raw = await ExecuteScalar(session, sql, PositionalParameters(values), ct).ConfigureAwait(false);
-        return raw is null ? null : ConvertAggregateScalar(raw, resultType);
+        if (raw is null or DBNull) return null;
+        if (plan.Columns is null) return ConvertAggregateScalar(raw, resultType);
+        return ColumnsAggregateScalar(plan, binding, kind, raw, resultType);
     }
+
+    // A Columns Min/Max returns a stored value, so a coded binding decodes it through its own codec (DATA-0183, 03a
+    // section 8). A value nothing recognizes becomes a StoredValueException with no inner chain: .NET's conversion
+    // messages quote their input (04 section 2).
+    private static object? ColumnsAggregateScalar(
+        RelationalEntityPlan<TEntity, TKey> plan,
+        MappingBindingPlan binding,
+        ScalarAggregateKind kind,
+        object raw,
+        Type resultType)
+    {
+        try
+        {
+            return kind is ScalarAggregateKind.Min or ScalarAggregateKind.Max && binding.Descriptor.Codec is { } codec
+                ? codec.Decode(raw)
+                : ConvertAggregateScalar(raw, resultType);
+        }
+        catch (Exception error) when (error is not OperationCanceledException and not StoredValueException)
+        {
+            throw new StoredValueException(
+                typeof(TEntity).Name,
+                plan.Mapping.Source,
+                AggregateRowKey,
+                binding.LogicalPath.ToString(),
+                binding.PhysicalPath.Name,
+                Convert.ToString(raw, CultureInfo.InvariantCulture) ?? string.Empty,
+                inner: null);
+        }
+    }
+
+    // An aggregate reads no single row, so its decode failure names no row key.
+    private const string AggregateRowKey = "(aggregate)";
 
     private static object? ConvertAggregateScalar(object value, Type targetType)
     {

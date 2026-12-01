@@ -40,7 +40,11 @@ internal sealed class RelationalColumnsBinding
     /// <summary>The key column, in catalog spelling.</summary>
     public required string KeyColumn { get; init; }
 
-    public IReadOnlySet<string> ClaimedProperties { get; init; } = new HashSet<string>(StringComparer.Ordinal);  // T3b
+    /// <summary>The properties the Entity's row converter produces; no column binds them (T3b, 03a section 9).</summary>
+    public IReadOnlySet<string> ClaimedProperties { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>The row converter the binder accepted (T3b, R18), or <see langword="null"/>.</summary>
+    public RelationalRowConverterBinding? Converter { get; init; }
 
     public bool InsertsRefused => RequiredUnmapped.Count != 0;
 
@@ -52,15 +56,21 @@ internal sealed class RelationalColumnsBinding
     public string? RefuseOperator(MappingBindingPlan binding, FilterOperator op)
     {
         ArgumentNullException.ThrowIfNull(binding);
-        if (op == FilterOperator.Exists) return null;
         Traits.TryGetValue(binding.Id, out var traits);
+        // Exists asks for SQL NULL, which a declared null token is not (T3b, [Stored(Null = ...)]).
+        if (op == FilterOperator.Exists)
+            return traits is { NullComparable: false } ? FilterUnsupported(binding, traits, op) : null;
         var refused = op switch
         {
             FilterOperator.Eq or FilterOperator.Ne or FilterOperator.In or FilterOperator.Nin =>
                 traits is not { Equatable: true },
             FilterOperator.Gt or FilterOperator.Gte or FilterOperator.Lt or FilterOperator.Lte =>
                 traits is not { Rangeable: true },
-            FilterOperator.StartsWith or FilterOperator.EndsWith or FilterOperator.Contains =>
+            // A trimmed binding keeps a prefix match although padding breaks equality (T3b, [Stored(Trim = true)]).
+            FilterOperator.StartsWith =>
+                traits is not ({ Equatable: true } or { PrefixMatchable: true }) ||
+                traits.Family != RelationalColumnFamily.Text,
+            FilterOperator.EndsWith or FilterOperator.Contains =>
                 traits is not { Equatable: true, Family: RelationalColumnFamily.Text },
             FilterOperator.Has or FilterOperator.HasAny or FilterOperator.HasAll or FilterOperator.HasNone or
                 FilterOperator.Size or FilterOperator.HasContains =>
@@ -72,17 +82,56 @@ internal sealed class RelationalColumnsBinding
             FilterOperator.Size or FilterOperator.HasContains)
             return $"{SchemaInvestigationCodes.CollectionFilterUnsupported}: {Entity}.{PropertyOf(binding)} is stored as " +
                    $"JSON text that {Provider} cannot query. Filter in memory after Query().";
-        return $"{SchemaInvestigationCodes.FilterUnsupported}: {Entity}.{PropertyOf(binding)} is " +
-               $"{RelationalColumnNames.FriendlyName(binding.LogicalType)} stored as {StoredAs(binding, traits)} in {Container}; " +
-               $"{op} cannot be honoured in the store (its stored form does not compare like the value). " +
-               "Filter in memory after Query(), or store the column as a native type.";
+        return FilterUnsupported(binding, traits, op);
     }
 
-    /// <summary>T3b: the F6 refusal for a field a row converter claims. Always <see langword="null"/> in T3a.</summary>
+    /// <summary>
+    /// <see cref="RefuseOperator(MappingBindingPlan, FilterOperator)"/>, and F1 for a comparison with null
+    /// (<c>Eq null</c>, <c>Ne null</c>, a null member of <c>In</c>/<c>Nin</c>) on a binding whose declared null token is
+    /// not SQL NULL (T3b, <c>[Stored(Null = ...)]</c>).
+    /// </summary>
+    public string? RefuseOperator(MappingBindingPlan binding, FilterOperator op, FilterValue value)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(value);
+        if (ComparesWithNull(op, value) &&
+            Traits.TryGetValue(binding.Id, out var traits) && traits is { NullComparable: false })
+            return FilterUnsupported(binding, traits, op);
+        return RefuseOperator(binding, op);
+    }
+
+    private static bool ComparesWithNull(FilterOperator op, FilterValue value) => op switch
+    {
+        FilterOperator.Eq or FilterOperator.Ne => value is FilterValue.None or FilterValue.Scalar { Value: null },
+        FilterOperator.In or FilterOperator.Nin => value is FilterValue.Set set && set.Values.Any(static member => member is null),
+        _ => false
+    };
+
+    private string FilterUnsupported(MappingBindingPlan binding, RelationalColumnTraits? traits, FilterOperator op) =>
+        $"{SchemaInvestigationCodes.FilterUnsupported}: {Entity}.{PropertyOf(binding)} is " +
+        $"{RelationalColumnNames.FriendlyName(binding.LogicalType)} stored as {StoredAs(binding, traits)} in {Container}; " +
+        $"{op} cannot be honoured in the store (its stored form does not compare like the value). " +
+        "Filter in memory after Query(), or store the column as a native type.";
+
+    /// <summary>
+    /// The F6 refusal when the first member of <paramref name="field"/> is a property the row converter claims (T3b,
+    /// 03b M.6), or <see langword="null"/>. Raised before <c>Mapping.Use</c>, so no SQL is written and no row is read.
+    /// </summary>
     public string? RefuseField(FieldPath field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        return null;
+        return field.Segments.Count == 0 ? null : RefuseMember(field.Segments[0]);
+    }
+
+    /// <summary>The F6 refusal when <paramref name="member"/> (a first member) is claimed by the row converter, or <see langword="null"/>.</summary>
+    public string? RefuseMember(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        if (!ClaimedProperties.Contains(member)) return null;
+        var converter = Converter?.ConverterType.Name ?? RelationalColumnNames.RuleConverter;
+        return $"{SchemaInvestigationCodes.ConverterClaimedQuery}: {Entity}.{member} is produced by row converter " +
+               $"{converter}, so the store cannot filter, sort or aggregate it. Query a declared column instead; Koan " +
+               "never loads the table to answer this.";
     }
 
     /// <summary>The F3 refusal for <paramref name="kind"/> over <paramref name="binding"/>, or <see langword="null"/>.</summary>
@@ -166,4 +215,10 @@ internal sealed record RelationalColumnTraits(
 {
     /// <summary>The store's own spelling of the column type, when the catalog gave one.</summary>
     public string? NativeType { get; init; }
+
+    /// <summary>Whether a comparison with null means what it says; false under <c>[Stored(Null = ...)]</c> (T3b).</summary>
+    public bool NullComparable { get; init; } = true;
+
+    /// <summary>Whether StartsWith pushes down although equality does not; true under <c>[Stored(Trim = true)]</c> (T3b).</summary>
+    public bool PrefixMatchable { get; init; }
 }

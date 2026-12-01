@@ -434,10 +434,14 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             {
                 Provider = ProviderName,
                 Table = CatalogTable(probe),
-                Container = ContainerLabel(probe)
+                Container = ContainerLabel(probe),
+                AcceptsConverter = static converter => converter is EntityRowConverter<TEntity>
             });
             var plan = CreateEntityPlan(resolution.Mapping!);
             plan.AttachColumns(resolution.Binding!);
+            // R18 (03b section M): the converter is cast to this Entity's EntityRowConverter here, where TEntity is known.
+            if (resolution.Binding!.Converter is { } converter)
+                plan.AttachRowTransform(RelationalRowTransform<TEntity>.From(converter, plan.Mapping.Id));
             RelationalFacts.RecordColumnsBound(Services, typeof(TEntity), SourcePlan.Source, _layout, resolution);
             _columnsPlan = plan;
             return plan;

@@ -160,6 +160,11 @@ public sealed class DataService : IDataService
                 .LogInformation("{Notice}", StorageFacts.LayoutNotApplicableSummary(typeof(TEntity), factory.Provider));
         }
 
+        // A row converter applies only where the Columns layout is honoured; elsewhere it is inert and says so (T3b).
+        if (typeof(TEntity).GetCustomAttribute<RowConverterAttribute>(inherit: false) is { } rowConverter &&
+            (storagePolicy.Layout != StorageLayout.Columns || !columnsLayoutSupported))
+            StorageFacts.RecordConverterNotApplicable(_sp, typeof(TEntity), storagePolicy, rowConverter.ConverterType);
+
         var facade = new EntityInterceptorPipeline<TEntity, TKey>(
             decorated,
             guards,

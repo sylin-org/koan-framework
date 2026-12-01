@@ -190,7 +190,7 @@ public sealed class SqlFilterTranslator
                     throw new NotSupportedException(claimed);
                 var use = _mapping.Use(resolved.CanonicalPath ?? f.Field, MappingConsumer.Filter);
                 mapped = use.Bindings.Single();
-                if (_columns?.RefuseOperator(mapped, f.Operator) is { } refusal)
+                if (_columns?.RefuseOperator(mapped, f.Operator, f.Value) is { } refusal)
                     throw new NotSupportedException(refusal);
                 column = RelationalMappingReads.ReadWithAliases(_mappingDialect!, _entityType, mapped);
                 if (mapped is { PhysicalPath.IsNested: true, Shape: MappingValueShape.Scalar })

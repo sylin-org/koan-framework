@@ -22,5 +22,8 @@ public enum SchemaBindingState
     NotPersisted = 5,
 
     /// <summary>The property lives inside Koan's document column.</summary>
-    InDocument = 6
+    InDocument = 6,
+
+    /// <summary>The property is produced by the Entity's row converter; Koan binds no column for it.</summary>
+    Converted = 7
 }

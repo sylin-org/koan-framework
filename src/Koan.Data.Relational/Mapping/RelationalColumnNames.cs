@@ -29,6 +29,9 @@ internal static class RelationalColumnNames
     /// <summary>Rule word: the key bound to the catalog's single-column primary key.</summary>
     internal const string RulePrimaryKey = "primary-key";
 
+    /// <summary>Rule word: a property the Entity's row converter produces (<c>[RowConverter&lt;T&gt;]</c>, T3b).</summary>
+    internal const string RuleConverter = "converter";
+
     /// <summary>Encoding word: no codec, the value reaches the driver untouched.</summary>
     internal const string EncodingDriver = "driver";
 
