@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Koan.Core;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Infrastructure;
 using Microsoft.Extensions.Configuration;
@@ -76,7 +77,15 @@ public sealed class DataSourceRegistry
         IReadOnlyDictionary<string, string> Settings,
         StorageLifecycle StorageLifecycle = StorageLifecycle.Managed,
         DataSourceAccess Access = DataSourceAccess.ReadWrite,
-        IReadOnlyDictionary<string, ReadLaneDefinition>? ReadLanes = null);
+        IReadOnlyDictionary<string, ReadLaneDefinition>? ReadLanes = null)
+    {
+        /// <summary><c>Koan:Data:Sources:{name}:Layout</c> (DATA-0183); null honours each Entity's declaration.</summary>
+        public StorageLayout? Layout { get; init; }
+
+        /// <summary><c>Koan:Data:Sources:{name}:ReadOnly</c> (DATA-0183); null honours each Entity's declaration.
+        /// Never loosens <see cref="Access"/>.</summary>
+        public bool? ReadOnly { get; init; }
+    }
 
     public sealed record ReadLaneDefinition(
         string Name,
@@ -113,6 +122,8 @@ public sealed class DataSourceRegistry
                 sourceConfig,
                 ConfigurationConstants.Sources.Access,
                 DataSourceAccess.ReadWrite);
+            var layout = ReadOptionalPolicyValue<StorageLayout>(sourceConfig, ConfigurationConstants.Sources.Layout);
+            var entityReadOnly = ReadOptionalBoolean(sourceConfig, ConfigurationConstants.Sources.ReadOnly);
             var readLanes = ReadLanes(sourceConfig);
 
             // Skip sources without explicit adapter (unless it's Default)
@@ -140,7 +151,11 @@ public sealed class DataSourceRegistry
                 settings,
                 storageLifecycle,
                 access,
-                readLanes));
+                readLanes)
+            {
+                Layout = layout,
+                ReadOnly = entityReadOnly
+            });
 
             logger?.LogDebug(
                 "Discovered source '{SourceName}' with adapter '{Adapter}'",
@@ -392,7 +407,11 @@ public sealed class DataSourceRegistry
             routeIdentity,
             connectionIdentity,
             settings,
-            lanes);
+            lanes)
+        {
+            Layout = source?.Layout,
+            EntityReadOnly = source?.ReadOnly
+        };
     }
 
     private static T ReadPolicyValue<T>(IConfigurationSection source, string key, T fallback)
@@ -407,12 +426,42 @@ public sealed class DataSourceRegistry
             $"Use one of: {string.Join(", ", Enum.GetNames<T>())}.");
     }
 
+    /// <summary>
+    /// A source overlay that is absent unless configured (DATA-0183): null when blank, otherwise the same
+    /// case-insensitive, defined-member rule and failure text as <see cref="ReadPolicyValue{T}"/>.
+    /// </summary>
+    private static T? ReadOptionalPolicyValue<T>(IConfigurationSection source, string key)
+        where T : struct, Enum
+    {
+        var raw = source[key];
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (Enum.TryParse<T>(raw, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)) return parsed;
+
+        throw new InvalidOperationException(
+            $"Configuration '{source.Path}:{key}' has unsupported value '{raw}'. " +
+            $"Use one of: {string.Join(", ", Enum.GetNames<T>())}.");
+    }
+
+    /// <summary>A boolean source overlay that is absent unless configured (DATA-0183): null when blank.</summary>
+    private static bool? ReadOptionalBoolean(IConfigurationSection source, string key)
+    {
+        var raw = source[key];
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (bool.TryParse(raw, out var parsed)) return parsed;
+
+        throw new InvalidOperationException(
+            $"Configuration '{source.Path}:{key}' has unsupported value '{raw}'. " +
+            $"Use one of: {bool.TrueString.ToLowerInvariant()}, {bool.FalseString.ToLowerInvariant()}.");
+    }
+
     private static bool IsFrameworkSourceKey(string key) =>
         key.Equals(ConfigurationConstants.Sources.Adapter, StringComparison.OrdinalIgnoreCase) ||
         key.Equals(ConfigurationConstants.Sources.Connection, StringComparison.OrdinalIgnoreCase) ||
         key.Equals(ConfigurationConstants.Sources.StorageLifecycle, StringComparison.OrdinalIgnoreCase) ||
         key.Equals(ConfigurationConstants.Sources.Access, StringComparison.OrdinalIgnoreCase) ||
-        key.Equals(ConfigurationConstants.Sources.ReadLanes, StringComparison.OrdinalIgnoreCase);
+        key.Equals(ConfigurationConstants.Sources.ReadLanes, StringComparison.OrdinalIgnoreCase) ||
+        key.Equals(ConfigurationConstants.Sources.Layout, StringComparison.OrdinalIgnoreCase) ||
+        key.Equals(ConfigurationConstants.Sources.ReadOnly, StringComparison.OrdinalIgnoreCase);
 
     private static IReadOnlyDictionary<string, ReadLaneDefinition> ReadLanes(IConfigurationSection source)
     {

@@ -32,6 +32,7 @@ public enum PlaybookJobStatus
 /// step progress to the job ledger.
 /// </summary>
 [Storage(Name = "PlaybookJobs")]
+[FrameworkEntity]
 public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
 {
     private static readonly ConcurrentDictionary<(Type Playbook, Type Input, Type Output, Type LoadEntity), Func<PlaybookJob, JobContext, CancellationToken, Task>> DispatchCache = new();

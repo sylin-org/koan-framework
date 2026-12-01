@@ -95,6 +95,8 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, Controllers.GetAnswersHead>());
         // DATA-0178: project POST "{id}/{verb}" state transition actions on EntityWriteController<T> subclasses.
         services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, Controllers.EntityStateTransitionConvention>());
+        // DATA-0183: refuse inherited writes and projected transitions on read-only Entities with 405 before binding.
+        services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, Filters.ReadOnlyStorageFilter.Registration>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService, Authorization.RouteAccessStartCheck>());
         services.TryAddEnumerable(ServiceDescriptor.Transient<IPostConfigureOptions<MvcOptions>, Serialization.FieldAccessMvcOptions>());
         WrapValidateNeverObjectValidator(services);

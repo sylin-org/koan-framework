@@ -13,6 +13,7 @@ namespace Koan.Tenancy;
 /// not an append-only or externally attested ledger. It lives in host scope and is never tenant-scoped.
 /// </summary>
 [HostScoped]
+[FrameworkEntity]
 public sealed class TenantAuditEntry : Entity
 {
     /// <summary>Who performed the action — the operator principal (subject/name), or <c>system</c> for automated ops.</summary>

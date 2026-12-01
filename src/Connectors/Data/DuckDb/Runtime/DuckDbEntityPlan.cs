@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
 using Koan.Data.Core.Scope;
@@ -57,5 +58,29 @@ internal sealed class DuckDbEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEn
             return buffer.ToArray();
         }
         return raw;
+    }
+
+    /// <summary>
+    /// DuckDB.NET's <see cref="DbDataReader.GetValue(int)"/> returns an <see cref="DateTimeKind.Unspecified"/>
+    /// <see cref="DateTime"/> for <c>TIMESTAMPTZ</c> columns even though the stored instant is UTC; reading through
+    /// <see cref="DbDataReader.GetFieldValue{T}(int)"/> as <see cref="DateTimeOffset"/> preserves the UTC offset
+    /// without guessing a zone on naive <c>TIMESTAMP</c> columns.
+    /// </summary>
+    public override TEntity Hydrate(DbDataReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            if (reader.IsDBNull(i))
+            {
+                row[reader.GetName(i)] = null;
+                continue;
+            }
+            row[reader.GetName(i)] = string.Equals(reader.GetDataTypeName(i), "TimestampTz", StringComparison.OrdinalIgnoreCase)
+                ? reader.GetFieldValue<DateTimeOffset>(i)
+                : ReadColumnValue(reader.GetValue(i));
+        }
+        return Hydrate(row);
     }
 }

@@ -13,6 +13,7 @@ namespace Koan.Identity.Roles;
 /// overwrite on a resource is one read by that key. A resource's overwrites are read by resource, kind and subject, and
 /// a subject's across resources by kind, subject and resource. <see cref="RoleCollection"/> is its only mutation owner.
 /// </summary>
+[FrameworkEntity]
 public sealed class PermissionOverwrite : Entity, IAmbientExempt, IRequiresLifecycleEnforcement
 {
     private const string ResourceIndex = "ix_permission_overwrites_resource_subject";

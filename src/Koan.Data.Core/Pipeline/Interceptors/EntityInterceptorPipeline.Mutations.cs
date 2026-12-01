@@ -4,6 +4,7 @@ using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
@@ -576,6 +577,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         TKey id,
         CancellationToken ct)
     {
+        DemandDeleteAdmissible("entity delete with outcome");
         await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity delete with outcome", ct);
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete with outcome", ct);
         var scope = operationScope.Scope;
@@ -631,6 +633,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     public async Task<bool> Delete(TKey id, CancellationToken ct = default)
     {
+        DemandDeleteAdmissible("entity delete");
         await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity delete", ct);
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete", ct);
         var scope = operationScope.Scope;
@@ -693,6 +696,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     public async Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default)
     {
+        DemandDeleteAdmissible("entity batch delete");
         await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity batch delete", ct);
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity batch delete", ct);
         var scope = operationScope.Scope;
@@ -805,6 +809,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     internal async Task<long> DeleteWhere(Filter? filter, CancellationToken ct = default)
     {
+        DemandDeleteAdmissible("entity delete where");
         await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity delete where", ct);
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete where", ct);
         var scope = operationScope.Scope;
@@ -900,6 +905,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     public async Task<int> DeleteAll(CancellationToken ct = default)
     {
+        DemandDeleteAdmissible("entity delete all");
         await using var onDeleteHorizon = await EnterOnDeleteHorizonIfNeeded("entity delete all", ct);
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity delete all", ct);
         var scope = operationScope.Scope;
@@ -913,6 +919,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     public async Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default)
     {
+        DemandDeleteAdmissible("entity remove all");
         if (strategy == RemoveStrategy.Fast && typeof(IRequiresLifecycleEnforcement).IsAssignableFrom(typeof(TEntity)))
             throw new NotSupportedException(
                 $"Fast removal for '{typeof(TEntity).Name}' is unavailable because the entity requires lifecycle enforcement. " +
@@ -1001,6 +1008,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     public async Task<bool> ConditionalDeleteAsync(TKey id, Filter guard, CancellationToken ct = default)
     {
+        DemandDeleteAdmissible("entity conditional delete");
         ArgumentNullException.ThrowIfNull(guard);
         ct.ThrowIfCancellationRequested();
         if (!StableConditionalKey(typeof(TKey)) || EqualityComparer<TKey>.Default.Equals(id, default!) ||
@@ -1209,6 +1217,68 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
     }
 
+    /// <summary>
+    /// The first statement of every delete member (DATA-0183 rule 3): the source ceiling, then this Entity's own
+    /// read-only overlay, then every read-only Entity a Cascade or SetNull edge would write. Runs before the on-delete
+    /// horizon is entered, so a refused delete takes no lease, cascades to no child and deletes no parent.
+    /// </summary>
+    private void DemandDeleteAdmissible(string operation)
+    {
+        _sourcePlan.Demand(DataOperationEffect.Write, operation);
+        DemandWritable(operation);
+        DemandWritableCascade(operation);
+    }
+
+    /// <summary>
+    /// Refuses a delete whose Cascade or SetNull edges reach a read-only child (DATA-0183 trap 3). Walks the child
+    /// edges as <see cref="CollectOnDeleteRouteAdmissions"/> does: Cascade edges recursively, cycle-guarded. Each child's
+    /// policy is the pure route decision (a variant child takes its root's policy); a routing failure is left to the
+    /// child's own guarded execution.
+    /// </summary>
+    private void DemandWritableCascade(string operation)
+    {
+        if (!EntityShape<TEntity>.Current.HasOnDeletePolicies) return;
+        var visited = new HashSet<Type> { typeof(TEntity) };
+        DemandWritableCascade(typeof(TEntity), operation, visited);
+    }
+
+    private static void DemandWritableCascade(Type parentType, string operation, HashSet<Type> visited)
+    {
+        foreach (var edge in EntityShape.For(parentType).ChildEdges)
+        {
+            if (edge.OnDelete is not (DeleteBehavior.Cascade or DeleteBehavior.SetNull)) continue;
+            EffectiveStoragePolicy? policy;
+            try
+            {
+                policy = EntityStoragePolicies.For(edge.ChildType);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // Defer any routing failure to the child's own guarded execution.
+                policy = null;
+            }
+
+            // A child behind its source's Access=ReadOnly ceiling keeps today's refusal (04 section 4: that reason is for
+            // projections only): its own guarded delete raises DataSourcePolicyException when it has rows to write.
+            if (policy is { ReadOnly: true } && policy.ReadOnlyReason != StoragePolicyCodes.ReadOnlyAccess)
+            {
+                var child = edge.ChildType.Name;
+                throw new StorageReadOnlyException(
+                    typeof(TEntity).Name,
+                    child,
+                    edge.OnDelete,
+                    policy.Source,
+                    operation,
+                    policy.ReadOnlyReason,
+                    policy.RefusalReason(child),
+                    policy.RefusalCorrection(child));
+            }
+
+            if (edge.OnDelete == DeleteBehavior.Cascade && visited.Add(edge.ChildType))
+                DemandWritableCascade(edge.ChildType, operation, visited);
+        }
+    }
+
     internal async Task EnforceOnDeletePolicies(
         IReadOnlyList<TKey> parentIds,
         DataScopeBinding scope,
@@ -1397,6 +1467,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             return 0;
         }
+
+        // A read-only Entity (DATA-0183) is never purged, exactly as a read-only source ceiling is not.
+        if (StoragePolicy.ReadOnly) return 0;
 
         // Skip ambient-tenant-gated entities when no ambient scope is present.
         foreach (var d in _managed)

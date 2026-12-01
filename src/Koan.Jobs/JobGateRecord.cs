@@ -13,6 +13,7 @@ namespace Koan.Jobs;
 /// gate once it has released (JOBS-0010). Not an application Entity — framework control-plane state like
 /// <see cref="JobRecord"/>.
 /// </summary>
+[FrameworkEntity]
 public sealed class JobGateRecord : Entity, IAmbientExempt
 {
     public string GateKey { get; set; } = "";

@@ -126,7 +126,11 @@ which the application's authentication reads at `/mcp` as on any route, and a ca
 whom each tool's gate judges (SEC-0039).
 
 Tool advertisement and enforcement share the same caller-aware projection. A denied or disabled
-tool is not offered and cannot be reached by calling its name directly.
+tool is not offered and cannot be reached by calling its name directly. Write tools of a read-only
+Entity (`[Storage(ReadOnly = true)]`, `Koan:Data:Sources:{source}:ReadOnly=true`, or `Access=ReadOnly`)
+are omitted from `tools/list`, `koan://entities`, and `koan://self` for every caller—including STDIO—and
+a direct `tools/call` against one fails with `read_only` before binding; any domain verb that attempts
+to write is refused at the data pipeline chokepoint.
 
 Property access uses the same Web declaration for typed Entity and custom-tool contracts:
 

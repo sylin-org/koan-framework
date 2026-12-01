@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Annotations;
 using Koan.Storage;
 using Koan.Storage.Model;
 
@@ -21,6 +22,7 @@ namespace Koan.Media.Web.Routing;
 /// concern, never a serving leak).</para>
 /// </summary>
 [StorageBinding(Container = "media-derivations")]
+[FrameworkEntity]
 public sealed class MediaDerivation : StorageEntity
 {
     /// <summary>

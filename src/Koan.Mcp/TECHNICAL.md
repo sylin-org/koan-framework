@@ -66,7 +66,11 @@ Consumers must:
 Custom-tool visibility is calculated once by `CustomToolProjection` and reused by protocol listing,
 remote dispatch, Explorer projection, and `koan://self`. A null principal preserves the established
 trusted local-STDIO surface; a concrete remote principal applies server authentication, required
-scopes, and operational-toolset enablement. Disabled or unauthorized tools leave no trace.
+scopes, and operational-toolset enablement. Disabled or unauthorized tools leave no trace. `McpStoragePolicy.Hides` runs first in `McpVerbVisibility.Allows`
+(ahead of the STDIO null-principal shortcut) and in `EntityProjection.Visible` (`koan://entities`, `koan://self`),
+hiding mutation tools for read-only Entities via `EntityStoragePolicies.For` without constructing a repository;
+`EndpointToolExecutor` refuses direct calls to hidden mutation tools with `McpErrorCodes.ReadOnly` (`"read_only"`)
+before payload validation or binding.
 
 `McpCustomToolRegistry` owns custom input schemas. A tool declared with `IsMutation=true` advertises
 the shared `McpDryRun.ArgumentName` control; the handler already accepts that control and returns an

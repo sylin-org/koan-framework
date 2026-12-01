@@ -13,7 +13,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     public async Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         return await QueryCore(session, plan, query, ct).ConfigureAwait(false);
@@ -22,7 +22,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     public async Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         var (where, values) = Where(plan, query.Filter);
         await using var session = await OpenSession(ct).ConfigureAwait(false);
@@ -41,7 +41,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     {
         ArgumentNullException.ThrowIfNull(query);
         if (maxCandidates <= 0) throw new ArgumentOutOfRangeException(nameof(maxCandidates));
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         var bounded = query with { Page = 1, PageSize = checked(maxCandidates + 1), CountStrategy = null };
         await using var session = await OpenSession(ct).ConfigureAwait(false);
@@ -70,7 +70,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
                    (trimmed.Length == 6 || char.IsWhiteSpace(trimmed[6]));
         RepositoryDialect.ValidateRawRead(query, isPredicateFragment: !full);
 
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         var paged = shaping.HasPagination;
         var sql = full
@@ -99,7 +99,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
             throw new ArgumentException($"A {ProviderName} predicate is required.", nameof(query));
         RepositoryDialect.ValidateRawRead(query, isPredicateFragment: true);
 
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         await using var session = await OpenReadOnlySession(ct).ConfigureAwait(false);
         var sql = $"SELECT {RepositoryDialect.CountExpression} FROM {FromTable(plan)} WHERE ({query})";
@@ -200,6 +200,10 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
                 var binding = plan.Mapping.Use(
                     MappingPath.Of(item.Path.Members.Select(static member => member.Name).ToArray()),
                     MappingConsumer.Order).Bindings.Single();
+                // A Columns binding whose stored form does not order like the value is declined to the framework
+                // sorter (SortHandled stays false; a paged query is then refused by the receipt validator).
+                if (plan.Columns?.Traits.TryGetValue(binding.Id, out var traits) == true && !traits.Orderable)
+                    continue;
                 var expr = RelationalEnumOrder.Read(plan.Dialect, plan.Mapping.EntityType, binding);
                 clauses.Add(RepositoryDialect.FormatOrderTerm(expr, item.Desc));
                 handled.Add(item);

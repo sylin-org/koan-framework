@@ -26,7 +26,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var shape = _isEntityFamily && entity.GetType() != typeof(TEntity)
             ? EntityShape.For(entity.GetType())
             : EntityShape<TEntity>.Current;
-        shape.ValidationPlan.Validate(entity, skipIdRules: _isProviderGeneratedId, Lifecycle?.Rules);
+        // DATA-0183 trap 5: a key the store generates on this route (probed once in GuardAsync) is exempt as well.
+        var skipIdRules = _isProviderGeneratedId || Volatile.Read(ref _storeGeneratedId) == StoreGeneratedIdYes;
+        shape.ValidationPlan.Validate(entity, skipIdRules: skipIdRules, Lifecycle?.Rules);
     }
 
     private VersionTokenSpec? VersionTokenFor(TEntity entity)

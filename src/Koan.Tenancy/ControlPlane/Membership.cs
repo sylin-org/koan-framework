@@ -15,6 +15,7 @@ namespace Koan.Tenancy;
 /// Identity Tenancy bridge.
 /// </summary>
 [HostScoped]
+[FrameworkEntity]
 public sealed class Membership : Entity
 {
     /// <summary>The tenant this membership grants access to (a <see cref="TenantRecord"/> id).</summary>

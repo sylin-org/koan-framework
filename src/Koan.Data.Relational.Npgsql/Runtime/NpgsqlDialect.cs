@@ -7,6 +7,13 @@ namespace Koan.Data.Relational.Npgsql.Runtime;
 
 internal sealed class NpgsqlDialect : IRelationalMappingDialect
 {
+    // Npgsql writes only UTC values into a timestamptz column, so the Columns layout (DATA-0183) converts DateTime and
+    // DateTimeOffset values bound to one through a UTC codec.
+    private static readonly RelationalForeignValueRules ForeignValueRules = new() { TimestampTzRequiresUtc = true };
+
+    /// <summary>How this driver binds values into a table Koan did not create (DATA-0183).</summary>
+    public RelationalForeignValueRules ForeignValues => ForeignValueRules;
+
     /// <summary>
     /// JSON holds a Guid as lower-case D text and a DateTime as round-trip ISO text, so both sides compare as that
     /// text: a DateTime operand is rewritten to fixed-width wall-clock text, and the comparand is encoded to match

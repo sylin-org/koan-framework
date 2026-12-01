@@ -8,4 +8,11 @@ public static class DataInstructions
     public const string EnsureCreated = "data.ensureCreated";
     public const string Clear = "data.clear";
     public const string Patch = "data.patch";
+
+    /// <summary>
+    /// Investigates how the Entity binds its store's schema, from catalog metadata only (DATA-0183): no row, no DDL,
+    /// no readiness. Answered with a <see cref="Diagnostics.SchemaInvestigationReport"/> by a repository that declares
+    /// <see cref="Capabilities.DataCaps.Schema.Investigation"/>. Its effect is a read.
+    /// </summary>
+    public const string SchemaInvestigate = "data.schema.investigate";
 }

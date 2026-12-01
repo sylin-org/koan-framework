@@ -1,6 +1,8 @@
 using System.Linq.Expressions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
+using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
 using Koan.Data.Relational.Linq;
@@ -27,6 +29,16 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         ArgumentNullException.ThrowIfNull(question);
         sql = null!;
         corrective = null;
+        // F5 (DATA-0183): deterministic and independent of binding, so the synchronous Plan() below is never reached
+        // for a Columns repository.
+        if (EffectiveLayout == StorageLayout.Columns)
+        {
+            corrective =
+                $"{SchemaInvestigationCodes.AnalyticsUnsupported}: analytics composition " +
+                $"over '{typeof(TEntity).Name}' is not available on the Columns layout in this release. Use " +
+                "Query/Count/Sum/Avg/Min/Max, or route the entity to a Document source.";
+            return false;
+        }
         var plan = Plan();
 
         var dialect = plan.Dialect;

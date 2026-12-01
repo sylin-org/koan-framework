@@ -1,3 +1,4 @@
+using System.Globalization;
 using Koan.Data.Abstractions;
 using Koan.Data.Relational.Orchestration;
 using Npgsql;
@@ -80,6 +81,103 @@ internal sealed class NpgsqlDdlExecutor(
                 columns,
                 key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray());
     }
+
+    /// <summary>
+    /// The table as the catalog holds it, for binding a table Koan did not create (DATA-0183): every column with its
+    /// <c>udt_name</c>, family, nullability, default, generation and projection. Skips CockroachDB's implicit hidden
+    /// <c>rowid</c> column.
+    /// </summary>
+    public async Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
+    {
+        await using var command = CreateCommand("""
+            SELECT c.column_name, c.udt_name, c.is_nullable, c.column_default, c.is_identity, c.is_generated, k.ordinal_position
+              FROM information_schema.columns AS c
+              LEFT JOIN information_schema.table_constraints AS t
+                ON t.table_schema = c.table_schema
+               AND t.table_name = c.table_name
+               AND t.constraint_type = 'PRIMARY KEY'
+              LEFT JOIN information_schema.key_column_usage AS k
+                ON k.constraint_name = t.constraint_name
+               AND k.table_schema = c.table_schema
+               AND k.table_name = c.table_name
+               AND k.column_name = c.column_name
+             WHERE c.table_schema = @schema AND c.table_name = @table
+             ORDER BY c.ordinal_position
+            """);
+        command.Parameters.AddWithValue("schema", table.Schema);
+        command.Parameters.AddWithValue("table", table.Name);
+
+        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
+        var key = new List<(int Ordinal, string Name)>();
+        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var name = reader.GetString(0);
+                var udtName = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim();
+                var nullable = !reader.IsDBNull(2) &&
+                               string.Equals(reader.GetString(2), CatalogYes, StringComparison.OrdinalIgnoreCase);
+                var defaultValue = reader.IsDBNull(3) ? null : reader.GetString(3);
+                if (string.Equals(name, CockroachHiddenRowIdColumn, StringComparison.OrdinalIgnoreCase) &&
+                    defaultValue is not null &&
+                    defaultValue.Contains(CockroachRowIdDefault, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var isIdentity = !reader.IsDBNull(4) &&
+                                 string.Equals(reader.GetString(4), CatalogYes, StringComparison.OrdinalIgnoreCase);
+                var isProjected = !reader.IsDBNull(5) &&
+                                  string.Equals(reader.GetString(5), CatalogAlways, StringComparison.OrdinalIgnoreCase);
+                var isGenerated = isIdentity || (defaultValue is not null &&
+                    (defaultValue.TrimStart().StartsWith(SequenceDefault, StringComparison.OrdinalIgnoreCase) ||
+                     defaultValue.Contains(CockroachRowIdDefault, StringComparison.OrdinalIgnoreCase)));
+                columns[name] = new RelationalColumnState(
+                    name,
+                    Nullable: nullable,
+                    IsGenerated: isGenerated,
+                    IsProjected: isProjected,
+                    NativeType: udtName.Length == 0 ? null : udtName)
+                {
+                    Family = FamilyOf(udtName),
+                    HasDefault = defaultValue is not null
+                };
+                if (!reader.IsDBNull(6))
+                    key.Add((Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture), name));
+            }
+        }
+
+        return columns.Count == 0
+            ? null
+            : new RelationalTableShape(
+                columns,
+                key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray());
+    }
+
+    internal static RelationalColumnFamily FamilyOf(string udtName)
+    {
+        if (udtName.Length == 0) return RelationalColumnFamily.Unknown;
+        return udtName.ToLowerInvariant() switch
+        {
+            "json" or "jsonb" => RelationalColumnFamily.Json,
+            "text" or "varchar" or "bpchar" or "char" or "name" or "citext" or "xml" => RelationalColumnFamily.Text,
+            "bool" => RelationalColumnFamily.Boolean,
+            "int2" or "int4" or "int8" or "oid" or "smallint" or "integer" or "bigint" => RelationalColumnFamily.Integer,
+            "float4" or "float8" => RelationalColumnFamily.Real,
+            "numeric" or "decimal" or "money" => RelationalColumnFamily.Decimal,
+            "uuid" => RelationalColumnFamily.Uuid,
+            "date" => RelationalColumnFamily.Date,
+            "time" or "timetz" => RelationalColumnFamily.Time,
+            "timestamp" => RelationalColumnFamily.Timestamp,
+            "timestamptz" => RelationalColumnFamily.TimestampTz,
+            "interval" => RelationalColumnFamily.Interval,
+            "bytea" => RelationalColumnFamily.Binary,
+            _ => RelationalColumnFamily.Unknown
+        };
+    }
+
+    private const string CatalogYes = "YES";
+    private const string CatalogAlways = "ALWAYS";
+    private const string SequenceDefault = "nextval(";
+    private const string CockroachRowIdDefault = "unique_rowid()";
+    private const string CockroachHiddenRowIdColumn = "rowid";
 
     public Task Create(RelationalTableDefinition table, CancellationToken ct = default)
     {

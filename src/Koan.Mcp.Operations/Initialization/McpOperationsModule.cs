@@ -12,7 +12,7 @@ namespace Koan.Mcp.Operations.Initialization;
 /// <summary>
 /// P3.2 — Reference = Intent: referencing <c>Koan.Mcp.Operations</c> ships the operational toolsets (discovered as
 /// <c>Toolset</c> subclasses by the MCP custom-tool registry). Each toolset is then opt-in via
-/// <c>Koan:Mcp:Operations:{Jobs,Cache}</c> (default OFF). No DI wiring — the toolsets are DI-instantiated on demand;
+/// <c>Koan:Mcp:Operations:{Jobs,Cache,Schema}</c> (default OFF). No DI wiring — the toolsets are DI-instantiated on demand;
 /// this registrar only contributes the boot-report line.
 /// </summary>
 public sealed class McpOperationsModule : KoanModule
@@ -29,7 +29,7 @@ public sealed class McpOperationsModule : KoanModule
 
         var enabled = EnabledToolsets(configuration);
         var active = enabled.Count == 0 ? "(none)" : string.Join(",", enabled);
-        var line = $"mcp.ops: available jobs,cache · enabled {active} · grants required · destructive confirm";
+        var line = $"mcp.ops: available jobs,cache,{SchemaToolset.ToolsetKey} · enabled {active} · grants required · destructive confirm";
         module.Describe(Version, line);
     }
 

@@ -1,0 +1,80 @@
+using System.Collections.Generic;
+using System.IO;
+using Koan.Core;
+using Koan.Data.Abstractions.Diagnostics;
+using Koan.Testing.Integration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Koan.Jobs.Adapter.Sqlite.Tests.Specs;
+
+/// <summary>
+/// DATA-0183 trap 2 (failure F0d): with SQLite referenced the durable ledger is elected, and it needs a writable store.
+/// An <c>Access=ReadOnly</c> default source refuses startup with a correction instead of failing every submission.
+/// </summary>
+public sealed class JobsReadOnlyStartupSpec
+{
+    [Fact]
+    public async Task A_read_only_ledger_source_refuses_startup()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"koan-jobs-readonly-{Guid.NewGuid():n}.db");
+        try
+        {
+            // The store exists and holds the ledger tables, as a reporting host's database would.
+            await using (await Configure(dbPath, "ReadWrite").StartAsync(TestContext.Current.CancellationToken)) { }
+
+            var start = async () =>
+            {
+                await using var host = await Configure(dbPath, "ReadOnly")
+                    .StartAsync(TestContext.Current.CancellationToken);
+            };
+
+            await start.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage($"{StoragePolicyCodes.JobsReadOnly}: Koan Jobs keeps its durable ledger (JobRecord) on source 'Default', " +
+                             "which is Access=ReadOnly. Give source 'Default' Access=ReadWrite*");
+        }
+        finally
+        {
+            TryDelete(dbPath);
+        }
+    }
+
+    [Fact]
+    public async Task A_writable_ledger_source_starts()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"koan-jobs-readwrite-{Guid.NewGuid():n}.db");
+        try
+        {
+            await using var host = await Configure(dbPath, "ReadWrite")
+                .StartAsync(TestContext.Current.CancellationToken);
+
+            host.Services.GetRequiredService<IJobLedger>().GetType().Name.Should().Be("RoutingJobLedger",
+                "SQLite elects the durable ledger, so the startup check ran and admitted the source");
+        }
+        finally
+        {
+            TryDelete(dbPath);
+        }
+    }
+
+    private static KoanIntegrationHost.Builder Configure(string dbPath, string access)
+        => KoanIntegrationHost.Configure()
+            .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["Koan:Environment"] = "Test",
+                ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
+                ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={dbPath};Pooling=False",
+                ["Koan:Data:Sources:Default:Access"] = access,
+                // Isolates the ledger check: the outbox has its own read-only startup refusal (F0c).
+                ["Koan:Data:Outbox:Mode"] = "Disabled"
+            })
+            .ConfigureServices(services =>
+            {
+                services.AddKoan();
+                services.Configure<JobsOptions>(options => options.EnableWorker = false);
+            });
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { /* best effort */ }
+    }
+}

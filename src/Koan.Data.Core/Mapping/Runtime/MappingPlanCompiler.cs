@@ -265,7 +265,11 @@ public static class MappingPlanCompiler
         foreach (var objectBinding in descriptor.Bindings.Where(static binding =>
                      binding.Shape == MappingValueShape.Object &&
                      binding.Authority == MappingAuthority.Canonical &&
-                     (binding.Codec is null || binding.Codec is IRootObjectMappingCodec)))
+                     (binding.Codec is null || binding.Codec is IRootObjectMappingCodec) &&
+                     // A non-root collection Object (a Columns JSON column holding a list, DATA-0183) has no member
+                     // paths of its own: expanding it would mint Derived bindings over the collection type's own
+                     // properties (Count, Capacity). Only the root document and non-collection objects expand.
+                     (binding.LogicalPath.IsRoot || !IsCollection(binding.LogicalType))))
         {
             var visited = new HashSet<Type>();
             Expand(

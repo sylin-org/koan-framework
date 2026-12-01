@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "generatedUtc": "2026-11-29T14:31:02Z",
-  "sourceCommit": "0aae5ab7323cceda62362a5e80e76f236e4816e1",
+  "generatedUtc": "2026-12-01T15:05:17Z",
+  "sourceCommit": "b943050bac7ed829132a00784a50c6c1ae74b889",
   "note": "Verbatim copies of the named docs at main. Relative links inside a snapshot may point back into docs/reference and can 404 from this location; treat paths as repo-relative text.",
   "files": [
     ".agents/skills/koan/references/generated/capability-map.md",
@@ -12,6 +12,7 @@
     ".agents/skills/koan/references/generated/capabilities/ai/embedding/portable.md",
     ".agents/skills/koan/references/generated/capabilities/ai/semantic-search.md",
     ".agents/skills/koan/references/generated/capabilities/data.md",
+    ".agents/skills/koan/references/generated/capabilities/data/brownfield-columns.md",
     ".agents/skills/koan/references/generated/capabilities/data/commands-and-atomicity.md",
     ".agents/skills/koan/references/generated/capabilities/data/entities.md",
     ".agents/skills/koan/references/generated/capabilities/data/entity-stores.md",

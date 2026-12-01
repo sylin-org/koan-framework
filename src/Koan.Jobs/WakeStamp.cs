@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Jobs.Infrastructure;
@@ -14,6 +15,7 @@ namespace Koan.Jobs;
 /// fingerprint moved — or on the slow fallback timer regardless. A missed bump costs one <c>PollInterval</c>, never work:
 /// polling remains the complete correctness mechanism.
 /// </summary>
+[FrameworkEntity]
 public sealed class WakeStamp : Entity, IAmbientExempt
 {
     /// <summary>The id prefix every shard row shares; a shard's id is the prefix and its index.</summary>

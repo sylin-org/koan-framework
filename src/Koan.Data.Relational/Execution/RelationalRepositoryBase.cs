@@ -3,6 +3,8 @@ using System.Globalization;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
+using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
@@ -16,6 +18,7 @@ using Koan.Data.Core.Options;
 using Koan.Data.Core.Readiness;
 using Koan.Data.Core.Scope;
 using Koan.Data.Relational.Ado;
+using Koan.Data.Relational.Infrastructure;
 using Koan.Data.Relational.Mapping;
 using Koan.Data.Relational.Orchestration;
 using Koan.Data.Relational.Transactions;
@@ -42,11 +45,18 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     IBulkDelete<TKey>,
     IAnalyticsQueryComposer<TEntity>,
     ILexicalSearchRepository<TEntity, TKey>,
-    IAggregateRepository<TEntity, TKey>
+    IAggregateRepository<TEntity, TKey>,
+    IStoreGeneratedIdentity
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
+    // The schema a table without a namespace is read under when the policy names none (the orchestrator's default).
+    private const string DefaultCatalogSchema = "dbo";
+
     private readonly RelationalPlanCache<RelationalEntityPlan<TEntity, TKey>> _plans;
+    private readonly RelationalLayoutDecision _layout;
+    private readonly SemaphoreSlim _bindGate = new(1, 1);
+    private volatile RelationalEntityPlan<TEntity, TKey>? _columnsPlan;   // set once; never replaced
 
     protected RelationalRepositoryBase(
         IServiceProvider services,
@@ -56,12 +66,21 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     {
         Services = services ?? throw new ArgumentNullException(nameof(services));
         SourcePlan = sourcePlan ?? throw new ArgumentNullException(nameof(sourcePlan));
-        SchemaPolicy = schemaPolicy ?? throw new ArgumentNullException(nameof(schemaPolicy));
+        ArgumentNullException.ThrowIfNull(schemaPolicy);
 
         Readiness = services.GetRequiredService<DataSourceReadinessCoordinator>();
         Schema = services.GetRequiredService<IRelationalSchemaOrchestrator>();
         Scope = services.GetRequiredService<DataScopePlan>();
         DeclaredMapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(sourcePlan.Source);
+        _layout = RelationalLayoutDecision.Decide(typeof(TEntity), sourcePlan, DeclaredMapping);
+        EffectiveLayout = _layout.Layout;
+        // Ownership reaches the orchestrator through the base policy every adapter already passes (DATA-0183).
+        SchemaPolicy = schemaPolicy with
+        {
+            TableOwnership = DeclaredMapping is not null ? RelationalTableOwnership.Unspecified
+                : _layout.Layout == StorageLayout.Columns ? RelationalTableOwnership.Foreign
+                : RelationalTableOwnership.Framework
+        };
         OptimizationInfo = services.GetStorageOptimization<TEntity, TKey>();
 
         var capacity = planCacheCapacity
@@ -78,6 +97,18 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     protected RelationalSchemaPolicy SchemaPolicy { get; }
     protected MappingPlan? DeclaredMapping { get; }
 
+    /// <summary>
+    /// The layout this repository serves its Entity in (DATA-0183): the storage policy's decision, except that an
+    /// explicit DATA-0110 map is always <see cref="StorageLayout.Document"/>.
+    /// </summary>
+    protected StorageLayout EffectiveLayout { get; }
+
+    /// <summary>
+    /// Whether a Columns-layout JSON-value property on a text column is queried as JSON (the store's JSON functions
+    /// read text) rather than held as opaque <c>json-text</c>. The default is <see langword="false"/>.
+    /// </summary>
+    protected virtual bool JsonTextColumnsQueryable => false;
+
     public StorageOptimizationInfo OptimizationInfo { get; }
 
     protected abstract string ProviderName { get; }
@@ -89,11 +120,12 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
 
     public abstract void Describe(ICapabilities capabilities);
 
-    public Task EnsureReady(CancellationToken ct = default) => Ready(Plan(), ct);
+    public async Task EnsureReady(CancellationToken ct = default) =>
+        await Ready(await BoundPlan(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
 
     public async Task<TEntity?> Get(TKey id, CancellationToken ct = default)
     {
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         return await GetCore(session, plan, id, ct).ConfigureAwait(false);
@@ -104,7 +136,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         ArgumentNullException.ThrowIfNull(ids);
         var requested = ids as IReadOnlyList<TKey> ?? ids.ToArray();
         if (requested.Count == 0) return [];
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         var found = new Dictionary<TKey, TEntity>();
         await using var session = await OpenSession(ct).ConfigureAwait(false);
@@ -122,11 +154,12 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     public async Task<TEntity> Upsert(TEntity model, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         SourcePlan.Demand(DataOperationEffect.Write, "upsert");
+        var inPlace = SaveUpdatesInPlace(plan, model);
         await using var session = await OpenSession(ct).ConfigureAwait(false);
-        await UpsertCore(session, plan, model, ct).ConfigureAwait(false);
+        await (inPlace ? UpdateInPlace(session, plan, model, ct) : UpsertCore(session, plan, model, ct)).ConfigureAwait(false);
         return model;
     }
 
@@ -141,13 +174,27 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         ArgumentNullException.ThrowIfNull(models);
         var values = models as IReadOnlyList<TEntity> ?? models.ToArray();
         if (values.Count == 0) return 0;
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         SourcePlan.Demand(DataOperationEffect.Write, "bulk upsert");
+        // Trap 8: every model is routed before the transaction opens, so W1, W3 and W6 refuse the whole call before
+        // any row is written.
+        var routed = plan.Columns is { } columns && (columns.KeyGenerated || columns.InsertsRefused);
+        if (plan.Columns is not null)
+            foreach (var model in values)
+                _ = RouteOf(plan, model);
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         await using var tx = await BeginOperationTransaction(session, immediate: false, ct).ConfigureAwait(false);
         var work = session.WithTransaction(tx.Transaction);
-        await UpsertManyCore(work, plan, values, ct).ConfigureAwait(false);
+        if (routed)
+        {
+            foreach (var model in values)
+                await SaveOne(work, plan, model, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await UpsertManyCore(work, plan, values, ct).ConfigureAwait(false);
+        }
         await tx.Commit(ct).ConfigureAwait(false);
         return values.Count;
     }
@@ -157,7 +204,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         ArgumentNullException.ThrowIfNull(ids);
         var values = ids as IReadOnlyList<TKey> ?? ids.ToArray();
         if (values.Count == 0) return 0;
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         SourcePlan.Demand(DataOperationEffect.Write, "bulk delete");
         await using var session = await OpenSession(ct).ConfigureAwait(false);
@@ -181,7 +228,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
 
     public async Task<int> DeleteAll(CancellationToken ct = default)
     {
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         SourcePlan.Demand(DataOperationEffect.Write, "delete all");
         await using var session = await OpenSession(ct).ConfigureAwait(false);
@@ -191,10 +238,12 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
 
     public async Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default)
     {
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         if (strategy == RemoveStrategy.Fast)
         {
+            if (plan.Columns is { } columns)
+                throw new NotSupportedException(columns.FastRemoveRefused());
             SourcePlan.Demand(DataOperationEffect.SchemaOrAdmin, "fast remove");
             await using var session = await OpenSession(ct).ConfigureAwait(false);
             await ExecuteNonQuery(
@@ -216,30 +265,52 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             throw new NotSupportedException(ConditionalWriteUnsupportedMessage);
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(guard);
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         SourcePlan.Demand(DataOperationEffect.Write, "conditional replace");
+        await using var session = await OpenSession(ct).ConfigureAwait(false);
+        return await ReplaceCore(session, plan, model, guard, ct).ConfigureAwait(false) == 1;
+    }
+
+    /// <summary>
+    /// One <c>UPDATE</c> of <paramref name="model"/>'s row, with <c>AND (guard)</c> when <paramref name="guard"/> is
+    /// given. Answers the rows affected. Reached by <c>ReplaceIf</c> and the <c>[Version]</c> CAS without the save
+    /// routing, which is why the empty-SET guard (trap 8, W6) lives here.
+    /// </summary>
+    private async Task<int> ReplaceCore(
+        RelationalSession session,
+        RelationalEntityPlan<TEntity, TKey> plan,
+        TEntity model,
+        Filter? guard,
+        CancellationToken ct)
+    {
         var write = plan.Commands.Update(model);
+        if (write.Values.Count == 0)
+            throw new NotSupportedException(plan.Columns?.NoWritableColumn()
+                ?? RelationalColumnsBinding.NoWritableColumnText(typeof(TEntity).Name, plan.Table));
         var parameters = new SqlParameters();
         var set = BuildUpdateSet(plan, model, write.Values, parameters, "set_");
         var identity = BuildIdentityPredicate(plan, write.Identity, "key_", parameters);
-        var (condition, conditionValues) = Where(plan, guard, reservedParameters: parameters.Count);
-        AddPositionalParameters(parameters, conditionValues, "p");
-        if (condition is not null && !RepositoryDialect.ConditionalUpdateUsesRowAlias)
-            condition = RepositoryDialect.QualifyConditionForWrite(condition, plan.QualifiedTable);
-        var target = RepositoryDialect.ConditionalUpdateUsesRowAlias && RepositoryDialect.RowAlias is { } alias
+        string? condition = null;
+        if (guard is not null)
+        {
+            (condition, var conditionValues) = Where(plan, guard, reservedParameters: parameters.Count);
+            AddPositionalParameters(parameters, conditionValues, "p");
+            if (condition is not null && !RepositoryDialect.ConditionalUpdateUsesRowAlias)
+                condition = RepositoryDialect.QualifyConditionForWrite(condition, plan.QualifiedTable);
+        }
+        var target = guard is not null && RepositoryDialect.ConditionalUpdateUsesRowAlias && RepositoryDialect.RowAlias is { } alias
             ? $"{plan.QualifiedTable} AS {alias}"
             : plan.QualifiedTable;
         var sql = $"UPDATE {target} SET {set} WHERE {identity}" +
                   (condition is null ? string.Empty : $" AND ({condition})");
-        await using var session = await OpenSession(ct).ConfigureAwait(false);
-        return await ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false) == 1;
+        return await ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
     }
 
     public async Task<bool> ConditionalDeleteAsync(TKey id, Filter guard, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(guard);
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         SourcePlan.Demand(DataOperationEffect.Write, "conditional delete");
         await using var session = await OpenSession(ct).ConfigureAwait(false);
@@ -251,7 +322,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(guard);
         if (ids.Count == 0) return 0;
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         SourcePlan.Demand(DataOperationEffect.Write, "conditional bulk delete");
         await using var session = await OpenSession(ct).ConfigureAwait(false);
@@ -277,9 +348,11 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     public async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
-        var plan = Plan();
         switch (instruction.Name)
         {
+            case DataInstructions.SchemaInvestigate:
+                SourcePlan.Demand(DataOperationEffect.Read, "schema investigation");
+                return (TResult)(object)await InvestigateCore(ct).ConfigureAwait(false);
             case DataInstructions.EnsureCreated:
             case RelationalInstructions.SchemaEnsureCreated:
                 await EnsureReady(ct).ConfigureAwait(false);
@@ -289,6 +362,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
                 return (TResult)(object)await DeleteAll(ct).ConfigureAwait(false);
             case RelationalInstructions.SchemaValidate:
             {
+                var plan = await BoundPlan(ct).ConfigureAwait(false);
                 await Ready(plan, ct).ConfigureAwait(false);
                 var validation = await ValidateSchema(plan, ct).ConfigureAwait(false);
                 return (TResult)(object)validation.Report(ProviderName);
@@ -305,6 +379,14 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
 
     protected RelationalEntityPlan<TEntity, TKey> Plan()
     {
+        if (_layout.Layout == StorageLayout.Columns)
+        {
+            if (!string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)) throw PartitionRefusal();   // F4
+            return _columnsPlan ?? throw new InvalidOperationException(
+                $"Koan defect: the Columns binding for '{typeof(TEntity).FullName}' on source '{SourcePlan.Source}' " +
+                "was read before it was bound. Every operation must obtain its plan through BoundPlan.");
+        }
+
         if (DeclaredMapping is not null && !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition))
             throw new NotSupportedException(
                 $"Explicit {ProviderName} map '{DeclaredMapping.Id}' pins one physical container and cannot accept an ambient partition.");
@@ -320,6 +402,182 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             return CreateEntityPlan(mapping);
         });
     }
+
+    /// <summary>
+    /// The plan an operation runs on (DATA-0183). A Document or explicit-map repository answers <see cref="Plan"/>
+    /// synchronously; a Columns repository binds its catalog once, on first use, and answers the bound plan from then
+    /// on. A failed bind is never cached, so a corrected table heals without a restart.
+    /// </summary>
+    protected ValueTask<RelationalEntityPlan<TEntity, TKey>> BoundPlan(CancellationToken ct)
+    {
+        if (_layout.Layout != StorageLayout.Columns) return ValueTask.FromResult(Plan());
+        if (!string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)) throw PartitionRefusal();
+        var bound = _columnsPlan;
+        return bound is not null
+            ? ValueTask.FromResult(bound)
+            : new ValueTask<RelationalEntityPlan<TEntity, TKey>>(BindColumns(ct));
+    }
+
+    private async Task<RelationalEntityPlan<TEntity, TKey>> BindColumns(CancellationToken ct)
+    {
+        await _bindGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_columnsPlan is { } existing) return existing;
+            var address = DefaultStorageAddress(ResolveTableName());
+            var probe = CreateEntityPlan(RelationalColumnsMapping.Probe(typeof(TEntity), SourcePlan.Source, address));
+            var catalog = await DescribeCatalog(probe, ct).ConfigureAwait(false);
+            var resolution = RelationalColumnsMapping.Resolve(new RelationalColumnsRequest(
+                typeof(TEntity), typeof(TKey), SourcePlan.Source, address, catalog,
+                probe.Dialect.ForeignValues, JsonTextColumnsQueryable, Scope.For(typeof(TEntity)),
+                SchemaPolicy.Matching, ReportMode: false)
+            {
+                Provider = ProviderName,
+                Table = CatalogTable(probe),
+                Container = ContainerLabel(probe)
+            });
+            var plan = CreateEntityPlan(resolution.Mapping!);
+            plan.AttachColumns(resolution.Binding!);
+            RelationalFacts.RecordColumnsBound(Services, typeof(TEntity), SourcePlan.Source, _layout, resolution);
+            _columnsPlan = plan;
+            return plan;
+        }
+        catch (SchemaMismatchException error)
+        {
+            RelationalFacts.RecordColumnsRefused(Services, typeof(TEntity), SourcePlan.Source, _layout, error);
+            throw;
+        }
+        finally { _bindGate.Release(); }
+    }
+
+    /// <summary>
+    /// The table as the store holds it, as fully as the catalog can say, for binding a table Koan did not create
+    /// (DATA-0183). Read on the executor's own connection and transaction rules; never creates anything. The default
+    /// refuses, naming the provider, so an adapter that has not provided it refuses the Columns layout correctively
+    /// while its Document routes are unchanged.
+    /// </summary>
+    protected virtual Task<RelationalTableShape?> DescribeCatalog(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct) =>
+        throw new NotSupportedException(
+            $"{ProviderName} cannot describe the catalog of {ContainerLabel(plan)}, so {typeof(TEntity).Name} cannot bind " +
+            $"the Columns layout on source '{SourcePlan.Source}' (DATA-0183). Route {typeof(TEntity).Name} to a Document " +
+            "source, or use a relational adapter that supports the Columns layout.");
+
+    /// <summary>The table a catalog read and a bind refusal name; mirrors the orchestrator's table resolution.</summary>
+    protected RelationalTableDefinition CatalogTable(RelationalEntityPlan<TEntity, TKey> plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return new RelationalTableDefinition(
+            plan.Mapping.Container.Namespace.Count == 0
+                ? (string.IsNullOrWhiteSpace(SchemaPolicy.DefaultSchema) ? DefaultCatalogSchema : SchemaPolicy.DefaultSchema)
+                : string.Join('.', plan.Mapping.Container.Namespace),
+            plan.Mapping.Container.Name, [], []);
+    }
+
+    /// <summary>The table as messages and reports spell it: <c>schema.table</c> only when the schema is not the store default.</summary>
+    private string ContainerLabel(RelationalEntityPlan<TEntity, TKey> plan)
+    {
+        var container = plan.Mapping.Container;
+        if (container.Namespace.Count == 0) return container.Name;
+        var schema = string.Join('.', container.Namespace);
+        return string.Equals(schema, SchemaPolicy.DefaultSchema, StringComparison.Ordinal)
+            ? container.Name
+            : $"{schema}.{container.Name}";
+    }
+
+    /// <summary>
+    /// Whether the store, not the application, assigns this Entity's identity on this route (DATA-0183 rule 5). Reads
+    /// the catalog to bind a Columns plan; never writes and never provisions.
+    /// </summary>
+    public async ValueTask<bool> IdentityIsStoreGenerated(CancellationToken ct)
+    {
+        if (DeclaredMapping is not null) return DeclaredMapping.Identity.IsGenerated;
+        if (_layout.Layout != StorageLayout.Columns) return false;
+        return (await BoundPlan(ct).ConfigureAwait(false)).Columns!.KeyGenerated;
+    }
+
+    /// <summary>
+    /// Refuses an insert a Columns table cannot take, before any SQL (DATA-0183 W6, W4, W3, W1 in that order). A
+    /// no-op for a Document or explicit-map plan. Adapter <c>Insert</c> overrides call it right after obtaining the plan.
+    /// </summary>
+    protected void GuardForeignInsert(RelationalEntityPlan<TEntity, TKey> plan, TEntity model)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(model);
+        if (plan.Columns is not { } columns) return;
+        var isDefault = IsDefaultKey(model);
+        if (!columns.HasWritableColumn) throw new NotSupportedException(columns.NoWritableColumn());
+        if (columns.KeyGenerated && !isDefault) throw new NotSupportedException(columns.GeneratedKeyExplicit());
+        if (columns.InsertsRefused) throw new NotSupportedException(columns.UnmappedRequired(model.Id));
+        if (!columns.KeyGenerated && isDefault && columns.KeyIntegral)
+            throw new NotSupportedException(columns.DefaultKey(model.Id));
+    }
+
+    /// <summary>
+    /// Whether a save of <paramref name="model"/> must update its row in place rather than upsert (DATA-0183): a
+    /// store-generated key that is already assigned, or a table that refuses inserts. Throws the save's refusal.
+    /// </summary>
+    protected bool SaveUpdatesInPlace(RelationalEntityPlan<TEntity, TKey> plan, TEntity model) =>
+        RouteOf(plan, model) == SaveRoute.UpdateInPlace;
+
+    /// <summary>
+    /// Updates <paramref name="model"/>'s existing row and never inserts (DATA-0183). No row affected is W2 under a
+    /// store-generated key and W3 otherwise.
+    /// </summary>
+    protected async Task UpdateInPlace(
+        RelationalSession session,
+        RelationalEntityPlan<TEntity, TKey> plan,
+        TEntity model,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(model);
+        var columns = plan.Columns
+            ?? throw new InvalidOperationException("An update in place applies to the Columns layout only (DATA-0183).");
+        if (await ReplaceCore(session, plan, model, guard: null, ct).ConfigureAwait(false) != 0) return;
+        throw new NotSupportedException(columns.KeyGenerated
+            ? columns.GeneratedKeyAbsent(model.Id)
+            : columns.UnmappedRequired(model.Id));
+    }
+
+    private enum SaveRoute
+    {
+        Upsert,
+        UpdateInPlace
+    }
+
+    // 03b D3: W6 first, for every route (a generated-key insert included: an empty column list is the empty-statement
+    // class trap 8 guards); then the key rules.
+    private SaveRoute RouteOf(RelationalEntityPlan<TEntity, TKey> plan, TEntity model)
+    {
+        if (plan.Columns is not { } columns) return SaveRoute.Upsert;
+        if (!columns.HasWritableColumn) throw new NotSupportedException(columns.NoWritableColumn());
+        var isDefault = IsDefaultKey(model);
+        if (columns.KeyGenerated)
+        {
+            if (!isDefault) return SaveRoute.UpdateInPlace;
+            if (columns.InsertsRefused) throw new NotSupportedException(columns.UnmappedRequired(model.Id));
+            return SaveRoute.Upsert;
+        }
+        if (isDefault && columns.KeyIntegral) throw new NotSupportedException(columns.DefaultKey(model.Id));
+        return columns.InsertsRefused ? SaveRoute.UpdateInPlace : SaveRoute.Upsert;
+    }
+
+    /// <summary>One queued or bulk save, by its route; a Document plan always upserts.</summary>
+    private Task SaveOne(
+        RelationalSession session,
+        RelationalEntityPlan<TEntity, TKey> plan,
+        TEntity model,
+        CancellationToken ct) =>
+        RouteOf(plan, model) == SaveRoute.UpdateInPlace
+            ? UpdateInPlace(session, plan, model, ct)
+            : UpsertCore(session, plan, model, ct);
+
+    private static bool IsDefaultKey(TEntity model) =>
+        EqualityComparer<TKey>.Default.Equals(model.Id, default!) || (model.Id is string text && text.Length == 0);
+
+    private NotSupportedException PartitionRefusal() => new(
+        $"{SchemaInvestigationCodes.PartitionUnsupported}: {typeof(TEntity).Name} binds one existing table " +
+        $"({_columnsPlan?.Columns?.Container ?? ResolveTableName()}) with the Columns layout and cannot accept an ambient partition.");
 
     protected virtual string ResolveTableName() => AdapterNaming.GetOrCompute<TEntity, TKey>(Services);
 

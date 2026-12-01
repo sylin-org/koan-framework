@@ -10,6 +10,7 @@ namespace Koan.Web.Auth.Connector.Atproto.Storage;
 /// state itself is never stored. It is read only while live, consumed once — the one consumer whose delete removes the
 /// row receives it — and swept a page at a time once expired.
 /// </summary>
+[FrameworkEntity]
 internal sealed class AtprotoAuthorizationState : Entity, IAmbientExempt
 {
     /// <summary>The protected pending authorization.</summary>

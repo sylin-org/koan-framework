@@ -4,7 +4,7 @@ domain: framework
 title: "Koan recipes"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-01
 framework_version: v2.0.0
 validation:
   status: generated
@@ -35,6 +35,18 @@ application and say what each would cost, rather than naming a package.
 **Needs** — Entity-owned files · somewhere to put the bytes, user's choice · durable metadata row for the owning Entity · recipes and derivatives over HTTP (optional) · durable ingest and processing (optional)
 
 [Open the recipe](accept-and-serve-files.md)
+
+## Adopt and migrate legacy SQL databases
+
+**Gets you** — Bind existing flat SQL tables with no Json column to ordinary Entities, protect legacy tables as read-only across Data, HTTP, OpenAPI, client.mjs, and MCP, inspect catalog bindings without reading rows, and cut over to a Koan Document store.
+
+**Works if** — You have a pre-existing EF Core or SQL database table you want Koan to query, expose, or migrate without adding a Json column or rewriting application code.
+
+**Costs** — Nothing extra to operate for read-only or in-place binding (catalog metadata is read once per host shape). Cutover requires a single-host maintenance window with external writers stopped and an empty Managed + ReadWrite target.
+
+**Needs** — [Storage(Layout = StorageLayout.Columns, ReadOnly = ...)], TEntity.Schema.Investigate, and ReadOnly storage policy · relational entity store (CoreOnly-proven on SQLite and DuckDB; container-lane coverage for PostgreSQL, CockroachDB, MySQL, SQL Server, and Firebird) · read-only HTTP 405, OpenAPI 3.1, and /_koan/client.mjs projections (optional) · read-only MCP tool hiding and koan_schema_investigate (optional) · verified cutover from Columns to a Document target (SQLite, DuckDB, PostgreSQL, or MongoDB) (optional)
+
+[Open the recipe](adopt-and-migrate-legacy-databases.md)
 
 ## Build crash-resumable AI workflows and agents
 

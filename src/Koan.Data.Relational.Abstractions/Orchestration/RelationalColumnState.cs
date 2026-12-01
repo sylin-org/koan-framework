@@ -38,6 +38,19 @@ public sealed record RelationalColumnState(
     Type? ClrType = null,
     string? ProjectionStamp = null)
 {
+    /// <summary>
+    /// The neutral family of <see cref="NativeType"/> (DATA-0183). Filled by <see cref="IRelationalDdlExecutor.DescribeCatalog"/>;
+    /// <see cref="RelationalColumnFamily.Unknown"/> when the store cannot tell or the column came from
+    /// <see cref="IRelationalDdlExecutor.Describe"/>. Never compared by <see cref="IRelationalDdlExecutor.ColumnMatches"/>.
+    /// </summary>
+    public RelationalColumnFamily Family { get; init; }
+
+    /// <summary>
+    /// Whether the store supplies a default when an insert omits the column (DATA-0183); <see langword="null"/> when the
+    /// store cannot say. Filled by <see cref="IRelationalDdlExecutor.DescribeCatalog"/>. An unknown default never fences a write.
+    /// </summary>
+    public bool? HasDefault { get; init; }
+
     /// <summary>How a mismatch names what was found.</summary>
     public override string ToString() =>
         (NativeType ?? ClrType?.Name ?? "unknown") +

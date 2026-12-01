@@ -30,6 +30,8 @@ internal static class EntityProjection
             var doors = new List<Door>();
             foreach (var tool in registration.Tools)
             {
+                // DATA-0183: a write tool of a read-only Entity is neither a verb nor a door; nothing unlocks it.
+                if (McpStoragePolicy.Hides(registration, tool)) continue;
                 if (await visibility.Allows(registration, tool).ConfigureAwait(false))
                 {
                     verbs.Add(tool);

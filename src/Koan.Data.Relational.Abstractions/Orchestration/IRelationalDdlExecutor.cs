@@ -51,6 +51,17 @@ public interface IRelationalDdlExecutor
     /// </summary>
     Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default);
 
+    /// <summary>The table as the store holds it, as fully as the store can say, for binding a table Koan did not create.
+    /// Report-grade: never compared by ColumnMatches. Null when the table (or database) is absent. Never creates.
+    ///
+    /// <para>Where <see cref="Describe"/> may map a column to <see langword="null"/>, this describes every column the
+    /// store holds, with <see cref="RelationalColumnState.NativeType"/>, <see cref="RelationalColumnState.Family"/>,
+    /// <see cref="RelationalColumnState.HasDefault"/>, generation and projection as the catalog reports them (DATA-0183).
+    /// The default answers <see cref="Describe"/>, so a store that has not implemented it reports only what it already
+    /// describes.</para></summary>
+    Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
+        => Describe(table, ct);
+
     Task Create(RelationalTableDefinition table, CancellationToken ct = default);
 
     Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default);

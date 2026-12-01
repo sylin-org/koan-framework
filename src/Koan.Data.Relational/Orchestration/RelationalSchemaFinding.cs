@@ -32,5 +32,12 @@ public sealed record RelationalSchemaFinding(
     string Detail,
     bool Corrective)
 {
+    /// <summary>
+    /// The stable code of this finding when it has one (DATA-0183): a <c>koan.data.columns.*</c> bind refusal, or a
+    /// <c>koan.data.schema.*</c> validation finding such as <c>foreign-table</c>. <see langword="null"/> for the
+    /// findings that predate codes.
+    /// </summary>
+    public string? Code { get; init; }
+
     public override string ToString() => Detail;
 }

@@ -127,6 +127,15 @@ public static class DataCaps
         public static readonly Capability TtlIndex = new("retention.ttlIndex");
     }
 
+    /// <summary>Schema binding and investigation tokens (DATA-0183).</summary>
+    public static class Schema
+    {
+        /// <summary>The repository answers DataInstructions.SchemaInvestigate without provisioning and without reading rows.</summary>
+        public static readonly Capability Investigation = new("schema.investigation");
+        /// <summary>The repository binds StorageLayout.Columns. An adapter without it stores such an Entity as a document.</summary>
+        public static readonly Capability ColumnsLayout = new("schema.columnsLayout");
+    }
+
     /// <summary>
     /// Resolves the data capabilities of <paramref name="source"/> from its
     /// <see cref="IDescribesCapabilities"/> declaration; returns an empty set when it declares none.

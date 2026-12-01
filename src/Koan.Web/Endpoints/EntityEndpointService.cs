@@ -195,8 +195,11 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             if (_authorize is null) return;
             var verbs = new List<string>(3);
             if (await Gate(context, EntityAuthorizeActions.Read).ConfigureAwait(false) is null) verbs.Add(EntityAuthorizeActions.Read);
-            if (await Gate(context, EntityAuthorizeActions.Write).ConfigureAwait(false) is null) verbs.Add(EntityAuthorizeActions.Write);
-            if (await Gate(context, EntityAuthorizeActions.Remove).ConfigureAwait(false) is null) verbs.Add(EntityAuthorizeActions.Remove);
+            if (!EntityStoragePolicies.For(typeof(TEntity)).ReadOnly)
+            {
+                if (await Gate(context, EntityAuthorizeActions.Write).ConfigureAwait(false) is null) verbs.Add(EntityAuthorizeActions.Write);
+                if (await Gate(context, EntityAuthorizeActions.Remove).ConfigureAwait(false) is null) verbs.Add(EntityAuthorizeActions.Remove);
+            }
             context.Headers["Koan-Access"] = string.Join(", ", verbs);
         }
 
@@ -376,9 +379,10 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         private async Task<RowProjection<TEntity>> CreateProjector(EntityRequestContext context,
             Filter? frozenReadFilter, EndpointReadProof<TEntity, TKey>? proof = null)
         {
+            var readOnly = EntityStoragePolicies.For(typeof(TEntity)).ReadOnly;
             var coarseRead = await CoarseAllows(context, EntityAuthorizeActions.Read).ConfigureAwait(false);
-            var coarseWrite = await CoarseAllows(context, EntityAuthorizeActions.Write).ConfigureAwait(false);
-            var coarseRemove = await CoarseAllows(context, EntityAuthorizeActions.Remove).ConfigureAwait(false);
+            var coarseWrite = !readOnly && await CoarseAllows(context, EntityAuthorizeActions.Write).ConfigureAwait(false);
+            var coarseRemove = !readOnly && await CoarseAllows(context, EntityAuthorizeActions.Remove).ConfigureAwait(false);
 
             var gate = _gateCache?.GetOrCompile(typeof(TEntity)) ?? AccessGate.Open;
             var accessor = ResolveAccessor(context);

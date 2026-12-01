@@ -2,12 +2,12 @@ using System.Collections;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 using System.Globalization;
-using System.Linq.Expressions;
 using System.Reflection;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
 using Koan.Data.Relational.Linq;
@@ -95,14 +95,31 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
             var setter = property.SetMethod
                 ?? throw new MappingValueException(mapping.Id, mapping.Identity.LogicalPath.ToString(),
                     "Generated identity requires a writable Entity property.");
-            var entity = Expression.Parameter(typeof(TEntity), "entity");
-            var value = Expression.Parameter(typeof(object), "value");
-            _generatedSetter = Expression.Lambda<Action<TEntity, object?>>(
-                Expression.Call(entity, setter, Expression.Convert(value, property.PropertyType)), entity, value).Compile();
+            // Trap 9 (DATA-0183): no expression compilation. The Entity's own identity setter comes from its shape (the
+            // source-generated fields under NativeAOT); an explicit map whose identity is another property falls back to
+            // the setter's MethodInfo. The names are compared, not the PropertyInfos, whose ReflectedType can differ.
+            var shape = EntityShape<TEntity>.Current;
+            var setterMethod = setter;
+            _generatedSetter = property.Name == shape.IdPropertyName && shape.SetIdBoxed is { } setId
+                ? (target, value) => setId(target, value)
+                : (target, value) => setterMethod.Invoke(target, [value]);
         }
     }
 
     public MappingPlan Mapping { get; }
+
+    /// <summary>
+    /// The Columns binding (DATA-0183) this plan was bound with, or <see langword="null"/> for a Document or
+    /// explicit-map plan. Set once, before the plan is published; adapters never read it.
+    /// </summary>
+    internal RelationalColumnsBinding? Columns { get; private set; }
+
+    internal void AttachColumns(RelationalColumnsBinding binding)
+    {
+        if (Columns is not null) throw new InvalidOperationException("Columns binding is attached once.");
+        Columns = binding;
+    }
+
     public RelationalCommandPlanner Commands { get; }
     public IRelationalMappingDialect Dialect { get; }
     public string Table { get; }
@@ -179,10 +196,14 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
         return Hydrate(row);
     }
 
+    /// <summary>
+    /// A value on its way into a parameter. A Columns plan skips <see cref="EncodeScalar"/>: Koan's DATA-0100 form is
+    /// wrong for a column Koan did not write, and the binding's own codec already chose the stored form (DATA-0183).
+    /// </summary>
     public object? Parameter(RelationalValue value) =>
         value.Binding.Shape == MappingValueShape.Object
             ? _structured.Serialize(value.Value, value.Binding.LogicalPath.IsRoot)
-            : EncodeScalar(value.Value);
+            : Columns is null ? EncodeScalar(value.Value) : value.Value;
 
     public string JsonParameter(RelationalValue value) => _structured.Serialize(value.Value);
 
@@ -190,8 +211,13 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
     /// The filter translator for this table: paths from the compiled map, managed fields through
     /// <see cref="ManagedPath(ResolvedField)"/>, and a real column's comparand encoded the way
     /// <see cref="Parameter"/> writes it, so a filter and a write never disagree about a column's form.
+    ///
+    /// <para>A Columns plan's comparands pass through untouched, as its writes do, and its binding refuses the operators
+    /// its stored forms cannot honour (DATA-0183).</para>
     /// </summary>
-    public SqlFilterTranslator Filter() => new(Dialect, Mapping, ManagedPath, EncodeScalar);
+    public SqlFilterTranslator Filter() => Columns is null
+        ? new(Dialect, Mapping, ManagedPath, EncodeScalar)
+        : new SqlFilterTranslator(Dialect, Mapping, ManagedPath, static v => v, Columns);
 
     public string NestedRoot(IEnumerable<RelationalValue> values)
     {

@@ -12,6 +12,7 @@ namespace Koan.Tenancy;
 /// The ambient scoping surface is the static <see cref="Tenant"/>; this is the persisted record behind it.
 /// </summary>
 [HostScoped]
+[FrameworkEntity]
 public sealed class TenantRecord : Entity
 {
     /// <summary>The mutable display name (e.g. "Acme"). Renaming never moves storage — the id is the handle.</summary>

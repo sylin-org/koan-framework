@@ -17,7 +17,8 @@ Keep the normal `AddKoan()` host. Operational toolsets default off—even in Dev
     "Mcp": {
       "Operations": {
         "Jobs": true,
-        "Cache": true
+        "Cache": true,
+        "Schema": true
       }
     }
   }
@@ -34,7 +35,7 @@ await new AgentGrant
 }.Save();
 ```
 
-Cache operations require `@ops:cache`. A blanket Entity grant does not confer operational authority.
+Cache operations require `@ops:cache`, and schema investigation requires `@ops:schema`. A blanket Entity grant does not confer operational authority.
 
 ## Meaningful result
 
@@ -45,6 +46,7 @@ Cache operations require `@ops:cache`. A blanket Entity grant does not confer op
 | `koan_jobs_status` | Read latest work status; exact Jobs grant. |
 | `koan_cache_flush` | Flush entries tagged for one Entity type name; exact Cache grant; mutation audited. |
 | `koan_cache_flush_all` | Flush every registered cacheable Entity tag; exact Cache grant; `confirm:true`; mutation audited. |
+| `koan_schema_investigate` | Investigate how one Entity binds its store's schema (read-only; catalog metadata only, no rows, no DDL); exact `@ops:schema` grant. |
 
 Without `confirm:true`, destructive tools return a dry-run description and make no change. Startup reporting names
 the available and enabled toolsets plus the grant/confirmation posture.

@@ -11,6 +11,7 @@ namespace Koan.Canon;
 /// <see cref="Execute"/> re-enters the funnel at Intake, then settles the receipt by outcome.
 /// </summary>
 /// <typeparam name="TModel">Canonical entity type.</typeparam>
+[FrameworkEntity]
 public sealed class CanonStage<TModel> : Entity, IKoanJob<CanonStage<TModel>>
     where TModel : CanonEntity, new()
 {

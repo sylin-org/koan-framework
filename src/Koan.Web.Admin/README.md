@@ -29,7 +29,10 @@ Studio (facts, entities, client module preview, and surfaces). The package also 
 
 - `/.koan/admin/status` for the complete read-only dashboard payload;
 - `/.koan/admin/health` for the current Koan health snapshot;
-- `/_koan/studio/context` for the Development Studio context payload.
+- `/_koan/studio/context` for the Development Studio context payload;
+- `/_koan/studio/schema?entity=Customer` for how one Entity binds its store's schema, the same report as
+  `Customer.Schema.Investigate()`. It reads catalog metadata only: no row, no count, no DDL and no provisioning. An
+  unknown or ambiguous name answers 404; pass the Entity's full type name to disambiguate.
 
 ## Use the application's authorization policy
 

@@ -47,6 +47,8 @@ the document and UI.
 - One option family controls both the document and the UI.
 - Startup reporting states the effective document route, UI route, enablement, and authentication posture.
 - The OpenAPI schema describes Koan's REST wire; MCP-only exclusions do not silently change the REST contract.
+- Write actions and projected state transitions on read-only Entities (`EntityWriteSurface.IsRefused`) are omitted from
+  the OpenAPI document while `GET` read operations remain.
 - The document endpoint itself is not an authorization boundary. Disable it or apply host/network policy when the API
   contract must not be public.
 - This package does not provide API versioning, client generation, multiple-document orchestration, OAuth UI setup, or

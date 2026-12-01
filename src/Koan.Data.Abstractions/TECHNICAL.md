@@ -4,7 +4,7 @@ title: Koan.Data.Abstractions - Technical Reference
 description: Provider-facing entity, query, result, and capability contracts.
 packages: [Sylin.Koan.Data.Abstractions]
 source: src/Koan.Data.Abstractions/
-last_updated: 2026-09-10
+last_updated: 2026-11-29
 validation:
   date_last_tested: 2026-07-15
   status: reviewed
@@ -31,9 +31,14 @@ validation:
 - `RepositoryQueryResult<TEntity>` and `CountResult` — values plus execution/estimate facts.
 - `MutationResult<TEntity,TKey>`, `BatchResult`, and `BatchItemResult` — mutation, commit, atomicity, and ordered
   per-operation facts.
-- `DataCaps` — query, write, isolation, and retention capability tokens.
+- `DataCaps` — query, write, isolation, retention, and schema capability tokens.
 - `DataSourcePlan`, `StorageLifecycle`, `DataSourceAccess`, and `DataOperationEffect` — immutable source ceiling
-  and exact dispatch-effect vocabulary.
+  and exact dispatch-effect vocabulary. `DataSourcePlan.Layout` and `EntityReadOnly` carry a source's storage
+  overlays (DATA-0183).
+- `StorageLayout`, `[Storage(Layout, ReadOnly)]`, `[FrameworkEntity]`, `StorageReadOnlyException`, and
+  `StoragePolicyCodes` — the storage overlay vocabulary (DATA-0183).
+- `SchemaInvestigationReport` and its parts, `SchemaInvestigationCodes`, `DataInstructions.SchemaInvestigate`, and
+  `IStoreGeneratedIdentity` — catalog-only schema investigation and store-assigned identity.
 - `DataFailure`, `DataFailureContext`, and `IDataFailureClassifier` — stable public failure/outcome contract and
   the adapter-owned native type/code translation seam.
 - `IDataNativeEvidenceSink` — write-only restricted native evidence with an opaque bounded public reference.
@@ -66,6 +71,30 @@ validation:
   qualify filters, ordering, conditional writes, or indexes that require physical parameter encoding.
 - `MappingConvention` is an adapter-supplied managed-store default only. An application-declared map wins; external
   shapes never depend on an adapter silently reinterpreting the fluent grammar.
+
+## Storage overlays (DATA-0183)
+
+- `StorageAttribute` stays `Inherited = true` for `Name` and `Namespace`. `Layout` and `ReadOnly` are read with
+  `GetCustomAttribute<StorageAttribute>(inherit: false)` by the one resolver, Data.Core's `EffectiveStoragePolicy`, so
+  an Entity root derived from an abstract base does not take them from it. A family variant takes its root's policy;
+  declaring either on a variant fails at startup (`StoragePolicyCodes.VariantDeclaration`).
+- Layout precedence: framework-entity shield, then `DataSourcePlan.Layout`, then `[Storage(Layout)]`, then `Document`.
+  Read-only precedence: `DataSourceAccess.ReadOnly` (the ceiling), then the shield, then
+  `DataSourcePlan.EntityReadOnly`, then `[Storage(ReadOnly)]`, then writable. Each decision carries a reason from
+  `StoragePolicyCodes`.
+- `[FrameworkEntity]` is not inherited. A marked Entity ignores the source's `Layout` and `ReadOnly` settings; only its
+  own declaration applies.
+- `StorageReadOnlyException` derives from `InvalidOperationException`, never `NotSupportedException`, because
+  transition dispatch catches the latter. Its message names the Entity, the source, the reason and one correction.
+- `DataCaps.Schema.ColumnsLayout` says the repository binds `StorageLayout.Columns`; an adapter without it stores such
+  an Entity as a document. `DataCaps.Schema.Investigation` says the repository answers
+  `DataInstructions.SchemaInvestigate` (effect `Read`) without provisioning and without reading rows.
+- The investigation report types are `required`/`init` records and enums, never positional, and carry strings rather
+  than `Type`. They never hold a row value, a connection string or a server name.
+- Every code, reason and caveat is a constant on `StoragePolicyCodes` or `SchemaInvestigationCodes`
+  (`Koan.Data.Abstractions.Diagnostics`); the same code is a finding's `Code` and an operation refusal's prefix.
+- `IStoreGeneratedIdentity.IdentityIsStoreGenerated` may read the catalog to bind a plan; it never writes and never
+  provisions.
 
 ## Source Integration and neutral records
 

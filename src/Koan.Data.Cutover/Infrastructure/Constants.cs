@@ -29,5 +29,8 @@ internal static class Constants
         internal const string ManifestEmpty = "koan.data.cutover.manifest-empty";
         internal const string Mapping = "koan.data.cutover.mapping";
         internal const string Verification = "koan.data.cutover.verification";
+        internal const string ColumnsBinding = "koan.data.cutover.columns-binding";
+        internal const string ColumnsUnmapped = "koan.data.cutover.columns-unmapped";
+        internal const string ColumnsTarget = "koan.data.cutover.columns-target";
     }
 }

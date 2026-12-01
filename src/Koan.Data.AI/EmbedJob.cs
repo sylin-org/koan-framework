@@ -16,6 +16,7 @@ namespace Koan.Data.AI;
 /// <typeparam name="TEntity">Entity type with [Embedding] attribute</typeparam>
 [Storage(Name = "EmbedJobs")]
 [JobIdempotent(nameof(ContentSignature))]
+[FrameworkEntity]
 public class EmbedJob<TEntity> : Entity, IKoanJob<EmbedJob<TEntity>>, IAmbientExempt
     where TEntity : class, IEntity<string>
 {

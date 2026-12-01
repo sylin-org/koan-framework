@@ -13,6 +13,7 @@ namespace Koan.Identity;
 /// append-only enforcement and SIEM delivery are not provided.
 /// </para>
 /// </summary>
+[FrameworkEntity]
 public sealed class AuditEvent : Entity, IAmbientExempt
 {
     /// <summary>Who performed the action — the principal subject, or the impersonator (<c>actor</c>) when impersonating (P3).</summary>

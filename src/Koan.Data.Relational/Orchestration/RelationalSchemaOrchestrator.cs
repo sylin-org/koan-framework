@@ -3,6 +3,7 @@ using System.Reflection;
 using Koan.Core.Naming;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Core.Scope;
@@ -20,6 +21,13 @@ internal sealed class RelationalSchemaOrchestrator(
     // A scoped name is longer than the one it replaces, and MySQL, PostgreSQL and Firebird 4 cap index names near 63
     // bytes. Fitting it with the shared identifier engine (ARCH-0096) keeps a name that fitted before fitting now.
     private static readonly CompositionPolicy ScopedNamePolicy = new("_", VerbatimParticleFormatter.Instance, 63);
+
+    /// <summary>The unproved claim a declared index carries on a table Koan does not own (DATA-0183 S4).</summary>
+    private const string IndexNotBuiltClaim = "IndexNotBuilt:";
+
+    /// <summary>The DDL refusal on a table Koan does not own (DATA-0183 S6).</summary>
+    private const string ForeignDdlRefusal =
+        "The Columns layout binds a table Koan does not own; Koan never creates or alters it (DATA-0183).";
 
     public RelationalSchemaPlan Plan(
         MappingPlan mapping,
@@ -41,6 +49,7 @@ internal sealed class RelationalSchemaOrchestrator(
 
         var unproved = new List<string>();
         var refused = new List<string>();
+        var foreign = policy.TableOwnership == RelationalTableOwnership.Foreign;
         var scope = ScopeOf(mapping);
         var indexes = mapping.Indexes.Select(index =>
         {
@@ -57,21 +66,37 @@ internal sealed class RelationalSchemaOrchestrator(
             var rewriteFree = !derived || features.SupportsRewriteFreeExpressionIndexes;
             var keysSupported = index.Bindings.All(binding => features.CanIndexKey(binding.PhysicalType)) &&
                 (!scoped || scope.Parts.All(part => features.CanIndexKey(part.PhysicalType)));
-            var shortfalls = new List<string>();
-            if (!index.Primary && !features.SupportsMappedIndexes) shortfalls.Add($"Index:{name}");
-            if (derived && !rewriteFree) shortfalls.Add($"RewriteFree:{name}");
-            if (nested && !features.SupportsRewriteFreeExpressionIndexes)
-                shortfalls.Add($"ExpressionIndex:{name}");
-            if (index.Ttl && !index.FallbackPlainIndex && !features.SupportsNativeTtl) shortfalls.Add($"TTL:{name}");
-            if (!index.Primary && !keysSupported) shortfalls.Add($"IndexKey:{name}");
-            unproved.AddRange(shortfalls);
-            // Declared as depended upon, and this store cannot build it. Reporting that as unproved would leave
-            // the application to discover under load what it already said it could not accept (DATA-0119 rule 3).
-            if (index.Required && shortfalls.Count != 0)
-                refused.Add(
-                    $"Index '{name}' is required and {features.ProviderName} cannot build it " +
-                    $"({string.Join(", ", shortfalls)}). Drop Required to accept the reads resolving without it, " +
-                    "index a value this store can key, or select a store that can.");
+            if (foreign)
+            {
+                // A table Koan does not own (DATA-0183): Koan builds no index on it, so every declared one is unproved
+                // and a required one is refused.
+                if (!index.Primary)
+                {
+                    unproved.Add($"{IndexNotBuiltClaim}{name}");
+                    if (index.Required)
+                        refused.Add(
+                            $"Index '{name}' is required and Koan does not build indexes on a table it does not own " +
+                            "(Columns layout, DATA-0183). Build it in the database, or drop Required.");
+                }
+            }
+            else
+            {
+                var shortfalls = new List<string>();
+                if (!index.Primary && !features.SupportsMappedIndexes) shortfalls.Add($"Index:{name}");
+                if (derived && !rewriteFree) shortfalls.Add($"RewriteFree:{name}");
+                if (nested && !features.SupportsRewriteFreeExpressionIndexes)
+                    shortfalls.Add($"ExpressionIndex:{name}");
+                if (index.Ttl && !index.FallbackPlainIndex && !features.SupportsNativeTtl) shortfalls.Add($"TTL:{name}");
+                if (!index.Primary && !keysSupported) shortfalls.Add($"IndexKey:{name}");
+                unproved.AddRange(shortfalls);
+                // Declared as depended upon, and this store cannot build it. Reporting that as unproved would leave
+                // the application to discover under load what it already said it could not accept (DATA-0119 rule 3).
+                if (index.Required && shortfalls.Count != 0)
+                    refused.Add(
+                        $"Index '{name}' is required and {features.ProviderName} cannot build it " +
+                        $"({string.Join(", ", shortfalls)}). Drop Required to accept the reads resolving without it, " +
+                        "index a value this store can key, or select a store that can.");
+            }
             var parts = index.Bindings.Select(static binding => new RelationalIndexPart(
                 binding.PhysicalPath, binding.PhysicalType, EncodingId(binding))).ToArray();
             var definition = new RelationalIndexDefinition(
@@ -154,21 +179,45 @@ internal sealed class RelationalSchemaOrchestrator(
                 "RequiredIndex", RelationalSchemaFindingKind.Drift, detail, Corrective: true))
             .ToArray();
 
-        var shape = await ddl.Describe(plan.Table, ct).ConfigureAwait(false);
+        // A table Koan does not own is read in full from the catalog (DATA-0183); Describe keeps its own contract.
+        var foreign = policy.TableOwnership == RelationalTableOwnership.Foreign;
+        var shape = foreign
+            ? await ddl.DescribeCatalog(plan.Table, ct).ConfigureAwait(false)
+            : await ddl.Describe(plan.Table, ct).ConfigureAwait(false);
         if (shape is null)
             return new RelationalSchemaValidation(
                 plan,
                 tableExists: false,
-                plan.Table.Columns.Select(column => Absent(column, policy)).Concat(refusals).Concat(unverified));
+                plan.Table.Columns.Select(column => foreign ? ForeignAbsent(column) : Absent(column, policy))
+                    .Concat(refusals).Concat(unverified));
 
         var found = new List<RelationalSchemaFinding>();
+
+        // F11: Koan's own convention meeting a table that has no document column. Adding the column would make every
+        // existing row load as an empty entity, so the table is refused before EnsureCreated could alter it.
+        var root = policy.TableOwnership == RelationalTableOwnership.Framework
+            ? mapping.Bindings.FirstOrDefault(static binding =>
+                binding.Shape == MappingValueShape.Object && binding.LogicalPath.IsRoot)
+            : null;
+        var foreignTable = root is not null && !shape.Columns.ContainsKey(root.PhysicalPath.Name);
+        if (foreignTable)
+            found.Add(new RelationalSchemaFinding(
+                root!.PhysicalPath.Name,
+                RelationalSchemaFindingKind.Drift,
+                ForeignTableDetail(mapping, plan.Table, policy, root.PhysicalPath.Name),
+                Corrective: true) { Code = SchemaInvestigationCodes.ForeignTable });
+
         foreach (var expected in plan.Table.Columns)
         {
+            if (foreignTable && string.Equals(expected.Name, root!.PhysicalPath.Name, StringComparison.Ordinal))
+                continue;
             if (!shape.Columns.TryGetValue(expected.Name, out var actual))
             {
-                found.Add(Absent(expected, policy));
+                found.Add(foreign ? ForeignAbsent(expected) : Absent(expected, policy));
                 continue;
             }
+            // A table Koan does not own is never compared column by column: its types are the foreign writer's.
+            if (foreign) continue;
             if (actual is null)
             {
                 found.Add(new RelationalSchemaFinding(
@@ -176,6 +225,17 @@ internal sealed class RelationalSchemaOrchestrator(
                     RelationalSchemaFindingKind.Unverified,
                     $"Column {expected.Name} is present; this store cannot describe its definition.",
                     Corrective: false));
+                continue;
+            }
+            // A column that holds its own values is never rebuilt into a projection, on any ownership.
+            if (expected.IsProjected && actual is { IsProjected: false })
+            {
+                found.Add(new RelationalSchemaFinding(
+                    expected.Name,
+                    RelationalSchemaFindingKind.Drift,
+                    $"Column {expected.Name} holds its own values (it is not computed); Koan will not replace it with a " +
+                    "projection. Rename the column or map it explicitly.",
+                    Corrective: true) { Code = SchemaInvestigationCodes.ProjectionOverValue });
                 continue;
             }
             if (Matches(ddl, expected, actual)) continue;
@@ -203,7 +263,7 @@ internal sealed class RelationalSchemaOrchestrator(
         // The index is reported, never required: reads and writes through the mapping work without it, and the search
         // verb says so itself when it is missing. Its absence degrades readiness so an operator under a validate-only
         // DDL policy sees what to build.
-        if (plan.Lexical is { } lexical && features.SupportsLexicalIndex &&
+        if (!foreign && plan.Lexical is { } lexical && features.SupportsLexicalIndex &&
             !await ddl.HasLexicalIndex(plan.Table, lexical, ct).ConfigureAwait(false))
             found.Add(new RelationalSchemaFinding(
                 $"Lexical:{lexical.Name}",
@@ -328,6 +388,31 @@ internal sealed class RelationalSchemaOrchestrator(
             $"Column {column.Name} is missing.",
             Corrective: policy.Matching == RelationalSchemaMatchingMode.Strict || !column.IsProjected);
 
+    /// <summary>A column missing from a table Koan does not own (DATA-0183 S3): Koan never adds it, so it always stops.</summary>
+    private static RelationalSchemaFinding ForeignAbsent(RelationalColumnDefinition column) =>
+        new(column.Name,
+            RelationalSchemaFindingKind.Absent,
+            $"Column {column.Name} is missing from a table Koan does not own; Koan will not add it. Restore the column or re-bind.",
+            Corrective: true) { Code = SchemaInvestigationCodes.ColumnMissing };
+
+    /// <summary>The F11 text (DATA-0183 S1): a convention Entity on an existing table without Koan's document column.</summary>
+    private static string ForeignTableDetail(
+        MappingPlan mapping,
+        RelationalTableDefinition table,
+        RelationalSchemaPolicy policy,
+        string root)
+    {
+        var entity = mapping.EntityType.Name;
+        var label = string.Equals(table.Schema, ResolveSchema(policy), StringComparison.Ordinal)
+            ? table.Name
+            : $"{table.Schema}.{table.Name}";
+        return $"Table {label} already exists without Koan's document column '{root}'. Koan will not add a column to it: " +
+               "existing rows would load as empty entities. If this is a legacy table, declare " +
+               $"[Storage(Layout = StorageLayout.Columns)] on {entity} or set Koan:Data:Sources:{mapping.Source}:Layout=Columns, " +
+               $"then run {entity}.Schema.Investigate(). If an earlier Koan wrote it under another document column name, " +
+               "declare an explicit map with .Object(\"<name>\").";
+    }
+
     /// <summary>
     /// Whether drift on this column stops the mapping. Identity and the structured document cannot drift on any
     /// matching mode — one addresses rows and the other holds them — and Strict tolerates no drift at all.
@@ -373,20 +458,23 @@ internal sealed class RelationalSchemaOrchestrator(
                 binding.Shape == MappingValueShape.Object && binding.LogicalPath.IsRoot)) yield break;
 
         var taken = physical.Select(static column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var binding in mapping.Bindings.Where(binding =>
+        foreach (var binding in mapping.Bindings.Where(static binding =>
                      binding.Descriptor.Authority == MappingAuthority.Derived &&
                      binding.Shape == MappingValueShape.Scalar &&
-                     binding.LogicalPath.Segments.Count == 1 &&
-                     !taken.Contains(binding.LogicalPath.Leaf)))
+                     binding.LogicalPath.Segments.Count == 1))
         {
             var prop = mapping.EntityType.GetProperty(
                 binding.LogicalPath.Leaf,
                 BindingFlags.Instance | BindingFlags.Public);
+            // Ruling Q1 (DATA-0183): the projected column takes the name [Column] (or property [StorageName]) declares,
+            // the same resolver Classification and Vector read. The projection still reads the document path.
+            var column = prop is null ? binding.LogicalPath.Leaf : ProjectionResolver.ColumnNameOf(prop);
+            if (!taken.Add(column)) continue;
             if (prop is not null && prop.IsDefined(typeof(ClassifiedAttribute), inherit: true))
                 continue;
 
             yield return new RelationalColumnDefinition(
-                binding.LogicalPath.Leaf,
+                column,
                 binding.PhysicalType,
                 IsProjected: true,
                 ProjectedFrom: binding.PhysicalPath);
@@ -461,7 +549,9 @@ internal sealed class RelationalSchemaOrchestrator(
         RelationalTableDefinition table)
     {
         if (IsDdlAllowed(policy)) return;
-        var reason = policy.StorageLifecycle != StorageLifecycle.Managed
+        var reason = policy.TableOwnership == RelationalTableOwnership.Foreign
+            ? ForeignDdlRefusal
+            : policy.StorageLifecycle != StorageLifecycle.Managed
             ? $"StorageLifecycle={policy.StorageLifecycle} forbids shape mutation."
             : policy.Access != DataSourceAccess.ReadWrite
                 ? $"Access={policy.Access} forbids shape mutation."
@@ -473,6 +563,7 @@ internal sealed class RelationalSchemaOrchestrator(
     }
 
     private static bool IsDdlAllowed(RelationalSchemaPolicy policy) =>
+        policy.TableOwnership != RelationalTableOwnership.Foreign &&
         policy.StorageLifecycle == StorageLifecycle.Managed &&
         policy.Access == DataSourceAccess.ReadWrite &&
         policy.Ddl == RelationalDdlPolicy.AutoCreate &&

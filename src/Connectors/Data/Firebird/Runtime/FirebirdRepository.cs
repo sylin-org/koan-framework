@@ -47,6 +47,20 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
 
     public override void Describe(ICapabilities capabilities) => FirebirdFeatures.Describe(capabilities);
 
+    /// <summary>
+    /// The table as the catalog holds it (DATA-0183), read non-creatingly over the repository's own connection and
+    /// transaction rules.
+    /// </summary>
+    protected override async Task<RelationalTableShape?> DescribeCatalog(
+        RelationalEntityPlan<TEntity, TKey> plan,
+        CancellationToken ct)
+    {
+        var firebirdPlan = (FirebirdEntityPlan<TEntity, TKey>)plan;
+        using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
+        return await FirebirdDdlExecutor.For(_options.ConnectionString, firebirdPlan.ShadowColumns, CurrentTransactionUnit())
+            .DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+    }
+
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>
         new FirebirdEntityPlan<TEntity, TKey>(mapping, Scope);
 
@@ -201,7 +215,8 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     public override async Task<MutationResult<TEntity, TKey>> Insert(TEntity model, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var plan = (FirebirdEntityPlan<TEntity, TKey>)Plan();
+        var plan = (FirebirdEntityPlan<TEntity, TKey>)await BoundPlan(ct).ConfigureAwait(false);
+        GuardForeignInsert(plan, model);
         var unassigned = EqualityComparer<TKey>.Default.Equals(model.Id, default!);
         if (unassigned && !plan.Mapping.Identity.IsGenerated)
             throw new NotSupportedException(

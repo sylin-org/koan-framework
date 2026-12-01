@@ -4,7 +4,7 @@ title: Koan.Data.Core - Technical Reference
 description: Contracts, options, design and operations for the Koan data core.
 packages: [Sylin.Koan.Data.Core]
 source: src/Koan.Data.Core/
-last_updated: 2026-09-10
+last_updated: 2026-11-29
 validation:
   date_last_tested: 2026-07-15
   status: reviewed
@@ -266,6 +266,52 @@ validation:
 - Prefer typed Options for tunables; avoid magic values
 - Centralize constants per project (see ARCH-0040)
 - Structured query planning follows DATA-0096; bounded Entity streaming follows DATA-0107
+
+## Storage policy ownership (DATA-0183)
+
+`EffectiveStoragePolicy` (`Storage/EffectiveStoragePolicy.cs`) is the one resolution of an Entity's layout and
+read-only posture on one source. `Resolve(Type, DataSourcePlan?)` is pure: it reads the type's own
+`[Storage(Layout, ReadOnly)]` with `inherit: false`, `[FrameworkEntity]`, and the plan's `Access`, `Layout` and
+`EntityReadOnly`, and is not memoized because every caller is already cached.
+
+| Order | Layout | Reason | Read-only | Reason |
+|---|---|---|---|---|
+| 1 | framework Entity with a source `Layout`: its own declaration | `layout-framework-shielded` | source `Access=ReadOnly`: read-only | `read-only-source-access` |
+| 2 | source `Layout` | `layout-columns-source` / `layout-document-source` | framework Entity with a source `ReadOnly`: its own declaration | `read-only-framework-shielded` |
+| 3 | `[Storage(Layout = Columns)]` | `layout-columns-entity` | source `ReadOnly` | `read-only-source-setting` / `writable-source-setting` |
+| 4 | Document | `layout-default-document` | `[Storage(ReadOnly = true)]` | `read-only-entity` |
+| 5 | | | writable | `writable-default` |
+
+- **Source keys.** `DataSourceRegistry.DiscoverFromConfiguration` reads `Koan:Data:Sources:{s}:Layout` (`Document`,
+  `Columns`, case-insensitive) and `Koan:Data:Sources:{s}:ReadOnly` (`true`, `false`) into
+  `SourceDefinition.Layout`/`ReadOnly`, and `CompilePlan` copies them to `DataSourcePlan.Layout`/`EntityReadOnly`.
+  Both are framework keys, so neither reaches `DataSourcePlan.Settings`. Any other value fails boot naming the key.
+- **Outward reads.** `EntityStoragePolicies.For(Type)` resolves the Entity family's root, then the route decision
+  `AdapterResolver.ResolveDecisionForEntity` makes under the ambient `EntityContext`, and applies `Resolve` to its
+  plan. It constructs no repository, so it never activates a route or adds a source to readiness. A variant answers
+  with its root's policy; a variant declaring its own `Layout` or `ReadOnly` is refused there and at startup
+  (`KoanDataCoreModule.Start`). `Data<TEntity, TKey>.StoragePolicy` is the same call.
+- **Enforcement.** `DataService.CreateRepository` resolves the policy from the same decision, records the facts below,
+  and hands it to `EntityInterceptorPipeline`. The pipeline refuses a write with `StorageReadOnlyException` right after
+  the source ceiling in `GuardAsync`, `IDataOperationGate.Demand` and `IDataOperationGate.Preflight`, so a refused
+  write assigns no id, stamps no field and applies no transform; deferred writes refuse at the call. Every delete
+  member starts with `DemandDeleteAdmissible`: the source ceiling, the Entity's own read-only refusal, then every
+  read-only Entity a Cascade or SetNull edge reaches, before the on-delete horizon is entered. TTL purge skips a
+  read-only Entity. `Access=ReadOnly` keeps refusing first through `DataSourcePolicyException`.
+- **Facts.** `koan.data.storage.layout` and `koan.data.storage.read-only` (Election; subject `storage:{Entity}@{source}`)
+  record non-default decisions only; nothing is recorded for the default policy or for `read-only-source-access`. A
+  Columns layout on an adapter without `DataCaps.Schema.ColumnsLayout` records `layout-columns-not-applicable` and
+  logs one Information line; the adapter stores the Entity as a document.
+- **Store-generated identity.** The pipeline asks the raw repository's `IStoreGeneratedIdentity` once per route,
+  before the first write, and validation then skips the Id rules for a key the store generates.
+- **Startup.** With the outbox active on a held-transaction adapter, `KoanDataCoreModule.Start` refuses an
+  `Access=ReadOnly` outbox source (`koan.data.storage.outbox-read-only`) before provisioning runs.
+- **Investigation.** `Entity.Schema.Investigate()` and `Data<TEntity, TKey>.InvestigateSchema()` send
+  `data.schema.investigate` to a repository that declares `DataCaps.Schema.Investigation`; the pipeline lets it past
+  the scope guard and runs no readiness for it. Any other adapter answers with `SchemaInvestigationFallback`, which
+  reads nothing. `EntitySchemaInvestigation` serves callers that hold a name or a `Type`.
+- `ProjectionResolver.TryExplicitColumnName` answers a property's declared column name (`[Column]`, then property
+  `[StorageName]`) without the CLR-name fallback of `ColumnNameOf`, which is unchanged.
 
 ## Query and mutation receipt ownership
 

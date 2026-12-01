@@ -2,6 +2,7 @@
   "generatedBy": "codex",
   "blocks": [
     { "file": "ai/semantic-search.md", "index": 0, "classification": "shape", "reason": "relies on an undefined Produce entity" },
+    { "file": "data/brownfield-columns.md", "index": 0, "classification": "compilable", "reason": "complete brownfield Columns Entity declaration, using block, and Schema.Investigate call" },
     { "file": "data/commands-and-atomicity.md", "index": 0, "classification": "compilable", "reason": "complete entity, portable command, [Mcp]/[Command]/[Access] declarations, and execution" },
     { "file": "data/entities.md", "index": 0, "classification": "compilable", "reason": "complete entity and call sequence" },
     { "file": "data/field-hygiene.md", "index": 0, "classification": "compilable", "reason": "complete entity and call sequence" },

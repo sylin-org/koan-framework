@@ -3,8 +3,8 @@
 ## Composition ownership
 
 `McpOperationsModule` owns only package reporting. MCP Core discovers the package's `Toolset` subclasses and reads its
-generic `McpServerOptions.Operations` enablement map; Operations creates no parallel registry or endpoint. Jobs and
-Cache remain the physical execution owners.
+generic `McpServerOptions.Operations` enablement map; Operations creates no parallel registry or endpoint. Jobs,
+Cache, and Core schema investigation remain the physical execution owners.
 
 `McpOperationalToolsetAttribute` associates each toolset with its configuration key and exact `@ops:{key}` grant
 namespace. Disabled toolsets are filtered from listing and rejected by direct name invocation before tool execution.
@@ -17,7 +17,10 @@ return `OpsGate.DryRun` until `confirm` is true. Successful mutations append `Ag
 action, target identity, and timestamp.
 
 `JobsToolset` delegates to `IJobCoordinator`. `CacheToolset` delegates to `ICacheClient` and derives flush-all tags
-from `ICachePolicyRegistry`; it does not inspect provider internals.
+from `ICachePolicyRegistry`; it does not inspect provider internals. `SchemaToolset` delegates to
+`EntitySchemaInvestigation.TryResolve` and `EntitySchemaInvestigation.Investigate` after requiring an `@ops:schema`
+grant (anonymous and STDIO callers cannot hold one and are refused), returning catalog-only metadata without reading
+rows or running DDL.
 
 ## Failure and operational boundaries
 

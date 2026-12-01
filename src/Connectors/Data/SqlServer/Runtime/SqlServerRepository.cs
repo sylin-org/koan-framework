@@ -48,6 +48,24 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
 
     public override void Describe(ICapabilities capabilities) => SqlServerFeatures.Describe(capabilities);
 
+    // SQL Server's JSON_VALUE/OPENJSON functions read nvarchar columns, so Columns-layout JSON values in text stay queryable (DATA-0183).
+    protected override bool JsonTextColumnsQueryable => true;
+
+    /// <summary>
+    /// The table as the catalog holds it (DATA-0183), read over the repository's own session rules.
+    /// </summary>
+    protected override async Task<RelationalTableShape?> DescribeCatalog(
+        RelationalEntityPlan<TEntity, TKey> plan,
+        CancellationToken ct)
+    {
+        await using var session = await OpenSession(ct).ConfigureAwait(false);
+        return await new SqlServerDdlExecutor(
+                (SqlConnection)session.Connection,
+                (SqlServerDialect)plan.Dialect,
+                (SqlTransaction?)session.Transaction)
+            .DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+    }
+
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>
         new SqlServerEntityPlan<TEntity, TKey>(mapping, _options, Scope);
 
@@ -148,7 +166,8 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
     public override async Task<MutationResult<TEntity, TKey>> Insert(TEntity model, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var plan = (SqlServerEntityPlan<TEntity, TKey>)Plan();
+        var plan = (SqlServerEntityPlan<TEntity, TKey>)await BoundPlan(ct).ConfigureAwait(false);
+        GuardForeignInsert(plan, model);
         var unassigned = EqualityComparer<TKey>.Default.Equals(model.Id, default!);
         if (unassigned && !plan.Mapping.Identity.IsGenerated)
             throw new NotSupportedException(

@@ -9,4 +9,11 @@ public sealed record DefaultRouteTransitionPlan(
     IReadOnlyList<DefaultRouteTransitionBlocker> Blockers)
 {
     public bool CanRun => Blockers.Count == 0;
+
+    /// <summary>Source containers left behind because Koan:Data:Cutover:AcknowledgedSourceContainers lists them (DATA-0183).</summary>
+    public IReadOnlyList<string> AcknowledgedContainers { get; init; } = [];
+
+    /// <summary>Unmapped source columns, as <c>table.column</c>, left behind because
+    /// Koan:Data:Cutover:AcknowledgedUnmappedColumns lists them (DATA-0183).</summary>
+    public IReadOnlyList<string> AcknowledgedColumns { get; init; } = [];
 }

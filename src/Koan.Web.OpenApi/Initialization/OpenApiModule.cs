@@ -34,8 +34,12 @@ public sealed class OpenApiModule : KoanModule
         {
             options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_1;
             // WEB-0091: every read answers HEAD as it answers GET, so the document lists each read once, as its GET.
+            // DATA-0183: write actions and projected transitions on read-only Entities are omitted from OpenAPI.
             var included = options.ShouldInclude;
-            options.ShouldInclude = description => !Microsoft.AspNetCore.Http.HttpMethods.IsHead(description.HttpMethod ?? "") && included(description);
+            options.ShouldInclude = description =>
+                !Microsoft.AspNetCore.Http.HttpMethods.IsHead(description.HttpMethod ?? "")
+                && included(description)
+                && !Koan.Web.Endpoints.EntityWriteSurface.IsRefused(description.ActionDescriptor);
             options.AddDocumentTransformer<ApplicationIdentityDocumentTransformer>();
             options.AddSchemaTransformer<EntitySchemaTransformer>();
             options.AddOperationTransformer<EntityOperationOpenApiTransformer>();

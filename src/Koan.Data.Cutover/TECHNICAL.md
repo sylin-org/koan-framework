@@ -26,6 +26,28 @@ All concrete `IEntity` implementations are source-generated discoveries. Family 
 physical container. Explicit adapter-pinned and Database-axis roots stay outside the default route. Any unexplained
 physical source container rejects the operation so the protocol cannot silently omit stored application data.
 
+## Columns-layout sources (DATA-0183)
+
+DATA-0183 amends DATA-0111's mapping clause. For each default-routed root with an accessor, `Prepare` asks the root's raw
+source and target repositories for their catalog-only schema investigation (`IDataEntityRootAccessor.Investigate`, null
+when the adapter does not advertise `DataCaps.Schema.Investigation`). A source report whose layout is
+`SchemaInvestigationCodes.LayoutColumns` adds:
+
+- `koan.data.cutover.columns-binding` when the report is not read-serviceable (the first refusal is quoted);
+- `koan.data.cutover.columns-unmapped` for every `table.column` with no bound property that
+  `Koan:Data:Cutover:AcknowledgedUnmappedColumns` does not list (case-insensitive).
+
+A target report whose layout is Columns adds `koan.data.cutover.columns-target`: targets must be empty and the Columns
+layout never creates a table. A source container no root explains, or a non-physical one, is left out of the
+`source-inventory` blocker when `Koan:Data:Cutover:AcknowledgedSourceContainers` lists its display path or address name
+(case-insensitive). The plan and the receipt carry both acknowledgement lists.
+
+The explicit-mapping blocker, the key-type blocker, provider-envelope paging and the DATA-0148 marker are unchanged. The
+copy reads the source through the raw typed repository, so an Entity declared `[Storage(ReadOnly = true)]` is copied as a
+migration operation under the target's Managed + ReadWrite ceiling; `Koan:Data:Sources:{target}:ReadOnly=false` makes it
+writable on the target. Verification compares Koan's canonical encoding of both reads, so the Docker-free proof asserts
+the target values against the raw seed literals rather than against what the source adapter decoded.
+
 ## Mutation and verification order
 
 `Run()` performs these boundaries in order:

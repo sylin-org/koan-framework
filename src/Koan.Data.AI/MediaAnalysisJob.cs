@@ -17,6 +17,7 @@ namespace Koan.Data.AI;
 /// <typeparam name="TEntity">Entity type with <c>[MediaAnalysis]</c> attribute.</typeparam>
 [Storage(Name = "MediaAnalysisJobs")]
 [JobIdempotent(nameof(TargetVersion))]
+[FrameworkEntity]
 public sealed class MediaAnalysisJob<TEntity> : Entity, IKoanJob<MediaAnalysisJob<TEntity>>, IAmbientExempt
     where TEntity : class, IEntity<string>
 {

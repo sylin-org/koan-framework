@@ -13,6 +13,12 @@ internal static class ConfigurationConstants
         public const string Access = "Access";
         public const string ReadLanes = "ReadLanes";
 
+        /// <summary>The source's storage layout overlay (DATA-0183): <c>Document</c> or <c>Columns</c>.</summary>
+        public const string Layout = "Layout";
+
+        /// <summary>The source's read-only overlay (DATA-0183): <c>true</c> or <c>false</c>. Never loosens Access.</summary>
+        public const string ReadOnly = "ReadOnly";
+
         /// <summary>
         /// Builds "Koan:Data:Sources:{sourceName}".
         /// </summary>

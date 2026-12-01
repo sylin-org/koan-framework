@@ -18,7 +18,11 @@ public sealed record KoanStudioEndpoints(
     string ClientDtsUrl,
     string OpenApiUrl,
     string SwaggerUrl,
-    string McpMapUrl);
+    string McpMapUrl)
+{
+    /// <summary>The Development-only schema investigation route; append <c>?entity=</c> and an Entity name (DATA-0183).</summary>
+    public string? SchemaUrl { get; init; }
+}
 
 public sealed record KoanStudioEntityDescriptor(
     string EntityName,

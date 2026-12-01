@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Koan.Core.Diagnostics;
 using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core;
@@ -20,6 +21,18 @@ public readonly record struct SchemaBackfillResult(
 public readonly struct EntitySchemaStatics<TEntity>
     where TEntity : class, IEntity
 {
+    /// <summary>
+    /// Investigates how this Entity binds its store's schema on the route the ambient context selects (DATA-0183),
+    /// from catalog metadata only: no row, no sample, no count, no DDL, no readiness and no provisioning. An adapter
+    /// that cannot investigate answers with its storage policy and one <c>investigation-unsupported</c> finding.
+    /// </summary>
+    public Task<SchemaInvestigationReport> Investigate(CancellationToken ct = default)
+    {
+        var transitionOps = EntityShape<TEntity>.Current.Ops as IEntityTransitionOps<TEntity>
+            ?? throw new InvalidOperationException($"Entity operations for '{typeof(TEntity).Name}' do not expose schema investigation.");
+        return transitionOps.InvestigateSchema(ct);
+    }
+
     public async Task<SchemaBackfillResult> Backfill(int batchSize = 500, CancellationToken ct = default)
     {
         if (batchSize <= 0)

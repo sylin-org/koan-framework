@@ -51,6 +51,8 @@ public static class NpgsqlFeatures
         if (lexical) capabilities.Add(DataCaps.Query.Lexical);
         if (heldTransaction) capabilities.Add(DataCaps.Write.HeldTransaction);
         capabilities
+            .Add(DataCaps.Schema.Investigation)
+            .Add(DataCaps.Schema.ColumnsLayout)
             .Add(DataCaps.Query.Filter, RelationalFilterSupport.Default)
             .Add(DataCaps.Query.FilterExecution, new FilterExecutionProfile(FilterExecutionKind.Native));
     }

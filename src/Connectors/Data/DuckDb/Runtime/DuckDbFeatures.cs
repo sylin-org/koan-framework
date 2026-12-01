@@ -43,6 +43,8 @@ internal static class DuckDbFeatures
     {
         foreach (var capability in All) capabilities.Add(capability);
         capabilities
+            .Add(DataCaps.Schema.Investigation)
+            .Add(DataCaps.Schema.ColumnsLayout)
             .Add(DataCaps.Query.Filter, SetBoundFilterSupport)
             .Add(DataCaps.Query.FilterExecution, new FilterExecutionProfile(FilterExecutionKind.Native));
     }

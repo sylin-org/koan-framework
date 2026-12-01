@@ -58,10 +58,27 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
 
     public override void Describe(ICapabilities capabilities) => SqliteFeatures.Describe(capabilities);
 
+    // SQLite's JSON functions read a TEXT column, so a Columns-layout JSON value held as text stays queryable (DATA-0183).
+    protected override bool JsonTextColumnsQueryable => true;
+
+    /// <summary>
+    /// The table as the catalog holds it (DATA-0183), read on the unit's connection when one is ambient and otherwise on
+    /// a non-creating one, so an absent database file is reported as an absent table and is never created.
+    /// </summary>
+    protected override async Task<RelationalTableShape?> DescribeCatalog(
+        RelationalEntityPlan<TEntity, TKey> plan,
+        CancellationToken ct)
+    {
+        using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
+        await using var ddl = Ddl(plan);
+        return await ddl.DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+    }
+
     public override async Task<MutationResult<TEntity, TKey>> Insert(TEntity model, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
+        GuardForeignInsert(plan, model);
         if (EqualityComparer<TKey>.Default.Equals(model.Id, default!) && !plan.Mapping.Identity.IsGenerated)
             throw new NotSupportedException("SQLite insert-only requires a non-default identity unless the mapping declares Generated. Assign the entity identity before insertion.");
         SourcePlan.Demand(DataOperationEffect.Write, "insert");
@@ -77,9 +94,16 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     public async Task<MutationResult<TEntity, TKey>> UpsertWithOutcome(TEntity model, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         SourcePlan.Demand(DataOperationEffect.Write, "upsert with outcome");
+        // A Columns table whose key the store generates, or which refuses inserts, is updated in place (DATA-0183).
+        if (SaveUpdatesInPlace(plan, model))
+        {
+            await using var s = await OpenSession(ct).ConfigureAwait(false);
+            await UpdateInPlace(s, plan, model, ct).ConfigureAwait(false);
+            return new(model.Id, MutationOutcome.Updated, model, DataCommitOutcome.Committed);
+        }
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         await using var tx = await BeginOperationTransaction(session, immediate: true, ct).ConfigureAwait(false);
         var work = session.WithTransaction(tx.Transaction);

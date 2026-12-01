@@ -79,6 +79,18 @@ control. Asset resolution uses exact embedded-resource names, rejects traversal 
 assembly resource table per request. Rendering uses DOM `textContent`; the UI makes no service-mesh, topology,
 mutation, logging, or raw-manifest request.
 
+## Schema investigation route
+
+`GET {studio-root}/studio/schema?entity=...` (default root `_koan`) is an action on `KoanStudioController`, so the
+filter's Studio check, the Development gate (`KoanEnv.Gate.DevelopmentOnly`) and the admin policy apply exactly as they
+do to `studio/context`; the literal segment outranks `studio/{**asset}`. The controller resolves the name with
+`EntitySchemaInvestigation.TryResolve` (exact full name, else a unique short name, case-insensitive) and answers 404 for
+a missing, unknown or ambiguous name. Otherwise it returns `EntitySchemaInvestigation.Investigate(type)` with `no-store`:
+the `SchemaInvestigationReport` of DATA-0183, or Core's fallback report for an adapter that does not answer the
+`data.schema.investigate` instruction. It is the first Studio action that touches a store, and it reads catalog
+metadata only: no row, sample, count, DDL, readiness or provisioning. `studio/context` advertises the route as
+`endpoints.schemaUrl`. The Studio UI tab that renders it is not part of this package yet.
+
 ## Focused evidence
 
 `Koan.Web.Admin.Tests` boots real ASP.NET Core `TestServer` hosts through package discovery and `AddKoan()`. It proves

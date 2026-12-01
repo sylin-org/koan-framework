@@ -33,6 +33,7 @@ public sealed class PlaybookStepCheckpoint
 /// Persists completed step checkpoints and final serialized output in the application's configured data store.
 /// </summary>
 [Storage(Name = "PlaybookRuns")]
+[FrameworkEntity]
 public class PlaybookRunRecord : Entity, IAmbientExempt
 {
     public PlaybookRunStatus Status { get; set; } = PlaybookRunStatus.Running;

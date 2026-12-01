@@ -77,6 +77,28 @@ var receipt = await transition.Run(ct);
 var postgresReceipt = await Data.Source("Postgres").PromoteToDefault().Run(ct);
 ```
 
+## Promote a legacy database
+
+An Entity bound to an existing flat table with `[Storage(Name = "customers", Layout = StorageLayout.Columns)]` is a valid
+cutover source ([DATA-0183](../../docs/decisions/DATA-0183-storage-overlays-columns-layout-read-only-and-schema-investigation.md)).
+Give the legacy source `StorageLifecycle=External` and the target `Layout=Document`. Two things in a legacy database
+block the plan until you accept them by name: tables no Entity explains, such as `__EFMigrationsHistory`, and source
+columns no Entity property binds. Neither is copied.
+
+```json
+"Cutover": {
+  "WriterOwnership": "HostExclusiveOrExternallyQuiesced",
+  "AcknowledgedSourceContainers": [ "__EFMigrationsHistory" ],
+  "AcknowledgedUnmappedColumns": [ "customers.legacy_flag" ]
+}
+```
+
+The plan and the receipt list both acknowledgements. A binding that refuses blocks with
+`koan.data.cutover.columns-binding`, an unacknowledged column with `koan.data.cutover.columns-unmapped`, and a target that
+would resolve to the Columns layout with `koan.data.cutover.columns-target`: Koan never creates a flat table. An Entity
+declared `[Storage(ReadOnly = true)]` stays read-only on the legacy source; set `Koan:Data:Sources:{target}:ReadOnly=false`
+to write it after the move, without editing the Entity.
+
 Use the [verified default-route cutover how-to](../../docs/guides/data/default-route-cutover.md) for the complete
 maintenance-window checklist, blocker handling, durable-state preservation, and quarantine recovery procedure.
 

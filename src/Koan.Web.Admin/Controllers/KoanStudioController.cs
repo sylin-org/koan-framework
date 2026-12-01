@@ -3,6 +3,8 @@ using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Diagnostics;
+using Koan.Data.Core;
 using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Model;
 using Koan.Web.Admin.Contracts;
@@ -94,7 +96,10 @@ public sealed class KoanStudioController(
             ClientDtsUrl: "/_koan/client.d.ts",
             OpenApiUrl: "/openapi/v1.json",
             SwaggerUrl: "/swagger",
-            McpMapUrl: "/mcp/map.json");
+            McpMapUrl: "/mcp/map.json")
+        {
+            SchemaUrl = $"/{studioRoute}/studio/schema"
+        };
 
         var catalogs = (stateMachines ?? [])
             .GroupBy(static c => c.EntityType)
@@ -108,6 +113,28 @@ public sealed class KoanStudioController(
             KoanEnv.CurrentSnapshot,
             endpoints,
             entities));
+    }
+
+    /// <summary>
+    /// How one Entity binds its store's schema on its active route (DATA-0183). Catalog metadata only: no row, no
+    /// sample, no count, no DDL, no readiness and no provisioning. Development-only, like every Studio route.
+    /// </summary>
+    [HttpGet("studio/schema")]
+    public async Task<ActionResult<SchemaInvestigationReport>> GetSchema([FromQuery] string? entity, CancellationToken cancellationToken)
+    {
+        if (!IsActive())
+        {
+            return NotFound();
+        }
+
+        if (string.IsNullOrWhiteSpace(entity) || !EntitySchemaInvestigation.TryResolve(entity, out var type))
+        {
+            return NotFound();
+        }
+
+        var report = await EntitySchemaInvestigation.Investigate(type, cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(report);
     }
 
     private bool IsActive()
