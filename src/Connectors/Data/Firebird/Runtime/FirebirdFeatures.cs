@@ -61,6 +61,8 @@ internal static class FirebirdFeatures
     {
         foreach (var capability in All) capabilities.Add(capability);
         capabilities
+            .Add(DataCaps.Schema.Investigation)
+            .Add(DataCaps.Schema.ColumnsLayout)
             .Add(DataCaps.Query.Filter, ScalarOnlyFilterSupport)
             .Add(DataCaps.Query.FilterExecution, new FilterExecutionProfile(FilterExecutionKind.Native));
     }

@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 
 namespace Koan.Data.AI;
@@ -7,6 +8,7 @@ namespace Koan.Data.AI;
 /// Stores content signature to detect changes and avoid redundant embedding generation.
 /// Invisible to users - managed automatically by the embedding system.
 /// </summary>
+[FrameworkEntity]
 internal class EmbeddingState<TEntity> : Entity
     where TEntity : class
 {

@@ -15,8 +15,8 @@ validation:
 # Change the default Entity database safely
 
 Use `Sylin.Koan.Data.Cutover` to copy the active default Entity database into a distinct empty
-SQLite, MongoDB, or PostgreSQL source, verify logical equivalence, and durably make that source the
-new default. Ordinary Entity calls do not change.
+SQLite, DuckDB, MongoDB, or PostgreSQL source, verify logical equivalence, and durably make that
+source the new default. Ordinary Entity calls do not change.
 
 This is a maintenance operation for one active host. It is not rolling multi-host migration,
 continuous replication, merge, schema transformation, or automatic rollback.
@@ -90,10 +90,31 @@ Leave the configured `Default` source unchanged. Add every destination under
 The writer-ownership value is an operational assertion, not a distributed lock. Do not set it while
 another application instance, import process, database job, or operator can mutate either route.
 
-The first graduated envelope accepts string-keyed Entity roots on the default route. It rejects
-segmented roots, managed fields, stored transforms, compatibility mappings, custom read filters,
-delete overrides, incomplete provider inventories, unexplained source containers, and nonempty
-targets.
+The first graduated envelope accepts string-keyed Entity roots on the default route across SQLite,
+DuckDB (`Sylin.Koan.Data.Connector.DuckDb` + `.Native`), MongoDB, and PostgreSQL (SQL Server is not
+a Cutover source in this release). It rejects segmented roots, managed fields, stored transforms,
+compatibility mappings, custom read filters, delete overrides, incomplete provider inventories,
+unexplained source containers, and nonempty targets.
+
+### Promoting a legacy `Columns` source
+
+An Entity bound to an existing flat SQL table with `[Storage(Name = "...", Layout = StorageLayout.Columns)]`
+(or `Koan:Data:Sources:Default:Layout=Columns` on an `External` source) is an eligible cutover
+**source**:
+
+| Requirement | Setting / Behaviour |
+|---|---|
+| Target layout | Set `Layout=Document` on the target source (`koan.data.cutover.columns-target` refuses a `Columns` target because Koan never creates flat tables). |
+| Read-only legacy Entities | Keep `[Storage(ReadOnly = true)]` on the Entity to protect the legacy source, and set `Koan:Data:Sources:{target}:ReadOnly=false` if the target should accept writes after promotion. |
+| Extra source tables | List non-Entity tables (such as `__EFMigrationsHistory`) in `Koan:Data:Cutover:AcknowledgedSourceContainers` to leave them behind without triggering `source-inventory`. |
+| Unmapped source columns | List unmapped columns (`table.column` in catalog spelling) in `Koan:Data:Cutover:AcknowledgedUnmappedColumns` to leave them behind without triggering `koan.data.cutover.columns-unmapped`. |
+| Clean catalog binding | Every Columns root must have `ReadsServiceable == true` (`koan.data.cutover.columns-binding` blocks otherwise; run `TEntity.Schema.Investigate()` first). |
+
+Both `AcknowledgedSourceContainers` and `AcknowledgedUnmappedColumns` are recorded in the returned
+`DefaultRouteTransitionPlan` (`AcknowledgedContainers`, `AcknowledgedColumns`) and
+`DefaultRouteTransitionReceipt`. See
+[adopt and migrate legacy SQL databases](../../recipes/adopt-and-migrate-legacy-databases.md) for a
+complete configuration and walkthrough.
 
 ## 3. Plan and inspect before mutation
 
@@ -187,6 +208,8 @@ they are not reverse synchronization.
 
 ## Related
 
+- [Adopt and migrate legacy SQL databases](../../recipes/adopt-and-migrate-legacy-databases.md)
+- [Brownfield flat tables and read-only storage](../../capabilities/data/brownfield-columns.md)
 - [Data capability](../../reference/data/index.md)
 - [Cutover package reference](../../../src/Koan.Data.Cutover/README.md)
 - [Cutover technical contract](../../../src/Koan.Data.Cutover/TECHNICAL.md)

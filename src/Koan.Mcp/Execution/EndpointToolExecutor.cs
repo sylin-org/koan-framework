@@ -14,6 +14,7 @@ using Koan.Core.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Core.Commands;
 using Koan.Data.Core.Lifecycle;
@@ -110,6 +111,13 @@ public sealed class EndpointToolExecutor
         if (tool.IsSearch)
         {
             return await ExecuteSearch(provider, registration, tool, arguments, cancellationToken, user).ConfigureAwait(false);
+        }
+
+        // DATA-0183 (RO4): a write tool of a read-only Entity is refused before the payload is validated or bound. A
+        // domain verb that writes is refused by the data chokepoint instead.
+        if (McpStoragePolicy.Hides(registration, tool))
+        {
+            return McpToolExecutionResult.Failure(McpErrorCodes.ReadOnly, McpStoragePolicy.Refusal(registration, tool));
         }
 
         var serviceType = typeof(IEntityEndpointService<>).MakeGenericType(registration.EntityType);
@@ -962,6 +970,20 @@ public sealed class EndpointToolExecutor
                 tool,
                 McpErrorCodes.Rejected,
                 new Problem(StatusCodes.Status422UnprocessableEntity, validation.Message, "invalid"));
+        }
+        catch (StorageReadOnlyException readOnly)
+        {
+            // DATA-0183: the data chokepoint refused the verb's write before any row changed; its text is the correction.
+            return McpToolExecutionResult.Failure(
+                McpErrorCodes.ReadOnly,
+                readOnly.Message,
+                new JsonObject
+                {
+                    ["entity"] = registration.DisplayName,
+                    ["operation"] = domainMethod.Name,
+                    ["tool"] = tool.Name,
+                    ["reason"] = readOnly.Code
+                });
         }
         catch (Exception ex)
         {

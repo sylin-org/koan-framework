@@ -142,6 +142,133 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
     }
 
     /// <summary>
+    /// The table as the catalog holds it, for binding a table Koan did not create (DATA-0183): extends
+    /// <see cref="Describe"/> with <c>COLUMN_DEFAULT</c>, <c>DATA_TYPE</c>, <c>GENERATION_EXPRESSION</c>, and the
+    /// neutral column family.
+    /// </summary>
+    public async Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
+    {
+        string? engine;
+        bool isMariaDb;
+        await using (var probe = CreateCommand())
+        {
+            probe.CommandText =
+                "SELECT engine, VERSION() FROM information_schema.tables " +
+                "WHERE table_schema=@database AND table_name=@table LIMIT 1";
+            probe.Parameters.AddWithValue("database", table.Schema);
+            probe.Parameters.AddWithValue("table", table.Name);
+            await using var reader = await probe.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (!await reader.ReadAsync(ct).ConfigureAwait(false)) return null;
+            engine = Convert.ToString(reader.GetValue(0));
+            isMariaDb = (Convert.ToString(reader.GetValue(1)) ?? string.Empty)
+                .Contains("MariaDB", StringComparison.OrdinalIgnoreCase);
+        }
+        if (engine is null) return null;
+
+        await using var command = CreateCommand();
+        var jsonAlias = isMariaDb
+            ? """
+              EXISTS (
+                  SELECT 1
+                    FROM information_schema.check_constraints AS cc
+                   WHERE cc.constraint_schema = c.table_schema
+                     AND cc.table_name = c.table_name
+                     AND REPLACE(REPLACE(LOWER(cc.check_clause), '`', ''), ' ', '') =
+                         CONCAT('json_valid(', LOWER(c.column_name), ')')
+              )
+              """
+            : "FALSE";
+        command.CommandText = $"""
+            SELECT c.column_name, c.column_type, c.is_nullable,
+                   c.character_set_name, c.collation_name, c.extra, pk.ordinal_position,
+                   c.column_comment, {jsonAlias} AS is_json_alias,
+                   c.column_default, c.data_type, c.generation_expression
+              FROM information_schema.columns AS c
+              LEFT JOIN information_schema.key_column_usage AS pk
+                ON pk.table_schema = c.table_schema
+               AND pk.table_name = c.table_name
+               AND pk.column_name = c.column_name
+               AND pk.constraint_name = 'PRIMARY'
+             WHERE c.table_schema = @database AND c.table_name = @table
+             ORDER BY c.ordinal_position
+            """;
+        command.Parameters.AddWithValue("database", table.Schema);
+        command.Parameters.AddWithValue("table", table.Name);
+
+        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
+        var key = new List<(int Ordinal, string Name)>();
+        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var extra = Convert.ToString(reader.GetValue(5)) ?? string.Empty;
+                var name = reader.GetString(0);
+                var columnType = reader.GetString(1);
+                var isJson = Convert.ToBoolean(reader.GetValue(8), CultureInfo.InvariantCulture);
+                var dataType = reader.IsDBNull(10) ? string.Empty : reader.GetString(10).Trim();
+                var generationExpression = reader.IsDBNull(11) ? null : reader.GetString(11);
+                columns[name] = new RelationalColumnState(
+                    name,
+                    Nullable: string.Equals(reader.GetString(2), "YES", StringComparison.OrdinalIgnoreCase),
+                    IsGenerated: extra.Contains("auto_increment", StringComparison.OrdinalIgnoreCase),
+                    IsProjected: extra.Contains("stored generated", StringComparison.OrdinalIgnoreCase) ||
+                                 extra.Contains("virtual generated", StringComparison.OrdinalIgnoreCase) ||
+                                 !string.IsNullOrEmpty(generationExpression),
+                    NativeType: isJson
+                        ? "json"
+                        : Native(
+                            columnType,
+                            reader.IsDBNull(3) ? null : reader.GetString(3),
+                            reader.IsDBNull(4) ? null : reader.GetString(4)),
+                    ProjectionStamp: Stamp(reader.IsDBNull(7) ? null : reader.GetString(7)))
+                {
+                    Family = FamilyOf(isJson, dataType, columnType),
+                    HasDefault = !reader.IsDBNull(9)
+                };
+                if (!reader.IsDBNull(6)) key.Add((Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture), name));
+            }
+        }
+        if (columns.Count == 0) return null;
+
+        var incompatible = string.Equals(engine, RequiredEngine, StringComparison.OrdinalIgnoreCase)
+            ? Array.Empty<string>()
+            : [$"Table {table} must use the {RequiredEngine} engine; found {engine}."];
+        return new RelationalTableShape(
+            columns,
+            key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray(),
+            incompatible);
+    }
+
+    internal static RelationalColumnFamily FamilyOf(bool isJsonAlias, string dataType, string columnType)
+    {
+        if (isJsonAlias) return RelationalColumnFamily.Json;
+        if (string.Equals(columnType, "tinyint(1)", StringComparison.OrdinalIgnoreCase))
+            return RelationalColumnFamily.Boolean;
+        if (dataType.Length == 0) return RelationalColumnFamily.Unknown;
+        return dataType.ToLowerInvariant() switch
+        {
+            "json" => RelationalColumnFamily.Json,
+            "varchar" or "char" or "text" or "tinytext" or "mediumtext" or "longtext" or "enum" or "set" =>
+                RelationalColumnFamily.Text,
+            "boolean" or "bool" => RelationalColumnFamily.Boolean,
+            "bit" => string.Equals(columnType, "bit(1)", StringComparison.OrdinalIgnoreCase)
+                ? RelationalColumnFamily.Boolean
+                : RelationalColumnFamily.Binary,
+            "tinyint" or "smallint" or "mediumint" or "int" or "integer" or "bigint" or "year" =>
+                RelationalColumnFamily.Integer,
+            "float" or "double" or "real" => RelationalColumnFamily.Real,
+            "decimal" or "numeric" => RelationalColumnFamily.Decimal,
+            "binary" or "varbinary" or "blob" or "tinyblob" or "mediumblob" or "longblob" =>
+                RelationalColumnFamily.Binary,
+            "uuid" => RelationalColumnFamily.Uuid,
+            "date" => RelationalColumnFamily.Date,
+            "time" => RelationalColumnFamily.Time,
+            "datetime" or "timestamp" => RelationalColumnFamily.Timestamp,
+            _ => RelationalColumnFamily.Unknown
+        };
+    }
+
+    /// <summary>
     /// Compares in MySQL's own vocabulary, because a CLR type cannot see a character set and this adapter has
     /// always caught that. Both sides are rendered the same way, so the comparison is symmetric; a collation the
     /// expectation does not name is one the mapping does not care about.

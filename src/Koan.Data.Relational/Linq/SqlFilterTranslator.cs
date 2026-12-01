@@ -29,6 +29,7 @@ public sealed class SqlFilterTranslator
     private readonly IRelationalMappingDialect? _mappingDialect;
     private readonly Func<ResolvedField, string>? _managedResolver;
     private readonly Func<object?, object?> _encodeColumn = static value => value;
+    private readonly RelationalColumnsBinding? _columns;
     private readonly List<object?> _parameters = new();
     // The sets of the statement being translated, in the order they are lowered, and the ones the statement budget moved
     // to one bound value or found no dialect can move (DATA-0162).
@@ -75,6 +76,19 @@ public sealed class SqlFilterTranslator
         Func<object?, object?> encodeColumn)
         : this(dialect, mapping, managedResolver)
         => _encodeColumn = encodeColumn ?? throw new ArgumentNullException(nameof(encodeColumn));
+
+    /// <summary>
+    /// A mapped translator over a Columns binding (DATA-0183): every operator is checked against the binding's traits
+    /// before any SQL is written, so a comparison the stored form cannot honour is refused rather than answered wrong.
+    /// </summary>
+    internal SqlFilterTranslator(
+        IRelationalMappingDialect dialect,
+        MappingPlan mapping,
+        Func<ResolvedField, string>? managedResolver,
+        Func<object?, object?> encodeColumn,
+        RelationalColumnsBinding columns)
+        : this(dialect, mapping, managedResolver, encodeColumn)
+        => _columns = columns;
 
     /// <summary>Translates the whole filter into a WHERE fragment plus its ordered parameter values.</summary>
     public (string whereSql, IReadOnlyList<object?> parameters) Translate(Filter filter) => Translate(filter, 0);
@@ -172,8 +186,12 @@ public sealed class SqlFilterTranslator
             }
             else
             {
+                if (_columns?.RefuseField(resolved.CanonicalPath ?? f.Field) is { } claimed)
+                    throw new NotSupportedException(claimed);
                 var use = _mapping.Use(resolved.CanonicalPath ?? f.Field, MappingConsumer.Filter);
                 mapped = use.Bindings.Single();
+                if (_columns?.RefuseOperator(mapped, f.Operator) is { } refusal)
+                    throw new NotSupportedException(refusal);
                 column = RelationalMappingReads.ReadWithAliases(_mappingDialect!, _entityType, mapped);
                 if (mapped is { PhysicalPath.IsNested: true, Shape: MappingValueShape.Scalar })
                     column = _mappingDialect!.DocumentOperand(column, mapped.PhysicalType);

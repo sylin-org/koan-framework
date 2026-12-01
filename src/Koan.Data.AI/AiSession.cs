@@ -12,6 +12,7 @@ public sealed record AiSessionTurn(string Role, string Content, DateTimeOffset A
 /// Entity-backed multi-turn conversation memory for <see cref="AiAgent"/> sessions.
 /// Automatically inherits ambient tenant and scope isolation.
 /// </summary>
+[FrameworkEntity]
 public sealed class AiSession : Entity
 {
     public string AgentName { get; set; } = "";

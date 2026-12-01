@@ -22,6 +22,12 @@ public interface IRelationalMappingDialect : Linq.ILinqSqlDialect
     object? DocumentComparand(object? value, Type physicalType) => value;
 
     /// <summary>
+    /// How this store's driver binds values into a table Koan did not create, which the Columns layout reads to choose
+    /// each binding's codec (DATA-0183). The default is <see cref="RelationalForeignValueRules.Default"/>: no rule applies.
+    /// </summary>
+    RelationalForeignValueRules ForeignValues => RelationalForeignValueRules.Default;
+
+    /// <summary>
     /// The complete ORDER BY term for an order key that aggregates over a JSON array inside a document column —
     /// <c>-Sightings.LastChangedAt</c>, meaning "by each widget's latest sighting".
     ///

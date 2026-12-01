@@ -128,7 +128,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 $"Instruction '{instruction.Name}' is unavailable for '{typeof(TEntity).Name}' because it could bypass required lifecycle enforcement. " +
                 "Use the entity's guarded domain operation instead.");
         _sourcePlan.Demand(effect, "entity instruction");
-        if (!_scope.IsEmpty && instruction.Name != DataInstructions.EnsureCreated)
+        // Schema investigation reads catalog metadata only and never a row (DATA-0183), so a scoped Entity can answer it.
+        if (!_scope.IsEmpty && instruction.Name != DataInstructions.EnsureCreated &&
+            instruction.Name != DataInstructions.SchemaInvestigate)
         {
             _ = _scope.Bind("entity instruction");
             throw new NotSupportedException(
@@ -154,8 +156,15 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 ? typed
                 : (TResult)Convert.ChangeType(cleared, typeof(TResult), System.Globalization.CultureInfo.InvariantCulture);
         }
+        // Schema investigation never runs readiness (DATA-0183, ruling Q4): legacy readiness can provision a table or a
+        // file, and a Columns binding's readiness would throw its refusals instead of reporting them.
         await using var operationScope = await Guard(
-            effect, carriesRows ? "entity instruction" : SchemaInstructionOperation, ct);
+            effect,
+            instruction.Name == DataInstructions.SchemaInvestigate
+                ? SchemaInvestigateOperation
+                : carriesRows ? "entity instruction" : SchemaInstructionOperation,
+            ct,
+            ensureReadiness: instruction.Name != DataInstructions.SchemaInvestigate);
         // Opaque instructions carry no framework predicate, so they fail closed under any active managed or read scope
         // (soft delete, data axes, request row filters), exactly as QueryRaw does (NK-046).
         if (carriesRows) GuardRawAgainstActiveScope(operationScope.Scope);
@@ -166,7 +175,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     /// <summary>Instructions that provision or inspect schema and read or change no rows.</summary>
     private static bool InstructionCarriesNoRows(string name) =>
-        name is DataInstructions.EnsureCreated or RelationalInstructions.SchemaEnsureCreated or RelationalInstructions.SchemaValidate;
+        name is DataInstructions.EnsureCreated or RelationalInstructions.SchemaEnsureCreated or RelationalInstructions.SchemaValidate
+            or DataInstructions.SchemaInvestigate;
 
     // --- analytics (DATA-0128): an aggregate is a read, so it carries the same read scope as Query ---
 

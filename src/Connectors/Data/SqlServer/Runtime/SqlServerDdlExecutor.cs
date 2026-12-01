@@ -59,6 +59,90 @@ internal sealed class SqlServerDdlExecutor(
                 key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray());
     }
 
+    /// <summary>
+    /// The table as the catalog holds it, for binding a table Koan did not create (DATA-0183): every column with its
+    /// declared type, family, nullability, identity/rowversion generation, computed projection, and default flag.
+    /// </summary>
+    public async Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
+    {
+        await using var command = CreateCommand("""
+            SELECT c.name,
+                   ty.name,
+                   st.name,
+                   c.is_nullable,
+                   c.is_identity,
+                   c.is_computed,
+                   c.default_object_id,
+                   ic.key_ordinal
+              FROM sys.columns AS c
+              JOIN sys.types AS ty ON ty.user_type_id = c.user_type_id
+              LEFT JOIN sys.types AS st ON st.user_type_id = c.system_type_id
+              LEFT JOIN sys.indexes AS i ON i.object_id = c.object_id AND i.is_primary_key = 1
+              LEFT JOIN sys.index_columns AS ic
+                ON ic.object_id = c.object_id AND ic.index_id = i.index_id AND ic.column_id = c.column_id
+             WHERE c.object_id = OBJECT_ID(QUOTENAME(@schema) + N'.' + QUOTENAME(@table), N'U')
+             ORDER BY c.column_id
+            """);
+        command.Parameters.AddWithValue("schema", table.Schema);
+        command.Parameters.AddWithValue("table", table.Name);
+
+        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
+        var key = new List<(int Ordinal, string Name)>();
+        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var name = reader.GetString(0);
+                var declaredType = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim();
+                var systemType = reader.IsDBNull(2) ? declaredType : reader.GetString(2).Trim();
+                var isRowversion = string.Equals(systemType, TimestampType, StringComparison.OrdinalIgnoreCase) ||
+                                   string.Equals(declaredType, RowversionType, StringComparison.OrdinalIgnoreCase);
+                columns[name] = new RelationalColumnState(
+                    name,
+                    Nullable: reader.GetBoolean(3),
+                    IsGenerated: reader.GetBoolean(4) || isRowversion,
+                    IsProjected: reader.GetBoolean(5),
+                    NativeType: declaredType.Length == 0 ? null : declaredType)
+                {
+                    Family = FamilyOf(systemType),
+                    HasDefault = reader.GetInt32(6) != 0
+                };
+                if (!reader.IsDBNull(7)) key.Add((reader.GetByte(7), name));
+            }
+        }
+
+        return columns.Count == 0
+            ? null
+            : new RelationalTableShape(
+                columns,
+                key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray());
+    }
+
+    internal static RelationalColumnFamily FamilyOf(string systemType)
+    {
+        if (systemType.Length == 0) return RelationalColumnFamily.Unknown;
+        return systemType.ToLowerInvariant() switch
+        {
+            "json" => RelationalColumnFamily.Json,
+            "char" or "varchar" or "text" or "nchar" or "nvarchar" or "ntext" or "xml" or "sysname" =>
+                RelationalColumnFamily.Text,
+            "bit" => RelationalColumnFamily.Boolean,
+            "tinyint" or "smallint" or "int" or "bigint" => RelationalColumnFamily.Integer,
+            "real" or "float" => RelationalColumnFamily.Real,
+            "decimal" or "numeric" or "money" or "smallmoney" => RelationalColumnFamily.Decimal,
+            "binary" or "varbinary" or "image" or "timestamp" or "rowversion" => RelationalColumnFamily.Binary,
+            "uniqueidentifier" => RelationalColumnFamily.Uuid,
+            "date" => RelationalColumnFamily.Date,
+            "time" => RelationalColumnFamily.Time,
+            "datetime" or "smalldatetime" or "datetime2" => RelationalColumnFamily.Timestamp,
+            "datetimeoffset" => RelationalColumnFamily.TimestampTz,
+            _ => RelationalColumnFamily.Unknown
+        };
+    }
+
+    private const string TimestampType = "timestamp";
+    private const string RowversionType = "rowversion";
+
     public Task Create(RelationalTableDefinition table, CancellationToken ct = default)
     {
         var definitions = table.Columns.Select(Definition).ToList();

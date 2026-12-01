@@ -36,13 +36,17 @@ target while ordinary Entity calls remain unchanged.
 
 | Situation | Route |
 |---|---|
-| SQLite, MongoDB, or PostgreSQL route inside the documented envelope | plan, inspect blockers, then run |
+| SQLite, DuckDB, MongoDB, or PostgreSQL route inside the documented envelope | plan, inspect blockers, then run |
+| Legacy `External` SQL source with `[Storage(Layout = StorageLayout.Columns)]` | supported **source** when bindings have no refusals, unmapped containers/columns are acknowledged (`Koan:Data:Cutover:AcknowledgedSourceContainers` / `AcknowledgedUnmappedColumns`), and the target sets `Layout=Document` (and `ReadOnly=false` if the Entity is `[Storage(ReadOnly = true)]`) |
+| `Columns` layout resolved on the target | **refused** (`koan.data.cutover.columns-target`) — Koan never creates flat tables; set `Layout=Document` on the target |
+| SQL Server source | **does not fit** in this release (`Sylin.Koan.Data.Connector.SqlServer` is not a Cutover source) |
 | External writers cannot stop | **does not fit** - establish an application-owned synchronization design |
 | Target already contains data | **does not fit** - empty or reprovision it before cutover |
 | Segmentation, read-mutating transforms, custom filters, or unsupported route shape are present | `Plan()` must reject and name the correction (built-in `HygieneWriteStamp` and `TtlWriteStamp` remain cutover-compatible) |
 
 ## Leaves
 
+- **Legacy SQL adoption and cutover:** [adopt and migrate legacy SQL databases](../../recipes/adopt-and-migrate-legacy-databases.md) · [brownfield columns](brownfield-columns.md)
 - **Operator sequence and receipt:** [harden for production](../../recipes/harden-for-production.md)
 - **Tested procedure:** [default-route cutover guide](../../guides/data/default-route-cutover.md)
 - **Package contract:** mechanics and active-pointer state:

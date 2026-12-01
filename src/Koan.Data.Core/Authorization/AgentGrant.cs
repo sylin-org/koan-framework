@@ -19,6 +19,7 @@ namespace Koan.Web.Authorization;
 /// time-box, <c>Query(...)</c> to observe. A grant Koan's authorization server issues is one approval of one client,
 /// and <see cref="Approvals"/> reads a person's live ones.
 /// </summary>
+[FrameworkEntity]
 public sealed class AgentGrant : Entity
 {
     private const string SubjectExpiryIndex = "ix_agent_grants_subject_expiry";

@@ -6,7 +6,10 @@ using Microsoft.Extensions.Hosting;
 using Koan.Core;
 using Koan.Core.Extensions;
 using Koan.Core.Hosting.Bootstrap;
+using Koan.Core.Hosting.Registry;
 using Koan.Core.Provenance;
+using Koan.Data.Abstractions.Diagnostics;
+using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Pillars;
 using Koan.Data.Core.Composition;
 using Koan.Core.Composition;
@@ -42,6 +45,10 @@ public sealed class KoanDataCoreModule : KoanModule
 
     public override async System.Threading.Tasks.Task Start(IServiceProvider services, System.Threading.CancellationToken ct)
     {
+        // DATA-0183 (F0e): an Entity-family variant shares its root's table and pipeline, so a variant that declares
+        // its own Layout or ReadOnly refuses startup instead of splitting the policy between surfaces.
+        RefuseVariantDeclarations(KoanRegistry.GetDiscoveredImplementors(typeof(IEntity)));
+
         // Hydrate durable default-route truth before any hosted workload can resolve an Entity repository. A corrupt,
         // unknown, or drifted route record refuses startup rather than silently returning to the configured default.
         // StartKoan() can host service collections with Data semantics but no resident adapter. Preserve that inert
@@ -72,9 +79,73 @@ public sealed class KoanDataCoreModule : KoanModule
         {
             using var hostScope = Koan.Core.Hosting.App.AppHost.PushScope(services);
             var dataLogger = services.GetService<ILoggerFactory>()?.CreateLogger("Koan.Data");
+            // DATA-0183 (F0c): outside the provisioning catch below, which swallows every failure.
+            DemandWritableOutbox(services);
             await TablesAtBoot.Make(services, dataLogger, ct).ConfigureAwait(false);
             await EnsureOutboxBootReadyAsync(services, dataLogger, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Refuses every discovered Entity-family variant that declares its own <c>[Storage(Layout = ...)]</c> or
+    /// <c>[Storage(ReadOnly = true)]</c> (DATA-0183, F0e). Reflection here is <c>GetCustomAttribute</c> only.
+    /// </summary>
+    internal static void RefuseVariantDeclarations(IEnumerable<Type> discovered)
+    {
+        ArgumentNullException.ThrowIfNull(discovered);
+        foreach (var type in discovered)
+        {
+            if (!type.IsClass || type.IsAbstract || type.ContainsGenericParameters) continue;
+            // Reads the type's own [Storage] first, so only a type that declares Layout or ReadOnly is described.
+            EntityStoragePolicies.RefuseVariantDeclaration(type);
+        }
+    }
+
+    /// <summary>
+    /// Refuses startup when the transactional outbox is active on a held-transaction adapter and its source refuses
+    /// writes (DATA-0183, F0c): every transactional side effect would then fail at Commit. The policy read is pure and
+    /// activates no route. <see cref="KoanOutboxEntry"/> is a framework entity, so only <c>Access=ReadOnly</c> refuses.
+    /// </summary>
+    private static void DemandWritableOutbox(IServiceProvider services)
+    {
+        var outboxOptions = services.GetService<IOptions<OutboxOptions>>()?.Value;
+        if (outboxOptions is null || outboxOptions.Mode == OutboxMode.Disabled) return;
+
+        Routing.DataRouteBinding? binding;
+        try
+        {
+            binding = AdapterResolver.ResolveDefault(services).Binding;
+        }
+        catch (Exception failure) when (failure is not System.OperationCanceledException)
+        {
+            // No resolvable default route: the outbox cannot be elected, so there is nothing to refuse.
+            return;
+        }
+
+        if (binding is null ||
+            services.GetRequiredService<Routing.DataProviderCatalog>().Find(binding.Plan.Adapter) is not IHeldTransactionProvider)
+            return;
+
+        EffectiveStoragePolicy policy;
+        try
+        {
+            policy = Data<KoanOutboxEntry, string>.StoragePolicy;
+        }
+        catch (InvalidOperationException)
+        {
+            // The outbox's route cannot be resolved now; that failure surfaces where the outbox is first used.
+            return;
+        }
+
+        if (!policy.ReadOnly) return;
+
+        var source = policy.Source;
+        throw new InvalidOperationException(
+            $"{StoragePolicyCodes.OutboxReadOnly}: the transactional outbox is active " +
+            $"({OutboxOptions.SectionPath}:{nameof(OutboxOptions.Mode)}={outboxOptions.Mode}) and writes " +
+            $"{nameof(KoanOutboxEntry)} to source '{source}', which is Access={DataSourceAccess.ReadOnly}. " +
+            $"Set {OutboxOptions.SectionPath}:{nameof(OutboxOptions.Mode)}={OutboxMode.Disabled}, or give source '{source}' " +
+            $"Access={DataSourceAccess.ReadWrite}.");
     }
 
     private static async System.Threading.Tasks.Task EnsureOutboxBootReadyAsync(

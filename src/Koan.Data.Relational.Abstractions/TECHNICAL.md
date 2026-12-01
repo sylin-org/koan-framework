@@ -17,3 +17,20 @@ claims. Default interface values are false so an older provider cannot gain a st
 
 It owns no configuration, DI registration, provider election, connection, schema state, or runtime cache. Those
 decisions remain with the functional relational owner and the selected provider/source route.
+
+## Foreign tables (DATA-0183)
+
+- `RelationalTableOwnership` names the schema law for a route: `Unspecified` (an explicit map, today's behaviour),
+  `Framework` (Koan's identity plus document convention) or `Foreign` (the Columns layout: never created, altered,
+  indexed, rebuilt or truncated). It is an `init` member of `RelationalSchemaPolicy`, default `Unspecified`, set by the
+  functional relational owner.
+- `IRelationalDdlExecutor.DescribeCatalog` is report-grade and separate from `Describe`, whose null-state contract is
+  unchanged. It describes every column with `NativeType`, `Family` and `HasDefault` and is never compared by
+  `ColumnMatches`. It returns null when the table or database is absent and never creates either. The default
+  interface member answers `Describe`.
+- `RelationalColumnState.Family` (`RelationalColumnFamily`, default `Unknown`) and `HasDefault` (`bool?`, null when
+  unknown) are `init` members; the positional constructor is unchanged. An unknown default never fences a write.
+- `IRelationalMappingDialect.ForeignValues` returns a `RelationalForeignValueRules`: `DriverWritesTextScalars` for a
+  driver that writes decimal, Guid and temporal values into text columns in its own canonical form, and
+  `TimestampTzRequiresUtc` for a driver that accepts only UTC values in a timestamp-with-zone column. The default
+  interface member answers `RelationalForeignValueRules.Default`, where neither applies.

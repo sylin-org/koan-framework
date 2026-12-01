@@ -87,6 +87,31 @@ JSON-column, table, or provider SDK type.
 The package also owns the canonical provider-neutral `PatchPayload<TKey>` operation. HTTP JSON Patch, Merge Patch,
 MCP, or another projection must normalize its protocol into that operation before entering Data.
 
+Storage overlays (DATA-0183) are declared on `[Storage]`:
+
+```csharp
+[Storage(Name = "customers", Layout = StorageLayout.Columns)]   // bind an existing table, one column per property
+public class Customer : Entity { public string DisplayName { get; set; } = ""; }
+
+[Storage(Name = "countries", ReadOnly = true)]                   // Koan refuses every write of this Entity
+public class Country : Entity { public string Name { get; set; } = ""; }
+```
+
+- `StorageLayout` is `Document` (Koan's identity plus one document, the default) or `Columns`. Only relational
+  adapters that declare `DataCaps.Schema.ColumnsLayout` honour `Columns`.
+- `Layout` and `ReadOnly` are read from the Entity's own `[Storage]`, never inherited from a base class. A family
+  variant takes its root's policy and may not declare either.
+- A source may override both through `Koan:Data:Sources:{name}:Layout` and `Koan:Data:Sources:{name}:ReadOnly`, carried
+  on `DataSourcePlan.Layout` and `DataSourcePlan.EntityReadOnly`. `Access=ReadOnly` is a ceiling nothing loosens.
+- `[FrameworkEntity]` marks infrastructure a Koan package owns; source overrides do not apply to it.
+- A refused write raises `StorageReadOnlyException` (an `InvalidOperationException`) with code
+  `StoragePolicyCodes.ReadOnlyRefused`, before any write.
+- `DataInstructions.SchemaInvestigate` asks a repository declaring `DataCaps.Schema.Investigation` for a
+  `SchemaInvestigationReport` built from catalog metadata only: no row, no DDL, no readiness.
+- `IStoreGeneratedIdentity` lets a repository say that its store assigns the identity.
+
+The `[ReadOnly]` attribute was removed; declare `[Storage(ReadOnly = true)]` instead.
+
 ## Boundaries and failures
 
 - This package is inert vocabulary. It does not register Data Core, elect a provider, open storage, create schemas,

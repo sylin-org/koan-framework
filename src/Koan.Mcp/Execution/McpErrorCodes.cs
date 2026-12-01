@@ -14,4 +14,7 @@ public static class McpErrorCodes
     public const string NotFound = "not_found";
     public const string Rejected = "rejected";
     public const string ExposureMode = "exposure_mode";
+
+    /// <summary>The Entity is read-only on its route, so its write tools are not available (DATA-0183).</summary>
+    public const string ReadOnly = "read_only";
 }

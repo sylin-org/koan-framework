@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Koan.Data.Abstractions.Annotations;
 
 namespace Koan.Data.Abstractions.Sources;
 
@@ -62,6 +63,12 @@ public sealed class DataSourcePlan
     public string ConnectionIdentity { get; }
     public IReadOnlyDictionary<string, string> Settings { get; }
     public IReadOnlyDictionary<string, DataReadLanePlan> ReadLanes { get; }
+
+    /// <summary>Koan:Data:Sources:{s}:Layout; null honours each Entity's declaration.</summary>
+    public StorageLayout? Layout { get; init; }
+
+    /// <summary>Koan:Data:Sources:{s}:ReadOnly; null honours each Entity's declaration. Never loosens Access.</summary>
+    public bool? EntityReadOnly { get; init; }
 
     public bool UsesLegacyProvisioningReadiness =>
         StorageLifecycle == StorageLifecycle.Managed && Access == DataSourceAccess.ReadWrite;

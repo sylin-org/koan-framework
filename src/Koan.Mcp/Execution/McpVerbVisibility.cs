@@ -60,9 +60,11 @@ internal sealed class McpVerbVisibility : IDisposable
     }
 
     /// <summary>Answers whether this caller may invoke an entity tool, checking the entity gate, domain-verb
-    /// <c>[Access]</c> policy, and any controller/action <c>[Access]</c> or <c>[RequireScope]</c> gate.</summary>
+    /// <c>[Access]</c> policy, and any controller/action <c>[Access]</c> or <c>[RequireScope]</c> gate. A write tool of
+    /// an Entity that is read-only on its route is hidden from every caller, STDIO included (DATA-0183).</summary>
     public async Task<bool> Allows(McpEntityRegistration registration, McpToolDefinition tool, CancellationToken ct = default)
     {
+        if (McpStoragePolicy.Hides(registration, tool)) return false;
         if (tool.DomainMethod is { } domainMethod)
         {
             if (_user is null) return true;

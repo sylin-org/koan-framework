@@ -11,6 +11,7 @@ namespace Koan.Web.Auth.Server.Protocol;
 /// whole family is revoked (OAuth 2.1 §4.3.1). The token is backed by a revocable grant
 /// (<see cref="GrantId"/>): revoke the grant and the next refresh fails closed.
 /// </summary>
+[FrameworkEntity]
 public sealed class RefreshToken : Entity, IAmbientExempt
 {
     /// <summary>The rotation family — every descendant of one authorization shares it (reuse-detection scope).</summary>

@@ -84,6 +84,74 @@ scoped index it asks `IRelationalDdlExecutor.FindIndex` for the predecessor and 
 when the store holds it; it never drops it. SQLite and PostgreSQL implement `FindIndex`; the default finds nothing.
 Any other store keeps the global unique index and reports `TenantScope:<index>` as unproved (DATA-0150).
 
+## Columns layout (DATA-0183)
+
+### Two-phase plan
+
+`Plan()` stays synchronous and cached for the Document layout and explicit maps. A repository whose layout is Columns
+binds once, asynchronously: `BoundPlan(ct)` builds a key-only probe plan, asks the adapter's
+`DescribeCatalog(plan, ct)` for the table, runs `RelationalColumnsMapping.Resolve`, compiles the bound `MappingPlan`,
+attaches its `RelationalColumnsBinding` to the `RelationalEntityPlan`, and publishes it. Every operation obtains its
+plan through `BoundPlan`; on a Columns repository `Plan()` before the bind is a Koan defect and says so. A failed bind is
+never cached: the next call reads the catalog again, so a corrected table heals without a restart. An ambient partition
+is refused on Columns (`partition-unsupported`), and analytics composition answers `analytics-unsupported` without
+binding. The bound plan's id is computed over physical names and codec ids, so it never collides with the Document plan,
+and the Document LRU is never written for Columns.
+
+Each successful bind records `koan.data.schema.columns` (Capability, Observed or Degraded); each refused bind records it
+as a Rejection. Subjects are `schema:{Entity}@{source}`.
+
+### Ownership law
+
+The base resolves `RelationalLayoutDecision` from `EffectiveStoragePolicy` (an explicit map is always Document) and sets
+`RelationalSchemaPolicy.TableOwnership` on the policy every adapter already passes to the orchestrator:
+
+| Ownership | Route | Orchestrator |
+|---|---|---|
+| `Unspecified` | explicit DATA-0110 map | today's behaviour |
+| `Framework` | Koan's Id + Json convention | F11: an existing table without the document column is a corrective `foreign-table` drift, so `AddColumn` never runs |
+| `Foreign` | Columns layout | `DescribeCatalog`, no column comparison, a missing column is `column-missing`, every declared index is `IndexNotBuilt`, a required index is refused, and no create, add, rebuild, index or lexical DDL under any lifecycle or environment |
+
+On every ownership a projected column the store holds as a value-holding column is refused (`projection-over-value`)
+rather than rebuilt. A projected column takes the name `[Column]` (or property `[StorageName]`) declares (ruling Q1);
+only stores with persisted computed columns build one.
+
+### Codec table
+
+`RelationalColumnsMapping.Choose` picks one codec per binding from (CLR type x `RelationalColumnFamily`); no codec
+means the value reaches the driver untouched, because a Columns plan skips `EncodeScalar` (Koan's DATA-0100 form is
+wrong for a column Koan did not write). The automatic codecs (`koan.relational.columns.{kind}.v1`) are `bool-integer`,
+`enum-integer` (through the enum's underlying type), `guid-text` (only where the driver gives no text form),
+`datetime-utc` and `dto-utc` (only where the driver binds UTC alone), `dateonly-datetime`, `timeonly-timespan` and
+`json-text`. Each binding also carries the comparisons its stored form keeps: equality, range, order, aggregation and
+collection operators. The translator refuses an operator a binding does not keep (`filter-unsupported`,
+`collection-filter-unsupported`), the aggregate verb refuses `aggregate-unsupported`, and an unorderable sort term is
+handed to the framework sorter. A `[Classified]` string keeps none (its ciphertext is not deterministic); a Guid
+primary key keeps order and range in the store's text order, so paging works on EF Core tables. A `DateTimeOffset` on
+a column without an offset, or without a declared type, is refused: Koan does not assume a zone. No codec message
+carries the stored value.
+
+Writes route by the binding: a store-generated key that is assigned updates in place and never inserts; a table with
+unmapped NOT NULL columns without a default updates only; a default integral key on an application-assigned key is
+refused; a table with no writable column refuses every save and every conditional replace before any SQL. `UpsertMany`
+and batches route every model before the transaction opens. `RemoveAll(Fast)` is refused.
+
+### Oracles not run under Columns, and why
+
+The shared document oracles (managed fields, tenant scope, TTL purge, lexical search, analytics composition,
+polymorphic families and required indexes) assume a table Koan shapes. Each of them needs either a column Koan owns
+or DDL Koan would issue, so a Columns Entity that declares one is refused at bind with its own code instead of being run
+against an oracle that cannot hold for it. The Columns filter convergence is proven separately over raw tables seeded
+in the foreign writer's form.
+
+### Adapter seam
+
+An adapter overrides `DescribeCatalog(plan, ct)` (its executor's report-grade catalog read, on the executor's own
+connection and non-creating rules), `JsonTextColumnsQueryable` where its JSON functions read text, and calls
+`GuardForeignInsert(plan, model)` in an `Insert` override and `SaveUpdatesInPlace`/`UpdateInPlace` in an outcome-
+reporting upsert. Until it overrides `DescribeCatalog`, the base refuses the Columns layout by provider name and its
+Document routes are unchanged.
+
 ## Query translation
 
 The common translator supports scalar equality/comparison, logical composition, null checks, Boolean members, and the

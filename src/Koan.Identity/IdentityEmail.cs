@@ -11,6 +11,7 @@ namespace Koan.Identity;
 /// person-not-email model (multiple attached factors) dissolves duplicate accounts and departure-lockout at the
 /// root. The normalized <see cref="Address"/> is also the join key for safe domain routing (P4).
 /// </summary>
+[FrameworkEntity]
 public sealed class IdentityEmail : Entity, IAmbientExempt
 {
     /// <summary>The owning person (<see cref="Identity"/> id).</summary>

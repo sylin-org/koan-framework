@@ -21,6 +21,17 @@ reads, encoded values, identity/conditional predicates, query intent, and the or
 `RelationalColumnDefinition` and `RelationalIndexDefinition` carry definition-level shape and encoding facts. None of
 these contracts opens a connection or chooses a provider.
 
+For a table Koan did not create (the Columns layout, DATA-0183), a provider also answers:
+
+- `IRelationalDdlExecutor.DescribeCatalog`: every column the store holds, with its native type,
+  `RelationalColumnFamily`, default, generation and projection. It never creates a table or a database, and the
+  default answers `Describe`.
+- `IRelationalMappingDialect.ForeignValues`: the `RelationalForeignValueRules` its driver binds values by. The default
+  is `RelationalForeignValueRules.Default`.
+
+`RelationalSchemaPolicy.TableOwnership` tells the schema owner whose table a route binds. `Foreign` means Koan never
+creates, alters, indexes, rebuilds or truncates it.
+
 ## Guarantees and limits
 
 - This package contains no `KoanModule`, repository, translator, driver, or schema executor.

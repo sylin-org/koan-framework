@@ -11,4 +11,8 @@ public sealed record RelationalSchemaPolicy
     public string DefaultSchema { get; init; } = "dbo";
     public StorageLifecycle StorageLifecycle { get; init; } = StorageLifecycle.Managed;
     public DataSourceAccess Access { get; init; } = DataSourceAccess.ReadWrite;
+
+    /// <summary>Who shapes the route's table (DATA-0183). <see cref="RelationalTableOwnership.Foreign"/> forbids every
+    /// create, alter, index, rebuild and truncate; <see cref="RelationalTableOwnership.Unspecified"/> keeps today's behaviour.</summary>
+    public RelationalTableOwnership TableOwnership { get; init; } = RelationalTableOwnership.Unspecified;
 }

@@ -1,5 +1,9 @@
 using Koan.Core;
+using Koan.Core.Hosting.App;
 using Koan.Core.Provenance;
+using Koan.Data.Abstractions.Diagnostics;
+using Koan.Data.Abstractions.Sources;
+using Koan.Data.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -17,6 +21,49 @@ namespace Koan.Jobs;
 public sealed class KoanJobsModule : KoanModule
 {
     public override void Register(IServiceCollection services) => services.AddKoanJobs();
+
+    /// <summary>
+    /// Refuses startup when the durable job ledger is elected and its source refuses writes (DATA-0183, F0d): Jobs keeps
+    /// its ledger there, so every submission would fail. The policy read is pure and activates no route.
+    /// <see cref="JobRecord"/> is a framework entity, so only <c>Access=ReadOnly</c> refuses.
+    /// </summary>
+    public override Task Start(IServiceProvider services, CancellationToken ct)
+    {
+        IJobLedger? ledger;
+        try
+        {
+            ledger = services.GetService<IJobLedger>();
+        }
+        catch (InvalidOperationException)
+        {
+            // The ledger cannot be elected on this host (for example DataStore persistence without a durable adapter);
+            // that refusal keeps surfacing where the ledger is first used, as it always has.
+            return Task.CompletedTask;
+        }
+
+        // The predicate the worker uses to recognise the durable ledger.
+        if (ledger is not (RoutingJobLedger or DataJobLedger)) return Task.CompletedTask;
+
+        EffectiveStoragePolicy policy;
+        try
+        {
+            using (AppHost.PushScope(services))
+            using (JobsStorageScope.Enter())
+                policy = Data<JobRecord, string>.StoragePolicy;
+        }
+        catch (InvalidOperationException)
+        {
+            // The ledger's route cannot be resolved now; that failure surfaces where the ledger is first used.
+            return Task.CompletedTask;
+        }
+
+        if (!policy.ReadOnly) return Task.CompletedTask;
+
+        throw new InvalidOperationException(
+            $"{StoragePolicyCodes.JobsReadOnly}: Koan Jobs keeps its durable ledger ({nameof(JobRecord)}) on source " +
+            $"'{policy.Source}', which is Access={DataSourceAccess.ReadOnly}. Give source '{policy.Source}' " +
+            $"Access={DataSourceAccess.ReadWrite}; Jobs needs a writable store for its ledger.");
+    }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)
     {

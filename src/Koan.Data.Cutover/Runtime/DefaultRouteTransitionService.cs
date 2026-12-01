@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Koan.Core.Diagnostics;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Core.Composition;
@@ -112,7 +113,11 @@ internal sealed class DefaultRouteTransitionService(
                 completed,
                 Describe(change.Expected),
                 Describe(active),
-                receipts);
+                receipts)
+            {
+                AcknowledgedContainers = prepared.Plan.AcknowledgedContainers,
+                AcknowledgedColumns = prepared.Plan.AcknowledgedColumns
+            };
             Record(
                 Infrastructure.Constants.FactCodes.Completed,
                 KoanFactKind.Election,
@@ -259,18 +264,29 @@ internal sealed class DefaultRouteTransitionService(
                 sourceContainersByRoot.Add(root.RootIdentity);
             }
         }
+        var acknowledgedContainers = new List<string>();
         foreach (var container in sourceInspection.Containers)
         {
             if (!knownSourceContainers.Any(expected => SameAddress(expected, container.Address)) ||
                 (container.Traits & (StorageContainerTraits.Records | StorageContainerTraits.Physical)) !=
                 (StorageContainerTraits.Records | StorageContainerTraits.Physical))
+            {
+                // DATA-0183: an operator-acknowledged container (an EF __EFMigrationsHistory, say) is left behind.
+                if (IsAcknowledged(container))
+                {
+                    acknowledgedContainers.Add(container.DisplayPath);
+                    continue;
+                }
+
                 blockers.Add(Block(
                     Infrastructure.Constants.FailureCodes.SourceInventory,
                     container.DisplayPath,
                     "The active database contains an unexplained or non-physical user container.",
                     "Move unrelated storage out of the dedicated database or graduate an explicit physical-slice inventory."));
+            }
         }
 
+        var acknowledgedColumns = new List<string>();
         var publicEntities = new List<DefaultRouteEntityPlan>(manifest.Roots.Count);
         var byRoot = new Dictionary<string, DefaultRouteEntityPlan>(StringComparer.Ordinal);
         foreach (var root in manifest.Roots)
@@ -290,6 +306,46 @@ internal sealed class DefaultRouteTransitionService(
                         root.RootIdentity,
                         "The root has an explicit compatibility mapping on the source or target.",
                         "Remove the mapping or graduate a mapping-aware canonical migration envelope."));
+                if (root.Accessor is not null)
+                {
+                    // DATA-0183 amends DATA-0111: a Columns-layout root is a valid source when its binding refuses
+                    // nothing and every source column is bound or acknowledged; a Columns-layout target is refused.
+                    var sourceReport = await root.Accessor.Investigate(sourceFactory, current.Plan.Source, ct)
+                        .ConfigureAwait(false);
+                    if (sourceReport is { Layout: SchemaInvestigationCodes.LayoutColumns })
+                    {
+                        if (!sourceReport.ReadsServiceable)
+                            rootBlockers.Add(Block(
+                                Infrastructure.Constants.FailureCodes.ColumnsBinding,
+                                root.RootIdentity,
+                                $"The root binds native columns on the source and the binding refuses: {FirstRefusal(sourceReport)}.",
+                                $"Run {root.RootType.Name}.Schema.Investigate() and resolve every refusal before planning promotion."));
+                        var table = sourceReport.Container;
+                        var unbound = sourceReport.Columns
+                            .Where(static column => column.BoundTo is null)
+                            .Select(column => $"{table}.{column.Name}")
+                            .ToArray();
+                        var unmapped = unbound
+                            .Where(qualified => !_options.AcknowledgedUnmappedColumns.Contains(qualified, StringComparer.OrdinalIgnoreCase))
+                            .ToArray();
+                        if (unmapped.Length != 0)
+                            rootBlockers.Add(Block(
+                                Infrastructure.Constants.FailureCodes.ColumnsUnmapped,
+                                root.RootIdentity,
+                                $"Source columns [{string.Join(", ", unmapped)}] have no Entity property and would be left behind by promotion.",
+                                "Map them on the Entity, or list them in Koan:Data:Cutover:AcknowledgedUnmappedColumns to accept leaving them behind."));
+                        acknowledgedColumns.AddRange(unbound.Except(unmapped, StringComparer.Ordinal));
+                    }
+
+                    var targetReport = await root.Accessor.Investigate(targetFactory, targetPlan.Source, ct)
+                        .ConfigureAwait(false);
+                    if (targetReport is { Layout: SchemaInvestigationCodes.LayoutColumns })
+                        rootBlockers.Add(Block(
+                            Infrastructure.Constants.FailureCodes.ColumnsTarget,
+                            root.RootIdentity,
+                            "The root resolves to the Columns layout on the target; Koan never creates a flat table, and the target must be empty.",
+                            $"Set Koan:Data:Sources:{targetPlan.Source}:Layout=Document so the target holds Koan's document layout."));
+                }
                 if (root.Accessor is not null &&
                     !root.Accessor.SupportsBoundedTraversal(sourceFactory, current.Plan.Source))
                     rootBlockers.Add(Block(
@@ -331,7 +387,11 @@ internal sealed class DefaultRouteTransitionService(
             Describe(current),
             Describe(targetPlan, current.ContentGenerations.GetValueOrDefault(targetPlan.RouteIdentity)),
             publicEntities,
-            blockers);
+            blockers)
+        {
+            AcknowledgedContainers = acknowledgedContainers.Distinct(StringComparer.Ordinal).ToArray(),
+            AcknowledgedColumns = acknowledgedColumns.Distinct(StringComparer.Ordinal).ToArray()
+        };
         return new PreparedPlan(plan, sourceFactory, targetFactory, targetPlan, byRoot);
     }
 
@@ -412,6 +472,21 @@ internal sealed class DefaultRouteTransitionService(
             else if (integration is IDisposable disposable)
                 disposable.Dispose();
         }
+    }
+
+    private bool IsAcknowledged(StorageContainerDescriptor container)
+        => _options.AcknowledgedSourceContainers.Any(acknowledged =>
+            string.Equals(acknowledged, container.DisplayPath, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(acknowledged, container.Address.Name, StringComparison.OrdinalIgnoreCase));
+
+    // The report's first refusal, else its first finding: the detail names entity, source, subject and correction.
+    private static string FirstRefusal(SchemaInvestigationReport report)
+    {
+        var finding = report.Findings.FirstOrDefault(static item => item.Severity == SchemaFindingSeverity.Refusal)
+                      ?? report.Findings.FirstOrDefault();
+        return finding is null
+            ? $"the {report.Provider} catalog of '{report.Container}' reported no finding"
+            : finding.Detail.TrimEnd('.');
     }
 
     private static bool SameAddress(StorageAddress left, StorageAddress right)

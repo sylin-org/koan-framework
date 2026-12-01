@@ -89,6 +89,124 @@ internal sealed class SqliteDdlExecutor(
                 key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray());
     }
 
+    /// <summary>
+    /// The table as the catalog holds it, for binding a table Koan did not create (DATA-0183): every column with its
+    /// declared type, family, nullability, default, generation and projection. Read on the same connection, transaction
+    /// and non-creating rules as <see cref="Describe"/>, which is unchanged; an absent database file answers null and
+    /// creates nothing.
+    ///
+    /// <para>A single-column <c>INTEGER PRIMARY KEY</c> is the rowid alias, which SQLite assigns on insert with or
+    /// without <c>AUTOINCREMENT</c>, so it is reported store-generated - except on a <c>WITHOUT ROWID</c> table, where
+    /// the application supplies it.</para>
+    /// </summary>
+    public async Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
+    {
+        var unit = connections.CurrentUnit(route.ConnectionString, route.Source);
+        SqliteConnection? owned = null;
+        if (unit is null)
+        {
+            try
+            {
+                owned = await connections.Open(route.ConnectionString, route.Source, ct, nonCreating: true)
+                    .ConfigureAwait(false);
+            }
+            catch (SqliteException)
+            {
+                DatabaseUnreachable = true;
+                return null;
+            }
+        }
+
+        await using var _ = owned;
+        var connection = owned ?? (SqliteConnection)unit!.Connection;
+        var transaction = (SqliteTransaction?)unit?.Transaction;
+
+        string? definition;
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            // Table names are case-insensitive in SQLite, as PRAGMA table_xinfo reads them.
+            command.CommandText = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = @name COLLATE NOCASE";
+            command.Parameters.AddWithValue("@name", table.Name);
+            definition = await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+        }
+        var withoutRowid = definition is not null &&
+                           string.Join(' ', definition.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                               .Contains(WithoutRowid, StringComparison.OrdinalIgnoreCase);
+
+        var rows = new List<(string Name, string Declared, bool NotNull, bool HasDefault, long Key, long Hidden)>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = $"PRAGMA table_xinfo({SqliteDialect.Quote(table.Name)})";
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                // cid, name, type, notnull, dflt_value, pk, hidden. Hidden 1 is a virtual table's hidden column, which
+                // is no column of the row; 2 and 3 are generated columns (virtual and stored).
+                var hidden = reader.GetInt64(6);
+                if (hidden == HiddenVirtualTableColumn) continue;
+                rows.Add((
+                    reader.GetString(1),
+                    reader.IsDBNull(2) ? string.Empty : reader.GetString(2).Trim(),
+                    reader.GetInt64(3) != 0,
+                    !reader.IsDBNull(4),
+                    reader.GetInt64(5),
+                    hidden));
+            }
+        }
+
+        // No relational store holds a table with no columns, so an empty catalogue is an absent table.
+        if (rows.Count == 0) return null;
+
+        var keyCount = rows.Count(static row => row.Key > 0);
+        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            var rowid = row.Key == 1 && keyCount == 1 && !withoutRowid &&
+                        string.Equals(row.Declared, RowidAliasType, StringComparison.OrdinalIgnoreCase);
+            columns[row.Name] = new RelationalColumnState(
+                row.Name,
+                Nullable: !row.NotNull && row.Key == 0,
+                IsGenerated: rowid,
+                IsProjected: row.Hidden is HiddenGeneratedVirtual or HiddenGeneratedStored,
+                NativeType: row.Declared.Length == 0 ? null : row.Declared)
+            {
+                Family = FamilyOf(row.Declared),
+                HasDefault = row.HasDefault
+            };
+        }
+
+        return new RelationalTableShape(
+            columns,
+            rows.Where(static row => row.Key > 0).OrderBy(static row => row.Key).Select(static row => row.Name).ToArray());
+    }
+
+    /// <summary>
+    /// The neutral family of a declared column type, by the substrings SQLite's own affinity rules read. SQLite holds a
+    /// Guid, a date and a JSON document as TEXT, so those spellings are Text; a type it gives numeric affinity is
+    /// Decimal; an undeclared type is Unknown.
+    /// </summary>
+    internal static RelationalColumnFamily FamilyOf(string declared)
+    {
+        if (declared.Length == 0) return RelationalColumnFamily.Unknown;
+        var type = declared.ToUpperInvariant();
+        if (type.Contains("INT", StringComparison.Ordinal)) return RelationalColumnFamily.Integer;
+        if (type.Contains("BOOL", StringComparison.Ordinal)) return RelationalColumnFamily.Boolean;
+        if (TextSpellings.Any(spelling => type.Contains(spelling, StringComparison.Ordinal))) return RelationalColumnFamily.Text;
+        if (type.Contains("BLOB", StringComparison.Ordinal)) return RelationalColumnFamily.Binary;
+        if (RealSpellings.Any(spelling => type.Contains(spelling, StringComparison.Ordinal))) return RelationalColumnFamily.Real;
+        return RelationalColumnFamily.Decimal;
+    }
+
+    private const string WithoutRowid = "WITHOUT ROWID";
+    private const string RowidAliasType = "INTEGER";
+    private const long HiddenVirtualTableColumn = 1;
+    private const long HiddenGeneratedVirtual = 2;
+    private const long HiddenGeneratedStored = 3;
+    private static readonly string[] TextSpellings = ["CHAR", "CLOB", "TEXT", "GUID", "UUID", "DATE", "TIME", "JSON"];
+    private static readonly string[] RealSpellings = ["REAL", "FLOA", "DOUB"];
+
     public Task Create(RelationalTableDefinition table, CancellationToken ct = default)
     {
         var identity = table.Columns.Where(static column => column.IsIdentity).ToArray();

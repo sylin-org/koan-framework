@@ -46,34 +46,57 @@ public sealed class KoanClientSurfaceBuilder(
     };
 
     private readonly Lock _gate = new();
-    private (int Version, KoanClientSurface Surface)? _cache;
+    private (int Version, string Fingerprint, KoanClientSurface Surface)? _cache;
 
     public KoanClientSurface Build()
     {
         var collection = actions.ActionDescriptors;
         var version = collection.Version;
+        var descriptors = collection.Items.OfType<ControllerActionDescriptor>().ToArray();
+        var grouped = descriptors
+            .Where(static a => !IsApiIgnored(a))
+            .Select(static a => new { Action = a, ControllerType = a.ControllerTypeInfo.AsType(), EntityType = EntityOperation.EntityOf(a.ControllerTypeInfo.AsType()) })
+            .Where(static x => x.EntityType is not null)
+            .GroupBy(static x => x.ControllerType)
+            .ToArray();
+
+        var readOnlyTypes = new HashSet<Type>();
+        var readOnlyNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in grouped)
+        {
+            var entityType = group.First().EntityType!;
+            if (EntityStoragePolicies.For(entityType).ReadOnly)
+            {
+                readOnlyTypes.Add(entityType);
+                readOnlyNames.Add(entityType.FullName ?? entityType.Name);
+            }
+        }
+        var fingerprint = string.Join(",", readOnlyNames.OrderBy(static n => n, StringComparer.Ordinal));
 
         lock (_gate)
         {
-            if (_cache is { } cached && cached.Version == version)
+            if (_cache is { } cached
+                && cached.Version == version
+                && string.Equals(cached.Fingerprint, fingerprint, StringComparison.Ordinal))
             {
                 return cached.Surface;
             }
 
-            var descriptors = collection.Items.OfType<ControllerActionDescriptor>().ToArray();
-            var entities = DiscoverEntities(descriptors);
+            var entities = DiscoverEntities(grouped.Select(static g => (g.Key, g.First().EntityType!, g.Select(static x => x.Action).ToArray())).ToArray(), readOnlyTypes);
             var commands = DiscoverCommands(descriptors);
 
             var surface = new KoanClientSurface(
                 EmitScript(entities, commands),
                 EmitDeclarations(entities, commands));
 
-            _cache = (version, surface);
+            _cache = (version, fingerprint, surface);
             return surface;
         }
     }
 
-    private IReadOnlyList<EntitySurfaceDescriptor> DiscoverEntities(ControllerActionDescriptor[] allActions)
+    private IReadOnlyList<EntitySurfaceDescriptor> DiscoverEntities(
+        (Type ControllerType, Type EntityType, ControllerActionDescriptor[] Actions)[] grouped,
+        IReadOnlySet<Type> readOnlyTypes)
     {
         var catalogs = stateMachines
             .GroupBy(static c => c.EntityType)
@@ -97,17 +120,9 @@ public sealed class KoanClientSurfaceBuilder(
             bool IsKeyset,
             string[] TransitionVerbs)>();
 
-        var grouped = allActions
-            .Where(static a => !IsApiIgnored(a))
-            .Select(static a => new { Action = a, ControllerType = a.ControllerTypeInfo.AsType(), EntityType = EntityOperation.EntityOf(a.ControllerTypeInfo.AsType()) })
-            .Where(static x => x.EntityType is not null)
-            .GroupBy(static x => x.ControllerType);
-
-        foreach (var group in grouped)
+        foreach (var (controllerType, entityType, controllerActions) in grouped)
         {
-            var controllerType = group.Key;
-            var controllerActions = group.Select(static x => x.Action).ToArray();
-            var entityType = group.First().EntityType!;
+            var readOnly = readOnlyTypes.Contains(entityType);
             var summaryType = ResolveSummaryType(controllerType);
             var routePrefix = ResolveControllerRoutePrefix(controllerType, controllerActions);
 
@@ -121,10 +136,10 @@ public sealed class KoanClientSurfaceBuilder(
             var canList = baseMethodNames.Contains(nameof(EntityReadController<IEntity>.GetCollection));
             var canGet = baseMethodNames.Contains(nameof(EntityReadController<IEntity>.GetById));
             var canQuery = baseMethodNames.Contains(nameof(EntityReadController<IEntity>.Query));
-            var canWrite = baseMethodNames.Contains(nameof(EntityWriteController<IEntity>.Upsert))
-                || baseMethodNames.Contains(nameof(EntityWriteController<IEntity>.Put));
-            var canPatch = baseMethodNames.Contains(nameof(EntityWriteController<IEntity>.Patch));
-            var canDelete = baseMethodNames.Contains(nameof(EntityWriteController<IEntity>.Delete));
+            var canWrite = !readOnly && (baseMethodNames.Contains(nameof(EntityWriteController<IEntity>.Upsert))
+                || baseMethodNames.Contains(nameof(EntityWriteController<IEntity>.Put)));
+            var canPatch = !readOnly && baseMethodNames.Contains(nameof(EntityWriteController<IEntity>.Patch));
+            var canDelete = !readOnly && baseMethodNames.Contains(nameof(EntityWriteController<IEntity>.Delete));
             var hasSearchAction = baseMethodNames.Contains(nameof(EntityReadController<IEntity>.Search));
             var isKeyset = getCollectionAction is not null
                 && EntityOperation.Of(getCollectionAction.MethodInfo, controllerType).Keyset is not null;
@@ -142,32 +157,35 @@ public sealed class KoanClientSurfaceBuilder(
             var hasVersion = entityShape?.VersionToken is not null;
 
             var verbSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var action in controllerActions)
+            if (!readOnly)
             {
-                if (action.Properties.TryGetValue(EntityStateTransitionConvention.VerbPropertyKey, out var propVerb)
-                    && propVerb is string v && !string.IsNullOrWhiteSpace(v))
+                foreach (var action in controllerActions)
                 {
-                    verbSet.Add(v);
+                    if (action.Properties.TryGetValue(EntityStateTransitionConvention.VerbPropertyKey, out var propVerb)
+                        && propVerb is string v && !string.IsNullOrWhiteSpace(v))
+                    {
+                        verbSet.Add(v);
+                    }
+
+                    if (action.EndpointMetadata?.OfType<StateTransitionMetadata>().FirstOrDefault() is { } meta
+                        && !string.IsNullOrWhiteSpace(meta.Verb))
+                    {
+                        verbSet.Add(meta.Verb);
+                    }
                 }
 
-                if (action.EndpointMetadata?.OfType<StateTransitionMetadata>().FirstOrDefault() is { } meta
-                    && !string.IsNullOrWhiteSpace(meta.Verb))
+                if (canWrite
+                    && !EntityOperation.IsDeclared(controllerType)
+                    && !controllerType.IsDefined(typeof(ExplicitEndpointsAttribute), inherit: true)
+                    && catalogs.TryGetValue(entityType, out var catalog))
                 {
-                    verbSet.Add(meta.Verb);
-                }
-            }
-
-            if (canWrite
-                && !EntityOperation.IsDeclared(controllerType)
-                && !controllerType.IsDefined(typeof(ExplicitEndpointsAttribute), inherit: true)
-                && catalogs.TryGetValue(entityType, out var catalog))
-            {
-                foreach (var verb in catalog.StateMachines
-                    .SelectMany(static m => m.Transitions)
-                    .Select(static t => t.Verb)
-                    .Where(static v => !string.IsNullOrWhiteSpace(v)))
-                {
-                    verbSet.Add(verb);
+                    foreach (var verb in catalog.StateMachines
+                        .SelectMany(static m => m.Transitions)
+                        .Select(static t => t.Verb)
+                        .Where(static v => !string.IsNullOrWhiteSpace(v)))
+                    {
+                        verbSet.Add(verb);
+                    }
                 }
             }
 

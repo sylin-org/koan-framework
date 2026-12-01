@@ -33,6 +33,12 @@ expansion no adapter can serve fails closed with `422`; a response past the safe
   caller of the request in hand or as nobody, with one rule for the headers it carries (ARCH-0144)
 - Transformers for payload shaping (see WEB-0035)
 - `GET /.well-known/Koan/facts` projects `IKoanRuntimeFacts.Current` through `KoanFactJson`.
+- `EntityWriteSurface` and `ReadOnlyStorageFilter` (global `IAsyncResourceFilter`) enforce read-only storage policies
+  from `EntityStoragePolicies.For(entity)` without constructing a repository: inherited writes, bulk mutations, and
+  projected state transitions answer `405` (`Allow: GET, HEAD`, word `koan.data.storage.read-only-refused`) after
+  authorization filters (`401`/`403` keep precedence) and before body binding; `EntityEndpointService` suppresses `write`
+  and `remove` from `Koan-Access` and `RowProjection`; `KoanClientSurfaceBuilder` omits mutation/transition helpers and
+  keys its surface cache on `(ActionDescriptors.Version, readOnlyFingerprint)`.
 
 ## Configuration
 

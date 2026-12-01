@@ -30,6 +30,13 @@ internal static class MappingValueConversion
             if (value is IConvertible ticks) return TimeSpan.FromTicks(ticks.ToInt64(CultureInfo.InvariantCulture));
         }
         if (effective == typeof(byte[]) && value is string binary) return Convert.FromBase64String(binary);
+        // Driver temporal forms a column Koan did not write may return (DATA-0183). A DateTime reaches a DateTimeOffset
+        // only when it is UTC: Koan never assumes a zone (ruling Q3), so an Unspecified or Local value keeps failing.
+        if (effective == typeof(DateTimeOffset) && value is DateTime instant && instant.Kind == DateTimeKind.Utc)
+            return new DateTimeOffset(instant, TimeSpan.Zero);
+        if (effective == typeof(DateOnly) && value is DateTime day) return DateOnly.FromDateTime(day);
+        if (effective == typeof(TimeOnly) && value is TimeSpan clock) return TimeOnly.FromTimeSpan(clock);
+        if (effective == typeof(DateTime) && value is DateTimeOffset moment) return moment.UtcDateTime;
         if (value is IConvertible && typeof(IConvertible).IsAssignableFrom(effective))
             return Convert.ChangeType(value, effective, CultureInfo.InvariantCulture);
         throw new InvalidCastException($"Value type '{value.GetType().FullName}' cannot be assigned to '{targetType.FullName}'.");

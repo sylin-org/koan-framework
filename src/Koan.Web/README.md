@@ -204,6 +204,10 @@ encryptor adds one through ASP.NET's `IDataProtectionBuilder`.
   provider. Use `Sylin.Koan.App` for the shortest web entry bundle or compose lower-level packages deliberately.
 - `EntityController<T>` exposes direct Entity CRUD. It does not infer workflow endpoints, recursive graph traversal,
   authorization policy, or a public contract versioning strategy.
+- A read-only Entity (via `[Storage(ReadOnly = true)]` or `Koan:Data:Sources:{source}:ReadOnly=true`) keeps its
+  routes in the table, refuses inherited write/bulk/transition requests with `405 Method Not Allowed` (`Allow: GET, HEAD`
+  and `word: "koan.data.storage.read-only-refused"`) after authorization and before body binding, omits `write`/`remove`
+  from `Koan-Access` and access manifests, and omits mutation methods from `/_koan/client.mjs` and `/_koan/client.d.ts`.
 - Relationship expansion preserves per-type visibility and finite budgets. Unsupported implicit scans return a
   corrective response instead of silently loading a whole source.
 - Runtime facts are redacted, not anonymous. Non-Development exposure remains an operator-owned security decision.

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Koan.Data.Abstractions.Annotations;
@@ -12,8 +13,12 @@ public static class ProjectionResolver
     // DataAnnotations) and the dead RelationalModelBuilder (property [StorageName]/[IgnoreStorage], Koan
     // annotations). Both attribute families now resolve here, so the dead resolver is deleted (consolidation =
     // deletion). [Column] wins over property [StorageName] when both are present (preserves the shipped
-    // [Column] behaviour; [StorageName] is the previously-dead Koan-native fallback). Used by Compute below
-    // AND by the relational schema orchestrator's index-column resolution — one resolver, no divergence.
+    // [Column] behaviour; [StorageName] is the previously-dead Koan-native fallback). ColumnNameOf is read by
+    // Compute below (the projected-property set), by Classification (AES-GCM associated data, so its result must
+    // never change) and Vector, and by the relational orchestrator's CompileProjections for the projected column of
+    // a Document entity (DATA-0183 ruling Q1). The Columns layout reads TryExplicitColumnName, which answers only a
+    // declared name, so a property without one binds the catalog by its CLR name (DATA-0183). One resolver, no
+    // divergence.
 
     /// <summary>The storage column name for a property: <c>[Column]</c> ?? property <c>[StorageName]</c> ?? the CLR name.</summary>
     public static string ColumnNameOf(PropertyInfo p)
@@ -23,6 +28,33 @@ public static class ProjectionResolver
         var sn = p.GetCustomAttribute<StorageNameAttribute>(inherit: true)?.Name;
         if (!string.IsNullOrWhiteSpace(sn)) return sn!;
         return p.Name;
+    }
+
+    /// <summary>
+    /// The column name a property declares, without the CLR-name fallback of <see cref="ColumnNameOf"/>:
+    /// <c>[Column]</c> ?? property <c>[StorageName]</c>. False when the property declares neither (DATA-0183).
+    /// </summary>
+    /// <param name="p">The property.</param>
+    /// <param name="name">The declared column name when the method returns true; otherwise null.</param>
+    public static bool TryExplicitColumnName(PropertyInfo p, [NotNullWhen(true)] out string? name)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        var col = p.GetCustomAttribute<ColumnAttribute>(inherit: true)?.Name;
+        if (!string.IsNullOrWhiteSpace(col))
+        {
+            name = col;
+            return true;
+        }
+
+        var sn = p.GetCustomAttribute<StorageNameAttribute>(inherit: true)?.Name;
+        if (!string.IsNullOrWhiteSpace(sn))
+        {
+            name = sn;
+            return true;
+        }
+
+        name = null;
+        return false;
     }
 
     /// <summary>True when a property is excluded from storage projection: <c>[NotMapped]</c> or <c>[IgnoreStorage]</c>.</summary>

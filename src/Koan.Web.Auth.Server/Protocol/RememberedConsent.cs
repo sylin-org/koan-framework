@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 
 namespace Koan.Web.Auth.Server.Protocol;
@@ -9,6 +10,7 @@ namespace Koan.Web.Auth.Server.Protocol;
 /// does not extend it. Removing any live grant for the same key forgets it (SEC-0005), so the next connection asks
 /// the person again while their other approvals keep working. Expired rows are swept with the other artifacts.
 /// </summary>
+[FrameworkEntity]
 public sealed class RememberedConsent : Entity
 {
     /// <summary>When the consent stops being remembered: the expiry of the grant the person's approval issued.</summary>

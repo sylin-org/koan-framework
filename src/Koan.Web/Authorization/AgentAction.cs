@@ -9,6 +9,7 @@ namespace Koan.Web.Authorization;
 /// (write/remove) writes one of these through the normal entity path — so the trail is queryable/streamable like
 /// anything else (<c>AgentAction.Query(a =&gt; a.Subject == "...")</c>). Reads are never audited (volume).
 /// </summary>
+[FrameworkEntity]
 public sealed class AgentAction : Entity
 {
     /// <summary>The acting subject id (the principal's <c>sub</c>/<c>NameIdentifier</c>), or <c>"anonymous"</c>.</summary>

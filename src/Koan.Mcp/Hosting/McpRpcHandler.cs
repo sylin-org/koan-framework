@@ -289,6 +289,7 @@ public sealed class McpRpcHandler
         McpErrorCodes.NotFound or McpErrorCodes.ToolNotFound or McpErrorCodes.ExposureMode
             => Microsoft.AspNetCore.Http.StatusCodes.Status404NotFound,
         McpErrorCodes.ServiceUnavailable => Microsoft.AspNetCore.Http.StatusCodes.Status503ServiceUnavailable,
+        McpErrorCodes.ReadOnly => Microsoft.AspNetCore.Http.StatusCodes.Status405MethodNotAllowed,
         McpErrorCodes.ExecutionError or "unexpected_error" or "execution_failed" or null
             => Microsoft.AspNetCore.Http.StatusCodes.Status500InternalServerError,
         _ => Microsoft.AspNetCore.Http.StatusCodes.Status400BadRequest,

@@ -1,5 +1,6 @@
 using Koan.Core.Hosting.App;
 using Koan.Core.Scope;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 
 namespace Koan.Data.AI;
@@ -15,6 +16,7 @@ namespace Koan.Data.AI;
 /// Framework-managed, invisible to users. Partitioned like the vectors it describes (DATA-0077:
 /// tenancy is a partition) — the registry record for partition P lives in P's store, keyed by P.
 /// </remarks>
+[FrameworkEntity]
 internal sealed class VectorModelRegistry<TEntity> : Entity
     where TEntity : class
 {

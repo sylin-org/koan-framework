@@ -410,3 +410,48 @@ Choose recovery according to the business operation, without assuming a failed a
 Family root and inherited variant statics return the root-typed receipt. A string-key variant receiver
 returns its exact typed receipt; a root call still preserves a registered runtime variant and the
 family's shared identity. This does not expand the generated companion's point-Get grammar.
+
+## Storage layout and read-only Entities
+
+`[Storage]` says how an Entity is stored and whether Koan may write it (DATA-0183):
+
+```csharp
+[Storage(Name = "countries", ReadOnly = true)]   // reference data: every write is refused
+public class Country : Entity { public string Name { get; set; } = ""; }
+
+[Storage(Name = "customers", Layout = StorageLayout.Columns)]   // a table Koan did not shape
+public class Customer : Entity { public string DisplayName { get; set; } = ""; }
+
+var report = await Customer.Schema.Investigate(ct);   // catalog only: no row, no DDL, no readiness
+```
+
+A source can override both for every Entity it stores:
+
+```json
+"Koan": { "Data": { "Sources": {
+  "Legacy": { "Adapter": "sqlite", "StorageLifecycle": "External", "Layout": "Columns" },
+  "Next":   { "Adapter": "sqlite", "Layout": "Document", "ReadOnly": "false" } } } }
+```
+
+- **One policy.** `EffectiveStoragePolicy` resolves layout and read-only for an Entity on its route, with a reason for
+  each. `Data<TEntity, TKey>.StoragePolicy` and `EntityStoragePolicies.For(type)` read it without creating a
+  repository, so describing an Entity never activates its route.
+- **Layout precedence:** a framework Entity keeps its own declaration, then `Koan:Data:Sources:{s}:Layout`, then
+  `[Storage(Layout = ...)]`, then `Document`. Only the relational adapters bind `Columns`; on any other adapter the
+  Entity is stored as a document and Koan logs a notice and records a fact.
+- **Read-only precedence:** `Koan:Data:Sources:{s}:Access=ReadOnly` always wins, then a framework Entity's own
+  declaration, then `Koan:Data:Sources:{s}:ReadOnly`, then `[Storage(ReadOnly = true)]`, then writable. The source
+  setting overrides the attribute in either direction, which is how a read-only legacy Entity is written on a cutover
+  target without editing it.
+- **The chokepoint.** Every write refuses with `StorageReadOnlyException` (`koan.data.storage.read-only-refused`)
+  before it assigns an id, stamps a field or reaches the store. A delete whose `[Parent(OnDelete = Cascade)]` or
+  `SetNull` edge reaches a read-only Entity is refused before anything is deleted. A read-only Entity is never TTL
+  purged.
+- `Layout` and `ReadOnly` are not inherited from a base type. A variant of an Entity family takes its root's policy;
+  a variant that declares its own refuses startup (`koan.data.storage.variant-declaration`).
+- Koan's own infrastructure Entities carry `[FrameworkEntity]`, so a source's `Layout` or `ReadOnly` never reshapes
+  the outbox, the job ledger or an audit trail. With the outbox active on a held-transaction adapter, an
+  `Access=ReadOnly` default source refuses startup (`koan.data.storage.outbox-read-only`); set
+  `Koan:Data:Outbox:Mode=Disabled` or give the source `Access=ReadWrite`.
+- `Entity.Schema.Investigate()` reports how the Entity binds its store's schema. An adapter that cannot investigate
+  answers with the Entity's policy and one `koan.data.schema.investigation-unsupported` finding, without any I/O.

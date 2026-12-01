@@ -63,9 +63,14 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
                 throw new InvalidOperationException(
                     $"The queued {repository.ProviderName} batch has {_operations.Count} items, exceeding its declared bound of {maximum}.");
 
-            var plan = repository.Plan();
+            var plan = await repository.BoundPlan(ct).ConfigureAwait(false);
             await repository.Ready(plan, ct).ConfigureAwait(false);
             repository.SourcePlan.Demand(DataOperationEffect.Write, "batch");
+            // Trap 8 (DATA-0183): every queued save is routed before the transaction opens, so a refusal leaves no row written.
+            if (plan.Columns is not null)
+                foreach (var queued in _operations)
+                    if (queued.Entity is { } entity)
+                        _ = repository.RouteOf(plan, entity);
 
             await using var session = await repository.OpenSession(ct).ConfigureAwait(false);
             await using var tx = await repository.BeginOperationTransaction(session, immediate: false, ct)
@@ -83,12 +88,12 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
                 switch (operation.Kind)
                 {
                     case BatchOperation.Add:
-                        await repository.UpsertCore(work, plan, operation.Entity!, ct).ConfigureAwait(false);
+                        await repository.SaveOne(work, plan, operation.Entity!, ct).ConfigureAwait(false);
                         added++;
                         outcomes.Add(new BatchItemResult(index, operation.Kind, BatchItemOutcome.Applied));
                         break;
                     case BatchOperation.Update:
-                        await repository.UpsertCore(work, plan, operation.Entity!, ct).ConfigureAwait(false);
+                        await repository.SaveOne(work, plan, operation.Entity!, ct).ConfigureAwait(false);
                         updated++;
                         outcomes.Add(new BatchItemResult(index, operation.Kind, BatchItemOutcome.Applied));
                         break;
@@ -101,7 +106,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
                             break;
                         }
                         operation.Mutate!(current);
-                        await repository.UpsertCore(work, plan, current, ct).ConfigureAwait(false);
+                        await repository.SaveOne(work, plan, current, ct).ConfigureAwait(false);
                         updated++;
                         outcomes.Add(new BatchItemResult(index, operation.Kind, BatchItemOutcome.Applied));
                         break;

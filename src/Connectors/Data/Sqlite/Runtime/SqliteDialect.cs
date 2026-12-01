@@ -9,6 +9,13 @@ namespace Koan.Data.Connector.Sqlite.Runtime;
 
 internal sealed class SqliteDialect : IRelationalMappingDialect
 {
+    // Microsoft.Data.Sqlite writes decimal, Guid and temporal values bound to a TEXT column in a canonical text form of
+    // its own, so the Columns layout (DATA-0183) may hold them in such a column without a codec.
+    private static readonly RelationalForeignValueRules ForeignValueRules = new() { DriverWritesTextScalars = true };
+
+    /// <summary>How this driver binds values into a table Koan did not create (DATA-0183).</summary>
+    public RelationalForeignValueRules ForeignValues => ForeignValueRules;
+
     public string QuoteIdent(string ident) => Quote(ident);
     public string EscapeLike(string fragment) => fragment.Replace("\\", "\\\\", StringComparison.Ordinal)
         .Replace("%", "\\%", StringComparison.Ordinal)

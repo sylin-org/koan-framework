@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 
 namespace Koan.Identity.Tenancy.Deprovisioning;
@@ -19,6 +20,7 @@ public enum DeprovisioningKind
 /// session guard and this bridge's active-membership request check. <c>IAmbientExempt</c> keeps the operational record
 /// host-scoped so it survives the tenant it concerns.
 /// </summary>
+[FrameworkEntity]
 public sealed class DeprovisioningReceipt : Entity, IAmbientExempt
 {
     /// <summary>The person who was deprovisioned.</summary>

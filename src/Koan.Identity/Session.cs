@@ -11,6 +11,7 @@ namespace Koan.Identity;
 /// everywhere-else" revokes every cookie session for a person except the current one. A person's connected agents are
 /// closed through their client grants (<see cref="Management.ClientApprovals"/>), not here.
 /// </summary>
+[FrameworkEntity]
 public sealed class Session : Entity, IAmbientExempt
 {
     /// <summary>The owning person.</summary>

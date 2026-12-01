@@ -32,7 +32,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     {
         ArgumentNullException.ThrowIfNull(query);
         var fullText = RequireFullTextDialect();
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         var (table, lexical) = RequireLexical(plan);
         await Ready(plan, ct).ConfigureAwait(false);
         await RequireIndex(fullText, plan, table, lexical, ct).ConfigureAwait(false);
@@ -73,7 +73,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     public async Task<long> Rebuild(CancellationToken ct = default)
     {
         var fullText = RequireFullTextDialect();
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         var (table, lexical) = RequireLexical(plan);
         await Ready(plan, ct).ConfigureAwait(false);
         SourcePlan.Demand(DataOperationEffect.Write, "lexical rebuild");
@@ -103,7 +103,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     public async Task<LexicalIndexStatus> Status(CancellationToken ct = default)
     {
         var fullText = RequireFullTextDialect();
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         var (table, lexical) = RequireLexical(plan);
         await Ready(plan, ct).ConfigureAwait(false);
 

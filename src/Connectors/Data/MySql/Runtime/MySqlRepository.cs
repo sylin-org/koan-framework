@@ -55,6 +55,33 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
     public override void Describe(ICapabilities capabilities) =>
         MySqlFeatures.Describe(capabilities, _conditionalReplace);
 
+    // MySQL's JSON functions read text columns as well as JSON, so Columns-layout JSON values in text stay queryable (DATA-0183).
+    protected override bool JsonTextColumnsQueryable => true;
+
+    /// <summary>
+    /// The table as the catalog holds it (DATA-0183), read over the repository's own connection and transaction rules.
+    /// </summary>
+    protected override async Task<RelationalTableShape?> DescribeCatalog(
+        RelationalEntityPlan<TEntity, TKey> plan,
+        CancellationToken ct)
+    {
+        var mysqlPlan = (MySqlEntityPlan<TEntity, TKey>)plan;
+        if (CurrentTransactionUnit() is { } unit)
+        {
+            using var turn = await unit.Enter(ct).ConfigureAwait(false);
+            return await new MySqlDdlExecutor(
+                    (MySqlConnection)unit.Connection,
+                    mysqlPlan.Dialect,
+                    (MySqlTransaction)unit.Transaction,
+                    plan.Mapping)
+                .DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+        }
+
+        await using var connection = (MySqlConnection)await OpenConnection(ct).ConfigureAwait(false);
+        return await new MySqlDdlExecutor(connection, mysqlPlan.Dialect, transaction: null, plan.Mapping)
+            .DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+    }
+
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>
         new MySqlEntityPlan<TEntity, TKey>(mapping, _options, Scope);
 
@@ -242,7 +269,8 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
     public override async Task<MutationResult<TEntity, TKey>> Insert(TEntity model, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var plan = (MySqlEntityPlan<TEntity, TKey>)Plan();
+        var plan = (MySqlEntityPlan<TEntity, TKey>)await BoundPlan(ct).ConfigureAwait(false);
+        GuardForeignInsert(plan, model);
         var unassigned = EqualityComparer<TKey>.Default.Equals(model.Id, default!);
         if (unassigned && !plan.Mapping.Identity.IsGenerated)
             throw new NotSupportedException(

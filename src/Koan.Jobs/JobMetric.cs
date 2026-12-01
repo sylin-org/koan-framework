@@ -11,6 +11,7 @@ namespace Koan.Jobs;
 /// ledger stays the source of truth; this rollup is derived and lossy-tolerant. Opt-in via
 /// <see cref="JobsOptions.MetricsEnabled"/>.
 /// </summary>
+[FrameworkEntity]
 internal sealed class JobMetric : Entity, IAmbientExempt
 {
     /// <summary>Time bucket "yyyy-MM-ddTHH" (hourly) — lexicographic order is chronological.</summary>

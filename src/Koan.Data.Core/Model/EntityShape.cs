@@ -175,6 +175,8 @@ internal interface IEntityTransitionOps<TEntity>
     bool SupportsConditionalReplace { get; }
     IAsyncEnumerable<TEntity> BulkRead(int? batchSize = null, CancellationToken ct = default);
     string ResolveProviderName();
+    /// <summary>The catalog-only schema investigation of the Entity on its active route (DATA-0183).</summary>
+    Task<Koan.Data.Abstractions.Diagnostics.SchemaInvestigationReport> InvestigateSchema(CancellationToken ct);
 }
 
 internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>, IEntityTransitionOps<TEntity>
@@ -331,6 +333,9 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
 
     public string ResolveProviderName()
         => Data<TEntity, TKey>.ResolveProviderName();
+
+    public Task<Koan.Data.Abstractions.Diagnostics.SchemaInvestigationReport> InvestigateSchema(CancellationToken ct)
+        => Data<TEntity, TKey>.InvestigateSchema(ct);
 
     public IBatchSet<TEntity> Batch() => Data<TEntity, TKey>.Batch();
 
@@ -1183,6 +1188,10 @@ public abstract class EntityShape
 
     internal abstract Task<object?> GetBoxedUntyped(object id, CancellationToken ct = default);
 
+    /// <summary>The catalog-only schema investigation of the Entity on its active route (DATA-0183), for callers that
+    /// hold only its <see cref="Type"/>.</summary>
+    internal abstract Task<Koan.Data.Abstractions.Diagnostics.SchemaInvestigationReport> InvestigateSchemaUntyped(CancellationToken ct);
+
     internal abstract Task<IReadOnlyDictionary<object, object>> LoadByKeysUntyped(IEnumerable keys, CancellationToken ct = default);
 
     internal abstract Task<IReadOnlyList<TChild>> LoadChildrenUntyped<TChild>(
@@ -1476,6 +1485,9 @@ public sealed class EntityShape<TEntity> : EntityShape
 
     internal override async Task<object?> GetBoxedUntyped(object id, CancellationToken ct = default)
         => await Ops.GetBoxed(id, ct).ConfigureAwait(false);
+
+    internal override Task<Koan.Data.Abstractions.Diagnostics.SchemaInvestigationReport> InvestigateSchemaUntyped(CancellationToken ct)
+        => new EntitySchemaStatics<TEntity>().Investigate(ct);
 
     internal override async Task<IReadOnlyDictionary<object, object>> LoadByKeysUntyped(IEnumerable keys, CancellationToken ct = default)
     {

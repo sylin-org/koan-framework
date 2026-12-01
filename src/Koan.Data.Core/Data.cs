@@ -29,6 +29,7 @@ public static partial class Data<TEntity, TKey>
     where TKey : notnull
 {
     private const string DataOperation = "entity data access";
+    private const string EntityPatchOperation = "entity patch";
 
     private static IDataService Service
         => AppHost.GetRequiredService<IDataService>(DataOperation);
@@ -724,7 +725,10 @@ public static partial class Data<TEntity, TKey>
             return null;
         }
         var activeRepo = Repo;
-        await using var horizon = await EnterMutationHorizon(activeRepo, "entity patch", ct);
+        // A patch of a read-only Entity is refused whether or not the row exists, before the read (DATA-0183 rule 3). The
+        // source's Access ceiling still refuses at the write, so an absent row on an Access=ReadOnly source returns null.
+        if (activeRepo is IDataOperationGate gate) gate.DemandOverlayWritable(EntityPatchOperation);
+        await using var horizon = await EnterMutationHorizon(activeRepo, EntityPatchOperation, ct);
         var current = await activeRepo.Get(payload.Id, ct);
         if (current is null) return null;
         Koan.Data.Core.Patch.PatchOpsExecutor.Apply<TEntity, TKey>(current, payload);
@@ -748,7 +752,9 @@ public static partial class Data<TEntity, TKey>
             return null;
         }
         var activeRepo = Repo;
-        await using var horizon = await EnterMutationHorizon(activeRepo, "entity patch", ct);
+        // As Patch: the read-only overlay refuses before the read; the Access ceiling refuses at the write.
+        if (activeRepo is IDataOperationGate gate) gate.DemandOverlayWritable(EntityPatchOperation);
+        await using var horizon = await EnterMutationHorizon(activeRepo, EntityPatchOperation, ct);
         var current = await activeRepo.Get(id, ct).ConfigureAwait(false);
         if (current is null) return null;
         return await activeRepo.Upsert(patch(current), ct).ConfigureAwait(false);

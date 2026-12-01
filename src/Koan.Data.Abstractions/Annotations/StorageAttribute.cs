@@ -16,4 +16,12 @@ public sealed class StorageAttribute : Attribute
     /// Optional logical namespace (e.g., schema/database). Adapters may map this to the appropriate concept or ignore it.
     /// </summary>
     public string? Namespace { get; init; }
+
+    /// <summary>The physical layout (DATA-0183). Read without inheritance: an Entity root derived from an abstract base
+    /// does not take it from the base. A family variant is stored with its root and takes the root's layout.</summary>
+    public StorageLayout Layout { get; init; }
+
+    /// <summary>Whether Koan refuses every write of this Entity. Read without inheritance; a family variant takes its
+    /// root's value. A source's ReadOnly setting may override it; Access=ReadOnly always wins.</summary>
+    public bool ReadOnly { get; init; }
 }

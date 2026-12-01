@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.AI.Attributes;
 using Koan.Data.Core.Model;
 
@@ -8,6 +9,7 @@ namespace Koan.Data.AI;
 /// Stored alongside the entity, queryable for monitoring and retry.
 /// Follows the same pattern as <see cref="EmbeddingState{TEntity}"/>.
 /// </summary>
+[FrameworkEntity]
 internal sealed class MediaAnalysisState<TEntity> : Entity
     where TEntity : class
 {

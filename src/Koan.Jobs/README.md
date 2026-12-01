@@ -147,6 +147,9 @@ Inspect `jobs:dispatch` alongside `jobs:ledger` through `/.well-known/Koan/facts
   without promising a single run: two transactions that submit one key at once each commit a job.
 - `[JobPersistence(JobPersistenceMode.DataStore)]` fails host composition when no durable Data adapter is available;
   Koan never silently weakens that declared requirement to in-memory execution.
+- The durable ledger needs a writable store. When it is elected and its source is `Access=ReadOnly`, the host refuses
+  to start (`koan.data.storage.jobs-read-only`); give that source `Access=ReadWrite`. The ledger's Entities are
+  framework Entities, so a source's `Layout` or `ReadOnly` setting never applies to them (DATA-0183).
 - Durable SQLite behavior does not prove every distributed provider or topology.
 - Source submission is pointwise, sequential, and not collection-atomic. A provider call that throws
   is not reported as confirmed acceptance; retry that item under the job's declared idempotency policy.

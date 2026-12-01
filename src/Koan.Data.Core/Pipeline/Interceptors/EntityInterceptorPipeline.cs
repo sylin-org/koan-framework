@@ -2,6 +2,7 @@ using Koan.Core.Capabilities;
 using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
@@ -62,6 +63,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 {
     private const string EnsureReadyOperation = "entity ensure ready";
     private const string SchemaInstructionOperation = "entity schema instruction";
+    private const string SchemaInvestigateOperation = "entity schema investigation";
 
     private readonly IDataRepository<TEntity, TKey> _inner;
     private readonly StorageWritePlan _writePlan;
@@ -99,6 +101,16 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private readonly IEntityChangeSink[] _changeSinks;
     private readonly bool _isProviderGeneratedId;
     private readonly bool _streamsChanges;
+    // DATA-0183 trap 5: whether the store assigns the identity on this route (a SQLite rowid, an identity column),
+    // asked once of the raw repository: 0 unknown, 1 no, 2 yes. A bind refusal leaves it unknown.
+    private readonly IStoreGeneratedIdentity? _identity;
+    private int _storeGeneratedId;
+    private const int StoreGeneratedIdUnknown = 0;
+    private const int StoreGeneratedIdNo = 1;
+    private const int StoreGeneratedIdYes = 2;
+
+    /// <summary>The Entity's storage policy on this pipeline's route (DATA-0183): the read-only chokepoint reads it.</summary>
+    internal EffectiveStoragePolicy StoragePolicy { get; }
 
     public EntityInterceptorPipeline(
         IDataRepository<TEntity, TKey> inner,
@@ -112,7 +124,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         DataRouteBinding? routeBinding = null,
         Func<DataRouteBinding?>? resolveRoute = null,
         IEntityChangeSink[]? changeSinks = null,
-        bool isProviderGeneratedId = false)
+        bool isProviderGeneratedId = false,
+        EffectiveStoragePolicy? storagePolicy = null,
+        IStoreGeneratedIdentity? identity = null)
     {
         _inner = inner;
         _guards = guards ?? Array.Empty<IStorageGuard>();
@@ -136,6 +150,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _resolveRoute = resolveRoute;
         _changeSinks = changeSinks ?? Array.Empty<IEntityChangeSink>();
         _isProviderGeneratedId = isProviderGeneratedId;
+        _identity = identity;
+        StoragePolicy = storagePolicy ?? EffectiveStoragePolicy.Resolve(typeof(TEntity), _sourcePlan);
         _streamsChanges = Model.EntityShape<TEntity>.Current.StreamsChanges;
         _idField = AggregateMetadata.GetIdSpec(typeof(TEntity))?.Prop.Name ?? "Id";
         _identitySlice = new Lazy<int>(() => Math.Max(1,
@@ -440,17 +456,28 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     }
 
     void IDataOperationGate.Demand(DataOperationEffect effect, string operation)
-        => _sourcePlan.Demand(effect, operation);
+    {
+        _sourcePlan.Demand(effect, operation);
+        if (effect == DataOperationEffect.Write) DemandWritable(operation);
+    }
 
     void IDataOperationGate.Preflight(DataOperationEffect effect, string operation)
     {
         _sourcePlan.Demand(effect, operation);
+        if (effect == DataOperationEffect.Write) DemandWritable(operation);
         var scope = _scope.Bind(operation);
         for (var i = 0; i < _guards.Length; i++) _guards[i].Guard(typeof(TEntity));
         if (!scope.ContainerParticles.IsEmpty || scope.PhysicalSource is not null)
             RequireScopeStatic();
         if (effect == DataOperationEffect.Read) _ = ReadScopeFilter(scope);
         else _ = CurrentManagedValues(scope);
+    }
+
+    void IDataOperationGate.DemandOverlayWritable(string operation)
+    {
+        // The Access ceiling keeps its own refusal, DataSourcePolicyException, raised by the write's Guard.
+        if (StoragePolicy.ReadOnlyReason == StoragePolicyCodes.ReadOnlyAccess) return;
+        DemandWritable(operation);
     }
 
     string IDataRouteBoundRepository.RouteNamespace =>
@@ -474,6 +501,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         // Source policy is the first semantic action. It runs before cancellation observation,
         // segmentation callbacks, cross-cutting guards, readiness, lifecycle, or provider work.
         _sourcePlan.Demand(effect, operation);
+        // The Entity's read-only overlay (DATA-0183) is the second: every write member reaches this Guard before it
+        // assigns an identity, stamps a field or applies a transform, so a refused write changes nothing.
+        if (effect == DataOperationEffect.Write) DemandWritable(operation);
         AdmitToTransactionScope(effect, operation);
         ct.ThrowIfCancellationRequested();
         DataOperationLease? lease = null;
@@ -481,9 +511,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         {
             if (_operationHorizon is not null && _routeBinding is not null)
                 lease = await _operationHorizon.Enter(_routeBinding, effect, operation, ct);
-            // A shared-row dimension is a column of one table, so a table is made with no tenant in scope.
-            // Container and Physical dimensions select distinct tables or sources and still require an active scope.
-            var scope = operation == EnsureReadyOperation &&
+            // A shared-row dimension is a column of one table, so a table is made, or its schema investigated
+            // (DATA-0183: catalog metadata, never a row), with no tenant in scope. Container and Physical dimensions
+            // select distinct tables or sources and still require an active scope.
+            var scope = operation is EnsureReadyOperation or SchemaInvestigateOperation &&
                         _scope.ContainerDimensions.IsEmpty &&
                         _scope.PhysicalDimensions.IsEmpty
                 ? DataScopeBinding.Empty
@@ -498,6 +529,14 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
             // constrained sources rely on adapter-earned non-creating reachability and shape validation.
             if (ensureReadiness && _sourcePlan.UsesLegacyProvisioningReadiness)
                 await _inner.EnsureReady(ct);
+            // DATA-0183 trap 5: a store-generated key (a rowid, an identity column) is exempt from the Id validation
+            // rules exactly as an explicit map's generated key is. Asked once; a bind refusal propagates uncached.
+            if (effect == DataOperationEffect.Write && !_isProviderGeneratedId && _identity is not null &&
+                Volatile.Read(ref _storeGeneratedId) == StoreGeneratedIdUnknown)
+            {
+                var generated = await _identity.IdentityIsStoreGenerated(ct);
+                Volatile.Write(ref _storeGeneratedId, generated ? StoreGeneratedIdYes : StoreGeneratedIdNo);
+            }
             return new GuardedOperation(scope, lease);
         }
         catch
@@ -505,6 +544,25 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
             if (lease is not null) await lease.DisposeAsync();
             throw;
         }
+    }
+
+    /// <summary>
+    /// The read-only chokepoint (DATA-0183 rule 3): refuses <paramref name="operation"/> when the Entity's storage policy
+    /// is read-only on this route. Pure and idempotent. <c>Access=ReadOnly</c> refuses earlier, through the source
+    /// ceiling's <see cref="DataSourcePolicyException"/>.
+    /// </summary>
+    private void DemandWritable(string operation)
+    {
+        var policy = StoragePolicy;
+        if (!policy.ReadOnly) return;
+        var entity = typeof(TEntity).Name;
+        throw new StorageReadOnlyException(
+            entity,
+            policy.Source,
+            operation,
+            policy.ReadOnlyReason,
+            policy.RefusalReason(entity),
+            policy.RefusalCorrection(entity));
     }
 
     /// <summary>
@@ -517,7 +575,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private void AdmitToTransactionScope(DataOperationEffect effect, string operation)
     {
         if (EntityContext.Current?.TransactionCoordinator is not { } coordinator) return;
-        var carriesNoRows = effect == DataOperationEffect.Read || operation is EnsureReadyOperation or SchemaInstructionOperation;
+        var carriesNoRows = effect == DataOperationEffect.Read || operation is EnsureReadyOperation or SchemaInstructionOperation or SchemaInvestigateOperation;
         if (coordinator is TransactionCoordinator { IsHeld: true } held)
         {
             held.AdmitToHold(_routeBinding, writes: !carriesNoRows, operation, typeof(TEntity).Name);

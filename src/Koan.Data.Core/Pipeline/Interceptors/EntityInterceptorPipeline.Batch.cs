@@ -93,6 +93,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         public async Task<BatchResult> Save(BatchOptions? options = null, CancellationToken ct = default)
         {
+            if (_deletes.Count != 0) _outer.DemandDeleteAdmissible("entity batch");
             await using var onDeleteHorizon = _deletes.Count == 0
                 ? Routing.DataMultiOperationLease.Empty
                 : await _outer.EnterOnDeleteHorizonIfNeeded("entity batch", ct);

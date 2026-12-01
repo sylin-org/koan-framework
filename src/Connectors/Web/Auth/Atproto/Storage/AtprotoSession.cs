@@ -11,6 +11,7 @@ namespace Koan.Web.Auth.Connector.Atproto.Storage;
 /// from — so a write made from a state another process has since changed is refused rather than applied.
 /// <see cref="AtprotoSessionStore"/> is its only owner.
 /// </summary>
+[FrameworkEntity]
 internal sealed class AtprotoSession : Entity, IAmbientExempt
 {
     /// <summary>The DID, exactly; a row read back for another DID is not this one's.</summary>

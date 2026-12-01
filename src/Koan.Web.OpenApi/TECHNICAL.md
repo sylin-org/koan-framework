@@ -11,7 +11,8 @@ bootstrap, option model, startup filter, or public `Add`/`Use` path.
 The module binds `KoanOpenApiOptions` from `Koan:OpenApi`. `KoanOpenApiStartupFilter` resolves the options once per host,
 adds the optional Swagger UI middleware, lets the application/Koan web pipeline compose, and maps the OpenAPI document
 through ASP.NET endpoint routing. Its `ShouldInclude` leaves out every `HEAD` description, since every read answers `HEAD` as its
-`GET` (WEB-0091), so the document lists each read once.
+`GET` (WEB-0091), so the document lists each read once, and omits entity write and projected state-transition actions
+refused by `EntityWriteSurface.IsRefused` (read-only Entities per `EntityStoragePolicies.For`, without activating routes).
 
 The document and the UI both default enabled only when `IHostEnvironment.IsDevelopment()` is true. Explicit document disablement dominates UI enablement.
 

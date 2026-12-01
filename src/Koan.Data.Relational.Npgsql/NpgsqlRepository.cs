@@ -25,6 +25,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     where TKey : notnull
 {
     private const int MaximumIdentityParameters = 30_000;
+    private static readonly NpgsqlDialect DdlDialect = new();
 
     private readonly NpgsqlRepositoryOptions _options;
     private readonly INamingProvider? _namingProvider;
@@ -81,6 +82,19 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
 
     public override void Describe(ICapabilities capabilities) =>
         NpgsqlFeatures.Describe(capabilities, _features.SupportsLexicalIndex, _options.SupportsHeldTransaction);
+
+    /// <summary>
+    /// The table as the catalog holds it (DATA-0183), read over a non-creating connection on the repository's own
+    /// session rules.
+    /// </summary>
+    protected override async Task<RelationalTableShape?> DescribeCatalog(
+        RelationalEntityPlan<TEntity, TKey> plan,
+        CancellationToken ct)
+    {
+        await using var session = await OpenSession(ct).ConfigureAwait(false);
+        return await Ddl((NpgsqlConnection)session.Connection, (NpgsqlTransaction?)session.Transaction)
+            .DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+    }
 
     protected override string ResolveTableName() => _namingProvider is null
         ? AdapterNaming.GetOrCompute<TEntity, TKey>(Services)
@@ -188,7 +202,8 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     public override async Task<MutationResult<TEntity, TKey>> Insert(TEntity model, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var plan = (NpgsqlEntityPlan<TEntity, TKey>)Plan();
+        var plan = (NpgsqlEntityPlan<TEntity, TKey>)await BoundPlan(ct).ConfigureAwait(false);
+        GuardForeignInsert(plan, model);
         var unassigned = EqualityComparer<TKey>.Default.Equals(model.Id, default!);
         if (unassigned && !plan.Mapping.Identity.IsGenerated)
             throw new NotSupportedException(
@@ -229,9 +244,15 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     public async Task<MutationResult<TEntity, TKey>> UpsertWithOutcome(TEntity model, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var plan = (NpgsqlEntityPlan<TEntity, TKey>)Plan();
+        var plan = (NpgsqlEntityPlan<TEntity, TKey>)await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         SourcePlan.Demand(DataOperationEffect.Write, "upsert with outcome");
+        if (SaveUpdatesInPlace(plan, model))
+        {
+            await using var s = await OpenSession(ct).ConfigureAwait(false);
+            await UpdateInPlace(s, plan, model, ct).ConfigureAwait(false);
+            return new(model.Id, MutationOutcome.Updated, model, DataCommitOutcome.Committed);
+        }
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         var generated = plan.Mapping.Identity.IsGenerated && EqualityComparer<TKey>.Default.Equals(model.Id, default!);
         if (generated)
@@ -352,7 +373,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     // An ambient partition names a different table of the same entity, so a declared index name is qualified for it.
     private NpgsqlDdlExecutor Ddl(NpgsqlConnection connection, NpgsqlTransaction? transaction = null) => new(
         connection,
-        (NpgsqlDialect)Plan().Dialect,
+        DdlDialect,
         _options.IndexNamesAreSchemaWide,
         partitioned: !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition),
         transaction: transaction);

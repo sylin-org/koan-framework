@@ -35,6 +35,8 @@ internal static class MySqlFeatures
         foreach (var capability in All)
             if (conditionalReplace || capability != DataCaps.Write.ConditionalReplace) capabilities.Add(capability);
         capabilities
+            .Add(DataCaps.Schema.Investigation)
+            .Add(DataCaps.Schema.ColumnsLayout)
             .Add(DataCaps.Query.Filter, SetBoundFilterSupport)
             .Add(DataCaps.Query.FilterExecution, new FilterExecutionProfile(FilterExecutionKind.Native));
     }

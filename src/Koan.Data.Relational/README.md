@@ -56,6 +56,33 @@ application-facing relational registration call. Cross-module contracts live in
 
 See [TECHNICAL.md](TECHNICAL.md) for provider-author contracts and supported translation boundaries.
 
+## Binding an existing table (Columns layout)
+
+An Entity can bind a flat table Koan did not create, one property per native column, with no `Json` column
+(DATA-0183):
+
+```csharp
+[Storage(Name = "customers", Layout = StorageLayout.Columns)]
+public class Customer : Entity
+{
+    public string DisplayName { get; set; } = "";             // display_name
+    [Column("bal_cents")] public long Balance { get; set; }   // declared column
+}
+
+var report = await Customer.Schema.Investigate(ct);           // catalog only, never a row
+```
+
+- Names resolve against the catalog: `[Column]` or property `[StorageName]`, then exact, case-insensitive and
+  snake/Pascal fold, then `[RenamedFrom]`. The key binds the table's single-column primary key.
+- One codec per binding is chosen from the CLR type and the column's family. Comparisons a stored form cannot honour
+  are refused (filters, aggregates) or handed to the in-memory sorter (sorts).
+- Koan never creates, alters, indexes, rebuilds or truncates such a table. A missing table, an unresolved property or
+  an unsupported pair refuses the first operation with a corrective message; `Schema.Investigate()` reports the same
+  findings without throwing.
+- A convention Entity that meets an existing table without Koan's document column is refused instead of having the
+  column added (`koan.data.schema.foreign-table`), because every existing row would load as an empty entity.
+- An explicit DATA-0110 map is never the Columns layout.
+
 ## Enum storage contract
 
 Default Entity storage preserves enum names as strings, including nullable values, nested values, collections,

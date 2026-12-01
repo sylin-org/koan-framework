@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
 
 namespace Koan.Web.Auth.Server.Protocol;
@@ -11,6 +12,7 @@ namespace Koan.Web.Auth.Server.Protocol;
 /// wins; the loser sees the row gone). It carries the consented subject identity, since <c>/oauth/token</c> has
 /// no browser session to read.
 /// </summary>
+[FrameworkEntity]
 public sealed class AuthorizationCode : Entity, IAmbientExempt
 {
     public string ClientId { get; set; } = "";

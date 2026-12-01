@@ -28,11 +28,14 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported scalar aggregate kind.")
         };
 
-        var plan = Plan();
+        var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
 
         var binding = plan.Mapping.Use(MappingPath.Of(field.Segments.ToArray()), MappingConsumer.Projection)
             .Bindings.Single();
+        // F3 (DATA-0183): Sum/Average need the store to add the stored form faithfully, Min/Max to order it.
+        if (plan.Columns?.RefuseAggregate(binding, kind) is { } refusal)
+            throw new NotSupportedException(refusal);
         var readExpr = RelationalMappingReads.ReadWithAliases(plan.Dialect, typeof(TEntity), binding);
         var (where, values) = Where(plan, query.Filter);
 

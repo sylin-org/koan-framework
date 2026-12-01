@@ -15,6 +15,7 @@ public static class InstructionEffect
             DataInstructions.EnsureCreated => DataOperationEffect.SchemaOrAdmin,
             DataInstructions.Clear => DataOperationEffect.Write,
             DataInstructions.Patch => DataOperationEffect.Write,
+            DataInstructions.SchemaInvestigate => DataOperationEffect.Read,
             RelationalInstructions.SchemaValidate => DataOperationEffect.Read,
             RelationalInstructions.SchemaEnsureCreated => DataOperationEffect.SchemaOrAdmin,
             RelationalInstructions.SchemaClear => DataOperationEffect.SchemaOrAdmin,

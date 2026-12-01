@@ -18,6 +18,7 @@ using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
@@ -50,6 +51,9 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
     /// <summary>Default exposure mode for the MCP server. Full generates both Tools-mode and Code-Mode surfaces.</summary>
     protected virtual McpExposureMode Exposure => McpExposureMode.Full;
 
+    /// <summary>Add host configuration sources or in-memory overrides before services and modules boot.</summary>
+    protected virtual void ConfigureAppConfiguration(IConfigurationBuilder configuration) { }
+
     /// <summary>Register entities/controllers/hooks and any extra services under test.</summary>
     protected virtual void ConfigureServices(IServiceCollection services) { }
 
@@ -67,6 +71,7 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
                 web.UseTestServer();
                 web.UseContentRoot(AppContext.BaseDirectory);
                 web.UseEnvironment(Environment);
+                web.ConfigureAppConfiguration((_, cfg) => ConfigureAppConfiguration(cfg));
                 web.ConfigureServices(services =>
                 {
                     AppHost.Current = null;

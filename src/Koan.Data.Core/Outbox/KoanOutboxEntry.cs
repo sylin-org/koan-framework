@@ -7,6 +7,7 @@ namespace Koan.Data.Core.Outbox;
 /// <summary>
 /// Durable transactional outbox record enlisted atomically alongside entity mutations.
 /// </summary>
+[FrameworkEntity]
 public class KoanOutboxEntry : Entity, IAmbientExempt
 {
     public string Kind { get; set; } = "";

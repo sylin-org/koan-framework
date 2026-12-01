@@ -1,12 +1,15 @@
 ﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Configuration;
 using Koan.Data.Core.Polymorphism;
 using System.Reflection;
 using Koan.Data.Core.Runtime;
 using Koan.Data.Core.Routing;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Core;
@@ -17,6 +20,8 @@ namespace Koan.Data.Core;
 /// </summary>
 public sealed class DataService : IDataService
 {
+    private const string StorageLogCategory = "Koan.Data";
+
     private readonly IServiceProvider _sp;
     private readonly BoundedSingleFlightCache<CacheKey, object> _cache;
     private readonly BoundedSingleFlightCache<(Type Variant, Type Key), object> _variantCache;
@@ -141,6 +146,20 @@ public sealed class DataService : IDataService
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
         var changeSinks = _sp.GetServices<Pipeline.IEntityChangeSink>().ToArray();
         var isProviderGeneratedId = _sp.GetService<IDataMappingPlans>()?.Find(source, typeof(TEntity))?.Identity.IsGenerated == true;
+
+        // DATA-0183: the storage policy is one function of this route decision, the same one EntityStoragePolicies.For
+        // resolves for the outward surfaces. Its non-default elections become facts once per repository.
+        var storagePolicy = EffectiveStoragePolicy.Resolve(typeof(TEntity), sourcePlan);
+        var columnsLayoutSupported = storagePolicy.Layout != StorageLayout.Columns ||
+            DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Schema.ColumnsLayout);
+        StorageFacts.RecordPolicy(_sp, typeof(TEntity), storagePolicy, columnsLayoutSupported);
+        if (!columnsLayoutSupported)
+        {
+            StorageFacts.RecordLayoutNotApplicable(_sp, typeof(TEntity), storagePolicy, factory.Provider);
+            _sp.GetService<ILoggerFactory>()?.CreateLogger(StorageLogCategory)
+                .LogInformation("{Notice}", StorageFacts.LayoutNotApplicableSummary(typeof(TEntity), factory.Provider));
+        }
+
         var facade = new EntityInterceptorPipeline<TEntity, TKey>(
             decorated,
             guards,
@@ -154,7 +173,9 @@ public sealed class DataService : IDataService
             () => AdapterResolver.ResolveDecisionForEntity<TEntity>(
                 _sp, _sp.GetRequiredService<DataSourceRegistry>()).Binding,
             changeSinks,
-            isProviderGeneratedId);
+            isProviderGeneratedId,
+            storagePolicy: storagePolicy,
+            identity: repo as IStoreGeneratedIdentity);
 
         // Repository construction is the activation boundary: inspection and route description remain pure, while
         // any runtime path that actually asks for a repository makes that provider/source visible to readiness.

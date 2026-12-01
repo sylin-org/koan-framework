@@ -17,6 +17,13 @@ no durable Data adapter, ledger composition throws one corrective `InvalidOperat
 types. `Auto` remains the explicit capability-graded default; `InMemory` remains an explicit volatile override.
 Built-in ledger, registry, scheduler, selector, and orchestrator implementations are internal host mechanics.
 
+`KoanJobsModule.Start` refuses startup when the durable ledger (`RoutingJobLedger` or `DataJobLedger`, the predicate
+the worker uses) is elected and `Data<JobRecord, string>.StoragePolicy`, read under `JobsStorageScope`, is read-only
+(`koan.data.storage.jobs-read-only`, DATA-0183). The read is pure and activates no route. `JobRecord`, `JobGateRecord`,
+`JobMetric`, `WakeStamp` and `WorkerNode` carry `[FrameworkEntity]`, so a source's `Layout` or `ReadOnly` setting
+never applies to them and only `Access=ReadOnly` refuses. A ledger that cannot be elected at all keeps refusing where
+it is first used.
+
 The retained module's `JobsCompositionFacts` projector publishes this decision into the shared composition model:
 
 | Subject | Selection | Reason |

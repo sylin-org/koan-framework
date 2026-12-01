@@ -2,6 +2,8 @@ using System.Reflection;
 using Koan.Core.Hosting.Registry;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Diagnostics;
+using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Core.Pipeline;
@@ -182,6 +184,9 @@ internal interface IDataEntityRootAccessor
     string ExpectedContainer(IDataAdapterFactory factory);
     bool SupportsBoundedTraversal(IDataAdapterFactory factory, string source);
     IDataEntityRootSession Open(IDataAdapterFactory factory, string source);
+    /// <summary>The root's catalog-only schema investigation on <paramref name="source"/> through
+    /// <paramref name="factory"/>'s raw repository (DATA-0183), or null when that repository does not answer it.</summary>
+    Task<SchemaInvestigationReport?> Investigate(IDataAdapterFactory factory, string source, CancellationToken ct);
 }
 
 internal interface IDataEntityRootSession
@@ -214,6 +219,16 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
 
     public IDataEntityRootSession Open(IDataAdapterFactory factory, string source)
         => new Session(factory.Create<TEntity, string>(services, source), factory.Provider);
+
+    // The raw repository bypasses the pipeline, as Open does; a relational answer still demands Read of its source.
+    public async Task<SchemaInvestigationReport?> Investigate(IDataAdapterFactory factory, string source, CancellationToken ct)
+    {
+        var repository = factory.Create<TEntity, string>(services, source);
+        var capabilities = DataCaps.Describe(repository, factory.Provider);
+        return capabilities.Has(DataCaps.Schema.Investigation) && repository is IInstructionExecutor<TEntity> exec
+            ? await exec.ExecuteAsync<SchemaInvestigationReport>(new Instruction(DataInstructions.SchemaInvestigate), ct).ConfigureAwait(false)
+            : null;
+    }
 
     private sealed class Session(
         IDataRepository<TEntity, string> repository,
