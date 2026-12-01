@@ -136,6 +136,75 @@ unmapped NOT NULL columns without a default updates only; a default integral key
 refused; a table with no writable column refuses every save and every conditional replace before any SQL. `UpsertMany`
 and batches route every model before the transaction opens. `RemoveAll(Fast)` is refused.
 
+### Declared encodings
+
+`[Stored(...)]` on a property, or `[StoredValue("...")]` on an enum's members, replaces the automatic row for that
+binding (`RelationalStoredEncodings` in `Mapping/RelationalStoredCodecs.cs`). The declaration is checked when the plan
+binds; an incoherent one is refused before any data SQL (`stored-declaration-invalid`, `stored-encoding-family`,
+`stored-fallback-invalid`, `stored-zone-unknown`, `codec-type-invalid`).
+
+| Declaration | CLR type | Column families | Codec | Keeps |
+|---|---|---|---|---|
+| `True`/`False` | bool | Text, Unknown / Integer (integral tokens) | `stored-bool-text` / `stored-bool-integer` | equality |
+| `Format` | DateTime, DateOnly, TimeOnly, DateTimeOffset (with an offset token) | Text, Unknown / Integer (fixed-width digits, DateTime and DateOnly) | `stored-format` / `stored-format-integer` | equality; range, order, Min/Max when the format preserves order |
+| `Epoch` | DateTime (UTC), DateTimeOffset | Integer, Decimal | `stored-epoch` | equality, range, order, Min/Max |
+| `EnumForm = Name` | enum | Text | the automatic name form | equality, range, order (declared-order rank) |
+| `EnumForm = Number` | enum | Integer, Decimal / Text | `enum-integer` / `stored-enum-number-text` | equality, range, order / equality |
+| `EnumForm = Code` or any `[StoredValue]` | enum | Text, Integer | `stored-enum-code` | equality |
+| `Zone` | DateTimeOffset | Timestamp, Unknown | `stored-zone` | equality; range and order on a typed column of a zone without daylight saving |
+| `Null` | any scalar | the base's | `stored-null` wraps the base | the base's, but no comparison with null |
+| `Trim` | string, enum name or code | Text | `stored-trim` wraps the base | StartsWith only |
+| `Codec = typeof(T)` | `T.LogicalType` | by `T.PhysicalType` | `T.Id` | equality; range and order with `CodecPreservesOrder` |
+
+A format preserves order when, without the separators `-`, `/`, `:`, `.`, `T` and space, it is a whole-token prefix of
+`yyyyMMddHHmmssfffffff`. A `Zone` reads the zone's offset at the stored wall time; an ambiguous hour takes the standard
+offset and the binding records the caveat `zone-ambiguous-hour`. On an untyped column the zone codec also reads the
+offset-free text forms `yyyy-MM-dd HH:mm:ss.FFFFFFF` and `yyyy-MM-ddTHH:mm:ss.FFFFFFF`. A custom codec is created once
+per bound plan through its public parameterless constructor. `Fallback` (a bool token, a stored code or a member name)
+is what an unrecognized stored value decodes as; nothing is logged per row.
+
+**Decode failure.** Every stored codec, and the automatic `bool-integer` and `enum-integer`, refuses a value it does not
+recognize with the internal `StoredValueDecodeException`: its message is the constant "The stored value is not
+recognized by the declared encoding.", it keeps the raw value only in a property, and it has no inner exception. No
+codec message, inner message or fact carries a stored row value.
+
+**Read failure.** On a Columns plan, `RelationalEntityPlan.Hydrate` and the projected hydrate turn the map's
+`MappingValueException` into the public `StoredValueException`. Its message names the Entity, source, row key, property
+and column, never the value. The value is kept, truncated, only in `StoredValue`. Its inner exception is a fresh
+`MappingValueException` with the original plan, binding and correction and no inner chain. A declared `Fallback` never
+reaches this path. Document plans keep the `MappingValueException`.
+
+### Row converter
+
+`[RowConverter<T>]` on a Columns Entity (R18, `RelationalColumnsMapping.Resolve`) hands the properties `T` claims to
+`T`, an `EntityRowConverter<TEntity>`. The binder reads the attribute with `inherit: false` and copies its three static
+lists once (ruling Q5). Each declared column resolves in catalog spelling: exact, then case-insensitive. Each of these
+is refused at bind:
+
+- a converter that does not derive from the Entity's `EntityRowConverter` (`converter-type-invalid`);
+- a claimed name that is not a persisted property (`converter-property-unknown`);
+- a column the table lacks (`converter-column-absent`);
+- a column also bound to the key or a property (`converter-column-claimed`);
+- a write column the store computes (`converter-column-computed`).
+
+Claimed properties leave name resolution and report `Converted` with rule `converter`. Both column lists count as
+claimed, so neither is reported unmapped. A NOT NULL read-only converter column without a default still refuses
+inserts. A write column makes the Entity writable.
+
+`RelationalRowTransform<TEntity>` is the seam. `BindColumns` casts the converter where `TEntity` is known and calls
+`AttachRowTransform` once, before the SELECT list is built. The read columns join `Roots`. After the map hydrates a row,
+the converter's `Read` receives exactly its read columns. `RelationalCommandPlanner` appends the converter's write
+values (`Converter:{column}`, scalar, untouched by any codec) to every insert and update. It validates with the internal
+`RelationalPlanGuard.Validate(mapping, plan, bindingIds)`, which skips the mapping lookup only for those ids. A
+converter that leaves a write column unset or sets an undeclared one fails before any row is written
+(`converter-write-incomplete`, `converter-write-undeclared`).
+
+A filter, sort or aggregate over a claimed property is refused before SQL (`converter-claimed-query`) and never reaches
+`Mapping.Use`. A projection that names one selects the read columns and lets the converter fill it. On the Document
+layout a converter is inert: `StorageFacts` records `koan.data.storage.converter` (reason `converter-not-applicable`),
+and the investigation reports Info `converter-not-applicable` and, per `[Stored]` property, Info
+`stored-not-applicable`.
+
 ### Oracles not run under Columns, and why
 
 The shared document oracles (managed fields, tenant scope, TTL purge, lexical search, analytics composition,

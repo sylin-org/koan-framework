@@ -52,7 +52,10 @@ internal static class RelationalColumnCodecNulls
         AcceptsNull(logicalType) ? null : throw new InvalidCastException(NullNotAccepted);
 }
 
-/// <summary><c>bool-integer</c>: true 1L, false 0L; decodes 0 and 1, refuses anything else.</summary>
+/// <summary>
+/// <c>bool-integer</c>: true 1L, false 0L; decodes 0 and 1, refuses anything else with
+/// <see cref="StoredValueDecodeException"/> (T3b), whose message is a constant.
+/// </summary>
 internal sealed class RelationalBoolIntegerCodec(Type logicalType) : IDataMappingCodec
 {
     internal const string NotBoolean = "The column value is not a boolean (0/1).";
@@ -78,13 +81,14 @@ internal sealed class RelationalBoolIntegerCodec(Type logicalType) : IDataMappin
         try { number = Convert.ToInt64(physical, CultureInfo.InvariantCulture); }
         catch (Exception error) when (error is OverflowException or FormatException or InvalidCastException)
         {
-            throw new InvalidCastException(NotBoolean);
+            // No inner exception: .NET's FormatException quotes its input.
+            throw new StoredValueDecodeException(physical);
         }
         return number switch
         {
             0L => false,
             1L => true,
-            _ => throw new InvalidCastException(NotBoolean)
+            _ => throw new StoredValueDecodeException(physical)
         };
     }
 }
@@ -92,7 +96,9 @@ internal sealed class RelationalBoolIntegerCodec(Type logicalType) : IDataMappin
 /// <summary>
 /// <c>enum-integer</c> (trap 9): encodes through <see cref="Convert.ToInt64(object, IFormatProvider)"/>; decodes by
 /// converting to the enum's underlying type first, because <see cref="Enum.IsDefined(Type, object)"/> throws for a
-/// boxed value of another integral type (a driver <c>long</c> for an <c>int</c> enum).
+/// boxed value of another integral type (a driver <c>long</c> for an <c>int</c> enum). A value that is not a defined
+/// member decodes as the declared fallback when there is one (<c>[Stored(Fallback = ...)]</c>, T3b), else throws
+/// <see cref="StoredValueDecodeException"/>, whose message is a constant.
 /// </summary>
 internal sealed class RelationalEnumIntegerCodec : IDataMappingCodec
 {
@@ -100,9 +106,15 @@ internal sealed class RelationalEnumIntegerCodec : IDataMappingCodec
     private readonly Type _underlying;
     private readonly bool _flags;
     private readonly ulong _definedBits;
-    private readonly string _notDefined;
+    private readonly object? _fallback;
 
     public RelationalEnumIntegerCodec(Type logicalType)
+        : this(logicalType, fallback: null)
+    {
+    }
+
+    /// <summary>An <c>enum-integer</c> codec that decodes an unrecognized value as <paramref name="fallback"/> (a member of the enum).</summary>
+    public RelationalEnumIntegerCodec(Type logicalType, object? fallback)
     {
         ArgumentNullException.ThrowIfNull(logicalType);
         LogicalType = logicalType;
@@ -111,7 +123,7 @@ internal sealed class RelationalEnumIntegerCodec : IDataMappingCodec
         _underlying = Enum.GetUnderlyingType(_enumType);
         _flags = _enumType.IsDefined(typeof(FlagsAttribute), inherit: false);
         _definedBits = _flags ? DefinedBits(_enumType) : 0UL;
-        _notDefined = $"The column value is not a defined {_enumType.Name} value.";
+        _fallback = fallback;
     }
 
     public string Id => RelationalColumnCodecIds.EnumInteger;
@@ -132,12 +144,14 @@ internal sealed class RelationalEnumIntegerCodec : IDataMappingCodec
         catch (Exception error) when (error is OverflowException or FormatException or InvalidCastException)
         {
             // No inner exception: .NET's FormatException quotes its input.
-            throw new InvalidCastException(_notDefined);
+            return Unrecognized(physical);
         }
-        if (!_flags && !Enum.IsDefined(_enumType, raw)) throw new InvalidCastException(_notDefined);
-        if (_flags && (Bits(raw) & ~_definedBits) != 0) throw new InvalidCastException(_notDefined);
+        if (!_flags && !Enum.IsDefined(_enumType, raw)) return Unrecognized(physical);
+        if (_flags && (Bits(raw) & ~_definedBits) != 0) return Unrecognized(physical);
         return Enum.ToObject(_enumType, raw);
     }
+
+    private object Unrecognized(object physical) => _fallback ?? throw new StoredValueDecodeException(physical);
 
     // Enum.GetValuesAsUnderlyingType is the AOT-safe enumeration; Enum.GetValues(Type) requires dynamic code.
     private static ulong DefinedBits(Type enumType)

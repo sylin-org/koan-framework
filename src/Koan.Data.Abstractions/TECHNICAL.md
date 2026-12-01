@@ -95,6 +95,19 @@ validation:
   (`Koan.Data.Abstractions.Diagnostics`); the same code is a finding's `Code` and an operation refusal's prefix.
 - `IStoreGeneratedIdentity.IdentityIsStoreGenerated` may read the catalog to bind a plan; it never writes and never
   provisions.
+- `[Stored(...)]` (with `StoredEpoch`, `StoredEnumForm` and `[StoredValue("...")]` on enum members) declares how a
+  column Koan did not write encodes one property. It is read with inheritance, replaces the automatic codec choice of
+  the Columns layout, and is inert on the Document layout. The relational binder checks the combination rules and the
+  accepted column families when the plan binds; `StoredAttribute.Codec` carries
+  `[DynamicallyAccessedMembers(PublicParameterlessConstructor)]` so a trimmed host keeps the custom codec's constructor.
+- `[RowConverter<TConverter>]` names an `EntityRowConverter<TEntity>` that also implements `IRowConverterColumns`.
+  The column and property lists are static abstract members read through the closed generic attribute, so binding needs
+  no `MakeGenericType` and nothing can come from configuration. The non-generic base has a `private protected`
+  constructor; both attributes share one `AttributeUsage` and are read with `inherit: false`.
+- `StoredValueException` derives from `InvalidOperationException`. Its message names the Entity, the source, the row
+  key, the property and the column, never the value; the value is kept only in `StoredValue`, truncated to
+  `MaximumValueLength` with control characters escaped in the constructor. `ToString()` is not overridden, and the
+  inner exception never carries the value.
 
 ## Source Integration and neutral records
 

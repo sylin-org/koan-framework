@@ -91,6 +91,8 @@
         "tests/Suites/Data/Relational/Koan.Data.Relational.Tests/Columns/RelationalForeignOwnershipSpec.cs",
         "tests/Suites/Data/Relational/Koan.Data.Relational.Tests/Columns/RelationalProjectionColumnNameSpec.cs",
         "tests/Suites/Data/Relational/Koan.Data.Relational.Tests/Columns/RelationalColumnsCodecPlanSpec.cs",
+        "tests/Suites/Data/Relational/Koan.Data.Relational.Tests/Columns/RelationalStoredEncodingSpec.cs",
+        "tests/Suites/Data/Relational/Koan.Data.Relational.Tests/Columns/RelationalRowConverterBindingSpec.cs",
         "tests/Suites/Data/Connector.Sqlite/Koan.Data.Connector.Sqlite.Tests/Specs/Columns/SqliteColumnsFilterConvergenceSpec.cs",
         "tests/Suites/Data/Connector.Sqlite/Koan.Data.Connector.Sqlite.Tests/Specs/Columns/SqliteColumnsBrownfieldSpec.cs",
         "tests/Suites/Data/Connector.Sqlite/Koan.Data.Connector.Sqlite.Tests/Specs/Columns/SqliteColumnsGeneratedKeySpec.cs",
@@ -102,7 +104,10 @@
         "tests/Suites/Data/Connector.Sqlite/Koan.Data.Connector.Sqlite.Tests/Specs/Columns/SqliteSchemaInvestigationSpec.cs",
         "tests/Suites/Data/Connector.Sqlite/Koan.Data.Connector.Sqlite.Tests/Specs/Columns/SqliteColumnsReadOnlySpec.cs",
         "tests/Suites/Data/Connector.Sqlite/Koan.Data.Connector.Sqlite.Tests/Specs/Columns/SqliteOutboxReadOnlyStartupSpec.cs",
+        "tests/Suites/Data/Connector.Sqlite/Koan.Data.Connector.Sqlite.Tests/Specs/Columns/SqliteStoredEncodingsSpec.cs",
+        "tests/Suites/Data/Connector.Sqlite/Koan.Data.Connector.Sqlite.Tests/Specs/Columns/SqliteRowConverterSpec.cs",
         "tests/Suites/Web/AdapterSurface/Koan.Web.AdapterSurface.Sqlite.Tests",
+        "tests/Suites/Web/AdapterSurface/Koan.Web.AdapterSurface.Sqlite.Tests/StoredValueRedactionHttpSpec.cs",
         "samples/FirstUse",
         "samples/applications/PulseDesk",
         "tests/Suites/Samples/Koan.Samples.FirstUse.Tests"
@@ -321,7 +326,8 @@
       "evidence": [
         "docs/initiatives/koan-v1/R02-EVIDENCE.md",
         "tests/Suites/Web",
-        "tests/Suites/Web/Koan.Web.Extensions.Tests/ReadOnlyHttpSpec.cs"
+        "tests/Suites/Web/Koan.Web.Extensions.Tests/ReadOnlyHttpSpec.cs",
+        "tests/Suites/Web/AdapterSurface/Koan.Web.AdapterSurface.Sqlite.Tests/StoredValueRedactionHttpSpec.cs"
       ]
     },
     {
@@ -653,6 +659,7 @@
         "tests/Suites/Mcp/Koan.Mcp.Explorer.IntegrationTests",
         "tests/Suites/Mcp/Koan.Mcp.Operations.IntegrationTests",
         "tests/Suites/Mcp/Koan.Mcp.Verbs.Tests/ReadOnlyMcpToolsSpec.cs",
+        "tests/Suites/Mcp/Koan.Mcp.Verbs.Tests/StoredValueRedactionMcpSpec.cs",
         "tests/Suites/Mcp/Koan.Mcp.Operations.IntegrationTests/SchemaToolsetSpec.cs"
       ]
     },
@@ -993,6 +1000,7 @@
         "tests/Suites/Data/Connector.DuckDb/Koan.Data.Connector.DuckDb.Tests",
         "tests/Suites/Data/Connector.DuckDb/Koan.Data.Connector.DuckDb.Tests/Specs/Columns/DuckDbColumnsFilterConvergenceSpec.cs",
         "tests/Suites/Data/Connector.DuckDb/Koan.Data.Connector.DuckDb.Tests/Specs/Columns/DuckDbColumnsNativeTypesSpec.cs",
+        "tests/Suites/Data/Connector.DuckDb/Koan.Data.Connector.DuckDb.Tests/Specs/Columns/DuckDbStoredEncodingsSpec.cs",
         "docs/assessment/evidence/duckdb-connector-spike.md",
         "docs/decisions/DATA-0123-embedded-analytics-and-duckdb-connector.md"
       ]

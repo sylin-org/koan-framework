@@ -94,6 +94,34 @@ internal static class StorageFacts
     internal static string LayoutNotApplicableSummary(Type entityType, string provider)
         => $"{entityType.Name} declares the {StorageLayout.Columns} layout; the {provider} adapter stores it as a document.";
 
+    /// <summary>Records that <paramref name="entityType"/> declares row converter <paramref name="converterType"/> although
+    /// its layout is not Columns, or its adapter does not declare <c>DataCaps.Schema.ColumnsLayout</c>, so the converter is
+    /// inert (DATA-0183, T3b).</summary>
+    internal static void RecordConverterNotApplicable(
+        IServiceProvider services,
+        Type entityType,
+        EffectiveStoragePolicy policy,
+        Type converterType)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(converterType);
+        if (services.GetService(typeof(IKoanRuntimeFactRecorder)) is not IKoanRuntimeFactRecorder recorder) return;
+        Record(
+            recorder,
+            StoragePolicyCodes.ConverterFact,
+            KoanFactState.Defaulted,
+            entityType,
+            policy,
+            ConverterNotApplicableSummary(entityType, converterType),
+            StoragePolicyCodes.ConverterNotApplicable);
+    }
+
+    /// <summary>The words of the converter-not-applicable fact.</summary>
+    internal static string ConverterNotApplicableSummary(Type entityType, Type converterType)
+        => $"{entityType.Name} declares row converter {converterType.Name}; it applies only to the {StorageLayout.Columns} layout.";
+
     private static void Record(
         IKoanRuntimeFactRecorder recorder,
         string code,

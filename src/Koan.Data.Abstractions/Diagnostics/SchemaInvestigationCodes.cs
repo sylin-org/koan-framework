@@ -147,6 +147,55 @@ public static class SchemaInvestigationCodes
     /// <summary>Write refusal: fast removal on a table Koan does not own.</summary>
     public const string FastRemoveRefused = "koan.data.columns.fast-remove-refused";
 
+    /// <summary>Bind refusal: a <c>[Stored(...)]</c> declaration combines encodings that exclude each other, or names one
+    /// that does not apply to the property type.</summary>
+    public const string StoredDeclarationInvalid = "koan.data.columns.stored-declaration-invalid";
+
+    /// <summary>Bind refusal: a declared encoding does not apply to the column's family.</summary>
+    public const string StoredEncodingFamily = "koan.data.columns.stored-encoding-family";
+
+    /// <summary>Bind refusal: a declared <c>Fallback</c> is not one of the declared tokens.</summary>
+    public const string StoredFallbackInvalid = "koan.data.columns.stored-fallback-invalid";
+
+    /// <summary>Bind refusal: a declared <c>Zone</c> is not a time zone the host knows.</summary>
+    public const string StoredZoneUnknown = "koan.data.columns.stored-zone-unknown";
+
+    /// <summary>Investigation: a <c>[Stored(...)]</c> declaration on an Entity stored as a document, where it is inert.</summary>
+    public const string StoredNotApplicable = "koan.data.columns.stored-not-applicable";
+
+    /// <summary>Read failure: a row value the binding's encoding does not recognize (<see cref="StoredValueException"/>).</summary>
+    public const string StoredValueUnrecognized = "koan.data.columns.stored-value-unrecognized";
+
+    /// <summary>Bind refusal: a declared custom codec is not a usable <see cref="IDataMappingCodec"/> for the property.</summary>
+    public const string CodecTypeInvalid = "koan.data.columns.codec-type-invalid";
+
+    /// <summary>Bind refusal: the declared row converter does not derive from the Entity's <see cref="EntityRowConverter{TEntity}"/>.</summary>
+    public const string ConverterTypeInvalid = "koan.data.columns.converter-type-invalid";
+
+    /// <summary>Bind refusal: the row converter claims a name that is not a persisted property of the Entity.</summary>
+    public const string ConverterPropertyUnknown = "koan.data.columns.converter-property-unknown";
+
+    /// <summary>Bind refusal: the row converter declares a column the table does not have.</summary>
+    public const string ConverterColumnAbsent = "koan.data.columns.converter-column-absent";
+
+    /// <summary>Bind refusal: a column declared by the row converter is also bound to a property or the key.</summary>
+    public const string ConverterColumnClaimed = "koan.data.columns.converter-column-claimed";
+
+    /// <summary>Bind refusal: the row converter writes a column the store computes or generates.</summary>
+    public const string ConverterColumnComputed = "koan.data.columns.converter-column-computed";
+
+    /// <summary>Query refusal: a filter, sort or aggregate over a property the row converter produces.</summary>
+    public const string ConverterClaimedQuery = "koan.data.columns.converter-claimed-query";
+
+    /// <summary>Write refusal: the row converter left a declared write column unset.</summary>
+    public const string ConverterWriteIncomplete = "koan.data.columns.converter-write-incomplete";
+
+    /// <summary>Write refusal: the row converter set a column it did not declare.</summary>
+    public const string ConverterWriteUndeclared = "koan.data.columns.converter-write-undeclared";
+
+    /// <summary>Investigation: a row converter on an Entity stored as a document, where it is inert.</summary>
+    public const string ConverterNotApplicable = "koan.data.columns.converter-not-applicable";
+
     /// <summary>Schema validation (F11): a convention Entity on an existing table without Koan's document column.</summary>
     public const string ForeignTable = "koan.data.schema.foreign-table";
 
@@ -197,6 +246,9 @@ public static class SchemaInvestigationCodes
 
         /// <summary>A date column holds no time of day.</summary>
         public const string DateDropsTime = "date-drops-time";
+
+        /// <summary>A declared zone repeats a wall-clock hour; an ambiguous stored wall time reads with the standard offset.</summary>
+        public const string ZoneAmbiguousHour = "zone-ambiguous-hour";
     }
 
     /// <summary>Reason codes of the Columns binding fact.</summary>

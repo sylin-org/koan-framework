@@ -26,6 +26,9 @@ public static class StoragePolicyCodes
     /// <summary>Startup failure: an Entity-family variant declares its own Layout or ReadOnly.</summary>
     public const string VariantDeclaration = "koan.data.storage.variant-declaration";
 
+    /// <summary>The fact recording a declared row converter that does not apply on the Entity's route.</summary>
+    public const string ConverterFact = "koan.data.storage.converter";
+
     /// <summary>Layout reason: nothing declared or configured, so the Entity is stored as a document.</summary>
     public const string LayoutDefault = "layout-default-document";
 
@@ -64,4 +67,8 @@ public static class StoragePolicyCodes
 
     /// <summary>Read-only reason: a framework Entity ignored the source's ReadOnly setting and kept its own declaration.</summary>
     public const string ReadOnlyShielded = "read-only-framework-shielded";
+
+    /// <summary>Converter reason: a row converter is declared, but the Entity's layout is not Columns or its adapter does
+    /// not honour the Columns layout, so the converter is inert.</summary>
+    public const string ConverterNotApplicable = "converter-not-applicable";
 }

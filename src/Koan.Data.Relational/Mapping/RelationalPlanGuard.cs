@@ -8,10 +8,20 @@ namespace Koan.Data.Relational;
 /// <summary>Rejects a relational command or schema plan whose physical facts diverge from its mapping receipt.</summary>
 public static class RelationalPlanGuard
 {
-    public static void Validate(MappingPlan mapping, RelationalCommandPlan command)
+    public static void Validate(MappingPlan mapping, RelationalCommandPlan command) =>
+        Validate(mapping, command, NoUnmappedBindings);
+
+    /// <summary>
+    /// <see cref="Validate(MappingPlan, RelationalCommandPlan)"/>, except that the binding ids in
+    /// <paramref name="unmappedBindings"/> (a row converter's write columns, DATA-0183 03b section M) skip the mapping
+    /// lookup. Every other check applies unchanged, including the receipt check for those ids; any other id the map does
+    /// not compile is still rejected.
+    /// </summary>
+    internal static void Validate(MappingPlan mapping, RelationalCommandPlan command, IReadOnlySet<string> unmappedBindings)
     {
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(unmappedBindings);
         if (!string.Equals(command.Receipt.PlanId, mapping.Id, StringComparison.Ordinal))
             throw Error(mapping, command.Receipt.PlanId, "The relational command belongs to a different mapping plan.");
         var receipt = command.Receipt.BindingIds.ToHashSet(StringComparer.Ordinal);
@@ -22,6 +32,12 @@ public static class RelationalPlanGuard
                      .Concat(command.Filters)
                      .Concat(command.Orders))
         {
+            if (unmappedBindings.Contains(binding.BindingId))
+            {
+                if (!receipt.Contains(binding.BindingId))
+                    throw Error(mapping, binding.BindingId, "The command receipt omits a physical binding used by execution.");
+                continue;
+            }
             var expected = mapping.Bindings.SingleOrDefault(candidate => candidate.Id == binding.BindingId)
                 ?? throw Error(mapping, binding.BindingId, "The command references an unknown binding.");
             var expectedIdentity = mapping.Identity.Parts.Any(part => part.Id == expected.Id);
@@ -66,6 +82,8 @@ public static class RelationalPlanGuard
                 throw Error(mapping, index.Name, "A scoped unique index must be its declaration led by managed parts inside the document.");
         }
     }
+
+    private static readonly IReadOnlySet<string> NoUnmappedBindings = new HashSet<string>(StringComparer.Ordinal);
 
     private static MappingValueException Error(MappingPlan mapping, string binding, string correction) =>
         new(mapping.Id, binding, correction);

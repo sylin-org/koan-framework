@@ -10,6 +10,7 @@ public sealed class RelationalCommandPlanner
 {
     private readonly MappingPlan _mapping;
     private readonly Dictionary<string, RelationalPathBinding> _bindings;
+    private IRelationalRowWriter? _rowWriter;
 
     public RelationalCommandPlanner(MappingPlan mapping)
     {
@@ -21,6 +22,17 @@ public sealed class RelationalCommandPlanner
     }
 
     public MappingPlan Mapping => _mapping;
+
+    /// <summary>
+    /// Attaches a row converter's writer (DATA-0183, 03b section M), once, before the plan is published: every insert and
+    /// update then carries its write columns, and the plan guard skips only their binding ids.
+    /// </summary>
+    internal void AttachRowWriter(IRelationalRowWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        if (_rowWriter is not null) throw new InvalidOperationException("A row writer is attached once.");
+        _rowWriter = writer;
+    }
 
     public RelationalCommandPlan Insert(object entity) => Write(entity, RelationalOperationKind.Insert);
 
@@ -107,7 +119,10 @@ public sealed class RelationalCommandPlanner
         if (keys.Length != _mapping.Identity.Parts.Count && !_mapping.Identity.IsGenerated)
             throw new MappingValueException(_mapping.Id, _mapping.Identity.LogicalPath.ToString(),
                 "A relational write requires every non-generated identity part.");
-        return Plan(operation, values, keys, null, null, null, null, null, MappingConsumer.Write, all.Concat(keys));
+        IReadOnlyList<RelationalValue> converted = _rowWriter is null ? [] : _rowWriter.Write(entity);
+        if (converted.Count != 0) values = [.. values, .. converted];
+        return Plan(operation, values, keys, null, null, null, null, null, MappingConsumer.Write,
+            all.Concat(converted).Concat(keys));
     }
 
     private RelationalValue[] IdentityForExistingEntity(object entity, IReadOnlyList<RelationalValue> mapped)
@@ -147,7 +162,8 @@ public sealed class RelationalCommandPlanner
             query,
             new MappingReceipt(_mapping.Id, consumer, materialized.Select(static value => value.Binding.BindingId),
                 nativeProofRequired: consumer is MappingConsumer.Projection or MappingConsumer.Index));
-        RelationalPlanGuard.Validate(_mapping, plan);
+        if (_rowWriter is null) RelationalPlanGuard.Validate(_mapping, plan);
+        else RelationalPlanGuard.Validate(_mapping, plan, _rowWriter.BindingIds);
         return plan;
     }
 

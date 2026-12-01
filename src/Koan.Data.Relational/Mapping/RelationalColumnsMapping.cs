@@ -35,6 +35,13 @@ internal sealed record RelationalColumnsRequest(
 
     /// <summary>The table as messages and the report spell it: <c>schema.table</c> when not the store default.</summary>
     public required string Container { get; init; }
+
+    /// <summary>
+    /// Whether a created row converter is an <c>EntityRowConverter</c> of <see cref="EntityType"/> (03a section 9 step 2).
+    /// The generic caller supplies the cast test (<c>converter is EntityRowConverter&lt;TEntity&gt;</c>), so the binder needs
+    /// no reflection over the converter's base types. Without it every declared converter is refused (B30).
+    /// </summary>
+    public Func<object, bool>? AcceptsConverter { get; init; }
 }
 
 /// <summary>What the Columns binder produced: a plan and its binding, or (in report mode) the reasons it could not.</summary>
@@ -61,6 +68,18 @@ internal sealed record RelationalValueChoice(
     public string? Refusal { get; init; }
 
     public bool IsRefused => Refusal is not null;
+
+    /// <summary>
+    /// Whether a comparison with null (<c>Eq null</c>, <c>Ne null</c>, <c>Exists</c>) means what it says in the store.
+    /// False under <c>[Stored(Null = ...)]</c>, where a declared token, not SQL NULL, means null (F1).
+    /// </summary>
+    public bool NullComparable { get; init; } = true;
+
+    /// <summary>Whether StartsWith pushes down although equality does not (<c>[Stored(Trim = true)]</c>: padding differs by store).</summary>
+    public bool PrefixMatchable { get; init; }
+
+    /// <summary>The values a declared-encoding refusal text names (B25-B29); <see langword="null"/> otherwise.</summary>
+    public RelationalStoredRefusal? Stored { get; init; }
 
     /// <summary>The codec id, or the driver word when the value reaches the driver untouched.</summary>
     public string Encoding => Codec?.Id ?? RelationalColumnNames.EncodingDriver;
@@ -137,7 +156,10 @@ internal static class RelationalColumnsMapping
         RelationalForeignValueRules rules,
         bool jsonTextQueryable) => Choose(property, state, rules, jsonTextQueryable, isKey: false);
 
-    /// <summary>The automatic value choice (03a section 7); a key keeps order and range on a Guid (trap 6).</summary>
+    /// <summary>
+    /// The value choice (03a sections 7 and 8): a <c>[Stored]</c> declaration, or an enum member's <c>[StoredValue]</c>,
+    /// replaces the automatic row; otherwise the automatic row. A key keeps order and range on a Guid (trap 6).
+    /// </summary>
     internal static RelationalValueChoice Choose(
         PropertyInfo property,
         RelationalColumnState? state,
@@ -147,6 +169,20 @@ internal static class RelationalColumnsMapping
     {
         ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(rules);
+        return RelationalStoredEncodings.Read(property) is { } declaration
+            ? RelationalStoredEncodings.Choose(declaration, state,
+                () => ChooseAutomatic(property, state, rules, jsonTextQueryable, isKey))
+            : ChooseAutomatic(property, state, rules, jsonTextQueryable, isKey);
+    }
+
+    /// <summary>The automatic value choice (03a section 7); a key keeps order and range on a Guid (trap 6).</summary>
+    private static RelationalValueChoice ChooseAutomatic(
+        PropertyInfo property,
+        RelationalColumnState? state,
+        RelationalForeignValueRules rules,
+        bool jsonTextQueryable,
+        bool isKey)
+    {
         var type = property.PropertyType;
         var e = Nullable.GetUnderlyingType(type) ?? type;
         var f = state?.Family ?? RelationalColumnFamily.Unknown;
@@ -470,10 +506,31 @@ internal static class RelationalColumnsMapping
                 keyBinding = BindKey(key, keyColumn, State(catalog, keyColumn), out keyGenerated);
 
             var persisted = key is null ? [] : PersistedProperties(request.EntityType, key).ToArray();
-            BindProperties(persisted, catalog, columns);
 
-            var unmapped = columns.Where(column => !_claims.ContainsKey(column)).ToArray();
+            // R18 (T3b, 03a section 9): the row converter's claimed properties leave R9 and are reported Converted.
+            var declaredConverter = key is null ? null : ReadConverter(persisted);
+            if (declaredConverter is not null)
+            {
+                foreach (var claimed in persisted.Where(candidate => declaredConverter.Claimed.Contains(candidate.Name)))
+                    AddProperty(claimed, SchemaBindingState.Converted, null, RelationalColumnNames.RuleConverter);
+                persisted = persisted.Where(candidate => !declaredConverter.Claimed.Contains(candidate.Name)).ToArray();
+            }
+            BindProperties(persisted, catalog, columns);
+            var converter = declaredConverter is null ? null : BindConverterColumns(declaredConverter, catalog, columns);
+            var converterReads = converter?.ReadColumns ?? [];
+            var converterWrites = converter?.WriteColumns ?? [];
+
+            // R14: both converter lists are claimed; RequiredUnmapped still fences a NOT NULL column the converter only reads.
+            var unmapped = columns.Where(column => !_claims.ContainsKey(column) &&
+                                                   !converterReads.Contains(column, StringComparer.Ordinal) &&
+                                                   !converterWrites.Contains(column, StringComparer.Ordinal)).ToArray();
             var requiredUnmapped = new List<string>();
+            foreach (var readOnly in converterReads.Where(candidate => !converterWrites.Contains(candidate, StringComparer.Ordinal)))
+            {
+                var readState = State(catalog, readOnly);
+                if (!readState.Nullable && !readState.IsGenerated && !readState.IsProjected && readState.HasDefault == false)
+                    requiredUnmapped.Add(readOnly);
+            }
             foreach (var column in unmapped)
             {
                 var state = State(catalog, column);
@@ -494,7 +551,8 @@ internal static class RelationalColumnsMapping
                     severity: SchemaFindingSeverity.Info);
             }
 
-            var hasWritable = _bindings.Any(static binding =>
+            // R15a: a converter write column is writable too (T3b).
+            var hasWritable = converterWrites.Count != 0 || _bindings.Any(static binding =>
                 binding.Role != MappingRole.Key && binding.Direction != MappingDirection.ReadOnly);
             if (!hasWritable)
                 Info(SchemaInvestigationCodes.NoWritableColumn, EntitySubject,
@@ -525,14 +583,19 @@ internal static class RelationalColumnsMapping
                     Source = request.Source,
                     Provider = request.Provider,
                     KeyProperty = key!.Name,
-                    KeyColumn = keyColumn!
+                    KeyColumn = keyColumn!,
+                    ClaimedProperties = converter?.ClaimedProperties ?? new HashSet<string>(StringComparer.Ordinal),
+                    Converter = converter
                 };
             }
 
             var physical = columns.Select(column =>
             {
                 var state = State(catalog, column);
-                _claims.TryGetValue(column, out var boundTo);
+                if (!_claims.TryGetValue(column, out var boundTo) && converter is not null &&
+                    (converterReads.Contains(column, StringComparer.Ordinal) ||
+                     converterWrites.Contains(column, StringComparer.Ordinal)))
+                    boundTo = converter.ConverterType.Name;
                 return new SchemaPhysicalColumn
                 {
                     Name = column,
@@ -686,6 +749,12 @@ internal static class RelationalColumnsMapping
         {
             generated = state.IsGenerated;
             var choice = Choose(key, state, request.Rules, request.JsonTextQueryable, isKey: true);
+            if (choice is { IsRefused: true, Stored: not null })
+            {
+                // A declared encoding on the key that cannot apply names its own declaration (B25-B29).
+                RefuseValue(key, column, state, choice.Refusal!, choice.Stored);
+                return null;
+            }
             if (choice.IsRefused || choice.Shape != MappingValueShape.Scalar)
             {
                 Refuse(SchemaInvestigationCodes.KeyTypeMismatch, key.Name,
@@ -805,7 +874,7 @@ internal static class RelationalColumnsMapping
                 var choice = Choose(property, state, request.Rules, request.JsonTextQueryable);
                 if (choice.IsRefused)
                 {
-                    RefuseValue(property, bound.Column, state, choice.Refusal!);
+                    RefuseValue(property, bound.Column, state, choice.Refusal!, choice.Stored);
                     AddProperty(property, SchemaBindingState.Unbound, bound.Column, bound.Rule, state, choice);
                     continue;
                 }
@@ -861,7 +930,114 @@ internal static class RelationalColumnsMapping
             }
         }
 
-        private void RefuseValue(PropertyInfo property, string column, RelationalColumnState state, string code)
+        // R18 steps 1-3 (03a section 9): the declaration, its type, and the claimed properties (B30, B31).
+        private ConverterDeclaration? ReadConverter(IReadOnlyList<PropertyInfo> persisted)
+        {
+            var attribute = request.EntityType.GetCustomAttribute<RowConverterAttribute>(inherit: false);
+            if (attribute is null) return null;
+            var type = attribute.ConverterType;
+            var name = type.Name;
+
+            object? instance;
+            try
+            {
+                instance = attribute.CreateConverter();
+            }
+            catch (TargetInvocationException)
+            {
+                instance = null;
+            }
+            if (instance is not null && request.AcceptsConverter?.Invoke(instance) != true) instance = null;
+            if (instance is null)
+            {
+                Refuse(SchemaInvestigationCodes.ConverterTypeInvalid, EntitySubject,
+                    $"{E}: row converter {name} must derive from EntityRowConverter<{E}> and implement IRowConverterColumns.",
+                    null);
+                return null;
+            }
+
+            // Ruling Q5: the static lists are read once, here, and never again.
+            var read = (attribute.ReadColumns ?? []).ToArray();
+            var write = (attribute.WriteColumns ?? []).ToArray();
+            var persistedNames = persisted.Select(static property => property.Name).ToHashSet(StringComparer.Ordinal);
+            var claimed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var claimedName in attribute.ClaimedProperties ?? [])
+            {
+                if (persistedNames.Contains(claimedName))
+                {
+                    claimed.Add(claimedName);
+                    continue;
+                }
+                Refuse(SchemaInvestigationCodes.ConverterPropertyUnknown, claimedName,
+                    $"{E}: row converter {name} claims '{claimedName}', which is not a persisted property of {E}.", null);
+            }
+            return new ConverterDeclaration(type, instance, read, write, claimed);
+        }
+
+        // R18 step 4 (03a section 9): each declared column in catalog spelling (B32, B33, B34).
+        private RelationalRowConverterBinding? BindConverterColumns(
+            ConverterDeclaration declaration,
+            RelationalTableShape catalog,
+            IReadOnlyList<string> columns)
+        {
+            var name = declaration.Type.Name;
+            var reads = new List<string>(declaration.Read.Count);
+            var writes = new List<string>(declaration.Write.Count);
+            var failed = false;
+            foreach (var (declared, isWrite) in declaration.Read.Select(static entry => (entry, false))
+                         .Concat(declaration.Write.Select(static entry => (entry, true))))
+            {
+                var column = Declared(declared, columns);
+                if (column is null)
+                {
+                    Refuse(SchemaInvestigationCodes.ConverterColumnAbsent, declared,
+                        $"{E}: row converter {name} declares column '{declared}', which {T} does not have.", null);
+                    failed = true;
+                    continue;
+                }
+                if (_claims.TryGetValue(column, out var holder))
+                {
+                    Refuse(SchemaInvestigationCodes.ConverterColumnClaimed, column,
+                        $"{E}: column {column} is declared by row converter {name} and also bound to {E}.{holder}.",
+                        $"Mark {holder} [NotMapped] or drop the column from the converter.");
+                    failed = true;
+                    continue;
+                }
+                var target = isWrite ? writes : reads;
+                if (target.Contains(column, StringComparer.Ordinal)) continue;
+                if (isWrite)
+                {
+                    var state = State(catalog, column);
+                    if (state.IsGenerated || state.IsProjected)
+                    {
+                        Refuse(SchemaInvestigationCodes.ConverterColumnComputed, column,
+                            $"{E}: row converter {name} writes column {column}, which {T} computes or generates.",
+                            "Remove it from WriteColumns.");
+                        failed = true;
+                        continue;
+                    }
+                }
+                target.Add(column);
+            }
+            return failed
+                ? null
+                : new RelationalRowConverterBinding(declaration.Type, declaration.Instance, reads.ToArray(), writes.ToArray(),
+                    declaration.Claimed);
+        }
+
+        private sealed record ConverterDeclaration(
+            Type Type,
+            object Instance,
+            IReadOnlyList<string> Read,
+            IReadOnlyList<string> Write,
+            IReadOnlySet<string> Claimed);
+
+        private void RefuseValue(
+            PropertyInfo property,
+            string column,
+            RelationalColumnState state,
+            string code,
+            RelationalStoredRefusal? stored = null)
         {
             var p = property.Name;
             var clr = RelationalColumnNames.FriendlyName(property.PropertyType);
@@ -879,12 +1055,33 @@ internal static class RelationalColumnsMapping
                 SchemaInvestigationCodes.TextScalarUnsupported =>
                     ($"{E}.{p} is {clr} stored as text in column {column}; this store's driver gives no canonical text form for it.",
                         "Use a native column type, or an explicit map with a codec."),
-                SchemaInvestigationCodes.TemporalIntegerAmbiguous or SchemaInvestigationCodes.TimespanUnitAmbiguous =>
+                SchemaInvestigationCodes.TemporalIntegerAmbiguous =>
                     ($"{E}.{p} is {clr} stored as an integer in column {column}; the unit cannot be known.",
-                        "Declare an explicit map with a codec."),
+                        $"Declare an explicit map with a codec, or declare [Stored(Epoch = ...)] on {p}."),
+                // An epoch does not apply to a TimeSpan, so its T3b correction names the custom codec instead.
+                SchemaInvestigationCodes.TimespanUnitAmbiguous =>
+                    ($"{E}.{p} is {clr} stored as an integer in column {column}; the unit cannot be known.",
+                        $"Declare an explicit map with a codec, or declare [Stored(Codec = typeof(...))] on {p}."),
                 SchemaInvestigationCodes.NaiveTimestampZoneRequired =>
                     ($"{E}.{p} is DateTimeOffset but column {column} is {n}, which stores no offset; Koan does not assume a zone.",
-                        $"Map {p} as DateTime, or store the column with a time zone."),
+                        $"Map {p} as DateTime, store the column with a time zone, or declare " +
+                        $"[Stored(Zone = \"<TimeZoneInfo id>\")] on {p}."),
+                SchemaInvestigationCodes.StoredDeclarationInvalid =>
+                    ($"{E}.{p}: [Stored({stored?.Members})] combines encodings that exclude each other, or names one " +
+                     $"that does not apply to {clr}.",
+                        $"Keep one of {stored?.Members}."),
+                SchemaInvestigationCodes.StoredEncodingFamily =>
+                    ($"{E}.{p}: [Stored({stored?.Encoding})] does not apply to column {column}, which is {n}.",
+                        $"Use an encoding for {state.Family} columns, or a custom Codec."),
+                SchemaInvestigationCodes.StoredFallbackInvalid =>
+                    ($"{E}.{p}: Fallback '{stored?.Fallback}' is not one of the declared tokens ({stored?.Tokens}).",
+                        "Use one of them."),
+                SchemaInvestigationCodes.StoredZoneUnknown =>
+                    ($"{E}.{p}: zone '{stored?.Zone}' is not a time zone this host knows.",
+                        "Use an IANA or Windows TimeZoneInfo id."),
+                SchemaInvestigationCodes.CodecTypeInvalid =>
+                    ($"{E}.{p}: codec {stored?.CodecType} must implement IDataMappingCodec with LogicalType {clr}, " +
+                     "CanEncode and CanDecode, and a public parameterless constructor.", null),
                 _ =>
                     ($"{E}.{p} is {clr} but column {column} is {n}; Koan cannot read and write that pair faithfully.",
                         "Change the property type, or declare an explicit map with a codec.")
@@ -1021,7 +1218,9 @@ internal static class RelationalColumnsMapping
             new(column, state.Family, choice.Equatable, choice.Rangeable, choice.Orderable, choice.Aggregable,
                 choice.CollectionQueryable, choice.Caveat)
             {
-                NativeType = state.NativeType
+                NativeType = state.NativeType,
+                NullComparable = choice.NullComparable,
+                PrefixMatchable = choice.PrefixMatchable
             };
 
         private static RelationalColumnState State(RelationalTableShape catalog, string column) =>

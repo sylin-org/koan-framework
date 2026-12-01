@@ -186,6 +186,11 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         var handled = new List<SortSpec>(sort.Count);
         foreach (var item in sort)
         {
+            // F6 (DATA-0183): a property the row converter produces is refused, not declined, and never reaches Mapping.Use.
+            if (item.Path.Members.Count != 0 &&
+                plan.Columns?.RefuseMember(item.Path.Members[0].Name) is { } claimed)
+                throw new NotSupportedException(claimed);
+
             if (item.Path.TraversesCollection || item.Aggregation != SortAggregation.None)
             {
                 var term = RelationalCollectionOrder.Term(plan.Dialect, plan.Mapping, item);
