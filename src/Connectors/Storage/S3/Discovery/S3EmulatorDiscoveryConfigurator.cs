@@ -1,4 +1,6 @@
 using Koan.Core;
+using Koan.Core.Logging;
+using Koan.Storage.Connector.S3.Infrastructure;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -50,6 +52,10 @@ internal sealed class S3EmulatorDiscoveryConfigurator : IPostConfigureOptions<S3
             options, KoanEnv.Gate.Allows(Magic, environment), emulatorRoot, environmentVariables);
         if (adopted is null) return;
 
-        logger?.LogInformation("S3 storage adopted a local AWS Emulator: {Emulator}", adopted);
+        // The provenance string is already redacted; KoanLog still de-identifies credential-shaped context once.
+        KoanLog.BootInfo(logger, S3StorageConstants.Logging.Discovery, AdoptedOutcome, (EmulatorContextKey, adopted));
     }
+
+    private const string AdoptedOutcome = "adopted";
+    private const string EmulatorContextKey = "emulator";
 }
