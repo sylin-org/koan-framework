@@ -435,7 +435,10 @@ internal sealed class ReleasePlanner(
         var extraGenerators = string.Equals(project.PackageId, PackagingConstants.CorePackageId, StringComparison.OrdinalIgnoreCase);
         var embedsOutcomes = string.Equals(project.PackageId, PackagingConstants.Outcomes.EmbeddingPackageId, StringComparison.OrdinalIgnoreCase);
 
-        foreach (var file in diff.ChangedFiles)
+        // Git reports '/'-separated paths; a provider that hands back '\'-separated ones must not slip past the prefix checks.
+        var changedFiles = diff.ChangedFiles.Select(static changed => changed.Replace('\\', '/')).ToArray();
+
+        foreach (var file in changedFiles)
         {
             if (SharedBuildFiles.Contains(file) || file.StartsWith("build/", StringComparison.OrdinalIgnoreCase))
             {
@@ -443,7 +446,7 @@ internal sealed class ReleasePlanner(
             }
         }
 
-        foreach (var file in diff.ChangedFiles)
+        foreach (var file in changedFiles)
         {
             if (file.StartsWith(projectPrefix, StringComparison.OrdinalIgnoreCase) ||
                 (extraGenerators && file.StartsWith("src/Koan.Core.Registry.Generators/", StringComparison.OrdinalIgnoreCase)) ||

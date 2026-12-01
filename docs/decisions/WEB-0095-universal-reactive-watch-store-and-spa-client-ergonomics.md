@@ -143,6 +143,30 @@ writing it.
   break reference-based change detection in React and Svelte and are the root of the adapter bugs
   this decision removes.
 
+## Amendment (T6.5, 2026-12-01)
+
+Principal Review of T6 found three coherence gaps between the list fetch and the change stream. The
+decision stands; these rules refine items 3 and 5:
+
+- **Stream deltas survive an in-flight refresh.** `upserted` and `deleted` events received while a
+  `refresh()` is in flight still apply to the live snapshot, and are also buffered and replayed in
+  order onto that refresh's list result before it publishes. An overlapping `GET` can no longer wipe
+  a newer upsert or resurrect a deleted item. A failed or superseded refresh drops its buffer.
+- **A reconnect resyncs.** The server's change stream has no replay buffer, so an `open` event that
+  follows an `error` (the browser reconnected) triggers `refresh()`. The first `open` of an activation
+  does not.
+- **A superseded or post-`close()` refresh failure is not an error.** It resolves with the current
+  items, publishes nothing, and never reaches `params.onError`; only the latest request's failure
+  publishes `error` and rejects.
+- **`mutateOptimistic` is coherent with the stream and with `close()`.** On a closed store it rejects
+  before calling `apply` or `action`, and a late outcome after `close()` publishes nothing. On
+  rejection the store restores the pre-mutation items with every stream delta received during the
+  action replayed on top; if a refresh published during the action, the server's list wins and only
+  the error is published; if another mutation overlapped it, the store publishes the error and
+  refreshes rather than guessing. On success while connected it clears a prior `error`.
+- **`subscribe()` notifies before it activates.** The listener receives the current snapshot first;
+  if that first call closes the store, nothing activates and no stream opens.
+
 ## Coalescence
 
 - **Owner:** `Koan.Web` (`KoanClientSurfaceBuilder` emits `watch()` into `/_koan/client.mjs` and its

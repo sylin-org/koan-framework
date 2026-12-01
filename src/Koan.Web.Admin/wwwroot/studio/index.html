@@ -287,11 +287,9 @@ export function Todos() {
                   </span>
                 </div>
                 <pre tabindex="0" class="code-scroll"><code id="client-watch-svelte">&lt;script&gt;
-  import { onDestroy } from 'svelte';
   import { koan } from '/_koan/client.mjs';
 
   const todos = koan.todos.watch();
-  onDestroy(() =&gt; todos.close());
 &lt;/script&gt;
 
 {#if $todos.loading}
@@ -329,7 +327,6 @@ import { koan } from '/_koan/client.mjs';
 const store = koan.todos.watch();
 const snap = shallowRef(store.getSnapshot());
 onScopeDispose(store.subscribe((s) =&gt; { snap.value = s; }));
-onScopeDispose(() =&gt; store.close());
 &lt;/script&gt;
 
 &lt;template&gt;
