@@ -88,6 +88,7 @@ hatch, that capability documents it.
 - NativeAOT (`EntityShapeRegistry`, `AiWorkRegistry`, `KOAN001`–`KOAN016`): docs/reference/operations/native-aot.md, docs/guides/nativeaot-howto.md
 - OpenTelemetry export: docs/reference/operations/observability.md
 - External infrastructure boundary: docs/reference/operations/external-topology.md
+- Performance and multi-replica behavior (benchmark smoke numbers, `scripts/run-benchmarks.ps1`, outbox/cold-start/transition contention guarantees and known limits): docs/reference/operations/performance-and-scale.md
 - Architecture and adoption decisions: docs/architecture/index.md
 - Supported claims and package IDs: docs/reference/product-surface.md
 - Complete executable examples: samples/README.md, samples/journeys/GardenCoop/04-MarketDay/README.md, samples/applications/PulseDesk/README.md

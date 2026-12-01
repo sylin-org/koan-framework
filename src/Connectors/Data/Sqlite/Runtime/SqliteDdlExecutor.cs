@@ -250,22 +250,24 @@ internal sealed class SqliteDdlExecutor(
                        $"{SqliteDialect.Quote(name)} ON {SqliteDialect.Quote(table.Name)} " +
                        $"({string.Join(", ", expressions)})";
 
-        var connection = await Writer(ct).ConfigureAwait(false);
-        var (owner, actual) = await Inspect(connection, _writerTransaction, name, ct).ConfigureAwait(false);
-        // Each container's copy of a declared name has a name of its own, so another table holding this one is either a
-        // second entity declaring the same name or a partition table that took it before partition copies were named.
-        if (owner is not null && !string.Equals(owner, table.Name, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(
-                $"Index '{name}' for {table} is already owned by SQLite table '{owner}'. SQLite index names are " +
-                "database-wide, so two entities cannot declare one name: give one of them another [Index(Name = ...)], " +
-                "or omit the name so Koan derives one from the table. If that table is a partition of this entity, the " +
-                $"index was built before each partition table took a copy of its own; drop it with DROP INDEX {SqliteDialect.Quote(name)};");
-        if (actual is not null && Equivalent(actual, expected)) return;
+        await Exclusively(async connection =>
+        {
+            var (owner, actual) = await Inspect(connection, _writerTransaction, name, ct).ConfigureAwait(false);
+            // Each container's copy of a declared name has a name of its own, so another table holding this one is either a
+            // second entity declaring the same name or a partition table that took it before partition copies were named.
+            if (owner is not null && !string.Equals(owner, table.Name, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(
+                    $"Index '{name}' for {table} is already owned by SQLite table '{owner}'. SQLite index names are " +
+                    "database-wide, so two entities cannot declare one name: give one of them another [Index(Name = ...)], " +
+                    "or omit the name so Koan derives one from the table. If that table is a partition of this entity, the " +
+                    $"index was built before each partition table took a copy of its own; drop it with DROP INDEX {SqliteDialect.Quote(name)};");
+            if (actual is not null && Equivalent(actual, expected)) return;
 
-        // One statement, so a stale index is never dropped without its replacement being written.
-        await Execute(
-            actual is null ? expected : $"DROP INDEX {SqliteDialect.Quote(name)}; {expected}",
-            ct).ConfigureAwait(false);
+            // One statement, so a stale index is never dropped without its replacement being written.
+            await Execute(
+                actual is null ? expected : $"DROP INDEX {SqliteDialect.Quote(name)}; {expected}",
+                ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
     }
 
     public async Task<RelationalIndexState?> FindIndex(
@@ -302,18 +304,48 @@ internal sealed class SqliteDdlExecutor(
         CancellationToken ct = default)
     {
         var expected = SqliteLexical.Objects(dialect, table, lexical);
-        var connection = await Writer(ct).ConfigureAwait(false);
-        var actual = await InspectLexical(connection, _writerTransaction, expected, ct).ConfigureAwait(false);
-        var matching = expected.Count(item =>
-            actual.TryGetValue(item.Name, out var held) && held is not null && Equivalent(held, item.Sql));
-        if (matching == expected.Count) return;
+        await Exclusively(async connection =>
+        {
+            var actual = await InspectLexical(connection, _writerTransaction, expected, ct).ConfigureAwait(false);
+            var matching = expected.Count(item =>
+                actual.TryGetValue(item.Name, out var held) && held is not null && Equivalent(held, item.Sql));
+            if (matching == expected.Count) return;
 
-        var statements = new List<string>();
-        // Triggers first, then the table, then the view: each drop frees what the next one depends on.
-        foreach (var item in expected.Reverse())
-            if (actual.ContainsKey(item.Name)) statements.Add(SqliteLexical.Drop(item.Name, item.Type));
-        statements.AddRange(expected.Select(static item => item.Sql + ";"));
-        await Execute(string.Join(" ", statements), ct).ConfigureAwait(false);
+            var statements = new List<string>();
+            // Triggers first, then the table, then the view: each drop frees what the next one depends on.
+            foreach (var item in expected.Reverse())
+                if (actual.ContainsKey(item.Name)) statements.Add(SqliteLexical.Drop(item.Name, item.Type));
+            statements.AddRange(expected.Select(static item => item.Sql + ";"));
+            await Execute(string.Join(" ", statements), ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs an inspect-then-change step so another process or host sharing the file cannot interleave between the
+    /// inspection and the change: inside an ambient atomic commit the commit's transaction already holds the write lock;
+    /// otherwise the step runs in its own <c>BEGIN IMMEDIATE</c> transaction, which takes the write lock before the
+    /// inspection, so a second replica waits on the busy timeout and then sees the first one's index.
+    /// </summary>
+    private async Task Exclusively(Func<SqliteConnection, Task> step, CancellationToken ct)
+    {
+        var connection = await Writer(ct).ConfigureAwait(false);
+        if (_writerTransaction is not null)
+        {
+            await step(connection).ConfigureAwait(false);
+            return;
+        }
+
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        _writerTransaction = transaction;
+        try
+        {
+            await step(connection).ConfigureAwait(false);
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _writerTransaction = null;
+        }
     }
 
     public async Task<bool> HasLexicalIndex(

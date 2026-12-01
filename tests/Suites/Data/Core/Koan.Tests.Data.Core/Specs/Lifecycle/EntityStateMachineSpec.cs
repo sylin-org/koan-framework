@@ -123,6 +123,7 @@ public sealed class EntityStateMachineSpec
         var refused = await guardFail.Should().ThrowAsync<Refusal>();
         refused.Which.Reason.Kind.Should().Be(ReasonKind.Conflict);
         refused.Which.Reason.Text.Should().Be("Resolution is required before resolving.");
+        ticket.Stage.Should().Be(TicketStage.Open, "a refused transition leaves the caller's instance in its stored state");
         (await Ticket.Get(ticket.Id))!.Stage.Should().Be(TicketStage.Open);
 
         // Static transition by string id with mutate -> stamp -> toState -> guard

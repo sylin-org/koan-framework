@@ -69,6 +69,8 @@
           href: reference/operations/external-topology.md
         - name: NativeAOT
           href: reference/operations/native-aot.md
+        - name: Performance and scale
+          href: reference/operations/performance-and-scale.md
 - name: How to…
   href: guides/README.md
   items:
