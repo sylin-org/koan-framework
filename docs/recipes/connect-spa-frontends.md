@@ -138,7 +138,7 @@ returns a `KoanWritableWatchStore<Todo>`; its snapshot is `KoanWatchSnapshot<Tod
 |---|---|
 | `subscribe(listener)` | Calls `listener(snapshot)` immediately, then on every change; returns an idempotent unsubscribe function. |
 | `getSnapshot()` | The current frozen `{ items, loading, error, connected }`. The same object until something changes. |
-| `refresh()` | Re-runs `list(params)` and publishes the result; rejects (and publishes `error`) on failure. |
+| `refresh()` | Re-runs `list(params)` and publishes the result; when the latest request fails, rejects and publishes `error`. |
 | `close()` | Stops the store permanently. |
 | `mutateOptimistic(apply, action)` | Writable Entities only - see step 7 below. |
 
@@ -147,6 +147,10 @@ fetched and no stream opens until the first subscriber arrives; when the last su
 the stream closes, and the next subscriber starts it again with a fresh fetch. A failed fetch on
 activation lands in `error` rather than throwing. `params` are passed to `list(params)` and to the
 stream query string.
+
+Live changes that arrive while a list request is in flight are replayed onto its result, so a slow
+fetch never undoes a newer change. The server keeps no backlog of changes, so when the browser
+reconnects a dropped stream the store fetches the list again to catch up.
 
 Because activation is lazy, creating a store at module scope costs nothing until a component
 renders it. Store methods are plain closures, so `store.subscribe` and `store.getSnapshot` can be
@@ -250,8 +254,10 @@ re-renders on the new reference without deep-proxying the items.
 
 On a writable Entity the store also carries `mutateOptimistic(apply, action)`. `apply(items)` returns
 the new item list and is published immediately; then `action()` runs. If `action()` rejects, the
-store restores the previous items, publishes the error, and rethrows. If it succeeds and no live
-stream is connected, the store refreshes from the server. The result of `action()` is returned.
+store restores the previous items, replays any live changes that arrived meanwhile on top of them,
+publishes the error, and rethrows. If it succeeds and no live stream is connected, the store
+refreshes from the server; if a stream is connected, a previous `error` is cleared. The result of
+`action()` is returned. On a closed store `mutateOptimistic` rejects without touching the list.
 
 ```ts
 import { koan } from "koan-client";

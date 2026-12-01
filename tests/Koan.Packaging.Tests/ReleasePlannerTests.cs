@@ -172,6 +172,70 @@ public sealed class ReleasePlannerTests : IDisposable
     }
 
     [Fact]
+    public async Task OutcomesManifestChangeReleasesOnlyTheEmbeddingAdminPackage()
+    {
+        var adminCsproj = Path.Combine(root, "src", "Koan.Web.Admin", "Koan.Web.Admin.csproj");
+        var webCsproj = Path.Combine(root, "src", "Koan.Web", "Koan.Web.csproj");
+        var projects = SampleProjects()
+            .Append(MakeProject(PackagingConstants.Outcomes.EmbeddingPackageId, adminCsproj, [webCsproj]))
+            .ToArray();
+        var feed = new FakeNuGetFeedClient
+        {
+            ["Sylin.Koan.Core"] = new("2.0.0", 0, ParentSha),
+            ["Sylin.Koan.Web"] = new("2.0.0", 0, ParentSha),
+            ["Sylin.Koan.AI.Connector.ComfyUi"] = new("2.0.0", 0, ParentSha),
+            ["Sylin.Koan.Templates"] = new("2.0.0", 0, ParentSha),
+            ["Sylin.Koan.Web.Admin"] = new("2.0.0", 0, ParentSha)
+        };
+        var git = new FakeGitProvenanceReader(HeadSha)
+        {
+            Diffs = { [ParentSha] = GitDiffResult.Changed(["docs/reference/outcomes.json"]) }
+        };
+
+        var plan = await new ReleasePlanner(root, feed, git).PlanAsync(projects, cancellationToken: CancellationToken.None);
+
+        var admin = plan.Packages.Single(pkg => pkg.PackageId == "Sylin.Koan.Web.Admin");
+        Assert.True(admin.Publish);
+        Assert.Equal("2.0.1", admin.Version);
+        Assert.Equal("source-changed", admin.Reason);
+
+        foreach (var otherId in new[] { "Sylin.Koan.Core", "Sylin.Koan.Web", "Sylin.Koan.AI.Connector.ComfyUi", "Sylin.Koan.Templates" })
+        {
+            var other = plan.Packages.Single(pkg => pkg.PackageId == otherId);
+            Assert.False(other.Publish);
+            Assert.Equal("unchanged", other.Reason);
+        }
+    }
+
+    [Fact]
+    public async Task BackslashSeparatedChangedPathIsNormalizedBeforePrefixMatching()
+    {
+        var projects = SampleProjects();
+        var feed = new FakeNuGetFeedClient
+        {
+            ["Sylin.Koan.Core"] = new("2.0.0", 0, ParentSha),
+            ["Sylin.Koan.Web"] = new("2.0.0", 0, ParentSha),
+            ["Sylin.Koan.AI.Connector.ComfyUi"] = new("2.0.0", 0, ParentSha),
+            ["Sylin.Koan.Templates"] = new("2.0.0", 0, ParentSha)
+        };
+        var git = new FakeGitProvenanceReader(HeadSha)
+        {
+            Diffs = { [ParentSha] = GitDiffResult.Changed(["src\\Koan.Core\\KoanEnv.cs"]) }
+        };
+
+        var plan = await new ReleasePlanner(root, feed, git).PlanAsync(projects, cancellationToken: CancellationToken.None);
+
+        var core = plan.Packages.Single(pkg => pkg.PackageId == "Sylin.Koan.Core");
+        Assert.True(core.Publish);
+        Assert.Equal("2.0.1", core.Version);
+        Assert.Equal("source-changed", core.Reason);
+
+        var templates = plan.Packages.Single(pkg => pkg.PackageId == "Sylin.Koan.Templates");
+        Assert.False(templates.Publish);
+        Assert.Equal("unchanged", templates.Reason);
+    }
+
+    [Fact]
     public async Task RealMsBuildNoBuildPackWithReleasePropsStampsExactVersionAndCompatRange()
     {
         var koanRoot = FindKoanRoot();

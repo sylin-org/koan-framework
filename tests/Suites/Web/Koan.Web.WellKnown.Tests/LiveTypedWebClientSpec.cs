@@ -320,6 +320,46 @@ public sealed class LiveTypedWebClientSpec
         }
     }
 
+    [Fact]
+    public async Task Generated_watch_store_survives_refresh_races_reconnects_and_strict_mode_when_executed_in_node()
+    {
+        var node = NodeScript.Locate();
+        Assert.SkipUnless(node is not null, "Node.js is not on PATH; the generated client.mjs watch() semantics need a JavaScript runtime to execute.");
+
+        await using var host = await KoanWebTestHost.Start(environment: "Development", ct: Ct);
+        var script = await host.Client.GetStringAsync("/_koan/client.mjs", Ct);
+
+        var directory = Path.Combine(Path.GetTempPath(), $"koan-watch-race-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var utf8 = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            await File.WriteAllTextAsync(Path.Combine(directory, "client.mjs"), script, utf8, Ct);
+            await File.WriteAllTextAsync(Path.Combine(directory, "driver.mjs"), WatchConcurrencyDriverScript, utf8, Ct);
+
+            var run = await NodeScript.Run(node!, directory, "driver.mjs", TimeSpan.FromSeconds(60), Ct);
+
+            run.TimedOut.Should().BeFalse($"the watch() concurrency driver should finish within the timeout.{Environment.NewLine}stdout:{Environment.NewLine}{run.StdOut}{Environment.NewLine}stderr:{Environment.NewLine}{run.StdErr}");
+            run.ExitCode.Should().Be(0, $"the generated watch() store should survive refresh races, reconnects, closed mutations and Strict Mode re-subscription.{Environment.NewLine}stdout:{Environment.NewLine}{run.StdOut}{Environment.NewLine}stderr:{Environment.NewLine}{run.StdErr}");
+            run.StdOut.Should().Contain("watch-concurrency: ok");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+                // Best effort: a lingering temp directory does not affect the verdict.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Best effort.
+            }
+        }
+    }
+
     private static string ExtractClientBlock(string dts, string collectionName)
     {
         var marker = $"  {collectionName}: {{";
@@ -572,6 +612,394 @@ unsubscribeNotes();
 notes.close();
 
 console.log("watch-contract: ok");
+""";
+
+    /// <summary>
+    /// Drives the real generated <c>client.mjs</c> through the watch() races: SSE deltas that arrive while a refresh() is in
+    /// flight, EventSource reconnects, optimistic mutations around errors and close(), and the React Strict Mode
+    /// subscribe/unsubscribe/subscribe cycle. Throws (and so exits non-zero) on the first violated clause.
+    /// </summary>
+    private const string WatchConcurrencyDriverScript = """
+import { createKoanClient } from "./client.mjs";
+
+const check = (condition, message) => {
+  if (!condition) throw new Error(`watch() concurrency contract violated: ${message}`);
+};
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const settle = async () => { for (let i = 0; i < 5; i++) await flush(); };
+const ids = (snapshot) => snapshot.items.map((item) => item.id).join(",");
+const titleOf = (snapshot, id) => snapshot.items.find((item) => item.id === id)?.title;
+
+const TODOS = "/api/live-todos";
+const okResponse = (body) => ({ ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body), headers: { get: () => null } });
+const failResponse = () => ({ ok: false, status: 503, statusText: "Unavailable", text: async () => "", headers: { get: () => null } });
+
+// The fake fetch either answers immediately from `dataset` or, while `hold` is set, parks the request until the test
+// answers it explicitly, so a refresh() can be kept in flight deterministically.
+let dataset = [{ id: "a", title: "A" }, { id: "b", title: "B" }];
+let failNext = false;
+let hold = false;
+const held = [];
+const calls = [];
+async function fakeFetch(url, init) {
+  const path = new URL(url).pathname;
+  calls.push({ path, method: init?.method });
+  if (hold) {
+    return new Promise((resolve) => held.push({ path, respond: (body) => resolve(okResponse(body)), fail: () => resolve(failResponse()) }));
+  }
+  if (failNext) {
+    failNext = false;
+    return failResponse();
+  }
+  return okResponse(dataset);
+}
+const fetchesFor = (path) => calls.filter((c) => c.path === path).length;
+const waitForHeld = async (count) => {
+  for (let i = 0; i < 50 && held.length < count; i++) await flush();
+  check(held.length === count, `expected ${count} in-flight request(s) (saw ${held.length})`);
+};
+
+class FakeEventSource {
+  static instances = [];
+  constructor(url, init) {
+    this.url = url;
+    this.init = init;
+    this.closed = false;
+    this.listeners = {};
+    FakeEventSource.instances.push(this);
+  }
+  addEventListener(type, handler) {
+    (this.listeners[type] ??= []).push(handler);
+  }
+  removeEventListener(type, handler) {
+    this.listeners[type] = (this.listeners[type] ?? []).filter((h) => h !== handler);
+  }
+  close() {
+    this.closed = true;
+  }
+  emit(type, payload) {
+    check(!this.closed, `test emitted "${type}" on a closed EventSource`);
+    const evt = payload === undefined ? { type } : { type, data: JSON.stringify(payload) };
+    for (const handler of [...(this.listeners[type] ?? [])]) handler(evt);
+    const property = this["on" + type];
+    if (typeof property === "function") property.call(this, evt);
+  }
+}
+globalThis.EventSource = FakeEventSource;
+const openSources = () => FakeEventSource.instances.filter((s) => !s.closed);
+const latestSource = () => FakeEventSource.instances[FakeEventSource.instances.length - 1];
+
+const client = createKoanClient({ baseUrl: "http://x", fetch: fakeFetch });
+
+// ---- (d) Strict Mode: subscribe -> unsubscribe -> subscribe while the first fetch is in flight -----------------
+{
+  const store = client.liveTodos.watch();
+  const fetchesBefore = fetchesFor(TODOS);
+  const sourcesBefore = FakeEventSource.instances.length;
+  hold = true;
+
+  const first = [];
+  let callsAtFirstDelivery = -1;
+  let sourcesAtFirstDelivery = -1;
+  const unsubscribeFirst = store.subscribe((snapshot) => {
+    if (first.length === 0) {
+      callsAtFirstDelivery = fetchesFor(TODOS);
+      sourcesAtFirstDelivery = FakeEventSource.instances.length;
+    }
+    first.push(snapshot);
+  });
+  check(first.length === 1, `subscribe delivers exactly one synchronous snapshot (saw ${first.length})`);
+  check(first[0].loading === true && first[0].items.length === 0, "the synchronous delivery is the initial snapshot");
+  check(callsAtFirstDelivery === fetchesBefore, "the initial snapshot is delivered before any fetch call happens");
+  check(sourcesAtFirstDelivery === sourcesBefore, "the initial snapshot is delivered before the EventSource opens (listener before activate)");
+
+  await waitForHeld(1);
+  unsubscribeFirst();
+  const firstCountAtUnsubscribe = first.length;
+  check(FakeEventSource.instances[sourcesBefore].closed, "unsubscribing the only listener closes the first EventSource");
+
+  const second = [];
+  const unsubscribeSecond = store.subscribe((snapshot) => second.push(snapshot));
+  check(second.length === 1, "the re-subscription receives the current snapshot synchronously");
+  await waitForHeld(2);
+  check(fetchesFor(TODOS) === fetchesBefore + 2, `the re-subscription starts its own fetch (saw ${fetchesFor(TODOS) - fetchesBefore})`);
+
+  // The abandoned request answers first with stale data; it must not publish. Then the live request answers.
+  const [abandoned, current] = held.splice(0, 2);
+  const secondCountBeforeAbandoned = second.length;
+  abandoned.respond([{ id: "stale", title: "Stale" }]);
+  await settle();
+  check(second.length === secondCountBeforeAbandoned, "the abandoned first fetch publishes nothing when it completes");
+  check(store.getSnapshot().loading === true && store.getSnapshot().items.length === 0, "the abandoned first fetch leaves the snapshot loading");
+  current.respond([{ id: "a", title: "A" }, { id: "b", title: "B" }]);
+  await settle();
+  hold = false;
+
+  const finalSnapshot = store.getSnapshot();
+  check(openSources().length === 1, `exactly one EventSource is open after the Strict Mode cycle (saw ${openSources().length})`);
+  check(!latestSource().closed && FakeEventSource.instances.length === sourcesBefore + 2, "the open EventSource belongs to the re-subscription");
+  check(ids(finalSnapshot) === "a,b", `the final snapshot holds the fetched items, not the abandoned response (saw ${ids(finalSnapshot)})`);
+  check(finalSnapshot.loading === false && finalSnapshot.error === null, "the final snapshot is loading:false, error:null");
+  check(second[second.length - 1] === finalSnapshot, "the live listener received the final snapshot");
+  check(first.length === firstCountAtUnsubscribe, `the first listener is never called after its unsubscribe (saw ${first.length - firstCountAtUnsubscribe} extra call(s))`);
+
+  unsubscribeSecond();
+  store.close();
+  check(openSources().length === 0, "closing the Strict Mode store leaves no EventSource open");
+}
+
+// ---- (a) SSE deltas received while refresh() is in flight survive its completion ----------------------------
+{
+  // Initial load held open: deltas land before the very first GET returns.
+  const store = client.liveTodos.watch();
+  hold = true;
+  const unsubscribe = store.subscribe(() => {});
+  await waitForHeld(1);
+  const source = latestSource();
+  source.emit("open");
+  source.emit("upserted", { key: "a", data: { id: "a", title: "A-fresh" } });
+  source.emit("upserted", { key: "c", data: { id: "c", title: "C" } });
+  source.emit("deleted", { key: "b" });
+  held.shift().respond([{ id: "a", title: "A-stale" }, { id: "b", title: "B" }]);
+  await settle();
+  hold = false;
+  const loaded = store.getSnapshot();
+  check(ids(loaded) === "a,c", `deltas buffered during the initial load are replayed onto the GET result (saw ${ids(loaded)})`);
+  check(titleOf(loaded, "a") === "A-fresh", `an upsert during the initial load replaces the stale GET copy (saw ${titleOf(loaded, "a")})`);
+  check(loaded.loading === false && loaded.error === null, "the replayed load is loading:false, error:null");
+
+  // An explicit refresh() held open on a loaded, connected store.
+  hold = true;
+  const refreshing = store.refresh();
+  await waitForHeld(1);
+  source.emit("upserted", { key: "c", data: { id: "c", title: "C-fresh" } });
+  source.emit("upserted", { key: "d", data: { id: "d", title: "D" } });
+  source.emit("deleted", { key: "a" });
+  held.shift().respond([{ id: "a", title: "A-stale" }, { id: "c", title: "C-stale" }]);
+  const refreshed = await refreshing;
+  hold = false;
+  const after = store.getSnapshot();
+  check(ids(after) === "c,d", `deltas received during refresh() survive its completion (saw ${ids(after)})`);
+  check(!after.items.some((item) => item.id === "a"), "an id deleted during refresh() is not resurrected by the GET result");
+  check(titleOf(after, "c") === "C-fresh", `an upsert during refresh() replaces the stale GET copy (saw ${titleOf(after, "c")})`);
+  check(refreshed === after.items, "refresh() resolves the published items");
+
+  // Deltas after the refresh completes apply normally (the buffer is released).
+  source.emit("deleted", { key: "d" });
+  check(ids(store.getSnapshot()) === "c", `deltas after a refresh apply directly (saw ${ids(store.getSnapshot())})`);
+  unsubscribe();
+  store.close();
+}
+
+// ---- (b) Reconnect ("error" then "open") refreshes; the initial "open" does not -----------------------------
+{
+  dataset = [{ id: "a", title: "A" }, { id: "b", title: "B" }];
+  const store = client.liveTodos.watch();
+  const unsubscribe = store.subscribe(() => {});
+  await settle();
+  const base = fetchesFor(TODOS);
+  const source = latestSource();
+  source.emit("open");
+  await settle();
+  check(store.getSnapshot().connected === true, "the initial open connects");
+  check(fetchesFor(TODOS) === base, `the initial open does not refetch (saw ${fetchesFor(TODOS) - base} extra)`);
+
+  source.emit("error");
+  await settle();
+  check(store.getSnapshot().connected === false, "error disconnects");
+  check(fetchesFor(TODOS) === base, "an error alone does not refetch");
+
+  dataset = [{ id: "a", title: "A" }, { id: "b", title: "B" }, { id: "missed", title: "Missed while offline" }];
+  source.emit("open");
+  await settle();
+  check(fetchesFor(TODOS) === base + 1, `a reconnect open refetches exactly once (saw ${fetchesFor(TODOS) - base})`);
+  check(store.getSnapshot().connected === true, "the reconnect open reconnects");
+  check(ids(store.getSnapshot()) === "a,b,missed", `the reconnect refresh picks up changes missed while offline (saw ${ids(store.getSnapshot())})`);
+
+  source.emit("open");
+  await settle();
+  check(fetchesFor(TODOS) === base + 1, "a further open without an intervening error does not refetch");
+  unsubscribe();
+  store.close();
+}
+
+// ---- (c) mutateOptimistic clears a prior error while connected, and rejects after close() --------------------
+{
+  dataset = [{ id: "a", title: "A" }];
+  const store = client.liveTodos.watch();
+  const unsubscribe = store.subscribe(() => {});
+  await settle();
+  const source = latestSource();
+  source.emit("open");
+
+  failNext = true;
+  let refreshError = null;
+  try {
+    await store.refresh();
+  } catch (err) {
+    refreshError = err;
+  }
+  check(refreshError !== null && store.getSnapshot().error === refreshError, "a failed refresh publishes its error");
+  check(store.getSnapshot().connected === true, "the store is still connected after the failed refresh");
+
+  const fetchesBefore = fetchesFor(TODOS);
+  const result = await store.mutateOptimistic((items) => [...items, { id: "b", title: "B" }], async () => "saved");
+  check(result === "saved", "mutateOptimistic resolves the action's result");
+  const cleared = store.getSnapshot();
+  check(cleared.error === null, "a successful connected mutation clears the prior error");
+  check(ids(cleared) === "a,b", `the optimistic change stays applied (saw ${ids(cleared)})`);
+  check(fetchesFor(TODOS) === fetchesBefore, "a connected mutation does not refetch to clear the error");
+
+  // A failed refresh releases its delta buffer: a later stale delta is not replayed over the next GET result.
+  failNext = true;
+  await store.refresh().catch(() => undefined);
+  check(store.getSnapshot().error !== null, "the second failed refresh publishes its error");
+  source.emit("upserted", { key: "a", data: { id: "a", title: "A-old" } });
+  dataset = [{ id: "a", title: "A-new" }, { id: "b", title: "B" }];
+  await store.refresh();
+  check(titleOf(store.getSnapshot(), "a") === "A-new", `a failed refresh releases its delta buffer (saw ${titleOf(store.getSnapshot(), "a")})`);
+  check(ids(store.getSnapshot()) === "a,b", `the successful refresh publishes the server list (saw ${ids(store.getSnapshot())})`);
+
+  unsubscribe();
+  store.close();
+  const closedSnapshot = store.getSnapshot();
+  let applied = false;
+  let acted = false;
+  let closedError = null;
+  try {
+    await store.mutateOptimistic(
+      (items) => { applied = true; return [...items, { id: "z" }]; },
+      async () => { acted = true; return "never"; });
+  } catch (err) {
+    closedError = err;
+  }
+  check(closedError instanceof Error && /closed/.test(closedError.message), `mutateOptimistic after close() rejects (saw ${closedError?.message})`);
+  check(!applied && !acted, "mutateOptimistic after close() runs neither apply nor action");
+  check(store.getSnapshot() === closedSnapshot, "mutateOptimistic after close() leaves the snapshot unchanged");
+
+  // close() while the action is still running: the late failure publishes nothing.
+  const racing = client.liveTodos.watch();
+  const unsubscribeRacing = racing.subscribe(() => {});
+  await settle();
+  latestSource().emit("open");
+  let rejectAction = null;
+  const pending = racing.mutateOptimistic(
+    (items) => [...items, { id: "x", title: "X" }],
+    () => new Promise((_, reject) => { rejectAction = reject; }));
+  unsubscribeRacing();
+  racing.close();
+  const atClose = racing.getSnapshot();
+  rejectAction(new Error("boom"));
+  await pending.catch(() => undefined);
+  check(racing.getSnapshot() === atClose, "a mutation that fails after close() publishes nothing");
+}
+
+// ---- (e) Rollback rebases onto concurrent deltas; subscribe and refresh edge cases ------------------------
+{
+  // A failed mutation rolls back onto the deltas that arrived while its action ran.
+  dataset = [{ id: "a", title: "A" }, { id: "b", title: "B" }];
+  const store = client.liveTodos.watch();
+  const unsubscribe = store.subscribe(() => {});
+  await settle();
+  const source = latestSource();
+  source.emit("open");
+  const fetchesBefore = fetchesFor(TODOS);
+  let rejectRemove = null;
+  const removing = store.mutateOptimistic(
+    (items) => items.filter((item) => item.id !== "a"),
+    () => new Promise((_, reject) => { rejectRemove = reject; }));
+  check(ids(store.getSnapshot()) === "b", "the optimistic removal applies immediately");
+  source.emit("upserted", { key: "b", data: { id: "b", title: "B2" } });
+  const removeError = new Error("rejected");
+  rejectRemove(removeError);
+  await removing.catch(() => undefined);
+  const rolledBack = store.getSnapshot();
+  check(ids(rolledBack) === "a,b", `a failed mutation is rolled back even after an unrelated delta (saw ${ids(rolledBack)})`);
+  check(titleOf(rolledBack, "b") === "B2", `the rollback keeps the delta received during the action (saw ${titleOf(rolledBack, "b")})`);
+  check(rolledBack.error === removeError, "the rollback publishes the action's error");
+  check(fetchesFor(TODOS) === fetchesBefore, "a rebased rollback does not refetch");
+
+  // Overlapping mutations: the failed one cannot be rebased safely, so the store refetches server truth.
+  let rejectFirst = null;
+  let resolveSecond = null;
+  const first = store.mutateOptimistic(
+    (items) => [...items, { id: "p", title: "P" }],
+    () => new Promise((_, reject) => { rejectFirst = reject; }));
+  const second = store.mutateOptimistic(
+    (items) => [...items, { id: "q", title: "Q" }],
+    () => new Promise((resolve) => { resolveSecond = resolve; }));
+  dataset = [{ id: "a", title: "A" }, { id: "b", title: "B2" }, { id: "q", title: "Q" }];
+  const overlapError = new Error("overlap");
+  rejectFirst(overlapError);
+  await first.catch(() => undefined);
+  check(fetchesFor(TODOS) === fetchesBefore + 1, `a failed overlapping mutation refetches once (saw ${fetchesFor(TODOS) - fetchesBefore})`);
+  check(ids(store.getSnapshot()) === "a,b,q", `the refetch drops the failed change and keeps the server state (saw ${ids(store.getSnapshot())})`);
+  check(store.getSnapshot().error === overlapError, "the overlapping failure keeps its error visible");
+  resolveSecond("ok");
+  await second;
+
+  // A GET published during the action is server truth: the failure does not restore the stale pre-mutation list.
+  let rejectStale = null;
+  const stale = store.mutateOptimistic(
+    (items) => [...items, { id: "r", title: "R" }],
+    () => new Promise((_, reject) => { rejectStale = reject; }));
+  dataset = [{ id: "b", title: "B3" }];
+  await store.refresh();
+  rejectStale(new Error("late"));
+  await stale.catch(() => undefined);
+  check(ids(store.getSnapshot()) === "b" && titleOf(store.getSnapshot(), "b") === "B3", `a refresh during the action supersedes the rollback (saw ${ids(store.getSnapshot())})`);
+  unsubscribe();
+  store.close();
+
+  // A listener that closes the store in its initial callback leaves nothing running.
+  const selfClosing = client.liveTodos.watch();
+  const sourcesBefore = FakeEventSource.instances.length;
+  const fetchesBeforeSelfClose = fetchesFor(TODOS);
+  selfClosing.subscribe(() => selfClosing.close());
+  await settle();
+  check(FakeEventSource.instances.length === sourcesBefore, "a store closed by its initial listener never opens an EventSource");
+  check(fetchesFor(TODOS) === fetchesBeforeSelfClose, "a store closed by its initial listener never fetches");
+
+  // A listener that throws on its initial callback is not registered and cannot starve later listeners.
+  dataset = [{ id: "a", title: "A" }];
+  const guarded = client.liveTodos.watch();
+  let threw = false;
+  try {
+    guarded.subscribe(() => { throw new Error("listener failure"); });
+  } catch {
+    threw = true;
+  }
+  check(threw, "an initial listener failure propagates to the subscriber");
+  const healthy = [];
+  const unsubscribeHealthy = guarded.subscribe((snapshot) => healthy.push(snapshot));
+  await settle();
+  check(healthy.length > 1 && ids(healthy[healthy.length - 1]) === "a", "a later listener receives the loaded snapshot after a throwing initial listener");
+  unsubscribeHealthy();
+  guarded.close();
+
+  // A superseded refresh that fails reports nothing: neither onError nor snapshot.error.
+  let onErrorCalls = 0;
+  const superseded = client.liveTodos.watch({ onError: () => { onErrorCalls++; } });
+  hold = true;
+  const unsubscribeSuperseded = superseded.subscribe(() => {});
+  await waitForHeld(1);
+  const explicit = superseded.refresh();
+  await waitForHeld(2);
+  const [stalled, live] = held.splice(0, 2);
+  stalled.fail();
+  await settle();
+  check(onErrorCalls === 0, `a superseded refresh failure does not call onError (saw ${onErrorCalls})`);
+  check(superseded.getSnapshot().error === null, "a superseded refresh failure does not publish an error");
+  live.respond([{ id: "a", title: "A" }]);
+  await explicit;
+  hold = false;
+  check(ids(superseded.getSnapshot()) === "a" && superseded.getSnapshot().loading === false, "the live refresh publishes after the superseded failure");
+  unsubscribeSuperseded();
+  superseded.close();
+}
+
+check(held.length === 0, "no request was left in flight");
+console.log("watch-concurrency: ok");
 """;
 }
 
