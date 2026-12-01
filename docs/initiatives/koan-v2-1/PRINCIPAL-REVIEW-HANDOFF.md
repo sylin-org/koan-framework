@@ -154,7 +154,7 @@ H. Concurrent writers in one checkout.
    - **Decide:** a guardrail, for example a lock file or a pre-commit check of the expected file set, versus
      separate worktrees per agent.
 
-## 4. Dogfood intake (Frontier Chapters 1-2; not actioned; repros in frontier-koan/DOGFOOD-LOG.md)
+## 4. Dogfood intake (Frontier Chapters 1-2, items #1-#33; not actioned; repros in frontier-koan/DOGFOOD-LOG.md)
 
 Bugs:
 - #23: Data.Move never deletes a CanonEntity's source row. CanonMetadata.CanonizedAt is re-stamped on every read,
@@ -165,6 +165,10 @@ Bugs:
 - #19: SQLite StartsWith is not an indexable range.
 - #20: CompareOrdinal/CompareTo are not lowered to range filters.
 - #13: FieldPath cannot address metabag/dictionary keys, and Filter.On has no string overload.
+- #32: there is no atomic compare-and-move between partitions. An exact Move upserts over a newer destination row
+  without checking [Version], and a Mutate racing the copy-then-delete can be lost. Frontier works around it with a
+  per-subject process-local lock; it asks for a version-guarded Move or a partition-aware Mutate. Weigh it with
+  decision B.
 
 Ergonomics:
 - #4/#21: an external source-consumer recipe (activation targets; dotnet sln add pulls references).
@@ -178,6 +182,8 @@ Ergonomics:
 - #27: bind Koan:Jobs.
 - #29: report the elected AI provider per capability.
 - #30: the embedding-worker flag bypasses the job coordinator.
+- #33: assets/models ships only the bi-encoder all-MiniLM-L6-v2. Frontier asks for a small MNLI cross-encoder
+  behind Ai.Judge for entailment.
 
 Doc drift:
 - #1/#10: Canon OnIntake, AI-0046 RunDurable, a missing using in let-an-agent-use-my-app, WEB-0094 import names.
