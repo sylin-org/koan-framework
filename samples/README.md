@@ -24,6 +24,17 @@ declaration—into persisted data, an HTTP API, optimistic concurrency (`ETag` /
 dotnet run --project samples/FirstUse
 ```
 
+### Adopt a legacy table, then change paradigm
+
+[ParadigmShift](journeys/ParadigmShift/README.md) binds one `Order` Entity to a flat SQLite table another system
+owns (`StorageLayout.Columns`, `'Y'`/`'N'` flags, `yyyyMMdd` dates, one-letter status codes), serves it as REST with
+`[Pii]` redaction, state transitions, OpenAPI 3.1, a live `watch()` client, Studio, and MCP tools, then cuts over to a
+Koan document store while the same requests keep working—without changing a line of the application.
+
+```powershell
+dotnet run --project samples/journeys/ParadigmShift
+```
+
 ### Full-stack Agentic Market Day (`GardenCoop` Ch. 04)
 
 [GardenCoop Market Day](journeys/GardenCoop/04-MarketDay/README.md) runs with zero Docker and zero

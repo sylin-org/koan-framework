@@ -1,0 +1,61 @@
+@host = http://localhost:5095
+
+### ---- Act 1: adopt -------------------------------------------------------------
+### Every order the old system wrote, decoded from 'Y'/'N', yyyyMMdd, and one-letter codes. No email on the wire.
+GET {{host}}/api/orders
+
+### One order: rush=true, orderedOn=2024-11-05, status=New
+GET {{host}}/api/orders/SO-1002
+
+### ---- Act 2: project ------------------------------------------------------------
+### Approve a new order: 200, and status_cd becomes 'A' in the legacy table
+POST {{host}}/api/orders/SO-1001/approve
+
+### Approve an order that already shipped: 409, the state machine refuses
+POST {{host}}/api/orders/SO-1003/approve
+
+### The MCP tools an agent sees (order_collection, order_get_by_id, order_approve, order_ship, order_cancel, ...)
+POST {{host}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{"jsonrpc":"2.0","id":1,"method":"tools/list"}
+
+### An agent approves an order through the same transition, same rules, same redaction
+POST {{host}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"order_approve","arguments":{"id":"SO-1002"}}}
+
+### OpenAPI 3.1 document
+GET {{host}}/openapi/v1.json
+
+### Zero-build typed ES module client (koan.orders.watch())
+GET {{host}}/_koan/client.mjs
+
+### Live change stream behind watch()
+GET {{host}}/api/orders/stream
+
+### ---- Act 3: cut over -----------------------------------------------------------
+### Plan the move to the "Next" source (Document layout); CanRun should be true
+GET {{host}}/api/cutover
+
+### Copy, verify, and activate. Same host, same code.
+POST {{host}}/api/cutover
+
+### The same requests now read and write the document store
+GET {{host}}/api/orders/SO-1001
+
+### Ship the order approved before the cutover
+POST {{host}}/api/orders/SO-1001/ship
+
+### An agent ships through the same tool
+POST {{host}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"order_ship","arguments":{"id":"SO-1002"}}}
+
+### Runtime decisions, including the active data route
+GET {{host}}/.well-known/Koan/facts
