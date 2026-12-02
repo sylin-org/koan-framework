@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
@@ -9,8 +10,10 @@ using Koan.Core.Capabilities;
 using Koan.Core.Context;
 using Koan.Core.Diagnostics;
 using Koan.Core.Hosting.App;
+using Koan.Core.Logging;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Sorting;
@@ -763,9 +766,9 @@ public static partial class Data<TEntity, TKey>
     /// <summary>
     /// Mutate an existing entity via <see cref="Mutation.EntityMutator{TEntity}"/>: defers inside a deferred
     /// transaction, runs inside a held transaction when supported (or reuses an open hold), or executes a bounded
-    /// <c>[Version]</c> CAS retry loop otherwise.
+    /// <c>[Version]</c> CAS retry loop otherwise. Skips persistence when no mutation changes the row.
     /// </summary>
-    public static async Task<TEntity?> Mutate(
+    public static Task<TEntity?> Mutate(
         TKey id,
         Action<Mutation.EntityMutator<TEntity>> configure,
         CancellationToken ct = default)
@@ -773,7 +776,31 @@ public static partial class Data<TEntity, TKey>
         ArgumentNullException.ThrowIfNull(configure);
         var mutator = new Mutation.EntityMutator<TEntity>();
         configure(mutator);
+        return MutateCore(id, mutator, ct);
+    }
 
+    /// <summary>Partition-scoped form of <see cref="Mutate(TKey, Action{Mutation.EntityMutator{TEntity}}, CancellationToken)"/>.
+    /// Null inherits ambient partition; empty string targets the base container.</summary>
+    public static async Task<TEntity?> Mutate(
+        TKey id,
+        string? partition,
+        Action<Mutation.EntityMutator<TEntity>> configure,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        if (partition is not null && partition != string.Empty && string.IsNullOrWhiteSpace(partition))
+            throw new ArgumentException("Partition must be provided.", nameof(partition));
+        var mutator = new Mutation.EntityMutator<TEntity>();
+        configure(mutator);
+        using var _ = WithPartition(partition);
+        return await MutateCore(id, mutator, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<TEntity?> MutateCore(
+        TKey id,
+        Mutation.EntityMutator<TEntity> mutator,
+        CancellationToken ct)
+    {
         var context = EntityContext.Current;
         if (context?.Deferring is { } deferring)
         {
@@ -795,7 +822,7 @@ public static partial class Data<TEntity, TKey>
                 var activeRepo = Repo;
                 var current = await activeRepo.Get(id, ct).ConfigureAwait(false);
                 if (current is null) return null;
-                mutator.Apply(current);
+                if (!mutator.Apply(current)) return current;
                 var saved = await activeRepo.Upsert(current, ct).ConfigureAwait(false);
                 await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
                 return saved;
@@ -803,6 +830,7 @@ public static partial class Data<TEntity, TKey>
         }
 
         var repoInstance = Repo;
+        WarnIfUnversionedWithoutHold(repoInstance);
         var hasVersion = Model.EntityShape<TEntity>.Current.VersionToken is not null;
         const int maxAttempts = 16;
         var attempts = hasVersion && context?.TransactionCoordinator is not { IsHeld: true } ? maxAttempts : 1;
@@ -811,7 +839,7 @@ public static partial class Data<TEntity, TKey>
             ct.ThrowIfCancellationRequested();
             var current = await repoInstance.Get(id, ct).ConfigureAwait(false);
             if (current is null) return null;
-            mutator.Apply(current);
+            if (!mutator.Apply(current)) return current;
             try
             {
                 return await repoInstance.Upsert(current, ct).ConfigureAwait(false);
@@ -826,6 +854,220 @@ public static partial class Data<TEntity, TKey>
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Mutates an existing entity or inserts <paramref name="seed"/> with <paramref name="configure"/> applied when absent,
+    /// converging under concurrent writers via conflict-aware <c>Insert</c> and bounded <c>[Version]</c> CAS retries.
+    /// </summary>
+    public static Task<TEntity> MutateOrInsert(
+        TKey id,
+        Func<TKey, TEntity> seed,
+        Action<Mutation.EntityMutator<TEntity>> configure,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(seed);
+        ArgumentNullException.ThrowIfNull(configure);
+        var mutator = new Mutation.EntityMutator<TEntity>();
+        configure(mutator);
+        return MutateOrInsertCore(id, seed, mutator, ct);
+    }
+
+    /// <summary>Partition-scoped form of <see cref="MutateOrInsert(TKey, Func{TKey, TEntity}, Action{Mutation.EntityMutator{TEntity}}, CancellationToken)"/>.
+    /// Null inherits ambient partition; empty string targets the base container.</summary>
+    public static async Task<TEntity> MutateOrInsert(
+        TKey id,
+        string? partition,
+        Func<TKey, TEntity> seed,
+        Action<Mutation.EntityMutator<TEntity>> configure,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(seed);
+        ArgumentNullException.ThrowIfNull(configure);
+        if (partition is not null && partition != string.Empty && string.IsNullOrWhiteSpace(partition))
+            throw new ArgumentException("Partition must be provided.", nameof(partition));
+        var mutator = new Mutation.EntityMutator<TEntity>();
+        configure(mutator);
+        using var _ = WithPartition(partition);
+        return await MutateOrInsertCore(id, seed, mutator, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<TEntity> MutateOrInsertCore(
+        TKey id,
+        Func<TKey, TEntity> seed,
+        Mutation.EntityMutator<TEntity> mutator,
+        CancellationToken ct)
+    {
+        var context = EntityContext.Current;
+        if (context?.Deferring is { } deferring)
+        {
+            ct.ThrowIfCancellationRequested();
+            var repo = Repo;
+            ((IDataOperationGate)repo).Demand(DataOperationEffect.Write, "deferred entity mutate or insert");
+            var existing = await repo.Get(id, ct).ConfigureAwait(false);
+            if (existing is not null)
+            {
+                deferring.TrackPatchCopy<TEntity, TKey>(id, entity =>
+                {
+                    mutator.Apply(entity);
+                    return entity;
+                }, context);
+                mutator.Apply(existing);
+                return existing;
+            }
+            var created = CreateSeededEntity(id, seed, mutator);
+            AggregateIdentity.Ensure(created, AggregateMetadata.GetIdSpec(typeof(TEntity)));
+            deferring.TrackSave<TEntity, TKey>(created, context);
+            return created;
+        }
+
+        if (!EntityContext.InTransaction && !DataOperationHorizon.IsInMutationHorizon && Hold("entity-mutate-or-insert", ct) is { } hold)
+        {
+            using (await hold)
+            {
+                var activeRepo = Repo;
+                var current = await activeRepo.Get(id, ct).ConfigureAwait(false);
+                if (current is not null)
+                {
+                    if (!mutator.Apply(current)) return current;
+                    var saved = await activeRepo.Upsert(current, ct).ConfigureAwait(false);
+                    await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
+                    return saved;
+                }
+
+                var created = CreateSeededEntity(id, seed, mutator);
+                TEntity persisted;
+                if (DataCaps.Describe(activeRepo, activeRepo.GetType().Name).Has(DataCaps.Write.InsertOnly) &&
+                    activeRepo is IInsertOnlyRepository<TEntity, TKey> inserter)
+                {
+                    var insertResult = await inserter.Insert(created, ct).ConfigureAwait(false);
+                    if (insertResult.Outcome == MutationOutcome.Inserted && insertResult.Entity is not null)
+                    {
+                        persisted = insertResult.Entity;
+                    }
+                    else
+                    {
+                        var reread = await activeRepo.Get(id, ct).ConfigureAwait(false)
+                            ?? throw new InvalidOperationException($"Concurrent insert for '{typeof(TEntity).Name}' '{id}' could not be reloaded.");
+                        persisted = mutator.Apply(reread)
+                            ? await activeRepo.Upsert(reread, ct).ConfigureAwait(false)
+                            : reread;
+                    }
+                }
+                else
+                {
+                    persisted = await activeRepo.Upsert(created, ct).ConfigureAwait(false);
+                }
+                await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
+                return persisted;
+            }
+        }
+
+        var repoInstance = Repo;
+        WarnIfUnversionedWithoutHold(repoInstance);
+        var hasVersion = Model.EntityShape<TEntity>.Current.VersionToken is not null;
+        var isHeld = context?.TransactionCoordinator is { IsHeld: true };
+        const int maxAttempts = 32;
+        var attempts = isHeld ? 1 : maxAttempts;
+        var supportsInsertOnly =
+            DataCaps.Describe(repoInstance, repoInstance.GetType().Name).Has(DataCaps.Write.InsertOnly) &&
+            repoInstance is IInsertOnlyRepository<TEntity, TKey>;
+
+        for (var attempt = 0; attempt < attempts; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var current = await repoInstance.Get(id, ct).ConfigureAwait(false);
+            if (current is not null)
+            {
+                if (!mutator.Apply(current)) return current;
+                try
+                {
+                    return await repoInstance.Upsert(current, ct).ConfigureAwait(false);
+                }
+                catch (Commands.Refusal refusal) when (
+                    !isHeld &&
+                    hasVersion &&
+                    attempt + 1 < attempts &&
+                    refusal.Reason.Kind == Commands.ReasonKind.Conflict &&
+                    string.Equals(refusal.Reason.Word, "concurrency", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+            }
+
+            var created = CreateSeededEntity(id, seed, mutator);
+            if (supportsInsertOnly)
+            {
+                try
+                {
+                    var result = await ((IInsertOnlyRepository<TEntity, TKey>)repoInstance).Insert(created, ct).ConfigureAwait(false);
+                    if (result.Outcome == MutationOutcome.Inserted && result.Entity is not null)
+                        return result.Entity;
+                    if (result.Outcome == MutationOutcome.Conflict && attempt + 1 < attempts)
+                        continue;
+                }
+                catch (UniqueValueConflictException) when (attempt + 1 < attempts)
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                try
+                {
+                    return await repoInstance.Upsert(created, ct).ConfigureAwait(false);
+                }
+                catch (UniqueValueConflictException) when (attempt + 1 < attempts)
+                {
+                    continue;
+                }
+                catch (Commands.Refusal refusal) when (
+                    !isHeld &&
+                    hasVersion &&
+                    attempt + 1 < attempts &&
+                    refusal.Reason.Kind == Commands.ReasonKind.Conflict &&
+                    string.Equals(refusal.Reason.Word, "concurrency", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+            }
+        }
+
+        throw new Commands.Refusal(Commands.Reason.Conflict(
+            "concurrency",
+            $"MutateOrInsert on '{typeof(TEntity).Name}' '{id}' exceeded {maxAttempts} concurrent retry attempts."));
+    }
+
+    private static TEntity CreateSeededEntity(
+        TKey id,
+        Func<TKey, TEntity> seed,
+        Mutation.EntityMutator<TEntity> mutator)
+    {
+        var created = seed(id)
+            ?? throw new InvalidOperationException($"Seed delegate for '{typeof(TEntity).Name}' returned null.");
+        if (!EqualityComparer<TKey>.Default.Equals(created.Id, id))
+        {
+            if (Model.EntityShape<TEntity>.Current.SetIdBoxed is { } setId)
+                setId(created, id);
+            else
+                throw new InvalidOperationException(
+                    $"Seed delegate for '{typeof(TEntity).Name}' returned identity '{created.Id}' instead of '{id}'.");
+        }
+        mutator.Apply(created);
+        return created;
+    }
+
+    private static void WarnIfUnversionedWithoutHold(IDataRepository<TEntity, TKey> repo)
+    {
+        if (Model.EntityShape<TEntity>.Current.VersionToken is not null) return;
+        if (DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Write.HeldTransaction)) return;
+        if (!DataMutationDiagnostics.UnversionedMutateWarned.TryAdd(typeof(TEntity), 0)) return;
+        KoanLog.For<TEntity>().DataWarning(
+            "mutate.unversioned",
+            "non-atomic",
+            ("entity", typeof(TEntity).Name),
+            ("adapter", repo.GetType().Name),
+            ("hint", "Add a [Version] property or use an adapter with held transactions for concurrent Mutate safety."));
     }
 
     public static async Task<TEntity> Upsert(TEntity model, CancellationToken ct = default)
@@ -868,6 +1110,39 @@ public static partial class Data<TEntity, TKey>
         => EntityContext.Current is { Deferring: not null } context
             ? TrackSaves(models, context, "deferred entity bulk upsert", ct)
             : Repo.UpsertMany(models, ct);
+
+    /// <summary>
+    /// Bulk-imports pre-populated entities under <see cref="TransferFidelityScope"/> exact fidelity,
+    /// preserving pre-computed lifecycle states, timestamps, and <c>[Version]</c> tokens while still
+    /// enforcing readiness, validation, field transforms, and read-only storage policies.
+    /// </summary>
+    public static Task<int> Import(IEnumerable<TEntity> items, CancellationToken ct = default)
+        => Import(items, partition: null, ct);
+
+    /// <summary>Partition-scoped form of <see cref="Import(IEnumerable{TEntity}, CancellationToken)"/>.
+    /// Null inherits ambient partition; empty string targets the base container.</summary>
+    public static async Task<int> Import(
+        IEnumerable<TEntity> items,
+        string? partition,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ct.ThrowIfCancellationRequested();
+        if (partition is not null && partition != string.Empty && string.IsNullOrWhiteSpace(partition))
+            throw new ArgumentException("Partition must be provided.", nameof(partition));
+
+        if (EntityContext.Current is { Deferring: not null } context)
+        {
+            var targetContext = partition is null
+                ? context
+                : context with { Partition = string.IsNullOrWhiteSpace(partition) ? null : partition };
+            return await TrackSaves(items, targetContext, "deferred entity import", ct).ConfigureAwait(false);
+        }
+
+        using var partitionScope = WithPartition(partition);
+        using var fidelity = TransferFidelityScope.Enter(exact: true);
+        return await Repo.UpsertMany(items, ct).ConfigureAwait(false);
+    }
     public static IBatchSet<TEntity, TKey> Batch() => Repo.CreateBatch();
 
     // ------------------------------------------------------------------
@@ -1195,7 +1470,7 @@ public static partial class Data<TEntity, TKey>
         {
             var repo = Repo;
             ((IDataOperationGate)repo).Demand(DataOperationEffect.Write, "deferred partition entity upsert");
-            deferring.TrackSave<TEntity, TKey>(model, context with { Partition = partition });
+            deferring.TrackSave<TEntity, TKey>(model, context with { Partition = string.IsNullOrWhiteSpace(partition) ? null : partition });
             return Task.FromResult(model);
         }
         using var _ = WithPartition(partition);
@@ -1209,7 +1484,7 @@ public static partial class Data<TEntity, TKey>
         {
             var repo = Repo;
             ((IDataOperationGate)repo).Demand(DataOperationEffect.Write, "deferred partition entity delete");
-            deferring.TrackDelete<TEntity, TKey>(id, context with { Partition = partition });
+            deferring.TrackDelete<TEntity, TKey>(id, context with { Partition = string.IsNullOrWhiteSpace(partition) ? null : partition });
             return Task.FromResult(true);
         }
         using var _ = WithPartition(partition);
@@ -1219,7 +1494,7 @@ public static partial class Data<TEntity, TKey>
     public static Task<int> UpsertMany(IEnumerable<TEntity> models, string partition, CancellationToken ct = default)
     {
         if (EntityContext.Current is { Deferring: not null } context)
-            return TrackSaves(models, context with { Partition = partition }, "deferred partition entity bulk upsert", ct);
+            return TrackSaves(models, context with { Partition = string.IsNullOrWhiteSpace(partition) ? null : partition }, "deferred partition entity bulk upsert", ct);
         using var _ = WithPartition(partition);
         return Repo.UpsertMany(models, ct);
     }
@@ -1227,7 +1502,7 @@ public static partial class Data<TEntity, TKey>
     public static Task<int> DeleteMany(IEnumerable<TKey> ids, string partition, CancellationToken ct = default)
     {
         if (EntityContext.Current is { Deferring: not null } context)
-            return Task.FromResult(TrackDeletes(ids, context with { Partition = partition }, "deferred partition entity bulk delete"));
+            return Task.FromResult(TrackDeletes(ids, context with { Partition = string.IsNullOrWhiteSpace(partition) ? null : partition }, "deferred partition entity bulk delete"));
         using var _ = WithPartition(partition);
         return Repo.DeleteMany(ids, ct);
     }
@@ -1320,4 +1595,9 @@ public static partial class Data<TEntity, TKey>
             finally { carrierScope.Dispose(); }
         }
     }
+}
+
+internal static class DataMutationDiagnostics
+{
+    internal static readonly ConcurrentDictionary<Type, byte> UnversionedMutateWarned = new();
 }

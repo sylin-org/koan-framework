@@ -131,6 +131,8 @@ public interface IEntityOperations<TEntity>
     Task<bool> UpsertIfChanged(TEntity model, string partition, CancellationToken ct = default);
     Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default);
     Task<int> UpsertMany(IEnumerable<TEntity> models, string partition, CancellationToken ct = default);
+    Task<int> Import(IEnumerable<TEntity> items, CancellationToken ct = default);
+    Task<int> Import(IEnumerable<TEntity> items, string? partition, CancellationToken ct = default);
 
     Task<bool> DeleteBoxed(object id, CancellationToken ct = default);
     Task<MutationResult<TEntity>> DeleteWithOutcomeBoxed(object id, CancellationToken ct = default);
@@ -146,6 +148,9 @@ public interface IEntityOperations<TEntity>
     Task<TEntity?> PatchBoxed(object id, object partial, PartialJsonNullPolicy? nulls = null, CancellationToken ct = default);
     Task<TEntity?> PatchMergeBoxed(object id, object delta, MergePatchNullPolicy? nulls = null, CancellationToken ct = default);
     Task<TEntity?> MutateBoxed(object id, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default);
+    Task<TEntity?> MutateBoxed(object id, string? partition, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default);
+    Task<TEntity> MutateOrInsertBoxed(object id, Func<object, TEntity> seed, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default);
+    Task<TEntity> MutateOrInsertBoxed(object id, string? partition, Func<object, TEntity> seed, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default);
 
     bool SupportsFastRemove { get; }
 
@@ -396,7 +401,7 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityOperation
     public async Task<bool> UpsertIfChanged(TEntity model, string partition, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
-        if (string.IsNullOrWhiteSpace(partition))
+        if (partition != string.Empty && string.IsNullOrWhiteSpace(partition))
             throw new ArgumentException("Partition must be provided.", nameof(partition));
         var prior = await Data<TEntity, TKey>.Get(model.Id, partition, ct).ConfigureAwait(false);
         if (prior is not null && SameValue(prior, model)) return false;
@@ -413,10 +418,16 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityOperation
     public Task<int> UpsertMany(IEnumerable<TEntity> models, string partition, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(models);
-        if (string.IsNullOrWhiteSpace(partition))
+        if (partition != string.Empty && string.IsNullOrWhiteSpace(partition))
             throw new ArgumentException("Partition must be provided.", nameof(partition));
         return Data<TEntity, TKey>.UpsertMany(models, partition, ct);
     }
+
+    public Task<int> Import(IEnumerable<TEntity> items, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Import(items, ct);
+
+    public Task<int> Import(IEnumerable<TEntity> items, string? partition, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Import(items, partition, ct);
 
     public Task<bool> DeleteBoxed(object id, CancellationToken ct = default)
         => Data<TEntity, TKey>.Delete(Coerce(id), ct);
@@ -426,7 +437,7 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityOperation
 
     public Task<bool> DeleteBoxed(object id, string partition, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(partition))
+        if (partition != string.Empty && string.IsNullOrWhiteSpace(partition))
             throw new ArgumentException("Partition must be provided.", nameof(partition));
         return Data<TEntity, TKey>.Delete(Coerce(id), partition, ct);
     }
@@ -436,7 +447,7 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityOperation
 
     public Task<int> DeleteManyBoxed(IEnumerable ids, string partition, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(partition))
+        if (partition != string.Empty && string.IsNullOrWhiteSpace(partition))
             throw new ArgumentException("Partition must be provided.", nameof(partition));
         return Data<TEntity, TKey>.DeleteMany(CoerceMany(ids), partition, ct);
     }
@@ -483,6 +494,21 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityOperation
 
     public Task<TEntity?> MutateBoxed(object id, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
         => Data<TEntity, TKey>.Mutate(Coerce(id), configure, ct);
+
+    public Task<TEntity?> MutateBoxed(object id, string? partition, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+        => Data<TEntity, TKey>.Mutate(Coerce(id), partition, configure, ct);
+
+    public Task<TEntity> MutateOrInsertBoxed(object id, Func<object, TEntity> seed, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(seed);
+        return Data<TEntity, TKey>.MutateOrInsert(Coerce(id), key => seed(key), configure, ct);
+    }
+
+    public Task<TEntity> MutateOrInsertBoxed(object id, string? partition, Func<object, TEntity> seed, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(seed);
+        return Data<TEntity, TKey>.MutateOrInsert(Coerce(id), partition, key => seed(key), configure, ct);
+    }
 
     public bool SupportsFastRemove
         => Data<TEntity, TKey>.Capabilities.Has(Abstractions.Capabilities.DataCaps.Write.FastRemove);

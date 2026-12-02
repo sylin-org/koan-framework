@@ -11,17 +11,34 @@ namespace Koan.Data.Core.Mutation;
 public sealed class EntityMutator<TEntity>
     where TEntity : class
 {
-    private readonly List<Action<TEntity>> _operations = new();
+    private readonly List<Func<TEntity, bool>> _operations = new();
 
     internal EntityMutator()
     {
     }
 
-    internal void Apply(TEntity entity)
+    internal bool Apply(TEntity entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
+        var mutated = false;
         for (var i = 0; i < _operations.Count; i++)
-            _operations[i](entity);
+        {
+            if (_operations[i](entity))
+                mutated = true;
+        }
+        return mutated;
+    }
+
+    /// <summary>Executes <paramref name="configure"/> only when <paramref name="predicate"/> matches the loaded row.</summary>
+    public EntityMutator<TEntity> When(Func<TEntity, bool> predicate, Action<EntityMutator<TEntity>> configure)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        ArgumentNullException.ThrowIfNull(configure);
+        var nested = new EntityMutator<TEntity>();
+        configure(nested);
+
+        _operations.Add(entity => predicate(entity) && nested.Apply(entity));
+        return this;
     }
 
     /// <summary>Sets the selected property to <paramref name="value"/>.</summary>
@@ -38,6 +55,29 @@ public sealed class EntityMutator<TEntity>
             if (owner is null)
                 throw new InvalidOperationException($"Cannot set '{leaf.Name}' on '{typeof(TEntity).Name}' because an intermediate member is null.");
             leaf.SetValue(owner, value);
+            return true;
+        });
+        return this;
+    }
+
+    /// <summary>Sets the selected property to <paramref name="value"/> only if it differs from the current value.</summary>
+    public EntityMutator<TEntity> SetIfDifferent<TValue>(Expression<Func<TEntity, TValue>> member, TValue value)
+    {
+        var chain = ResolveMemberChain(member);
+        var leaf = chain[^1];
+        if (!leaf.CanRead || leaf.GetSetMethod(nonPublic: true) is null)
+            throw new InvalidOperationException($"Property '{typeof(TEntity).Name}.{leaf.Name}' must be readable and writable.");
+
+        _operations.Add(entity =>
+        {
+            var owner = NavigateOwner(entity, chain, createMissing: false);
+            if (owner is null)
+                throw new InvalidOperationException($"Cannot set '{leaf.Name}' on '{typeof(TEntity).Name}' because an intermediate member is null.");
+            var current = leaf.GetValue(owner) is TValue typed ? typed : default!;
+            if (EqualityComparer<TValue>.Default.Equals(current, value))
+                return false;
+            leaf.SetValue(owner, value);
+            return true;
         });
         return this;
     }
@@ -91,12 +131,13 @@ public sealed class EntityMutator<TEntity>
             if (current is null)
             {
                 leaf.SetValue(owner, new[] { item });
-                return;
+                return true;
             }
             var next = new TItem[current.Length + 1];
             Array.Copy(current, next, current.Length);
             next[^1] = item;
             leaf.SetValue(owner, next);
+            return true;
         });
         return this;
     }
@@ -128,8 +169,8 @@ public sealed class EntityMutator<TEntity>
         _operations.Add(entity =>
         {
             var owner = NavigateOwner(entity, chain, createMissing: false);
-            if (owner is null) return;
-            if (leaf.GetValue(owner) is not TItem[] current || current.Length == 0) return;
+            if (owner is null) return false;
+            if (leaf.GetValue(owner) is not TItem[] current || current.Length == 0) return false;
             var comparer = EqualityComparer<TItem>.Default;
             var index = -1;
             for (var i = 0; i < current.Length; i++)
@@ -140,11 +181,12 @@ public sealed class EntityMutator<TEntity>
                     break;
                 }
             }
-            if (index < 0) return;
+            if (index < 0) return false;
             var next = new TItem[current.Length - 1];
             if (index > 0) Array.Copy(current, 0, next, 0, index);
             if (index < current.Length - 1) Array.Copy(current, index + 1, next, index, current.Length - index - 1);
             leaf.SetValue(owner, next);
+            return true;
         });
         return this;
     }
@@ -166,6 +208,7 @@ public sealed class EntityMutator<TEntity>
                 throw new InvalidOperationException($"Cannot increment '{leaf.Name}' on '{typeof(TEntity).Name}' because an intermediate member is null.");
             var current = leaf.GetValue(owner) is TNum value ? value : default!;
             leaf.SetValue(owner, add(current, delta));
+            return true;
         });
         return this;
     }
@@ -191,7 +234,7 @@ public sealed class EntityMutator<TEntity>
                 if (!existing.IsReadOnly)
                 {
                     existing.Add(item);
-                    return;
+                    return true;
                 }
 
                 if (leaf.GetSetMethod(nonPublic: true) is null)
@@ -200,7 +243,7 @@ public sealed class EntityMutator<TEntity>
                 var copy = CreateCollection<TItem>(leaf.PropertyType, existing);
                 copy.Add(item);
                 leaf.SetValue(owner, copy);
-                return;
+                return true;
             }
 
             if (leaf.GetSetMethod(nonPublic: true) is null)
@@ -209,6 +252,7 @@ public sealed class EntityMutator<TEntity>
             var created = CreateCollection<TItem>(leaf.PropertyType, null);
             created.Add(item);
             leaf.SetValue(owner, created);
+            return true;
         });
         return this;
     }
@@ -226,21 +270,21 @@ public sealed class EntityMutator<TEntity>
         _operations.Add(entity =>
         {
             var owner = NavigateOwner(entity, chain, createMissing: false);
-            if (owner is null) return;
-            if (leaf.GetValue(owner) is not ICollection<TItem> existing) return;
+            if (owner is null) return false;
+            if (leaf.GetValue(owner) is not ICollection<TItem> existing) return false;
 
             if (!existing.IsReadOnly)
             {
-                existing.Remove(item);
-                return;
+                return existing.Remove(item);
             }
 
             if (leaf.GetSetMethod(nonPublic: true) is null)
                 throw new InvalidOperationException($"Property '{typeof(TEntity).Name}.{leaf.Name}' is read-only and cannot be replaced.");
 
             var copy = CreateCollection<TItem>(leaf.PropertyType, existing);
-            copy.Remove(item);
-            leaf.SetValue(owner, copy);
+            var removed = copy.Remove(item);
+            if (removed) leaf.SetValue(owner, copy);
+            return removed;
         });
         return this;
     }
