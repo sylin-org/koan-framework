@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Koan.AI.Contracts.Options;
 
 namespace Koan.AI.Contracts.Models;
 
@@ -16,6 +17,16 @@ public record AiPromptOptions
     /// When set, adapters may emit a provider-specific flag (for Ollama, top-level "think": true/false).
     /// </summary>
     public bool? Think { get; init; }
+
+    /// <summary>
+    /// Optional provider-neutral reasoning effort level for thinking/reasoning-capable models.
+    /// </summary>
+    public AiReasoningEffort? Effort { get; init; }
+
+    /// <summary>
+    /// Optional token budget allocated to internal thinking/reasoning when supported by the provider.
+    /// </summary>
+    public int? ThinkingBudgetTokens { get; init; }
 
     /// <summary>
     /// Request structured output format. Common values: "json", "text".

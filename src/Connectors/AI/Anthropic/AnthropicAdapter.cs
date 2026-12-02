@@ -10,6 +10,7 @@ using Koan.AI.Connector.Anthropic.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
+using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 using Microsoft.Extensions.Logging;
@@ -480,12 +481,12 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         {
             if (options.Temperature is double temperature)
             {
-                payload["temperature"] = temperature;
+                payload[Constants.Thinking.TemperatureField] = temperature;
             }
 
             if (options.TopP is double topP)
             {
-                payload["top_p"] = topP;
+                payload[Constants.Thinking.TopPField] = topP;
             }
 
             if (options.Stop is { Length: > 0 } stop)
@@ -493,19 +494,41 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
                 payload["stop_sequences"] = stop;
             }
 
+            if (options.Think != false &&
+                (options.ThinkingBudgetTokens is > 0 || options.Think == true))
+            {
+                var budgetTokens = options.ThinkingBudgetTokens is int explicitBudget && explicitBudget > 0
+                    ? explicitBudget
+                    : Constants.Thinking.DefaultBudgetTokens;
+
+                payload[Constants.Thinking.ThinkingField] = new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    [Constants.Thinking.TypeField] = Constants.Thinking.EnabledType,
+                    [Constants.Thinking.BudgetTokensField] = budgetTokens
+                };
+            }
+
             // Native structured output: the schema rides in output_config.format and the model answers with the JSON
             // as ordinary text. No tool is synthesized and tool_choice is never forced, so real tools and thinking
             // compose with it.
-            if (options.ResponseSchema is JsonElement schemaElement)
+            if (options.ResponseSchema is JsonElement || options.Effort is not null)
             {
-                payload[Constants.StructuredOutput.OutputConfigField] = new Dictionary<string, object?>(StringComparer.Ordinal)
+                var outputConfig = new Dictionary<string, object?>(StringComparer.Ordinal);
+                if (options.ResponseSchema is JsonElement schemaElement)
                 {
-                    [Constants.StructuredOutput.FormatField] = new Dictionary<string, object?>(StringComparer.Ordinal)
+                    outputConfig[Constants.StructuredOutput.FormatField] = new Dictionary<string, object?>(StringComparer.Ordinal)
                     {
                         [Constants.StructuredOutput.TypeField] = Constants.StructuredOutput.JsonSchemaFormat,
                         [Constants.StructuredOutput.SchemaField] = PrepareStructuredOutputSchema(schemaElement)
-                    }
-                };
+                    };
+                }
+
+                if (options.Effort is AiReasoningEffort effort)
+                {
+                    outputConfig[Constants.Thinking.EffortField] = MapReasoningEffort(effort);
+                }
+
+                payload[Constants.StructuredOutput.OutputConfigField] = outputConfig;
             }
 
             if (options.VendorOptions is { Count: > 0 } vendorOptions)
@@ -536,6 +559,21 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
                     payload[kvp.Key] = kvp.Value;
                 }
             }
+
+            // Claude 4.6 models and active extended thinking reject temperature/top_p with HTTP 400; omit
+            // mapped sampling parameters unless the caller explicitly supplied them in VendorOptions.
+            if (IsThinkingActive(payload) || IsSamplingRestrictedModel(model))
+            {
+                if (!HasVendorOption(options.VendorOptions, Constants.Thinking.TemperatureField))
+                {
+                    payload.Remove(Constants.Thinking.TemperatureField);
+                }
+
+                if (!HasVendorOption(options.VendorOptions, Constants.Thinking.TopPField))
+                {
+                    payload.Remove(Constants.Thinking.TopPField);
+                }
+            }
         }
 
         if (tools.Count > 0)
@@ -545,6 +583,59 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
 
         return JsonSerializer.Serialize(payload, WireJsonOptions);
     }
+
+    private static string MapReasoningEffort(AiReasoningEffort effort) => effort switch
+    {
+        AiReasoningEffort.Minimal or AiReasoningEffort.Low => "low",
+        AiReasoningEffort.Medium => "medium",
+        AiReasoningEffort.High => "high",
+        AiReasoningEffort.Max => "max",
+        _ => "medium"
+    };
+
+    private static bool IsThinkingActive(Dictionary<string, object?> payload)
+    {
+        if (!payload.TryGetValue(Constants.Thinking.ThinkingField, out var thinking) || thinking is null)
+        {
+            return false;
+        }
+
+        if (thinking is JsonElement element)
+        {
+            if (element.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            if (element.TryGetProperty(Constants.Thinking.TypeField, out var typeProp) &&
+                typeProp.ValueKind == JsonValueKind.String &&
+                string.Equals(typeProp.GetString(), Constants.Thinking.DisabledType, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        return true;
+    }
+
+    private static bool IsSamplingRestrictedModel(string model)
+    {
+        foreach (var prefix in Constants.Thinking.SamplingRestrictedModelPrefixes)
+        {
+            if (model.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasVendorOption(IDictionary<string, JsonElement>? vendorOptions, string key) =>
+        vendorOptions is { Count: > 0 } &&
+        vendorOptions.Keys.Any(k => string.Equals(k, key, StringComparison.Ordinal));
 
     private static string ExtractSystemText(AiMessage message)
     {

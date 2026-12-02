@@ -78,7 +78,7 @@ public sealed class AiModule : KoanModule
         ApplyConfiguredProviderSelections(services);
 
         await services.GetRequiredService<AiProvenancePublisher>()
-            .Publish(ct)
+            .PublishStartup(ct)
             .ConfigureAwait(false);
     }
 

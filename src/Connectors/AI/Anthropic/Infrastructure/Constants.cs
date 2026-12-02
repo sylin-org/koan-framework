@@ -126,4 +126,25 @@ internal static class Constants
         public const string Activation = "anthropic.activation";
         public const string CliActivation = "anthropic.cli.activation";
     }
+
+    /// <summary>Extended thinking (<c>thinking</c>), effort (<c>output_config.effort</c>), and sampling omission constants.</summary>
+    public static class Thinking
+    {
+        public const string ThinkingField = "thinking";
+        public const string TypeField = "type";
+        public const string EnabledType = "enabled";
+        public const string DisabledType = "disabled";
+        public const string BudgetTokensField = "budget_tokens";
+        public const string EffortField = "effort";
+        public const int DefaultBudgetTokens = 1024;
+        public const string TemperatureField = "temperature";
+        public const string TopPField = "top_p";
+
+        public static readonly string[] SamplingRestrictedModelPrefixes =
+        [
+            "claude-opus-4-6",
+            "claude-sonnet-4-6",
+            "claude-haiku-4-6"
+        ];
+    }
 }

@@ -77,8 +77,28 @@ public static class ServiceCollectionExtensions
 
         services.TryAddSingleton<IChatClient, AdapterBackedChatClient>();
         services.TryAddSingleton<IEmbeddingGenerator<string, Embedding<float>>, AdapterBackedEmbeddingGenerator>();
-        services.TryAddSingleton<IAiPipeline, KoanAiPipeline>();
+        services.TryAddSingleton<KoanAiPipeline>();
+        services.TryAddSingleton<IAiPipeline>(sp =>
+        {
+            IAiPipeline inner = sp.GetRequiredService<KoanAiPipeline>();
+            var middlewares = sp.GetServices<IAiMiddleware>().ToArray();
+            return middlewares.Length == 0
+                ? inner
+                : new MiddlewareAiPipeline(inner, middlewares);
+        });
 
+        return services;
+    }
+
+    /// <summary>
+    /// Registers an <see cref="IAiMiddleware"/> into the AI pipeline in registration order
+    /// (first registered is outermost) without displacing built-in caching, tracing, or routing.
+    /// </summary>
+    public static IServiceCollection AddAiMiddleware<TMiddleware>(this IServiceCollection services)
+        where TMiddleware : class, IAiMiddleware
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAiMiddleware, TMiddleware>());
         return services;
     }
 }
