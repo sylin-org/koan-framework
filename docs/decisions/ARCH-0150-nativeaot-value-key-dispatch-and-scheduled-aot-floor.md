@@ -6,7 +6,7 @@ domain: architecture
 audience: [developers, architects, ai-agents]
 status: current
 date: 2026-12-01
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-01
@@ -169,6 +169,16 @@ smoke, and the claim was false for one track. An AOT claim with no scheduled pro
   `ServiceCollectionDecoratorExtensions.TryDecorate` in `ServiceCollectionDecoratorExtensions.cs`) are
   ratified in `v2.1` as known non-Entity value-type hazards: `aot-lint.ps1` prints them as warnings without
   failing the gate, and closing them is scheduled for `v2.2`.
+
+### v2.2 closure of bounded non-Entity hazards
+
+- **`$knownHazards` closed in `v2.2`.** All seven bounded `v2.1` non-Entity open-generic sites have been
+  closed or explicitly guarded against runtime value-type closure when `!RuntimeFeature.IsDynamicCodeSupported`,
+  so `scripts/aot-lint.ps1` runs with zero `$knownHazards` warnings (`$knownHazards = @()`).
+- **Consolidated static guard.** `scripts/aot-lint.ps1` is the single static enforcement owner for
+  `MakeGenericMethod` / `MakeGenericType` across `src/`; the five duplicate per-suite C# source-scanner
+  specs (`ReflectiveGenericGuardSpec`, `AiReflectiveGenericGuardSpec`, `CacheReflectiveGenericGuardSpec`,
+  `AnalyticsReflectiveGenericGuardSpec`, `McpReflectiveGenericGuardSpec`) have been retired.
 
 ## Failure boundary
 

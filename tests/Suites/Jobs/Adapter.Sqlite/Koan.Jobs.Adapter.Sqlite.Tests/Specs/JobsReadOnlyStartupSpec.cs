@@ -8,8 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Jobs.Adapter.Sqlite.Tests.Specs;
 
 /// <summary>
-/// DATA-0183 trap 2 (failure F0d): with SQLite referenced the durable ledger is elected, and it needs a writable store.
-/// An <c>Access=ReadOnly</c> default source refuses startup with a correction instead of failing every submission.
+/// DATA-0183 trap 2 (failure F0d): with SQLite referenced the durable ledger is elected, and when background workers
+/// are active it needs a writable store. An <c>Access=ReadOnly</c> default source refuses startup with a correction
+/// instead of failing every submission, while read-only hosts with workers disabled start cleanly.
 /// </summary>
 public sealed class JobsReadOnlyStartupSpec
 {
@@ -20,11 +21,11 @@ public sealed class JobsReadOnlyStartupSpec
         try
         {
             // The store exists and holds the ledger tables, as a reporting host's database would.
-            await using (await Configure(dbPath, "ReadWrite").StartAsync(TestContext.Current.CancellationToken)) { }
+            await using (await Configure(dbPath, "ReadWrite", enableWorker: false).StartAsync(TestContext.Current.CancellationToken)) { }
 
             var start = async () =>
             {
-                await using var host = await Configure(dbPath, "ReadOnly")
+                await using var host = await Configure(dbPath, "ReadOnly", enableWorker: true)
                     .StartAsync(TestContext.Current.CancellationToken);
             };
 
@@ -39,12 +40,31 @@ public sealed class JobsReadOnlyStartupSpec
     }
 
     [Fact]
+    public async Task A_read_only_ledger_source_starts_when_worker_is_disabled()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"koan-jobs-readonly-noworker-{Guid.NewGuid():n}.db");
+        try
+        {
+            await using (await Configure(dbPath, "ReadWrite", enableWorker: false).StartAsync(TestContext.Current.CancellationToken)) { }
+
+            await using var host = await Configure(dbPath, "ReadOnly", enableWorker: false)
+                .StartAsync(TestContext.Current.CancellationToken);
+
+            host.Services.GetRequiredService<IJobLedger>().GetType().Name.Should().Be("RoutingJobLedger");
+        }
+        finally
+        {
+            TryDelete(dbPath);
+        }
+    }
+
+    [Fact]
     public async Task A_writable_ledger_source_starts()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"koan-jobs-readwrite-{Guid.NewGuid():n}.db");
         try
         {
-            await using var host = await Configure(dbPath, "ReadWrite")
+            await using var host = await Configure(dbPath, "ReadWrite", enableWorker: false)
                 .StartAsync(TestContext.Current.CancellationToken);
 
             host.Services.GetRequiredService<IJobLedger>().GetType().Name.Should().Be("RoutingJobLedger",
@@ -56,7 +76,7 @@ public sealed class JobsReadOnlyStartupSpec
         }
     }
 
-    private static KoanIntegrationHost.Builder Configure(string dbPath, string access)
+    private static KoanIntegrationHost.Builder Configure(string dbPath, string access, bool enableWorker = false)
         => KoanIntegrationHost.Configure()
             .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
@@ -70,7 +90,7 @@ public sealed class JobsReadOnlyStartupSpec
             .ConfigureServices(services =>
             {
                 services.AddKoan();
-                services.Configure<JobsOptions>(options => options.EnableWorker = false);
+                services.Configure<JobsOptions>(options => options.EnableWorker = enableWorker);
             });
 
     private static void TryDelete(string path)

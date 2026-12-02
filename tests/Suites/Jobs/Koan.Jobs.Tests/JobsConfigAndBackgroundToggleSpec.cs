@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Core;
+using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Core.Model;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
@@ -102,5 +103,42 @@ public sealed class JobsConfigAndBackgroundToggleSpec
 
         var msLogger = loggerFactory.CreateLogger("Microsoft.AspNetCore.Hosting");
         msLogger.IsEnabled(LogLevel.Information).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Read_only_default_source_boots_when_background_services_disabled_and_refuses_when_enabled()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var readOnlyWebHost = await KoanIntegrationHost.Configure()
+            .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["Koan:Environment"] = "Test",
+                ["Koan:Data:Sources:Default:Access"] = "ReadOnly",
+                ["Koan:BackgroundServices:Enabled"] = "false"
+            })
+            .ConfigureServices(services =>
+            {
+                services.AddSingleton<IJobLedger, DataJobLedger>();
+                services.AddKoan();
+            })
+            .StartAsync(ct);
+
+        readOnlyWebHost.Services.GetRequiredService<IJobLedger>().Should().BeOfType<DataJobLedger>();
+
+        Func<Task> workerBoot = () => KoanIntegrationHost.Configure()
+            .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["Koan:Environment"] = "Test",
+                ["Koan:Data:Sources:Default:Access"] = "ReadOnly"
+            })
+            .ConfigureServices(services =>
+            {
+                services.AddSingleton<IJobLedger, DataJobLedger>();
+                services.AddKoan();
+            })
+            .StartAsync(ct);
+
+        (await workerBoot.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().Contain(StoragePolicyCodes.JobsReadOnly);
     }
 }

@@ -38,7 +38,7 @@ internal static class AccessGateRegistrar
                         && !type.ContainsGenericParameters)
                     {
                         var resultType = CommandEndpointRegistry.ResolveResultType(type);
-                        var controllerType = typeof(CommandEndpointController<,>).MakeGenericType(type, resultType);
+                        var controllerType = CommandEndpointRegistry.CreateControllerType(type, resultType);
                         var execute = controllerType.GetMethod(nameof(CommandEndpointController<Data.Core.Commands.ICommand<object>, object>.Execute))!;
                         AccessGateCache.Compile(execute);
                     }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -77,12 +78,19 @@ internal static class WebTransformersBootstrap
         object? instance = null;
         foreach (var ti in ifaces)
         {
+            var args = ti.GetGenericArguments();
+            var entityType = args[0];
+            var shapeType = args[1];
+            if ((entityType.IsValueType || shapeType.IsValueType) && !RuntimeFeature.IsDynamicCodeSupported)
+            {
+                throw new NotSupportedException(
+                    $"Auto-registering IEntityTransformer<{entityType.Name}, {shapeType.Name}> cannot close over value type(s) " +
+                    $"without dynamic code (NativeAOT). Register the transformer explicitly via ITransformerRegistry.Register<{entityType.Name}, {shapeType.Name}>().");
+            }
+
             try
             {
                 instance ??= ActivatorUtilities.CreateInstance(sp, t);
-                var args = ti.GetGenericArguments();
-                var entityType = args[0];
-                var shapeType = args[1];
                 var acceptProp = t.GetProperty("AcceptContentTypes");
                 var acceptValues = (IReadOnlyList<string>?)acceptProp?.GetValue(instance) ?? System.Array.Empty<string>();
 
@@ -104,10 +112,17 @@ internal static class WebTransformersBootstrap
         object? instance = null;
         foreach (var ti in ifaces)
         {
+            var entityType = ti.GetGenericArguments()[0];
+            if (entityType.IsValueType && !RuntimeFeature.IsDynamicCodeSupported)
+            {
+                throw new NotSupportedException(
+                    $"Auto-registering IEntityEnricher<{entityType.Name}> cannot close over value type '{entityType.Name}' " +
+                    $"without dynamic code (NativeAOT). Register the enricher explicitly via ITransformerRegistry.RegisterEnricher<{entityType.Name}>().");
+            }
+
             try
             {
                 instance ??= ActivatorUtilities.CreateInstance(sp, t);
-                var entityType = ti.GetGenericArguments()[0];
 
                 var regMi = typeof(ITransformerRegistry).GetMethod(nameof(ITransformerRegistry.RegisterEnricher))!;
                 var gm = regMi.MakeGenericMethod(entityType);

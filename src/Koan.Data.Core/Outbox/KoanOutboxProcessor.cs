@@ -177,6 +177,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
         {
             var binding = AdapterResolver.ResolveDecisionForContext(_services, registry).Binding;
             if (binding is null) return false;
+            if (Data<KoanOutboxEntry, string>.StoragePolicy.ReadOnly) return false;
             if (mode == OutboxMode.Enabled) return true;
             return IsDurableAdapter(binding.Plan.Adapter);
         }

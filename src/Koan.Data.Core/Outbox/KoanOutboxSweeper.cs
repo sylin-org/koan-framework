@@ -1,3 +1,5 @@
+using Koan.Core.Hosting.App;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -12,15 +14,24 @@ internal sealed class KoanOutboxSweeper(
     IOptions<OutboxOptions> options,
     TimeProvider? clock = null,
     IHostApplicationLifetime? lifetime = null,
-    ILogger<KoanOutboxSweeper>? logger = null) : BackgroundService
+    ILogger<KoanOutboxSweeper>? logger = null,
+    IConfiguration? configuration = null,
+    IServiceProvider? services = null) : BackgroundService
 {
     private static readonly TimeSpan LongestWait = TimeSpan.FromDays(45);
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.Value.EnableSweeper || options.Value.Mode == OutboxMode.Disabled)
+        var backgroundServicesEnabled = configuration?.GetValue("Koan:BackgroundServices:Enabled", true) ?? true;
+        if (!options.Value.EnableSweeper || options.Value.Mode == OutboxMode.Disabled || !backgroundServicesEnabled)
+        {
+            if (!backgroundServicesEnabled)
+            {
+                logger?.LogInformation("[Koan.Data.Outbox] background sweeper disabled via configuration");
+            }
             return;
+        }
 
         if (lifetime is not null && !lifetime.ApplicationStarted.IsCancellationRequested)
         {
@@ -35,6 +46,12 @@ internal sealed class KoanOutboxSweeper(
             {
                 return;
             }
+        }
+
+        if (IsOutboxReadOnly(services))
+        {
+            logger?.LogInformation("[Koan.Data.Outbox] background sweeper skipped because outbox storage policy is ReadOnly");
+            return;
         }
 
         while (!stoppingToken.IsCancellationRequested)
@@ -69,6 +86,20 @@ internal sealed class KoanOutboxSweeper(
             {
                 break;
             }
+        }
+    }
+
+    private static bool IsOutboxReadOnly(IServiceProvider? services)
+    {
+        if (services is null) return false;
+        try
+        {
+            using var hostScope = AppHost.PushScope(services);
+            return Data<KoanOutboxEntry, string>.StoragePolicy.ReadOnly;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 

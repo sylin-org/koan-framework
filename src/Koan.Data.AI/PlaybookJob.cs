@@ -80,6 +80,14 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
             (playbookType, inputType, outputType, entityType),
             static key =>
             {
+                if (!RuntimeFeature.IsDynamicCodeSupported && (key.Playbook.IsValueType || key.Input.IsValueType || key.Output.IsValueType || key.LoadEntity.IsValueType))
+                {
+                    throw new NotSupportedException(
+                        $"PlaybookJob cannot dynamically close ExecuteTyped over value type(s) ({key.Playbook.Name}, {key.Input.Name}, {key.Output.Name}, {key.LoadEntity.Name}) " +
+                        "when dynamic code is unavailable (NativeAOT). Enqueue via a typed AiPlaybook<TEntity, TOut>.Enqueue(entity) call " +
+                        "or use reference-type playbook inputs and outputs for cold-rehydrated jobs.");
+                }
+
                 var closed = ExecuteTypedMethod.MakeGenericMethod(key.Playbook, key.Input, key.Output, key.LoadEntity);
                 return closed.CreateDelegate<Func<PlaybookJob, JobContext, CancellationToken, Task>>();
             });
@@ -87,11 +95,55 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
         return dispatcher(job, ctx, ct);
     }
 
-    private static async Task ExecuteTyped<TPlaybook, TIn, TOut, TLoadEntity>(
+    internal static void RegisterTypedDispatcher<TEntity, TOut>(Type playbookType)
+        where TEntity : class, IEntity<string>
+    {
+        DispatchCache.TryAdd(
+            (playbookType, typeof(TEntity), typeof(TOut), typeof(TEntity)),
+            (job, ctx, ct) => ExecuteWithTypedOutput<TEntity, TOut>(playbookType, job, ctx, ct));
+    }
+
+    internal static void RegisterTypedDispatcher<TPlaybook, TEntity, TOut>()
+        where TPlaybook : AiPlaybook<TEntity, TOut>, new()
+        where TEntity : class, IEntity<string>
+    {
+        DispatchCache.TryAdd(
+            (typeof(TPlaybook), typeof(TEntity), typeof(TOut), typeof(TEntity)),
+            static (job, ctx, ct) => ExecuteTyped<TPlaybook, TEntity, TOut, TEntity>(job, ctx, ct));
+    }
+
+    private static Task ExecuteTyped<TPlaybook, TIn, TOut, TLoadEntity>(
         PlaybookJob job,
         JobContext ctx,
         CancellationToken ct)
         where TPlaybook : AiPlaybook<TIn, TOut>, new()
+        where TLoadEntity : class, IEntity<string>, TIn
+        => ExecuteCoreAsync<TIn, TOut, TLoadEntity>(
+            job,
+            ctx,
+            typeof(TPlaybook),
+            static () => new TPlaybook(),
+            ct);
+
+    private static Task ExecuteWithTypedOutput<TEntity, TOut>(
+        Type playbookType,
+        PlaybookJob job,
+        JobContext ctx,
+        CancellationToken ct)
+        where TEntity : class, IEntity<string>
+        => ExecuteCoreAsync<TEntity, TOut, TEntity>(
+            job,
+            ctx,
+            playbookType,
+            () => (AiPlaybook<TEntity, TOut>)Activator.CreateInstance(playbookType)!,
+            ct);
+
+    private static async Task ExecuteCoreAsync<TIn, TOut, TLoadEntity>(
+        PlaybookJob job,
+        JobContext ctx,
+        Type playbookType,
+        Func<AiPlaybook<TIn, TOut>> createPlaybook,
+        CancellationToken ct)
         where TLoadEntity : class, IEntity<string>, TIn
     {
         job.Status = PlaybookJobStatus.Running;
@@ -101,9 +153,9 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
             ?? throw new InvalidOperationException(
                 $"Entity '{typeof(TLoadEntity).Name}' with id '{job.EntityId}' was not found.");
 
-        await ctx.Progress(0.15, $"Running {typeof(TPlaybook).Name}...").ConfigureAwait(false);
+        await ctx.Progress(0.15, $"Running {playbookType.Name}...").ConfigureAwait(false);
 
-        var runner = ResolvePlaybookRunner<TPlaybook, TIn, TOut>(entity, ct);
+        var runner = ResolvePlaybookRunner(playbookType, createPlaybook, entity, ct);
 
         AiTraced<TOut> traced;
         using (CreateProgressScope(ctx))
@@ -112,7 +164,7 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
         }
 
         var receipt = traced.Receipt;
-        var summary = BuildSummary<TPlaybook, TLoadEntity>(job.EntityId, receipt);
+        var summary = BuildSummary<TLoadEntity>(playbookType, job.EntityId, receipt);
 
         job.Status = PlaybookJobStatus.Completed;
         job.Summary = summary;
@@ -129,10 +181,12 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
         await ctx.Progress(1.0, summary).ConfigureAwait(false);
     }
 
-    private static Func<Task<TOut>> ResolvePlaybookRunner<TPlaybook, TIn, TOut>(TIn input, CancellationToken ct)
-        where TPlaybook : AiPlaybook<TIn, TOut>, new()
+    private static Func<Task<TOut>> ResolvePlaybookRunner<TIn, TOut>(
+        Type playbookType,
+        Func<AiPlaybook<TIn, TOut>> createPlaybook,
+        TIn input,
+        CancellationToken ct)
     {
-        var playbookType = typeof(TPlaybook);
         var executeMethod = playbookType.GetMethod(
             nameof(AiPlaybook<TIn, TOut>.ExecuteAsync),
             BindingFlags.Public | BindingFlags.Instance,
@@ -142,7 +196,7 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
 
         if (executeMethod is not null && executeMethod.DeclaringType != typeof(AiPlaybook<TIn, TOut>))
         {
-            return () => new TPlaybook().ExecuteAsync(input, ct);
+            return () => createPlaybook().ExecuteAsync(input, ct);
         }
 
         var staticRunWithCt = playbookType.GetMethod(
@@ -167,7 +221,7 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
             return () => InvokeStaticRun<TOut>(staticRun, [input]);
         }
 
-        return () => new TPlaybook().ExecuteAsync(input, ct);
+        return () => createPlaybook().ExecuteAsync(input, ct);
     }
 
     private static Task<TOut> InvokeStaticRun<TOut>(MethodInfo method, object?[] args)
@@ -189,10 +243,10 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
         return inner is null ? null : Ai.With(new ProgressReportingPipeline(inner, ctx));
     }
 
-    private static string BuildSummary<TPlaybook, TEntity>(string entityId, AiReceipt receipt)
+    private static string BuildSummary<TEntity>(Type playbookType, string entityId, AiReceipt receipt)
     {
         var totalTokens = receipt.TokensIn + receipt.TokensOut;
-        return $"{typeof(TPlaybook).Name} completed for {typeof(TEntity).Name}/{entityId} " +
+        return $"{playbookType.Name} completed for {typeof(TEntity).Name}/{entityId} " +
                $"({receipt.Steps.Count} step(s), {totalTokens} tokens, {receipt.Latency.TotalMilliseconds:F0} ms)";
     }
 
@@ -278,7 +332,9 @@ public static class PlaybookJobExtensions
         where TEntity : class, IEntity<string>
     {
         ArgumentNullException.ThrowIfNull(playbook);
-        return EnqueueCore(playbook.GetType(), typeof(TEntity), typeof(TEntity), typeof(TOut), entity, ct);
+        var playbookType = playbook.GetType();
+        PlaybookJob.RegisterTypedDispatcher<TEntity, TOut>(playbookType);
+        return EnqueueCore(playbookType, typeof(TEntity), typeof(TEntity), typeof(TOut), entity, ct);
     }
 
     /// <summary>
@@ -292,6 +348,7 @@ public static class PlaybookJobExtensions
         where TEntity : class, IEntity<string>
     {
         ArgumentNullException.ThrowIfNull(playbook);
+        PlaybookJob.RegisterTypedDispatcher<TPlaybook, TEntity, TOut>();
         return EnqueueCore(typeof(TPlaybook), typeof(TEntity), typeof(TEntity), typeof(TOut), entity, ct);
     }
 

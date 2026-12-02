@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Koan.Web.Infrastructure;
 
 namespace Koan.Web.Authorization;
@@ -24,16 +26,63 @@ public static class AccessProjection
     public const string QueryToggle = "access";
 
     internal static object Wrap(object payload, Dictionary<string, object> manifest)
-        => Activator.CreateInstance(typeof(Envelope<>).MakeGenericType(payload.GetType()), payload, manifest)!;
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        var payloadType = payload.GetType();
+        if (payloadType.IsValueType)
+        {
+            return new ValueAccessEnvelope(payload, payloadType, manifest);
+        }
+
+        return Activator.CreateInstance(typeof(Envelope<>).MakeGenericType(payloadType), payload, manifest)!;
+    }
 
     private sealed record Envelope<T>(
-        [property: System.Text.Json.Serialization.JsonPropertyName("items")] T Items,
-        [property: System.Text.Json.Serialization.JsonPropertyName("access")] Dictionary<string, object> Access) : IWrappedPayload
+        [property: JsonPropertyName("items")] T Items,
+        [property: JsonPropertyName("access")] Dictionary<string, object> Access) : IWrappedPayload
     {
-        [System.Text.Json.Serialization.JsonIgnore]
+        [JsonIgnore]
         object? IWrappedPayload.Inner => Items;
 
         object IWrappedPayload.Rewrap(object? transformed)
             => transformed is null ? new Envelope<object?>(null, Access) : Wrap(transformed, Access);
+    }
+
+    [JsonConverter(typeof(ValueAccessEnvelopeConverter))]
+    private sealed class ValueAccessEnvelope(object items, Type itemsType, Dictionary<string, object> access) : IWrappedPayload
+    {
+        public object Items { get; } = items;
+        public Type ItemsType { get; } = itemsType;
+        public Dictionary<string, object> Access { get; } = access;
+
+        object? IWrappedPayload.Inner => Items;
+
+        object IWrappedPayload.Rewrap(object? transformed)
+            => transformed is null ? new Envelope<object?>(null, Access) : Wrap(transformed, Access);
+    }
+
+    private sealed class ValueAccessEnvelopeConverter : JsonConverter<ValueAccessEnvelope>
+    {
+        public ValueAccessEnvelopeConverter() { }
+
+        public override ValueAccessEnvelope Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => throw new NotSupportedException("Access envelopes are outbound-only response wrappers.");
+
+        public override void Write(Utf8JsonWriter writer, ValueAccessEnvelope value, JsonSerializerOptions options)
+        {
+            var ignoreNull = options.DefaultIgnoreCondition is JsonIgnoreCondition.WhenWritingNull or JsonIgnoreCondition.WhenWritingDefault;
+            writer.WriteStartObject();
+            if (value.Items is not null || !ignoreNull)
+            {
+                writer.WritePropertyName("items");
+                JsonSerializer.Serialize(writer, value.Items, value.ItemsType, options);
+            }
+            if (value.Access is not null || !ignoreNull)
+            {
+                writer.WritePropertyName("access");
+                JsonSerializer.Serialize(writer, value.Access, options);
+            }
+            writer.WriteEndObject();
+        }
     }
 }
