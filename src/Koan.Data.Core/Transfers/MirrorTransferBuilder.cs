@@ -26,6 +26,18 @@ public sealed class MirrorTransferBuilder<TEntity>
         return this;
     }
 
+    public MirrorTransferBuilder<TEntity> FromPartition(string? partition)
+    {
+        _inner.SetFromPartition(partition);
+        return this;
+    }
+
+    public MirrorTransferBuilder<TEntity> ToPartition(string? partition)
+    {
+        _inner.SetToPartition(partition);
+        return this;
+    }
+
     public MirrorTransferBuilder<TEntity> Batch(int size)
     {
         _inner.SetBatch(size);

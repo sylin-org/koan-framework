@@ -23,6 +23,18 @@ public sealed class CopyTransferBuilder<TEntity>
         return this;
     }
 
+    public CopyTransferBuilder<TEntity> FromPartition(string? partition)
+    {
+        _inner.SetFromPartition(partition);
+        return this;
+    }
+
+    public CopyTransferBuilder<TEntity> ToPartition(string? partition)
+    {
+        _inner.SetToPartition(partition);
+        return this;
+    }
+
     public CopyTransferBuilder<TEntity> Batch(int size)
     {
         _inner.SetBatch(size);

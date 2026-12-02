@@ -288,9 +288,34 @@ public static class EntityContext
     public static IDisposable Adapter(string adapter) => With(adapter: adapter);
 
     /// <summary>
-    /// Convenience method to set only partition routing.
+    /// Convenience method to set only partition routing. Passing <see cref="string.Empty"/> explicitly clears any
+    /// inherited partition back to the base container (<see langword="null"/>).
     /// </summary>
     public static IDisposable Partition(string partition) => With(partition: partition);
+
+    /// <summary>
+    /// Compose a nested sub-partition segment onto the ambient partition (e.g. <c>"t1"</c> + <c>"hot"</c> ->
+    /// <c>"t1.hot"</c>), or set <paramref name="segment"/> directly at base scope, preserving ambient source, adapter,
+    /// transaction, and cache routing. Passing <see langword="null"/> or <see cref="string.Empty"/> preserves the current
+    /// partition as a no-op; whitespace-only or invalid segments throw <see cref="ArgumentException"/>.
+    /// </summary>
+    public static IDisposable SubPartition(string segment)
+    {
+        if (string.IsNullOrEmpty(segment))
+            return NoOpDisposable.Instance;
+        if (string.IsNullOrWhiteSpace(segment) ||
+            segment.Length != segment.Trim().Length ||
+            !PartitionNameValidator.IsValid(segment))
+            throw new ArgumentException(
+                $"Invalid sub-partition segment '{segment}'. A partition segment must contain only letters, digits, '-', '.', or '_'.",
+                nameof(segment));
+
+        var current = Current?.Partition;
+        var composed = string.IsNullOrWhiteSpace(current)
+            ? segment
+            : $"{current}.{segment}";
+        return With(partition: composed);
+    }
 
     /// <summary>
     /// Push a cache behavior override onto the AsyncLocal stack for the duration of the scope.
@@ -477,5 +502,12 @@ public static class EntityContext
                 _contextScope.Dispose();
             }
         }
+    }
+
+    private sealed class NoOpDisposable : IDisposable
+    {
+        public static readonly NoOpDisposable Instance = new();
+        private NoOpDisposable() { }
+        public void Dispose() { }
     }
 }

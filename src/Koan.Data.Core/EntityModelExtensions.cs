@@ -445,6 +445,16 @@ public static class EntityModelExtensions
         public static Task<int> UpsertMany(IEnumerable<TEntity> models, string partition, CancellationToken ct = default)
             => EntityShape<TEntity>.Current.Ops.UpsertMany(models, partition, ct);
 
+        /// <summary>Bulk-imports pre-populated entities under exact fidelity, preserving pre-computed states,
+        /// timestamps, and <c>[Version]</c> tokens while still enforcing read-only storage policies.</summary>
+        public static Task<int> Import(IEnumerable<TEntity> items, CancellationToken ct = default)
+            => EntityShape<TEntity>.Current.Ops.Import(items, ct);
+
+        /// <summary>Partition-scoped form of <c>Import(IEnumerable&lt;TEntity&gt;, CancellationToken)</c>.
+        /// Null inherits ambient partition; empty string targets the base container.</summary>
+        public static Task<int> Import(IEnumerable<TEntity> items, string? partition, CancellationToken ct = default)
+            => EntityShape<TEntity>.Current.Ops.Import(items, partition, ct);
+
         public static Task<bool> Remove<TKey>(TKey id, CancellationToken ct = default)
             where TKey : notnull
             => EntityShape<TEntity>.Current.Ops.DeleteBoxed(id, ct);
@@ -457,7 +467,7 @@ public static class EntityModelExtensions
             where TKey : notnull
         {
             Koan.Data.Abstractions.Filtering.Filter.RequireRowOnly(options?.Filter, "Entity.Remove");
-            if (options?.Partition is string partition && !string.IsNullOrWhiteSpace(partition))
+            if (options?.Partition is string partition && (partition == string.Empty || !string.IsNullOrWhiteSpace(partition)))
             {
                 return EntityShape<TEntity>.Current.Ops.DeleteBoxed(id, partition, ct);
             }
@@ -473,7 +483,7 @@ public static class EntityModelExtensions
             where TKey : notnull
         {
             Koan.Data.Abstractions.Filtering.Filter.RequireRowOnly(options?.Filter, "Entity.Remove");
-            if (options?.Partition is string partition && !string.IsNullOrWhiteSpace(partition))
+            if (options?.Partition is string partition && (partition == string.Empty || !string.IsNullOrWhiteSpace(partition)))
             {
                 return EntityShape<TEntity>.Current.Ops.DeleteManyBoxed(ids, partition, ct);
             }
@@ -520,6 +530,29 @@ public static class EntityModelExtensions
         public static Task<TEntity?> Mutate<TKey>(TKey id, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
             where TKey : notnull
             => EntityShape<TEntity>.Current.Ops.MutateBoxed(id, configure, ct);
+
+        /// <summary>Mutates an existing entity in <paramref name="partition"/> through a typed <see cref="Mutation.EntityMutator{TEntity}"/>.
+        /// Null inherits ambient partition; empty string targets the base container.</summary>
+        public static Task<TEntity?> Mutate<TKey>(TKey id, string? partition, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+            where TKey : notnull
+            => EntityShape<TEntity>.Current.Ops.MutateBoxed(id, partition, configure, ct);
+
+        /// <summary>Mutates an existing entity or inserts <paramref name="seed"/> with <paramref name="configure"/> applied when absent.</summary>
+        public static Task<TEntity> MutateOrInsert<TKey>(TKey id, Func<TKey, TEntity> seed, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+            where TKey : notnull
+        {
+            ArgumentNullException.ThrowIfNull(seed);
+            return EntityShape<TEntity>.Current.Ops.MutateOrInsertBoxed(id, key => seed((TKey)key), configure, ct);
+        }
+
+        /// <summary>Partition-scoped form of <c>MutateOrInsert&lt;TKey&gt;(TKey, Func&lt;TKey, TEntity&gt;, Action&lt;Mutation.EntityMutator&lt;TEntity&gt;&gt;, CancellationToken)</c>.
+        /// Null inherits ambient partition; empty string targets the base container.</summary>
+        public static Task<TEntity> MutateOrInsert<TKey>(TKey id, string? partition, Func<TKey, TEntity> seed, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+            where TKey : notnull
+        {
+            ArgumentNullException.ThrowIfNull(seed);
+            return EntityShape<TEntity>.Current.Ops.MutateOrInsertBoxed(id, partition, key => seed((TKey)key), configure, ct);
+        }
 
         /// <summary>Executes a declared state-machine transition on an existing <typeparamref name="TEntity"/>.</summary>
         public static Task<TEntity> Transition<TKey>(TKey id, string verb, Action<TEntity>? mutate = null, CancellationToken ct = default)
@@ -691,7 +724,7 @@ public static class EntityModelExtensions
         public static Task<bool> Remove(string id, QueryDefinition? options, CancellationToken ct = default)
         {
             Koan.Data.Abstractions.Filtering.Filter.RequireRowOnly(options?.Filter, "Entity.Remove");
-            if (options?.Partition is string partition && !string.IsNullOrWhiteSpace(partition))
+            if (options?.Partition is string partition && (partition == string.Empty || !string.IsNullOrWhiteSpace(partition)))
             {
                 return Data<TEntity, string>.Delete(id, partition, ct);
             }
@@ -710,7 +743,7 @@ public static class EntityModelExtensions
         public static Task<int> Remove(IEnumerable<string> ids, QueryDefinition? options, CancellationToken ct = default)
         {
             Koan.Data.Abstractions.Filtering.Filter.RequireRowOnly(options?.Filter, "Entity.Remove");
-            if (options?.Partition is string partition && !string.IsNullOrWhiteSpace(partition))
+            if (options?.Partition is string partition && (partition == string.Empty || !string.IsNullOrWhiteSpace(partition)))
             {
                 ArgumentNullException.ThrowIfNull(ids);
                 return Data<TEntity, string>.DeleteMany(ids, partition, ct);
@@ -723,7 +756,8 @@ public static class EntityModelExtensions
         [OverloadResolutionPriority(1)]
         public static Task<bool> Remove(string id, string partition, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(partition)) throw new ArgumentException("Partition must be provided.", nameof(partition));
+            if (partition != string.Empty && string.IsNullOrWhiteSpace(partition))
+                throw new ArgumentException("Partition must be provided.", nameof(partition));
             return Data<TEntity, string>.Delete(id, partition, ct);
         }
 
@@ -731,7 +765,8 @@ public static class EntityModelExtensions
         public static Task<int> Remove(IEnumerable<string> ids, string partition, CancellationToken ct = default)
         {
             ArgumentNullException.ThrowIfNull(ids);
-            if (string.IsNullOrWhiteSpace(partition)) throw new ArgumentException("Partition must be provided.", nameof(partition));
+            if (partition != string.Empty && string.IsNullOrWhiteSpace(partition))
+                throw new ArgumentException("Partition must be provided.", nameof(partition));
             return Data<TEntity, string>.DeleteMany(ids, partition, ct);
         }
 
@@ -758,6 +793,18 @@ public static class EntityModelExtensions
         [OverloadResolutionPriority(1)]
         public static Task<TEntity?> Mutate(string id, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
             => Data<TEntity, string>.Mutate(id, configure, ct);
+
+        [OverloadResolutionPriority(1)]
+        public static Task<TEntity?> Mutate(string id, string? partition, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+            => Data<TEntity, string>.Mutate(id, partition, configure, ct);
+
+        [OverloadResolutionPriority(1)]
+        public static Task<TEntity> MutateOrInsert(string id, Func<string, TEntity> seed, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+            => Data<TEntity, string>.MutateOrInsert(id, seed, configure, ct);
+
+        [OverloadResolutionPriority(1)]
+        public static Task<TEntity> MutateOrInsert(string id, string? partition, Func<string, TEntity> seed, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
+            => Data<TEntity, string>.MutateOrInsert(id, partition, seed, configure, ct);
 
         [OverloadResolutionPriority(1)]
         public static Task<TEntity> Transition(string id, string verb, Action<TEntity>? mutate = null, CancellationToken ct = default)
@@ -1082,7 +1129,7 @@ internal static class EntityStateTransitionExecutor
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentException.ThrowIfNullOrWhiteSpace(verb);
 
-        using var partitionScope = string.IsNullOrWhiteSpace(partition) ? null : EntityContext.Partition(partition);
+        using var partitionScope = partition is null ? null : EntityContext.Partition(partition);
         var catalog = EntityStateMachineLookup.RequireCatalog<TEntity>();
         var shape = EntityShape<TEntity>.Current;
         var id = shape.GetIdBoxed(entity)
@@ -1196,7 +1243,7 @@ internal static class EntityStateTransitionExecutor
         ArgumentNullException.ThrowIfNull(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(verb);
 
-        using var partitionScope = string.IsNullOrWhiteSpace(partition) ? null : EntityContext.Partition(partition);
+        using var partitionScope = partition is null ? null : EntityContext.Partition(partition);
         var catalog = EntityStateMachineLookup.RequireCatalog<TEntity>();
         var shape = EntityShape<TEntity>.Current;
 

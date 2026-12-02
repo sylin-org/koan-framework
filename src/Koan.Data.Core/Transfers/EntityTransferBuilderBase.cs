@@ -14,11 +14,19 @@ internal interface ITransferOps<TEntity>
 {
     void SetFrom(string? source, string? adapter, string? partition);
     void SetTo(string? source, string? adapter, string? partition);
+    void SetFromPartition(string? partition);
+    void SetToPartition(string? partition);
     void SetBatch(int size);
     void SetFidelity(TransferFidelity fidelity);
     void SetAcrossDatabaseRoutes();
     void AddAudit(Action<TransferAuditBatch> callback);
     Task<TransferResult> RunUntyped(CancellationToken ct);
+}
+
+internal interface IMoveTransferOps<TEntity> : ITransferOps<TEntity>
+{
+    void SetGuardVersions();
+    void SetDeferOnTransactionCommit();
 }
 
 internal interface IMirrorTransferOps<TEntity> : ITransferOps<TEntity>
@@ -55,6 +63,22 @@ public abstract class EntityTransferBuilderBase<TEntity, TKey, TBuilder> : ITran
     public TBuilder To(string? source = null, string? adapter = null, string? partition = null)
     {
         ToContext = new TransferContextOptions(source, adapter, partition);
+        return Self;
+    }
+
+    public TBuilder FromPartition(string? partition)
+    {
+        FromContext = FromContext is { } existing
+            ? new TransferContextOptions(existing.Source, existing.Adapter, partition)
+            : new TransferContextOptions(null, null, partition);
+        return Self;
+    }
+
+    public TBuilder ToPartition(string? partition)
+    {
+        ToContext = ToContext is { } existing
+            ? new TransferContextOptions(existing.Source, existing.Adapter, partition)
+            : new TransferContextOptions(null, null, partition);
         return Self;
     }
 
@@ -333,9 +357,14 @@ public abstract class EntityTransferBuilderBase<TEntity, TKey, TBuilder> : ITran
         // NK-043: a transfer reads, writes and deletes in bounded batches; none of it can wait for Commit, and a
         // rolled-back Move would already have deleted its source rows. Refuse before the first read.
         if (EntityContext.Current?.TransactionCoordinator is { } coordinator)
+        {
+            var correction = kind == TransferKind.Move
+                ? "Run it outside the transaction, or call DeferOnTransactionCommit()."
+                : "Run it outside the transaction.";
             throw new InvalidOperationException(
                 $"{kind} of '{typeof(TEntity).Name}' cannot run inside EntityContext.Transaction('{coordinator.Name}'): " +
-                "its writes and deletes would be durable before Commit and survive Rollback. Run it outside the transaction.");
+                $"its writes and deletes would be durable before Commit and survive Rollback. {correction}");
+        }
         var services = AppHost.Current
             ?? throw new InvalidOperationException("A running Koan host is required for Entity transfer.");
         var registry = services.GetRequiredService<DataSourceRegistry>();
@@ -491,11 +520,27 @@ public abstract class EntityTransferBuilderBase<TEntity, TKey, TBuilder> : ITran
         }
     }
 
+    private protected void CopyBaseSettingsFrom(TBuilder source)
+    {
+        FromContext = source.FromContext;
+        ToContext = source.ToContext;
+        BatchSize = source.BatchSize;
+        _fidelity = source._fidelity;
+        _acrossDatabaseRoutes = source._acrossDatabaseRoutes;
+        _audit = source._audit;
+    }
+
     void ITransferOps<TEntity>.SetFrom(string? source, string? adapter, string? partition)
         => From(source, adapter, partition);
 
     void ITransferOps<TEntity>.SetTo(string? source, string? adapter, string? partition)
         => To(source, adapter, partition);
+
+    void ITransferOps<TEntity>.SetFromPartition(string? partition)
+        => FromPartition(partition);
+
+    void ITransferOps<TEntity>.SetToPartition(string? partition)
+        => ToPartition(partition);
 
     void ITransferOps<TEntity>.SetBatch(int size)
         => Batch(size);

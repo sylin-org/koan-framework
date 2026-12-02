@@ -139,7 +139,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         WritePlanFor(model).ApplyAll(model);
         ValidateModel(model);
 
-        var token = VersionTokenFor(model);
+        var token = Transfers.TransferFidelityScope.IsExact ? null : VersionTokenFor(model);
         if (token is not null)
             return await PersistVersionedUpsert(model, token, scope, ct).ConfigureAwait(false);
 
@@ -282,6 +282,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         CancellationToken ct)
     {
         if (models.Count == 0) return 0;
+        var exact = Transfers.TransferFidelityScope.IsExact;
         var versionStates = new List<(TEntity Model, Model.VersionTokenSpec Token, object? Expected, object Next, bool IsInitial)>();
         var anyNonInitialVersion = false;
         foreach (var model in models)
@@ -289,7 +290,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             ct.ThrowIfCancellationRequested();
             WritePlanFor(model).ApplyAll(model);
             ValidateModel(model);
-            var token = VersionTokenFor(model);
+            var token = exact ? null : VersionTokenFor(model);
             if (token is not null)
             {
                 var (isInitial, expected, next) = AdvanceVersionToken(token, model);
@@ -457,11 +458,27 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var current = context?.Current ?? model;
         WritePlanFor(current).ApplyAll(current);
         ValidateModel(current);
+        var versionToken = Transfers.TransferFidelityScope.IsExact ? null : VersionTokenFor(current);
+        object? expectedVersion = null;
+        var initializedVersion = false;
+        if (versionToken is not null)
+        {
+            var (isInitial, expected, next) = AdvanceVersionToken(versionToken, current);
+            if (isInitial)
+            {
+                expectedVersion = expected;
+                versionToken.SetBoxed(current, next);
+                initializedVersion = true;
+            }
+        }
         var submittedKey = current.Id;
         var transformContext = TransformContextFor(operationScope.Scope);
         var payload = WritePayload(current, in transformContext);
         if (!EqualityComparer<TKey>.Default.Equals(payload.Id, submittedKey))
+        {
+            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
             throw new InvalidOperationException("A field transform cannot change an insertion's identity. Preserve the submitted identity in the storage payload.");
+        }
         var values = CurrentManagedValues(operationScope.Scope);
         MutationResult<TEntity, TKey> result;
         try
@@ -472,24 +489,42 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 using (ManagedFieldWriteScope.Enter(values)) result = await inserts.Insert(payload, ct);
             }
         }
-        catch (Exception error) when (UniqueConflict(error, out var conflict)) { throw conflict; }
+        catch (Exception error) when (UniqueConflict(error, out var conflict))
+        {
+            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
+            throw conflict;
+        }
+        catch
+        {
+            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
+            throw;
+        }
 
         if (result is null)
+        {
+            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
             throw new MutationReceiptRejectedException(typeof(TEntity).FullName ?? typeof(TEntity).Name,
                 "Insertion must return a commit receipt.", DataCommitOutcome.Unknown);
+        }
         var sameKey = EqualityComparer<TKey>.Default.Equals(result.Key, payload.Id) &&
             (EqualityComparer<TKey>.Default.Equals(submittedKey, default!) ||
              EqualityComparer<TKey>.Default.Equals(submittedKey, result.Key));
         if (sameKey && result.Outcome == MutationOutcome.Conflict &&
             result.CommitOutcome == DataCommitOutcome.NotCommitted && result.Entity is null)
+        {
+            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
             return result;
+        }
         if (!sameKey || EqualityComparer<TKey>.Default.Equals(result.Key, default!) ||
             result.Outcome != MutationOutcome.Inserted || result.CommitOutcome != DataCommitOutcome.Committed ||
             result.Entity is null || !EqualityComparer<TKey>.Default.Equals(result.Entity.Id, result.Key))
+        {
+            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
             throw new MutationReceiptRejectedException(
                 typeof(TEntity).FullName ?? typeof(TEntity).Name,
                 "Insertion must report the same identity and either Inserted/Committed or Conflict/NotCommitted without an entity.",
                 DataCommitOutcome.Unknown);
+        }
 
         // A transformed payload is detached. Copy only the native generated identity back; its
         // encrypted field values must never become the application or lifecycle result.
@@ -622,13 +657,42 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var list = models as IList<TEntity> ?? models.ToList();
         if (Lifecycle is { HasUpsert: true })
         {
+            // Prefetch priors for all distinct non-default keys in one batched ReadMany instead of N ReadOne calls.
+            var keyComparer = EqualityComparer<TKey>.Default;
+            List<TKey>? lookupIds = null;
+            HashSet<TKey>? seenIds = null;
+            foreach (var model in list)
+            {
+                if (model is null) continue;
+                var id = model.Id;
+                if (keyComparer.Equals(id, default!)) continue;
+                seenIds ??= new HashSet<TKey>(keyComparer);
+                if (seenIds.Add(id))
+                    (lookupIds ??= new List<TKey>(list.Count)).Add(id);
+            }
+
+            Dictionary<TKey, TEntity>? priorsById = null;
+            if (lookupIds is { Count: > 0 })
+            {
+                var fetched = await ReadMany(lookupIds, scope, ct).ConfigureAwait(false);
+                for (var i = 0; i < lookupIds.Count; i++)
+                {
+                    var existing = fetched[i];
+                    if (existing is not null)
+                        (priorsById ??= new Dictionary<TKey, TEntity>(lookupIds.Count, keyComparer))[lookupIds[i]] = existing;
+                }
+            }
+
             // Prepare the complete set before the first write so a domain rejection never creates a
             // framework-induced partial batch. Provider failures retain their normal non-transactional semantics.
             var contexts = new List<EntityLifecycleContext<TEntity>>(list.Count);
             foreach (var model in list)
             {
                 ct.ThrowIfCancellationRequested();
-                contexts.Add(await Lifecycle.BeginUpsert(model, token => ReadPrior(model, scope, token), ct));
+                TEntity? resolvedPrior = null;
+                if (priorsById is not null && model is not null && !keyComparer.Equals(model.Id, default!))
+                    priorsById.TryGetValue(model.Id, out resolvedPrior);
+                contexts.Add(await Lifecycle.BeginUpsert(model!, _ => new ValueTask<TEntity?>(resolvedPrior), ct));
             }
 
             var persisted = contexts.Select(context => context.Current).ToList();
