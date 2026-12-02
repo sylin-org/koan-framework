@@ -37,16 +37,19 @@ Relative artifact paths resolve against the build output, so let the SDK carry t
 ## Smallest meaningful use
 
 Reference, artifacts, plus configuration is the complete setup (the package distributes no model
-files - see [Get the model artifacts](#get-the-model-artifacts)). Optionally supply
-`EvaluatorModelPath` / `EvaluatorVocabPath` to run a dedicated cross-encoder for `Ai.Judge` and
-`Ai.Rerank`; otherwise ONNX uses the loaded bi-encoder session for System-1 evaluation:
+files - see [Get the model artifacts](#get-the-model-artifacts)). Out of the box, `Ai.Rerank(...)`
+runs locally on CPU at \$0 cost using the loaded bi-encoder embedding session and SIMD cosine
+similarity (`TensorPrimitives.CosineSimilarity`). Optionally supply `RerankModelPath` (and
+`RerankVocabPath` / `RerankMaxTokens`, default `512`) for a dedicated MS-MARCO / NLI cross-encoder,
+or `EvaluatorModelPath` / `EvaluatorVocabPath` for `Ai.Judge` and `Ai.Rerank`:
 
 ```json
 {
   "Koan": {
     "Providers": {
       "Ai.Embed": "onnx",
-      "Ai.Judge": "onnx"
+      "Ai.Judge": "onnx",
+      "Ai.Rerank": "onnx"
     },
     "Ai": {
       "Onnx": {
@@ -54,7 +57,10 @@ files - see [Get the model artifacts](#get-the-model-artifacts)). Optionally sup
         "VocabPath": "models/all-MiniLM-L6-v2/vocab.txt",
         "ModelName": "all-MiniLM-L6-v2",
         "EvaluatorModelPath": null,
-        "EvaluatorVocabPath": null
+        "EvaluatorVocabPath": null,
+        "RerankModelPath": null,
+        "RerankVocabPath": null,
+        "RerankMaxTokens": 512
       }
     }
   }
@@ -63,9 +69,15 @@ files - see [Get the model artifacts](#get-the-model-artifacts)). Optionally sup
 
 ```csharp
 using Koan.AI;
+using Koan.AI.Contracts.Models;
+using Koan.AI.Contracts.Options;
 
 float[] vector = await Ai.Embed("A clean, business-readable application.");
 JudgeVerdict verdict = await summary.Verify(against: sourceDocument);
+RankedDocument[] ranked = await Ai.Rerank(
+    "domestic feline pets",
+    ["Quarterly tax filing", "Cats and kittens as indoor pets", "Bread fermentation"],
+    new RerankOptions { TopN = 2 });
 ```
 
 When `ModelPath` is absent, the referenced provider remains inactive and startup reports why. Once a

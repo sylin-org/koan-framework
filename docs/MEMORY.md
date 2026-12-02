@@ -725,3 +725,9 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
   still missed the next one; triggers on the table, and a generated column on PostgreSQL, put the entry in whatever
   write unit the row is in, the ambient atomic commit included. FTS5's auxiliary functions and `MATCH` name the
   virtual table itself, never an alias of it. (DATA-0159, 2026-10-29)
+- **Koan v2.3 delivered disjunctive bitset facets, HTTP/syndication/OpenGraph helpers, ONNX CPU `Ai.Rerank`, and ordinal string range pushdown.**
+  `BitsetFacetIndex` and `Data.FacetCounts` provide leave-one-out disjunctive counts (`Koan.Data.Core`);
+  `KoanConditionalGet` (weak-ETag `304`), `KoanContentNegotiation` (`.md` / `text/markdown`), `KoanSyndication` (Atom 1.0 /
+  JSONFeed 1.1), and `SocialCardSvg` (`Koan.Web.OpenGraph`) cover web/feed/card primitives; `OnnxEmbeddingAdapter` implements
+  in-process CPU `IRerankAdapter` / `Ai.Rerank` (`#33`); and `InMemoryFilterEvaluator` + `LinqFilterCompiler` lower
+  ordinal `string.CompareOrdinal` / `StartsWith` bounds cleanly (`#19`/`#20`). (2026-12-02)

@@ -20,5 +20,6 @@
     <PackageReference Include="FastBertTokenizer" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Options" />
+    <PackageReference Include="System.Numerics.Tensors" />
   </ItemGroup>
 </Project>

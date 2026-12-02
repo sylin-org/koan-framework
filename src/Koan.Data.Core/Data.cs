@@ -18,6 +18,7 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Core.Facets;
 using Koan.Data.Core.Querying;
 using Koan.Data.Core.Routing;
 using Koan.Data.Core.Sorting;
@@ -559,6 +560,21 @@ public static partial class Data<TEntity, TKey>
         var result = await RequireRaw(Repo).QueryRaw(providerQuery, parameters, shaping ?? QueryDefinition.All, ct);
         return result.Items;
     }
+
+    // ------------------------------------------------------------------
+    // Faceted counting (leave-one-out disjunctive counts)
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Computes leave-one-out disjunctive facet value counts across <paramref name="dimensions"/> under
+    /// <paramref name="baseFilter"/> and optional <paramref name="activeSelections"/>.
+    /// </summary>
+    public static Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>>> FacetCounts(
+        Filter? baseFilter,
+        IReadOnlyDictionary<string, FacetDimension<TEntity>> dimensions,
+        IReadOnlyDictionary<string, string?>? activeSelections = null,
+        CancellationToken ct = default)
+        => FacetQueryExecutor.Execute(QueryItems, baseFilter, dimensions, activeSelections, ct);
 
     // ------------------------------------------------------------------
     // Count

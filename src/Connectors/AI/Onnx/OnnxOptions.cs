@@ -36,4 +36,17 @@ public sealed class OnnxOptions
 
     /// <summary>Optional path to the WordPiece vocabulary for <see cref="EvaluatorModelPath"/>. Defaults to <c>vocab.txt</c> beside the evaluator model, or falls back to the primary tokenizer.</summary>
     public string? EvaluatorVocabPath { get; set; }
+
+    /// <summary>
+    /// Optional path to a dedicated cross-encoder ONNX model for <c>Rerank</c> (e.g. MS-MARCO or NLI).
+    /// When unset, <c>Rerank</c> falls back to <see cref="EvaluatorModelPath"/> if configured, or uses
+    /// zero-config bi-encoder cosine similarity on <see cref="ModelPath"/>.
+    /// </summary>
+    public string? RerankModelPath { get; set; }
+
+    /// <summary>Optional path to the WordPiece vocabulary for <see cref="RerankModelPath"/>. Defaults to <c>vocab.txt</c> beside the rerank model, or falls back to the primary tokenizer.</summary>
+    public string? RerankVocabPath { get; set; }
+
+    /// <summary>Maximum tokens per <c>(query, document)</c> pair when scoring with a cross-encoder rerank model.</summary>
+    public int RerankMaxTokens { get; set; } = 512;
 }

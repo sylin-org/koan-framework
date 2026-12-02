@@ -7,6 +7,7 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Core.Commands;
+using Koan.Data.Core.Facets;
 using Koan.Data.Core.Infrastructure;
 using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Querying;
@@ -206,6 +207,22 @@ public static class EntityModelExtensions
 
         public static Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
             => EntityShape<TEntity>.Current.Ops.Query(predicate, sort, ct);
+
+        /// <summary>
+        /// Computes leave-one-out disjunctive facet value counts across <paramref name="dimensions"/> under
+        /// <paramref name="baseFilter"/> and optional <paramref name="activeSelections"/>.
+        /// </summary>
+        public static Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>>> FacetCounts(
+            Filter? baseFilter,
+            IReadOnlyDictionary<string, FacetDimension<TEntity>> dimensions,
+            IReadOnlyDictionary<string, string?>? activeSelections = null,
+            CancellationToken ct = default)
+            => FacetQueryExecutor.Execute(
+                static (query, token) => EntityShape<TEntity>.Current.Ops.All(query, token),
+                baseFilter,
+                dimensions,
+                activeSelections,
+                ct);
 
         public static EntityScope<TEntity> Where(Expression<Func<TEntity, bool>> predicate)
             => new EntityScope<TEntity>().Where(predicate);

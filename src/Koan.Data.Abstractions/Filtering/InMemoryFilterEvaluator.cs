@@ -220,7 +220,11 @@ public static class InMemoryFilterEvaluator
     {
         if (a is null || b is null) return false; // SQL-like: comparisons with null are false
         int c;
-        if (a.GetType() != b.GetType())
+        if (a is string sa && b is string sb)
+        {
+            c = string.CompareOrdinal(sa, sb);
+        }
+        else if (a.GetType() != b.GetType())
         {
             if (TryCompareNumbers(a, b, out var numCmp))
                 c = numCmp;
