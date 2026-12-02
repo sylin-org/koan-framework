@@ -13,8 +13,10 @@ embedding or cross-encoder model. It contributes provider id `onnx` at `Priority
 - A configured path must resolve to an existing ONNX model.
 - `VocabPath` defaults to `vocab.txt` beside the model and must exist.
 - Optional `EvaluatorModelPath` (and `EvaluatorVocabPath`) loads a dedicated cross-encoder / sequence-classifier
-  session for `Evaluate` and `Rerank`; when omitted, both verbs run System-1 JEV / cosine similarity on the
-  already-loaded bi-encoder embedding session.
+  session for `Evaluate` (and `Rerank` fallback). Optional `RerankModelPath` (with `RerankVocabPath` and
+  `RerankMaxTokens`, default `512`) loads a dedicated cross-encoder session for `Rerank`. When omitted, `Evaluate`
+  and `Rerank` use System-1 JEV / SIMD cosine similarity (`TensorPrimitives.CosineSimilarity`) over the loaded
+  bi-encoder embedding session.
 - The DI container owns and disposes the adapter and its `InferenceSession` instances.
 - A successful activation publishes one healthy `inproc://onnx` member (`Priority = 60`) with `Embedding`, `Evaluate`,
   and `Rerank` capabilities.

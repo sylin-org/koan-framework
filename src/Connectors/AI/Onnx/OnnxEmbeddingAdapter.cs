@@ -1,3 +1,4 @@
+using System.Numerics.Tensors;
 using FastBertTokenizer;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
@@ -10,12 +11,14 @@ namespace Koan.AI.Connector.Onnx;
 
 /// <summary>
 /// In-process AI adapter over ONNX Runtime. Tokenizes with a WordPiece <see cref="BertTokenizer"/>,
-/// runs a local sentence-embedding model (with optional dedicated cross-encoder session), and provides
+/// runs a local sentence-embedding model (with optional dedicated cross-encoder sessions), and provides
 /// embeddings (<see cref="IEmbedAdapter"/>), System-1 Joint-Embedding Verification (<see cref="IEvaluatorAdapter"/>),
 /// and document reranking (<see cref="IRerankAdapter"/>) — entirely in one process with zero network hops.
 /// </summary>
 internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, IRerankAdapter, IAiSourceInspector, IDisposable
 {
+    private const int RerankEmbedChunkSize = 32;
+
     private readonly OnnxOptions _options;
     private readonly InferenceSession _session;
     private readonly BertTokenizer _tokenizer;
@@ -23,10 +26,13 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
     private readonly InferenceSession? _evaluatorSession;
     private readonly BertTokenizer? _evaluatorTokenizer;
     private readonly string[] _evaluatorInputNames;
+    private readonly InferenceSession? _rerankSession;
+    private readonly BertTokenizer? _rerankTokenizer;
+    private readonly string[] _rerankInputNames;
     private readonly Lock _tokenizerLock = new();
 
     public OnnxEmbeddingAdapter(OnnxOptions options, InferenceSession session, BertTokenizer tokenizer)
-        : this(options, session, tokenizer, evaluatorSession: null, evaluatorTokenizer: null)
+        : this(options, session, tokenizer, evaluatorSession: null, evaluatorTokenizer: null, rerankSession: null, rerankTokenizer: null)
     {
     }
 
@@ -36,6 +42,18 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         BertTokenizer tokenizer,
         InferenceSession? evaluatorSession,
         BertTokenizer? evaluatorTokenizer)
+        : this(options, session, tokenizer, evaluatorSession, evaluatorTokenizer, rerankSession: null, rerankTokenizer: null)
+    {
+    }
+
+    public OnnxEmbeddingAdapter(
+        OnnxOptions options,
+        InferenceSession session,
+        BertTokenizer tokenizer,
+        InferenceSession? evaluatorSession,
+        BertTokenizer? evaluatorTokenizer,
+        InferenceSession? rerankSession,
+        BertTokenizer? rerankTokenizer)
     {
         _options = options;
         _session = session;
@@ -45,6 +63,13 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         _evaluatorTokenizer = evaluatorTokenizer ?? (evaluatorSession is not null ? tokenizer : null);
         _evaluatorInputNames = evaluatorSession?.InputMetadata.Keys.ToArray() ?? [];
 
+        var effectiveRerankSession = rerankSession ?? evaluatorSession;
+        _rerankSession = effectiveRerankSession;
+        _rerankTokenizer = rerankSession is not null
+            ? (rerankTokenizer ?? tokenizer)
+            : _evaluatorTokenizer;
+        _rerankInputNames = effectiveRerankSession?.InputMetadata.Keys.ToArray() ?? [];
+
         // Hidden size from the model's output metadata when static; otherwise the configured fallback.
         var outDims = session.OutputMetadata.Values.First().Dimensions;
         var hidden = outDims.Length > 0 ? outDims[^1] : -1;
@@ -52,6 +77,7 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
     }
 
     public int Dimension { get; }
+    internal bool HasDedicatedRerankSession => _rerankSession is not null;
 
     // Provider-level identity, mirroring the Ollama adapter (Id == Type == "ollama"): the adapter is the
     // in-process ONNX *provider*, and the embedded model is its default — a usage-time concern surfaced via
@@ -139,7 +165,13 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
 
         if (_evaluatorSession is not null)
         {
-            var crossScore = ScoreCrossEncoder(reference, candidate);
+            var crossScore = ScoreCrossEncoder(
+                reference,
+                candidate,
+                _evaluatorSession,
+                _evaluatorTokenizer ?? _tokenizer,
+                _evaluatorInputNames,
+                _options.MaxTokens);
             return Task.FromResult(new EvaluateResponse
             {
                 Score = crossScore,
@@ -162,7 +194,7 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         });
     }
 
-    public Task<RerankResponse> Rerank(RerankRequest request, CancellationToken ct = default)
+    public async Task<RerankResponse> Rerank(RerankRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -170,23 +202,30 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         var model = request.Model ?? _options.ModelName;
         if (request.Documents.Count == 0)
         {
-            return Task.FromResult(new RerankResponse
+            return new RerankResponse
             {
                 Documents = [],
                 Model = model,
-            });
+            };
         }
 
         var query = request.Query ?? string.Empty;
         var scored = new List<RankedDocument>(request.Documents.Count);
 
-        if (_evaluatorSession is not null)
+        if (_rerankSession is not null)
         {
+            var rerankTokenizer = _rerankTokenizer ?? _tokenizer;
             for (var i = 0; i < request.Documents.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 var doc = request.Documents[i] ?? string.Empty;
-                var score = ScoreCrossEncoder(query, doc);
+                var score = ScoreCrossEncoder(
+                    query,
+                    doc,
+                    _rerankSession,
+                    rerankTokenizer,
+                    _rerankInputNames,
+                    _options.RerankMaxTokens);
                 if (request.Threshold is null || score >= request.Threshold.Value)
                 {
                     scored.Add(new RankedDocument { Index = i, Document = doc, Score = score });
@@ -195,13 +234,12 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         }
         else
         {
-            var queryVec = EmbedOne(query);
+            var vectors = await EmbedChunked(query, request.Documents, model, ct).ConfigureAwait(false);
+            var queryVec = vectors[0];
             for (var i = 0; i < request.Documents.Count; i++)
             {
-                ct.ThrowIfCancellationRequested();
                 var doc = request.Documents[i] ?? string.Empty;
-                var docVec = EmbedOne(doc);
-                var score = Math.Clamp(CosineSimilarity(queryVec, docVec), 0.0, 1.0);
+                var score = Math.Clamp(CosineSimilarity(queryVec, vectors[i + 1]), 0.0, 1.0);
                 if (request.Threshold is null || score >= request.Threshold.Value)
                 {
                     scored.Add(new RankedDocument { Index = i, Document = doc, Score = score });
@@ -209,17 +247,48 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
             }
         }
 
-        IEnumerable<RankedDocument> ordered = scored.OrderByDescending(static d => d.Score);
+        IEnumerable<RankedDocument> ordered = scored
+            .OrderByDescending(static d => d.Score)
+            .ThenBy(static d => d.Index);
         if (request.TopN is { } topN)
         {
             ordered = ordered.Take(Math.Max(0, topN));
         }
 
-        return Task.FromResult(new RerankResponse
+        return new RerankResponse
         {
             Documents = ordered.ToArray(),
             Model = model,
-        });
+        };
+    }
+
+    private async Task<List<float[]>> EmbedChunked(
+        string query,
+        IReadOnlyList<string> documents,
+        string model,
+        CancellationToken ct)
+    {
+        var allInputs = new List<string>(1 + documents.Count) { query };
+        for (var i = 0; i < documents.Count; i++)
+        {
+            allInputs.Add(documents[i] ?? string.Empty);
+        }
+
+        var vectors = new List<float[]>(allInputs.Count);
+        for (var offset = 0; offset < allInputs.Count; offset += RerankEmbedChunkSize)
+        {
+            ct.ThrowIfCancellationRequested();
+            var count = Math.Min(RerankEmbedChunkSize, allInputs.Count - offset);
+            var chunk = allInputs.GetRange(offset, count);
+            var embedded = await Embed(new AiEmbeddingsRequest
+            {
+                Input = chunk,
+                Model = model,
+            }, ct).ConfigureAwait(false);
+            vectors.AddRange(embedded.Vectors);
+        }
+
+        return vectors;
     }
 
     private float[] EmbedOne(string text)
@@ -245,11 +314,15 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         return pooled;
     }
 
-    private double ScoreCrossEncoder(string textA, string textB)
+    private double ScoreCrossEncoder(
+        string textA,
+        string textB,
+        InferenceSession session,
+        BertTokenizer tokenizer,
+        string[] inputNames,
+        int maxTokens)
     {
-        var session = _evaluatorSession ?? throw new InvalidOperationException("Cross-encoder session is not loaded.");
-        var tokenizer = _evaluatorTokenizer ?? _tokenizer;
-
+        var budget = Math.Max(4, maxTokens);
         long[] ids;
         long[] mask;
         long[] types;
@@ -257,18 +330,18 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         {
             if (string.IsNullOrEmpty(textA))
             {
-                var (rawIds, rawMask, rawTypes) = tokenizer.Encode(textB, _options.MaxTokens);
+                var (rawIds, rawMask, rawTypes) = tokenizer.Encode(textB, budget);
                 ids = rawIds.ToArray();
                 mask = rawMask.ToArray();
                 types = rawTypes.ToArray();
             }
             else
             {
-                var halfBudget = Math.Max(4, _options.MaxTokens / 2);
+                var halfBudget = Math.Max(2, budget / 2);
                 var (rawIdsA, _, _) = tokenizer.Encode(textA, halfBudget);
                 var idsA = rawIdsA.ToArray();
 
-                var remainingBudget = Math.Max(4, _options.MaxTokens - idsA.Length + 1);
+                var remainingBudget = Math.Max(2, budget - idsA.Length + 1);
                 var (rawIdsB, _, _) = tokenizer.Encode(textB, remainingBudget);
                 var idsB = rawIdsB.ToArray();
 
@@ -292,7 +365,7 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
             }
         }
 
-        var inputs = BuildInputs(_evaluatorInputNames, ids, mask, types, ids.Length);
+        var inputs = BuildInputs(inputNames, ids, mask, types, ids.Length);
         using var results = session.Run(inputs);
         var output = results[0].AsTensor<float>();
 
@@ -344,15 +417,18 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         if (logits.Length == 1)
         {
             // Sigmoid calibration for 1-logit cross-encoder outputs (e.g., ms-marco-MiniLM).
-            return 1.0 / (1.0 + Math.Exp(-logits[0]));
+            var z = logits[0];
+            return float.IsNaN(z) ? 0.0 : 1.0 / (1.0 + Math.Exp(-z));
         }
 
         // Numerically stable softmax across classes; return positive/entailment probability.
         var max = logits[0];
         for (var i = 1; i < logits.Length; i++)
         {
+            if (float.IsNaN(logits[i])) return 0.0;
             if (logits[i] > max) max = logits[i];
         }
+        if (float.IsNaN(max)) return 0.0;
 
         double sum = 0;
         Span<double> exps = logits.Length <= 16 ? stackalloc double[logits.Length] : new double[logits.Length];
@@ -363,7 +439,7 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
             sum += e;
         }
 
-        if (sum <= 0) return 0.0;
+        if (sum <= 0 || !double.IsFinite(sum)) return 0.0;
 
         // For 2-logit binary classifiers [neg, pos] -> index 1; for 3-logit NLI [contradiction, neutral, entailment] -> last index.
         var targetIdx = logits.Length == 2 ? 1 : logits.Length - 1;
@@ -375,24 +451,12 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         var len = Math.Min(a.Length, b.Length);
         if (len == 0) return 0.0;
 
-        double dot = 0;
-        double normA = 0;
-        double normB = 0;
-        for (var i = 0; i < len; i++)
-        {
-            double va = a[i];
-            double vb = b[i];
-            dot += va * vb;
-            normA += va * va;
-            normB += vb * vb;
-        }
-
-        var denom = Math.Sqrt(normA) * Math.Sqrt(normB);
-        return denom <= 0 ? 0.0 : dot / denom;
+        var sim = TensorPrimitives.CosineSimilarity(a[..len], b[..len]);
+        return float.IsFinite(sim) ? sim : 0.0;
     }
 
     /// <summary>Mean-pool token embeddings under the attention mask, or return a pre-pooled 2-D output as-is.</summary>
-    private static float[] MeanPool(Tensor<float> output, ReadOnlySpan<long> mask, int seqLen)
+    private static float[] MeanPool(Microsoft.ML.OnnxRuntime.Tensors.Tensor<float> output, ReadOnlySpan<long> mask, int seqLen)
     {
         // Pre-pooled output: [batch, hidden].
         if (output.Dimensions.Length == 2)
@@ -431,5 +495,9 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
     {
         _session.Dispose();
         _evaluatorSession?.Dispose();
+        if (_rerankSession is not null && !ReferenceEquals(_rerankSession, _evaluatorSession))
+        {
+            _rerankSession.Dispose();
+        }
     }
 }
