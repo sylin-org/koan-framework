@@ -84,4 +84,12 @@ internal static class Constants
         public const string Activation = "gemini.activation";
         public const string CliActivation = "gemini.cli.activation";
     }
+
+    public static class Thinking
+    {
+        public const string ThinkingConfigField = "thinkingConfig";
+        public const string ThinkingLevelField = "thinkingLevel";
+        public const string ThinkingBudgetField = "thinkingBudget";
+        public const string Gemini3ModelPrefix = "gemini-3";
+    }
 }

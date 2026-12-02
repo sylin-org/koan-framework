@@ -2129,6 +2129,8 @@ public static class Ai
                 Stop = options.Stop,
                 Seed = options.Seed,
                 Think = options.Think,
+                Effort = options.Effort,
+                ThinkingBudgetTokens = options.ThinkingBudgetTokens,
                 ResponseFormat = options.ResponseFormat,
                 ResponseSchema = options.ResponseSchema,
                 ResponseSchemaName = options.ResponseSchemaName,

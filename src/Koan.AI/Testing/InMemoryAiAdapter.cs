@@ -15,6 +15,14 @@ namespace Koan.AI.Testing;
 public sealed class InMemoryAiBuilder
 {
     internal readonly ConcurrentDictionary<string, Func<string, string>> TypedStubs = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// When true, structured requests carrying a <c>ResponseSchema</c> or <c>ResponseSchemaName</c>
+    /// without a matching configured stub throw <see cref="InvalidOperationException"/> immediately
+    /// instead of returning generic <c>"inmemory: ..."</c> text.
+    /// </summary>
+    public bool StrictSchemaStubs { get; set; }
+
     internal Func<AiChatRequest, string>? ChatResponder { get; private set; }
     internal Func<AiChatRequest, AiChatResponse>? ChatResponseResponder { get; private set; }
     internal Func<EvaluateRequest, (double Score, string? Reason)>? JudgeEvaluator { get; private set; }
@@ -112,6 +120,12 @@ public sealed class InMemoryAiBuilder
         Embedder = embedder ?? throw new ArgumentNullException(nameof(embedder));
         return this;
     }
+
+    public InMemoryAiBuilder StrictSchemas(bool enabled = true)
+    {
+        StrictSchemaStubs = enabled;
+        return this;
+    }
 }
 
 public sealed class InMemoryAiAdapter :
@@ -201,6 +215,24 @@ public sealed class InMemoryAiAdapter :
                 AdapterId = Id,
                 Model = custom.Model ?? request.Model ?? "inmemory-chat"
             });
+        }
+
+        if (_builder.ChatResponder is null &&
+            _builder.StrictSchemaStubs &&
+            (request.Options?.ResponseSchema is not null || !string.IsNullOrWhiteSpace(request.Options?.ResponseSchemaName)))
+        {
+            var schemaLabel = string.IsNullOrWhiteSpace(request.Options?.ResponseSchemaName)
+                ? "(unnamed JSON schema)"
+                : request.Options.ResponseSchemaName;
+            var promptPreview = ExtractLastUserText(request);
+            if (promptPreview.Length > 80)
+            {
+                promptPreview = promptPreview[..80] + "...";
+            }
+
+            throw new InvalidOperationException(
+                $"InMemoryAiAdapter has StrictSchemaStubs enabled and no configured stub matched structured request " +
+                $"for schema '{schemaLabel}' (request: \"{promptPreview}\"). Register a stub via Stub<T>(...) or StubChat(...).");
         }
 
         var text = _builder.ChatResponder is not null

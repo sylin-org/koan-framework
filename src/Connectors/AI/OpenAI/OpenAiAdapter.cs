@@ -9,6 +9,7 @@ using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
+using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 using Microsoft.Extensions.Logging;
@@ -651,6 +652,11 @@ internal sealed class OpenAiAdapter :
                 content["seed"] = seed;
             }
 
+            if (options.Effort is AiReasoningEffort effort)
+            {
+                content[Constants.Reasoning.ReasoningEffortField] = MapReasoningEffort(effort);
+            }
+
             if (options.ResponseSchema is JsonElement &&
                 _dialect.StructuredOutput == OpenAiStructuredOutputMode.JsonObjectWithSchemaInstruction)
             {
@@ -701,10 +707,58 @@ internal sealed class OpenAiAdapter :
                     content[kvp.Key] = kvp.Value;
                 }
             }
+
+            // OpenAI reasoning models (o1/o3/o4) and requests setting reasoning_effort reject temperature/top_p
+            // with HTTP 400; omit mapped sampling parameters unless the caller explicitly supplied them in VendorOptions.
+            if (IsReasoningEffortSet(content) || IsReasoningFamilyModel(model))
+            {
+                if (!HasVendorOption(options.VendorOptions, Constants.Reasoning.TemperatureField))
+                {
+                    content.Remove(Constants.Reasoning.TemperatureField);
+                }
+
+                if (!HasVendorOption(options.VendorOptions, Constants.Reasoning.TopPField))
+                {
+                    content.Remove(Constants.Reasoning.TopPField);
+                }
+            }
         }
 
         return JsonSerializer.Serialize(content, WireJsonOptions);
     }
+
+    private static string MapReasoningEffort(AiReasoningEffort effort) => effort switch
+    {
+        AiReasoningEffort.Minimal => "minimal",
+        AiReasoningEffort.Low => "low",
+        AiReasoningEffort.Medium => "medium",
+        AiReasoningEffort.High or AiReasoningEffort.Max => "high",
+        _ => "medium"
+    };
+
+    private static bool IsReasoningEffortSet(Dictionary<string, object?> content) =>
+        content.TryGetValue(Constants.Reasoning.ReasoningEffortField, out var value) &&
+        value is not null &&
+        (value is not JsonElement el || el.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined));
+
+    private static bool IsReasoningFamilyModel(string model)
+    {
+        var slashIndex = model.LastIndexOf('/');
+        var baseName = slashIndex >= 0 ? model[(slashIndex + 1)..] : model;
+        foreach (var prefix in Constants.Reasoning.ReasoningModelPrefixes)
+        {
+            if (baseName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasVendorOption(IDictionary<string, JsonElement>? vendorOptions, string key) =>
+        vendorOptions is { Count: > 0 } &&
+        vendorOptions.Keys.Any(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
 
     private static object MapMessage(AiMessage message)
     {

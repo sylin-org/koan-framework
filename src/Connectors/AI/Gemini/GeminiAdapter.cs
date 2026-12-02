@@ -9,6 +9,7 @@ using Koan.AI.Connector.Gemini.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
+using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 using Microsoft.Extensions.Logging;
@@ -114,7 +115,7 @@ internal sealed class GeminiAdapter :
 
         var http = GetHttpClientForRequest(request.InternalConnectionString);
         var modelId = NormalizeModelId(request.Model, _options.DefaultModel);
-        var payload = BuildGenerateContentPayload(request);
+        var payload = BuildGenerateContentPayload(request, modelId);
 
         using var httpReq = CreatePostRequest($"v1beta/models/{Uri.EscapeDataString(modelId)}:generateContent", payload);
         using var resp = await http.SendAsync(httpReq, ct).ConfigureAwait(false);
@@ -138,7 +139,7 @@ internal sealed class GeminiAdapter :
 
         var http = GetHttpClientForRequest(request.InternalConnectionString);
         var modelId = NormalizeModelId(request.Model, _options.DefaultModel);
-        var payload = BuildGenerateContentPayload(request);
+        var payload = BuildGenerateContentPayload(request, modelId);
 
         using var httpReq = CreatePostRequest($"v1beta/models/{Uri.EscapeDataString(modelId)}:streamGenerateContent?alt=sse", payload);
         httpReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
@@ -554,7 +555,7 @@ internal sealed class GeminiAdapter :
         return result;
     }
 
-    private string BuildGenerateContentPayload(AiChatRequest request)
+    private string BuildGenerateContentPayload(AiChatRequest request, string modelId)
     {
         var systemParts = new List<Dictionary<string, object?>>();
         var contents = new List<Dictionary<string, object?>>();
@@ -632,7 +633,7 @@ internal sealed class GeminiAdapter :
             };
         }
 
-        var generationConfig = BuildGenerationConfig(request.Options, body);
+        var generationConfig = BuildGenerationConfig(request.Options, modelId, body);
         if (generationConfig.Count > 0)
         {
             body["generationConfig"] = generationConfig;
@@ -643,6 +644,7 @@ internal sealed class GeminiAdapter :
 
     private static Dictionary<string, object?> BuildGenerationConfig(
         AiPromptOptions? options,
+        string modelId,
         Dictionary<string, object?> topLevelBody)
     {
         var config = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
@@ -674,6 +676,16 @@ internal sealed class GeminiAdapter :
         if (options.Seed is int seed)
         {
             config["seed"] = seed;
+        }
+
+        if ((options.ThinkingBudgetTokens is not null || options.Effort is not null) &&
+            !HasVendorOption(options.VendorOptions, Constants.Thinking.ThinkingConfigField))
+        {
+            var thinkingConfig = BuildThinkingConfig(options, modelId);
+            if (thinkingConfig is not null)
+            {
+                config[Constants.Thinking.ThinkingConfigField] = thinkingConfig;
+            }
         }
 
         if (options.ResponseSchema is JsonElement schema)
@@ -718,6 +730,72 @@ internal sealed class GeminiAdapter :
 
         return config;
     }
+
+    private static Dictionary<string, object?>? BuildThinkingConfig(AiPromptOptions options, string modelId)
+    {
+        var isGemini3 = modelId.StartsWith(Constants.Thinking.Gemini3ModelPrefix, StringComparison.OrdinalIgnoreCase);
+        if (isGemini3)
+        {
+            if (options.Effort is AiReasoningEffort effort)
+            {
+                return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Constants.Thinking.ThinkingLevelField] = MapGemini3ThinkingLevel(effort)
+                };
+            }
+
+            if (options.ThinkingBudgetTokens is int budget3 && budget3 >= -1)
+            {
+                return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Constants.Thinking.ThinkingBudgetField] = budget3
+                };
+            }
+
+            return null;
+        }
+
+        if (options.ThinkingBudgetTokens is int budget && budget >= -1)
+        {
+            return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Constants.Thinking.ThinkingBudgetField] = budget
+            };
+        }
+
+        if (options.Effort is AiReasoningEffort effortBudget)
+        {
+            return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Constants.Thinking.ThinkingBudgetField] = MapGeminiThinkingBudget(effortBudget)
+            };
+        }
+
+        return null;
+    }
+
+    private static string MapGemini3ThinkingLevel(AiReasoningEffort effort) => effort switch
+    {
+        AiReasoningEffort.Minimal => "MINIMAL",
+        AiReasoningEffort.Low => "LOW",
+        AiReasoningEffort.Medium => "MEDIUM",
+        AiReasoningEffort.High or AiReasoningEffort.Max => "HIGH",
+        _ => "MEDIUM"
+    };
+
+    private static int MapGeminiThinkingBudget(AiReasoningEffort effort) => effort switch
+    {
+        AiReasoningEffort.Minimal => 512,
+        AiReasoningEffort.Low => 1024,
+        AiReasoningEffort.Medium => 8192,
+        AiReasoningEffort.High => 16384,
+        AiReasoningEffort.Max => 24576,
+        _ => 8192
+    };
+
+    private static bool HasVendorOption(IDictionary<string, JsonElement>? vendorOptions, string key) =>
+        vendorOptions is { Count: > 0 } &&
+        vendorOptions.Keys.Any(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
 
     private static List<Dictionary<string, object?>> MapMessageParts(AiMessage message)
     {

@@ -162,4 +162,18 @@ internal static class Constants
         public const string CliActivation = "openai.cli.activation";
         public const string GlmActivation = "glm.activation";
     }
+
+    public static class Reasoning
+    {
+        public const string ReasoningEffortField = "reasoning_effort";
+        public const string TemperatureField = "temperature";
+        public const string TopPField = "top_p";
+
+        public static readonly string[] ReasoningModelPrefixes =
+        [
+            "o1",
+            "o3",
+            "o4"
+        ];
+    }
 }

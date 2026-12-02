@@ -4,11 +4,14 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Koan.AI.Contracts;
+using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Initialization;
 using Koan.AI.Pillars;
 using Koan.Core.Diagnostics;
+using Koan.Core.Logging;
 using Koan.Core.Provenance;
 using Microsoft.Extensions.Logging;
 
@@ -23,13 +26,20 @@ internal sealed class AiProvenancePublisher(
     IProvenanceRegistry? provenance = null,
     ILogger<AiProvenancePublisher>? logger = null,
     AiCompositionCatalog? catalog = null,
-    IKoanRuntimeFactRecorder? facts = null)
+    IKoanRuntimeFactRecorder? facts = null,
+    IAiEndpointCatalog? endpointCatalog = null)
 {
-    public async Task Publish(CancellationToken cancellationToken)
+    public Task Publish(CancellationToken cancellationToken)
+        => PublishCore(cancellationToken, emitBootInfo: false);
+
+    internal Task PublishStartup(CancellationToken cancellationToken)
+        => PublishCore(cancellationToken, emitBootInfo: true);
+
+    private async Task PublishCore(CancellationToken cancellationToken, bool emitBootInfo)
     {
         try
         {
-            await PublishSnapshot(cancellationToken).ConfigureAwait(false);
+            await PublishSnapshot(cancellationToken, emitBootInfo).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -41,7 +51,7 @@ internal sealed class AiProvenancePublisher(
         }
     }
 
-    private async Task PublishSnapshot(CancellationToken ct)
+    private async Task PublishSnapshot(CancellationToken ct, bool emitBootInfo)
     {
         var registry = provenance ?? ProvenanceRegistry.Current;
         var module = registry.GetOrCreateModule(AiPillarManifest.PillarCode, "Koan.AI");
@@ -49,6 +59,7 @@ internal sealed class AiProvenancePublisher(
         await PublishAdapterRoster(module, ct).ConfigureAwait(false);
         PublishSourceHealth(module);
         PublishPlaybooks(module);
+        PublishCapabilityElections(emitBootInfo);
     }
 
     private Task PublishAdapterRoster(ProvenanceModuleWriter module, CancellationToken ct)
@@ -169,4 +180,206 @@ internal sealed class AiProvenancePublisher(
             .Consumers(KoanAiProvenanceItems.Playbooks.DefaultConsumers?.ToArray() ?? [])
             .State(ProvenanceSettingState.Configured));
     }
+
+    private void PublishCapabilityElections(bool emitBootInfo)
+    {
+        var allSources = sources.GetAllSources();
+        var enabledSources = allSources.Where(static s => s.IsEnabled).ToArray();
+        if (enabledSources.Length == 0)
+        {
+            return;
+        }
+
+        var chatWinner = ElectForCapability<IChatAdapter>(enabledSources, AiCapability.Chat);
+        var embedWinner = ElectForCapability<IEmbedAdapter>(enabledSources, AiCapability.Embed, "Embedding");
+        var judgeWinner = ElectJudge(enabledSources, chatWinner);
+
+        RecordElectionFact("ai.elected.chat", "ai:chat", "Chat", chatWinner);
+        RecordElectionFact("ai.elected.embed", "ai:embed", "Embed", embedWinner);
+        RecordElectionFact("ai.elected.judge", "ai:judge", "Judge", judgeWinner);
+
+        if (!emitBootInfo)
+        {
+            return;
+        }
+
+        var primary = chatWinner ?? embedWinner ?? judgeWinner;
+        if (primary is null)
+        {
+            return;
+        }
+
+        var context = new List<(string Key, object? Value)>(6)
+        {
+            ("source", primary.Source.Name),
+            ("provider", primary.Source.Provider),
+            ("priority", primary.Source.Priority)
+        };
+        if (chatWinner is not null)
+            context.Add(("chat", $"{chatWinner.Source.Name}/{chatWinner.Source.Provider}@{chatWinner.Source.Priority}"));
+        if (embedWinner is not null)
+            context.Add(("embed", $"{embedWinner.Source.Name}/{embedWinner.Source.Provider}@{embedWinner.Source.Priority}"));
+        if (judgeWinner is not null)
+            context.Add(("judge", $"{judgeWinner.Source.Name}/{judgeWinner.Source.Provider}@{judgeWinner.Source.Priority}"));
+
+        KoanLog.BootInfo(
+            logger,
+            "ai.election",
+            $"{primary.Source.Name} (provider={primary.Source.Provider}, priority={primary.Source.Priority})",
+            context.ToArray());
+    }
+
+    private void RecordElectionFact(string code, string subject, string label, ElectedCapability? winner)
+    {
+        if (winner is null || facts is null)
+        {
+            return;
+        }
+
+        facts.Record(new KoanFactDescriptor(
+            Code: code,
+            Kind: KoanFactKind.Election,
+            State: KoanFactState.Selected,
+            Subject: subject,
+            Summary: $"{label} elected source '{winner.Source.Name}' (provider={winner.Source.Provider}, priority={winner.Source.Priority}, capability={winner.Capability}).",
+            ReasonCode: winner.ReasonCode,
+            Correction: null,
+            Source: "Sylin.Koan.AI",
+            CorrelationId: code));
+    }
+
+    private ElectedCapability? ElectJudge(AiSourceDefinition[] enabledSources, ElectedCapability? chatWinner)
+    {
+        var evaluator = ElectForCapability<IEvaluatorAdapter>(enabledSources, AiCapability.Evaluate, "Judge");
+        if (evaluator is not null)
+        {
+            return evaluator;
+        }
+
+        var reranker = ElectForCapability<IRerankAdapter>(enabledSources, AiCapability.Rerank);
+        if (reranker is not null)
+        {
+            return reranker;
+        }
+
+        return chatWinner is null
+            ? null
+            : chatWinner with { ReasonCode = "chat-fallback" };
+    }
+
+    private ElectedCapability? ElectForCapability<TAdapter>(
+        AiSourceDefinition[] enabledSources,
+        string capability,
+        params string[] aliases)
+        where TAdapter : class, IAiAdapter
+    {
+        var explicitSelected = endpointCatalog?.GetSelectedSource(capability);
+        if (string.IsNullOrWhiteSpace(explicitSelected))
+        {
+            foreach (var alias in aliases)
+            {
+                explicitSelected = endpointCatalog?.GetSelectedSource(alias);
+                if (!string.IsNullOrWhiteSpace(explicitSelected))
+                {
+                    break;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(explicitSelected))
+        {
+            var source = FindEnabledByName(enabledSources, explicitSelected);
+            if (source is not null && SupportsCapability<TAdapter>(source, capability, aliases))
+            {
+                return new ElectedCapability(source, capability, "selected-by-capability");
+            }
+        }
+
+        var defaultSelected = endpointCatalog?.SelectedSourceId;
+        if (!string.IsNullOrWhiteSpace(defaultSelected))
+        {
+            var source = FindEnabledByName(enabledSources, defaultSelected);
+            if (source is not null && SupportsCapability<TAdapter>(source, capability, aliases))
+            {
+                return new ElectedCapability(source, capability, "selected-default");
+            }
+        }
+
+        var candidates = enabledSources
+            .Where(s => SupportsCapability<TAdapter>(s, capability, aliases))
+            .OrderByDescending(static s => s.Priority)
+            .ThenBy(static s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (candidates.Length == 0)
+        {
+            return null;
+        }
+
+        return new ElectedCapability(
+            candidates[0],
+            capability,
+            candidates.Length > 1 ? "priority-election" : "single-candidate");
+    }
+
+    private static AiSourceDefinition? FindEnabledByName(AiSourceDefinition[] enabledSources, string sourceHint)
+    {
+        var sep = sourceHint.IndexOf("::", StringComparison.Ordinal);
+        var name = (sep < 0 ? sourceHint : sourceHint[..sep]).Trim();
+        return enabledSources.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool SupportsCapability<TAdapter>(AiSourceDefinition source, string capability, string[] aliases)
+        where TAdapter : class, IAiAdapter
+    {
+        if (adapters.Get(source.Provider) is not TAdapter typed)
+        {
+            return false;
+        }
+
+        var adapterSupports = typed.Capabilities.Count == 0
+            || typed.HasCapability(capability)
+            || aliases.Any(typed.HasCapability);
+        if (!adapterSupports)
+        {
+            return false;
+        }
+
+        var hasDeclaredCapabilities = source.Capabilities.Count > 0
+            || source.Members.Any(static m => m.Capabilities is { Count: > 0 });
+        if (!hasDeclaredCapabilities)
+        {
+            return true;
+        }
+
+        if (MatchesCapabilityMap(source.Capabilities, capability, aliases))
+        {
+            return true;
+        }
+
+        return source.Members.Any(member => MatchesCapabilityMap(source.GetEffectiveCapabilities(member), capability, aliases));
+    }
+
+    private static bool MatchesCapabilityMap(
+        IReadOnlyDictionary<string, AiCapabilityConfig> map,
+        string capability,
+        string[] aliases)
+    {
+        if (map.ContainsKey(capability))
+        {
+            return true;
+        }
+
+        foreach (var alias in aliases)
+        {
+            if (map.ContainsKey(alias))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private sealed record ElectedCapability(AiSourceDefinition Source, string Capability, string ReasonCode);
 }

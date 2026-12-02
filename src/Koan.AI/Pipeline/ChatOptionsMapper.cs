@@ -3,6 +3,7 @@ using System.Text.Json;
 using Koan.AI.Contracts.Models;
 using Koan.Core.Json;
 using Microsoft.Extensions.AI;
+using AiReasoningEffort = Koan.AI.Contracts.Options.AiReasoningEffort;
 
 namespace Koan.AI.Pipeline;
 
@@ -10,6 +11,8 @@ internal static class ChatOptionsMapper
 {
     private const string ProfileKey = "koan:ai:profile";
     private const string ThinkKey = "koan:ai:think";
+    private const string EffortKey = "koan:ai:effort";
+    private const string ThinkingBudgetTokensKey = "koan:ai:thinking-budget-tokens";
     private const string RouteSourceKey = "koan:ai:route:source";
     private const string LegacyRouteAdapterKey = "koan:ai:route:adapter";
     private const string RoutePolicyKey = "koan:ai:route:policy";
@@ -133,6 +136,16 @@ internal static class ChatOptionsMapper
             options.AdditionalProperties[ThinkKey] = think;
         }
 
+        if (prompt.Effort is { } effort)
+        {
+            options.AdditionalProperties[EffortKey] = effort;
+        }
+
+        if (prompt.ThinkingBudgetTokens is { } thinkingBudgetTokens)
+        {
+            options.AdditionalProperties[ThinkingBudgetTokensKey] = thinkingBudgetTokens;
+        }
+
         if (prompt.VendorOptions is { Count: > 0 })
         {
             foreach (var pair in prompt.VendorOptions)
@@ -212,6 +225,8 @@ internal static class ChatOptionsMapper
 
         var profile = TryGetAdditional<string>(options, ProfileKey);
         var think = TryGetAdditional<bool?>(options, ThinkKey);
+        var effort = TryGetAdditional<AiReasoningEffort?>(options, EffortKey);
+        var thinkingBudgetTokens = TryGetAdditional<int?>(options, ThinkingBudgetTokensKey);
         JsonElement? responseSchema = options.AdditionalProperties is not null &&
             options.AdditionalProperties.TryGetValue(ResponseSchemaKey, out var rawSchema) &&
             rawSchema is JsonElement schemaEl
@@ -225,7 +240,7 @@ internal static class ChatOptionsMapper
             vendor = new Dictionary<string, JsonElement>();
             foreach (var pair in options.AdditionalProperties)
             {
-                if (pair.Key is ProfileKey or ThinkKey or RouteSourceKey or LegacyRouteAdapterKey or RoutePolicyKey or RouteStickyKey or ContextTagsKey or ContextGroundingKey or ResponseSchemaKey or ResponseSchemaNameKey)
+                if (pair.Key is ProfileKey or ThinkKey or EffortKey or ThinkingBudgetTokensKey or RouteSourceKey or LegacyRouteAdapterKey or RoutePolicyKey or RouteStickyKey or ContextTagsKey or ContextGroundingKey or ResponseSchemaKey or ResponseSchemaNameKey)
                 {
                     continue;
                 }
@@ -262,6 +277,8 @@ internal static class ChatOptionsMapper
             ResponseSchemaName = responseSchemaName,
             Profile = profile,
             Think = think,
+            Effort = effort,
+            ThinkingBudgetTokens = thinkingBudgetTokens,
             VendorOptions = vendor,
         };
     }

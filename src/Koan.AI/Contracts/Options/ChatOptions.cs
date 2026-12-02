@@ -41,6 +41,12 @@ public sealed record ChatOptions
     /// <summary>Enable reasoning/thinking mode (for models that support it).</summary>
     public bool? Think { get; init; }
 
+    /// <summary>Provider-neutral reasoning effort level for thinking/reasoning-capable models.</summary>
+    public AiReasoningEffort? Effort { get; init; }
+
+    /// <summary>Token budget allocated to internal thinking/reasoning when supported by the provider.</summary>
+    public int? ThinkingBudgetTokens { get; init; }
+
     /// <summary>
     /// Request structured output format. Common values: "json", "text".
     /// Provider support varies:
