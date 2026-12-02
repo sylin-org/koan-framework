@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace Koan.Data.Abstractions.Filtering;
 
@@ -39,12 +40,14 @@ public static class LinqFilterCompiler
             case UnaryExpression u when u.NodeType == ExpressionType.Not:
                 return new Not(Visit(u.Operand, param, rootType));
             case UnaryExpression u when u.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked:
-                return Visit(u.Operand, param, rootType);
+                return u.Type == typeof(bool) && TryMemberPath(u.Operand, param, rootType, out var cbp)
+                    ? new FieldFilter(cbp, FilterOperator.Eq, FilterValue.Of(true))
+                    : Visit(u.Operand, param, rootType);
             case BinaryExpression b when IsComparison(b.NodeType):
                 return Comparison(b, param, rootType);
             case MethodCallExpression mc when TryMethod(mc, param, rootType, out var mf):
                 return mf;
-            case MemberExpression m when m.Type == typeof(bool) && TryMemberPath(m, param, rootType, out var bp):
+            case MemberExpression or MethodCallExpression or IndexExpression when e.Type == typeof(bool) && TryMemberPath(e, param, rootType, out var bp):
                 return new FieldFilter(bp, FilterOperator.Eq, FilterValue.Of(true));
             default:
                 return Opaque(e, param);
@@ -362,10 +365,25 @@ public static class LinqFilterCompiler
         path = null!;
         var segments = new List<string>();
         var current = Unwrap(e);
-        while (current is MemberExpression m)
+        while (true)
         {
-            segments.Insert(0, m.Member.Name);
-            current = m.Expression is null ? null! : Unwrap(m.Expression);
+            if (current is MemberExpression m)
+            {
+                // Accessing a dictionary's own CLR properties (.Count, .Keys, .Values) is not a key lookup;
+                // let it fall through to ClrFilter.
+                if (m.Expression is not null && FieldPathResolver.IsStringDictionaryType(Unwrap(m.Expression).Type))
+                    return false;
+                segments.Insert(0, m.Member.Name);
+                current = m.Expression is null ? null! : Unwrap(m.Expression);
+                continue;
+            }
+            if (TryIndexerAccess(current, param, out var key, out var target))
+            {
+                segments.Insert(0, key);
+                current = Unwrap(target);
+                continue;
+            }
+            break;
         }
         if (!ReferenceEquals(current, param) || segments.Count == 0) return false;
 
@@ -377,6 +395,56 @@ public static class LinqFilterCompiler
 
         path = candidate;
         return true;
+    }
+
+    private static bool TryIndexerAccess(Expression? e, ParameterExpression param, out string key, out Expression target)
+    {
+        key = null!;
+        target = null!;
+
+        Expression? receiver;
+        Expression? arg;
+        if (e is MethodCallExpression mc
+            && !mc.Method.IsStatic
+            && mc.Object is not null
+            && mc.Method.IsSpecialName
+            && mc.Arguments.Count == 1
+            && mc.Arguments[0].Type == typeof(string)
+            && (mc.Method.Name == "get_Item" || IsStringIndexerGetter(mc.Method)))
+        {
+            receiver = mc.Object;
+            arg = mc.Arguments[0];
+        }
+        else if (e is IndexExpression idx
+            && idx.Object is not null
+            && idx.Arguments.Count == 1
+            && idx.Arguments[0].Type == typeof(string))
+        {
+            receiver = idx.Object;
+            arg = idx.Arguments[0];
+        }
+        else
+        {
+            return false;
+        }
+
+        if (ReferencesParam(arg, param)) return false;
+        if (Eval(arg) is not string evaluated || string.IsNullOrEmpty(evaluated)) return false;
+
+        key = evaluated;
+        target = receiver;
+        return true;
+    }
+
+    private static bool IsStringIndexerGetter(MethodInfo method)
+    {
+        if (method.DeclaringType is null) return false;
+        foreach (var member in method.DeclaringType.GetDefaultMembers())
+        {
+            if (member is PropertyInfo prop && prop.GetMethod == method)
+                return true;
+        }
+        return false;
     }
 
     private static Expression Unwrap(Expression e)

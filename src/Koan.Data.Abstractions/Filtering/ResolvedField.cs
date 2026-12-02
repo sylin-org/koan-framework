@@ -19,6 +19,15 @@ public sealed record ResolvedField(
     string? StorageName = null,
     FieldPath? CanonicalPath = null)
 {
+    /// <summary>
+    /// Segment-aligned flags indicating whether each segment of <see cref="CanonicalPath"/> resolves through
+    /// a dictionary/dynamic key rather than a reflected CLR member, or <see langword="null"/> when every
+    /// segment is a reflected CLR member.
+    /// </summary>
+    public IReadOnlyList<bool>? DynamicSegments { get; init; }
+
+    internal Func<object?, object?>? ValueReader { get; init; }
+
     /// <summary>Reads the leaf value from an entity instance, walking the member chain. Null-safe.</summary>
     public object? GetValue(object? entity)
     {
@@ -31,6 +40,9 @@ public sealed record ResolvedField(
             throw new InvalidOperationException(
                 $"Managed field '{StorageName}' cannot be evaluated in memory — it must be pushed down. A managed " +
                 "predicate landed as a residual, which the chokepoint capability gate is supposed to forbid.");
+
+        if (ValueReader is not null)
+            return entity is null ? null : ValueReader(entity);
 
         var current = entity;
         foreach (var member in Members)

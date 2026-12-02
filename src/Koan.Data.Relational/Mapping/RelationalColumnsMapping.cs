@@ -42,6 +42,9 @@ internal sealed record RelationalColumnsRequest(
     /// no reflection over the converter's base types. Without it every declared converter is refused (B30).
     /// </summary>
     public Func<object, bool>? AcceptsConverter { get; init; }
+
+    /// <summary>Whether the Entity's effective storage policy is read-only (DATA-0183).</summary>
+    public bool ReadOnly { get; init; }
 }
 
 /// <summary>What the Columns binder produced: a plan and its binding, or (in report mode) the reasons it could not.</summary>
@@ -542,11 +545,15 @@ internal static class RelationalColumnsMapping
                         "has a default; Koan does not fence inserts on it.",
                         $"Map {column}, or confirm it has a DEFAULT in the database.");
                 var line = RelationalColumnNames.SuggestPropertyLine(column, state);
-                Strictly(SchemaInvestigationCodes.ColumnUnmapped, column,
-                    required && state.HasDefault == false
+                var message = required && state.HasDefault == false
+                    ? request.ReadOnly
                         ? $"Column {column} of {T} is NOT NULL with no default and is bound to no property of {E}; " +
+                          "updates preserve it."
+                        : $"Column {column} of {T} is NOT NULL with no default and is bound to no property of {E}; " +
                           "updates preserve it and inserts are refused."
-                        : $"Column {column} of {T} is bound to no property of {E}; updates preserve it.",
+                    : $"Column {column} of {T} is bound to no property of {E}; updates preserve it.";
+                Strictly(SchemaInvestigationCodes.ColumnUnmapped, column,
+                    message,
                     $"To bind it, add: {line}",
                     severity: SchemaFindingSeverity.Info);
             }
@@ -728,11 +735,13 @@ internal static class RelationalColumnsMapping
             }
 
             if (column is null) return null;
-            if (pk.Count == 1 && !string.Equals(column, pk[0], StringComparison.Ordinal))
+            if (pk.Count > 0 && !pk.Contains(column, StringComparer.Ordinal))
             {
                 Refuse(SchemaInvestigationCodes.KeyNotPrimary, key.Name,
                     $"{E}.{key.Name} resolves to column {column}, but the primary key of {T} is [{pkText}].",
-                    $"Declare [Column(\"{pk[0]}\")] on {key.Name}.");
+                    pk.Count == 1
+                        ? $"Declare [Column(\"{pk[0]}\")] on {key.Name}."
+                        : "Declare an explicit map with CompositeKey(...).");
                 return null;
             }
             if (pk.Count != 1) return null;

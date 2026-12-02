@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup Condition="'$(ImplicitUsings)' == 'enable' or '$(ImplicitUsings)' == 'true'">
+    <Using Remove="Koan.Data.Core.Model" />
+    <Using Include="Koan.Data.Core.Model" />
+  </ItemGroup>
+</Project>

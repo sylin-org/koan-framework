@@ -1,4 +1,5 @@
 using Koan.Core;
+using Koan.Core.Modules;
 using Koan.Communication;
 using Koan.Communication.Signals;
 using Koan.Data.Abstractions;
@@ -22,6 +23,11 @@ public static class JobsServiceCollectionExtensions
         // Jobs owns the wake meaning; Communication owns its local/network carriage and provider election.
         services.AddKoanCommunication();
         services.AddOptions();
+        if (!services.Any(static d => d.ServiceType == typeof(JobsOptionsBindingMarker)))
+        {
+            services.AddSingleton<JobsOptionsBindingMarker>();
+            services.AddKoanOptions<JobsOptions>(JobsOptions.SectionPath);
+        }
         if (configure is not null) services.Configure(configure);
 
         services.TryAddSingleton(TimeProvider.System);
@@ -102,4 +108,6 @@ public static class JobsServiceCollectionExtensions
         }
         return false;
     }
+
+    private sealed class JobsOptionsBindingMarker;
 }

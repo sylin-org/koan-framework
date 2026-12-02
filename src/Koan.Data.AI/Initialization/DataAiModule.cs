@@ -618,10 +618,7 @@ public sealed class DataAiModule : KoanModule
         var ambient = registry.Capture();
         var carrierBag = ambient is null ? null : new Dictionary<string, string>(ambient);
 
-        var workerOptions = AppHost.Current?.GetService(typeof(IOptions<EmbeddingWorkerOptions>)) as IOptions<EmbeddingWorkerOptions>;
-        var coordinator = workerOptions is { Value.Enabled: false }
-            ? null
-            : AppHost.Current?.GetService(typeof(IJobCoordinator)) as IJobCoordinator;
+        var coordinator = AppHost.Current?.GetService(typeof(IJobCoordinator)) as IJobCoordinator;
         var submitViaJobs = coordinator is not null;
 
         // Check if job already exists for this entity

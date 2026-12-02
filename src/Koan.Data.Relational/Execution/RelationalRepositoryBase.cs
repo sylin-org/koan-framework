@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Globalization;
+using System.Reflection;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
@@ -55,6 +56,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
 
     private readonly RelationalPlanCache<RelationalEntityPlan<TEntity, TKey>> _plans;
     private readonly RelationalLayoutDecision _layout;
+    private readonly bool _ignoreAmbientPartition;
     private readonly SemaphoreSlim _bindGate = new(1, 1);
     private volatile RelationalEntityPlan<TEntity, TKey>? _columnsPlan;   // set once; never replaced
 
@@ -73,6 +75,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         Scope = services.GetRequiredService<DataScopePlan>();
         DeclaredMapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(sourcePlan.Source);
         _layout = RelationalLayoutDecision.Decide(typeof(TEntity), sourcePlan, DeclaredMapping);
+        _ignoreAmbientPartition = typeof(TEntity).GetCustomAttribute<StorageAttribute>(inherit: false)?.IgnoreAmbientPartition == true;
         EffectiveLayout = _layout.Layout;
         // Ownership reaches the orchestrator through the base policy every adapter already passes (DATA-0183).
         SchemaPolicy = schemaPolicy with
@@ -119,6 +122,29 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     protected virtual bool GuardDeletesWithManagedScope => false;
 
     public abstract void Describe(ICapabilities capabilities);
+
+    void IDescribesCapabilities.Describe(ICapabilities capabilities)
+    {
+        if (EffectiveLayout != StorageLayout.Columns)
+        {
+            Describe(capabilities);
+            return;
+        }
+        Describe(new ColumnsFilterCapabilities(capabilities));
+    }
+
+    private sealed class ColumnsFilterCapabilities(ICapabilities inner) : ICapabilities
+    {
+        public ICapabilities Add(Capability token) => inner.Add(token);
+
+        public ICapabilities Add<TDetail>(Capability token, TDetail detail) where TDetail : notnull
+        {
+            if (token == Koan.Data.Abstractions.Capabilities.DataCaps.Query.Filter &&
+                detail is FilterSupport { NestedPaths: true } fs)
+                return inner.Add(token, fs with { NestedPaths = false });
+            return inner.Add(token, detail);
+        }
+    }
 
     public async Task EnsureReady(CancellationToken ct = default) =>
         await Ready(await BoundPlan(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
@@ -381,13 +407,13 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     {
         if (_layout.Layout == StorageLayout.Columns)
         {
-            if (!string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)) throw PartitionRefusal();   // F4
+            if (HasActivePartitionRefusal) throw PartitionRefusal();   // F4
             return _columnsPlan ?? throw new InvalidOperationException(
                 $"Koan defect: the Columns binding for '{typeof(TEntity).FullName}' on source '{SourcePlan.Source}' " +
                 "was read before it was bound. Every operation must obtain its plan through BoundPlan.");
         }
 
-        if (DeclaredMapping is not null && !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition))
+        if (DeclaredMapping is not null && HasActivePartitionRefusal)
             throw new NotSupportedException(
                 $"Explicit {ProviderName} map '{DeclaredMapping.Id}' pins one physical container and cannot accept an ambient partition.");
         var table = DeclaredMapping?.Container.Name ?? ResolveTableName();
@@ -411,7 +437,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     protected ValueTask<RelationalEntityPlan<TEntity, TKey>> BoundPlan(CancellationToken ct)
     {
         if (_layout.Layout != StorageLayout.Columns) return ValueTask.FromResult(Plan());
-        if (!string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)) throw PartitionRefusal();
+        if (HasActivePartitionRefusal) throw PartitionRefusal();
         var bound = _columnsPlan;
         return bound is not null
             ? ValueTask.FromResult(bound)
@@ -424,6 +450,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         try
         {
             if (_columnsPlan is { } existing) return existing;
+            using var _ = SuppressIgnoredAmbientPartition();
             var address = DefaultStorageAddress(ResolveTableName());
             var probe = CreateEntityPlan(RelationalColumnsMapping.Probe(typeof(TEntity), SourcePlan.Source, address));
             var catalog = await DescribeCatalog(probe, ct).ConfigureAwait(false);
@@ -435,7 +462,8 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
                 Provider = ProviderName,
                 Table = CatalogTable(probe),
                 Container = ContainerLabel(probe),
-                AcceptsConverter = static converter => converter is EntityRowConverter<TEntity>
+                AcceptsConverter = static converter => converter is EntityRowConverter<TEntity>,
+                ReadOnly = _layout.Policy.ReadOnly
             });
             var plan = CreateEntityPlan(resolution.Mapping!);
             plan.AttachColumns(resolution.Binding!);
@@ -578,6 +606,14 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
 
     private static bool IsDefaultKey(TEntity model) =>
         EqualityComparer<TKey>.Default.Equals(model.Id, default!) || (model.Id is string text && text.Length == 0);
+
+    private bool HasActivePartitionRefusal =>
+        !_ignoreAmbientPartition && !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition);
+
+    private IDisposable? SuppressIgnoredAmbientPartition() =>
+        _ignoreAmbientPartition && !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)
+            ? EntityContext.Partition(string.Empty)
+            : null;
 
     private NotSupportedException PartitionRefusal() => new(
         $"{SchemaInvestigationCodes.PartitionUnsupported}: {typeof(TEntity).Name} binds one existing table " +

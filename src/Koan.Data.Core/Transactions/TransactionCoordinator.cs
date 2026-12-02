@@ -347,7 +347,10 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
             _isCompleted = true;
             await EndHold(held).ConfigureAwait(false);
             RaiseHeads();
-            _logger.LogInformation("Transaction '{TransactionName}' committed its held transaction", Name);
+            if (string.Equals(Name, "entity-mutate", StringComparison.Ordinal))
+                _logger.LogDebug("Transaction '{TransactionName}' committed its held transaction", Name);
+            else
+                _logger.LogInformation("Transaction '{TransactionName}' committed its held transaction", Name);
             _activity?.SetStatus(ActivityStatusCode.Ok);
             _activity?.SetTag("transaction.outcome", "committed");
             _activity?.SetTag("transaction.atomic", true);
@@ -709,7 +712,7 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
             _activity = TransactionTelemetry.StartTransaction(Name);
         }
 
-        _logger.LogInformation(
+        _logger.LogDebug(
             "Transaction '{TransactionName}' started (id: {TransactionId})",
             Name,
             _activity?.Id ?? "unknown");

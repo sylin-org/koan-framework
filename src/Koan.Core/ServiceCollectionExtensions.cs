@@ -147,10 +147,7 @@ public static class ServiceCollectionExtensions
                 options.IncludeSourceSuffix = true;
             });
 
-            // Default verbosity: Debug outside Production for better diagnostics
-            logging.AddFilter("Microsoft", LogLevel.Warning);
-            logging.AddFilter("System", LogLevel.Warning);
-            logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Information);
+            // Default verbosity: Debug outside Production for better diagnostics (honors Logging:LogLevel:* in IConfiguration)
             logging.Services.AddSingleton<IConfigureOptions<LoggerFilterOptions>>(sp =>
                 new KoanLoggerFilterOptionsConfigure(sp));
         });
@@ -236,8 +233,77 @@ file sealed class KoanLoggerFilterOptionsConfigure(IServiceProvider sp) : IConfi
         var isProduction = env is not null
             ? env.IsProduction()
             : (sp.GetService<KoanEnvironmentHolder>() is { } holder && holder.Snapshot.IsProduction);
-        var level = isProduction ? LogLevel.Information : LogLevel.Debug;
-        options.MinLevel = level;
-        options.Rules.Add(new LoggerFilterRule(null, "Koan", level, null));
+        var defaultKoanLevel = isProduction ? LogLevel.Information : LogLevel.Debug;
+
+        var cfg = sp.GetService<IConfiguration>();
+        var logLevelSection = cfg?.GetSection("Logging:LogLevel");
+        var hasExplicitDefault = false;
+        var explicitDefaultLevel = LogLevel.Information;
+
+        if (logLevelSection is not null)
+        {
+            foreach (var child in logLevelSection.GetChildren())
+            {
+                if (string.IsNullOrWhiteSpace(child.Value)
+                    || !Enum.TryParse<LogLevel>(child.Value, ignoreCase: true, out var configuredLevel))
+                {
+                    continue;
+                }
+
+                var category = string.Equals(child.Key, "Default", StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : child.Key;
+                if (category is null)
+                {
+                    hasExplicitDefault = true;
+                    explicitDefaultLevel = configuredLevel;
+                }
+
+                if (!HasGlobalCategoryRule(options.Rules, category))
+                {
+                    options.Rules.Add(new LoggerFilterRule(null, category, configuredLevel, null));
+                }
+            }
+        }
+
+        var hasDefaultRule = hasExplicitDefault || HasGlobalCategoryRule(options.Rules, null);
+        if (hasExplicitDefault)
+        {
+            options.MinLevel = explicitDefaultLevel;
+        }
+        else if (!hasDefaultRule && options.MinLevel == LogLevel.Information)
+        {
+            options.MinLevel = defaultKoanLevel;
+        }
+
+        AddDefaultRuleIfMissing(options, "Microsoft", LogLevel.Warning);
+        AddDefaultRuleIfMissing(options, "System", LogLevel.Warning);
+        AddDefaultRuleIfMissing(options, "Microsoft.Hosting.Lifetime", LogLevel.Information);
+        if (!hasDefaultRule)
+        {
+            AddDefaultRuleIfMissing(options, "Koan", defaultKoanLevel);
+        }
+    }
+
+    private static bool HasGlobalCategoryRule(IList<LoggerFilterRule> rules, string? category)
+    {
+        for (var i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            if (rule.ProviderName is null && string.Equals(rule.CategoryName, category, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void AddDefaultRuleIfMissing(LoggerFilterOptions options, string category, LogLevel level)
+    {
+        if (!HasGlobalCategoryRule(options.Rules, category))
+        {
+            options.Rules.Insert(0, new LoggerFilterRule(null, category, level, null));
+        }
     }
 }
