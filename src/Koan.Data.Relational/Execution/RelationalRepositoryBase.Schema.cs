@@ -27,8 +27,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     {
         var policy = _layout.Policy;
         var columnsLayout = _layout.Layout == StorageLayout.Columns;
-        if (columnsLayout && !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)) throw PartitionRefusal();
+        if (columnsLayout && HasActivePartitionRefusal) throw PartitionRefusal();
 
+        using var _ = columnsLayout ? SuppressIgnoredAmbientPartition() : null;
         var address = DeclaredMapping?.Container ?? DefaultStorageAddress(ResolveTableName());
         var probe = CreateEntityPlan(RelationalColumnsMapping.Probe(typeof(TEntity), SourcePlan.Source, address));
         var table = CatalogTable(probe);
@@ -208,7 +209,8 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
             Provider = ProviderName,
             Table = table,
             Container = container,
-            AcceptsConverter = static converter => converter is EntityRowConverter<TEntity>
+            AcceptsConverter = static converter => converter is EntityRowConverter<TEntity>,
+            ReadOnly = _layout.Policy.ReadOnly
         });
 
     /// <summary>

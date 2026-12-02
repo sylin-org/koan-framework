@@ -24,4 +24,13 @@ public sealed class StorageAttribute : Attribute
     /// <summary>Whether Koan refuses every write of this Entity. Read without inheritance; a family variant takes its
     /// root's value. A source's ReadOnly setting may override it; Access=ReadOnly always wins.</summary>
     public bool ReadOnly { get; init; }
+
+    /// <summary>
+    /// When <see langword="true"/> on a <see cref="StorageLayout.Columns"/> entity, operations on this
+    /// single-table brownfield entity ignore an inherited ambient <c>EntityContext.Current?.Partition</c>
+    /// instead of refusing with <c>koan.data.columns.partition-unsupported</c>, addressing the unpartitioned
+    /// base table directly. Callers without this opt-in can also explicitly clear the ambient partition via
+    /// <c>EntityContext.Partition("")</c>.
+    /// </summary>
+    public bool IgnoreAmbientPartition { get; set; }
 }

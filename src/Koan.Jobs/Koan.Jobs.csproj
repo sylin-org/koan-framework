@@ -22,6 +22,10 @@
     <PackageReference Include="Microsoft.Extensions.Options" />
   </ItemGroup>
   <ItemGroup>
+    <None Remove="build/Sylin.Koan.Jobs.targets" />
+    <None Include="build/Sylin.Koan.Jobs.targets" Pack="true" PackagePath="build/Sylin.Koan.Jobs.targets;buildTransitive/Sylin.Koan.Jobs.targets" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Koan.Jobs.Tests" />
     <InternalsVisibleTo Include="Koan.Jobs.TestKit" />
     <InternalsVisibleTo Include="Koan.Jobs.Testing" />

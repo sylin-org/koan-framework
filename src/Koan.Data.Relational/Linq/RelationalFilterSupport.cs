@@ -15,10 +15,12 @@ namespace Koan.Data.Relational.Linq;
 ///
 /// Deliberately NOT declared (so the coordinator routes them to the in-memory floor):
 /// <list type="bullet">
-/// <item><c>NestedPaths = false</c> — the adapters' column resolver maps flat property names only.</item>
 /// <item><c>IgnoreCase = false</c> — case-insensitive string comparison is collation-dependent; the
 /// floor owns it to stay convergent with the oracle.</item>
 /// </list>
+/// Nested paths (<c>NestedPaths = true</c>) push down over Document-mapped JSON columns via
+/// <see cref="Mapping.IRelationalMappingDialect.Read"/>; <see cref="Execution.RelationalRepositoryBase{TEntity, TKey}"/>
+/// clears <c>NestedPaths</c> when serving <see cref="Abstractions.Annotations.StorageLayout.Columns"/>.
 /// </summary>
 public static class RelationalFilterSupport
 {
@@ -36,6 +38,6 @@ public static class RelationalFilterSupport
             FilterOperator.Has, FilterOperator.HasAny, FilterOperator.HasAll,
             FilterOperator.HasNone, FilterOperator.Size, FilterOperator.HasContains,
         },
-        NestedPaths: false,
+        NestedPaths: true,
         IgnoreCase: false);
 }

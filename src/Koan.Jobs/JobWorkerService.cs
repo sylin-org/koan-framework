@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Linq;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -24,10 +25,12 @@ internal sealed class JobWorkerService : BackgroundService
     private readonly JobsOptions _options;
     private readonly TimeProvider _clock;
     private readonly ILogger<JobWorkerService> _logger;
+    private readonly IConfiguration? _configuration;
     private readonly ConcurrentDictionary<Task, byte> _executions = new();
 
     public JobWorkerService(JobOrchestrator orchestrator, JobScheduler scheduler, IJobLedger ledger,
-        JobTypeRegistry registry, JobWakeCoordinator wake, IOptions<JobsOptions> options, TimeProvider clock, ILogger<JobWorkerService> logger)
+        JobTypeRegistry registry, JobWakeCoordinator wake, IOptions<JobsOptions> options, TimeProvider clock,
+        ILogger<JobWorkerService> logger, IConfiguration? configuration = null)
     {
         _orchestrator = orchestrator;
         _scheduler = scheduler;
@@ -37,11 +40,20 @@ internal sealed class JobWorkerService : BackgroundService
         _options = options.Value;
         _clock = clock;
         _logger = logger;
+        _configuration = configuration;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (_options.Mode == JobMode.Inline || !_options.EnableWorker) return;
+        var backgroundServicesEnabled = _configuration?.GetValue("Koan:BackgroundServices:Enabled", true) ?? true;
+        if (_options.Mode == JobMode.Inline || !_options.EnableWorker || !_options.Enabled || !backgroundServicesEnabled)
+        {
+            if (!_options.Enabled || !backgroundServicesEnabled)
+            {
+                _logger.LogInformation("[Koan.Jobs] background worker disabled via configuration");
+            }
+            return;
+        }
 
         var scheduled = _registry.All.Sum(b => b.ScheduledActions(_options).Count());
         _logger.LogInformation("[Koan.Jobs] ledger={Ledger} · {Types} job types · {Scheduled} scheduled",

@@ -634,10 +634,26 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             var persisted = contexts.Select(context => context.Current).ToList();
             await PersistPreparedMany(persisted, scope, ct);
             await ReleaseBeforeCompletion(operationScope);
+            List<Exception>? completionExceptions = null;
             for (var i = 0; i < contexts.Count; i++)
-                await Lifecycle.CompleteUpsert(contexts[i], persisted[i]);
+            {
+                try
+                {
+                    await Lifecycle.CompleteUpsert(contexts[i], persisted[i]);
+                }
+                catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+                {
+                    (completionExceptions ??= []).Add(ex);
+                }
+            }
             foreach (var item in persisted)
                 await NotifyChanged(EntityChangeKind.Upserted, item.Id, item, scope, ct);
+            if (completionExceptions is { Count: > 0 })
+            {
+                if (completionExceptions.Count == 1)
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(completionExceptions[0]);
+                throw new AggregateException(completionExceptions);
+            }
             return persisted.Count;
         }
         var count = await PersistPreparedMany(list, scope, ct);

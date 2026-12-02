@@ -1,5 +1,8 @@
 using System.Collections;
+using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Koan.Data.Abstractions.Filtering;
 
@@ -98,24 +101,25 @@ public static class InMemoryFilterEvaluator
         if (op == FilterOperator.Exists)
         {
             var desired = ScalarRaw(f.Value) as bool? ?? true;
-            return e => (field.GetValue(e) is not null) == desired;
+            return e => (UnwrapDynamic(field.GetValue(e)) is not null) == desired;
         }
 
         // A binary member is one value, not a collection of bytes: equality and set membership compare it by its bytes.
         var binary = field.LeafType == typeof(byte[]) && op is FilterOperator.Eq or FilterOperator.Ne or FilterOperator.In or FilterOperator.Nin;
         var comparable = binary ? typeof(byte[]) : field.ComparableType;
+        var dynamicLeaf = comparable == typeof(object);
 
         if (field.TargetsCollection && !binary)
         {
             if (op == FilterOperator.Size)
             {
                 var count = (int)FilterValueConverter.Convert(ScalarRaw(f.Value), typeof(int))!;
-                return e => Count(field.GetValue(e) as IEnumerable) == count;
+                return e => Count(UnwrapDynamic(field.GetValue(e)) as IEnumerable) == count;
             }
 
             var collSet = CoerceSet(f.Value, field.ComparableType);
             var collSingle = CoerceScalar(f.Value, field.ComparableType);
-            return e => EvaluateCollection(op, field.GetValue(e) as IEnumerable, collSet, collSingle, ic, eq);
+            return e => EvaluateCollection(op, UnwrapDynamic(field.GetValue(e)) as IEnumerable, collSet, collSingle, ic, eq);
         }
 
         if (op is FilterOperator.In or FilterOperator.Nin)
@@ -123,21 +127,21 @@ public static class InMemoryFilterEvaluator
             var set = CoerceSet(f.Value, comparable);
             // Nin matches null (null is not a member of any set) — locked semantics.
             return op == FilterOperator.In
-                ? e => InSet(field.GetValue(e), set, ic, eq)
-                : e => !InSet(field.GetValue(e), set, ic, eq);
+                ? e => InSet(UnwrapDynamic(field.GetValue(e)), set, ic, eq)
+                : e => !InSet(UnwrapDynamic(field.GetValue(e)), set, ic, eq);
         }
 
         var rhs = CoerceScalar(f.Value, comparable);
         var cmp = ic ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return op switch
         {
-            FilterOperator.Eq => e => eq(field.GetValue(e), rhs, ic),
-            FilterOperator.Ne => e => !eq(field.GetValue(e), rhs, ic),
+            FilterOperator.Eq => e => eq(UnwrapDynamic(field.GetValue(e)), rhs, ic),
+            FilterOperator.Ne => e => !eq(UnwrapDynamic(field.GetValue(e)), rhs, ic),
             FilterOperator.Gt or FilterOperator.Gte or FilterOperator.Lt or FilterOperator.Lte
-                => e => CompareSatisfies(op, field.GetValue(e), rhs),
-            FilterOperator.StartsWith => e => field.GetValue(e) is string s && rhs is string p && s.StartsWith(p, cmp),
-            FilterOperator.EndsWith => e => field.GetValue(e) is string s && rhs is string p && s.EndsWith(p, cmp),
-            FilterOperator.Contains => e => field.GetValue(e) is string s && rhs is string p && s.Contains(p, cmp),
+                => e => CompareSatisfies(op, UnwrapDynamic(field.GetValue(e)), rhs, dynamicLeaf),
+            FilterOperator.StartsWith => e => UnwrapDynamic(field.GetValue(e)) is string s && rhs is string p && s.StartsWith(p, cmp),
+            FilterOperator.EndsWith => e => UnwrapDynamic(field.GetValue(e)) is string s && rhs is string p && s.EndsWith(p, cmp),
+            FilterOperator.Contains => e => UnwrapDynamic(field.GetValue(e)) is string s && rhs is string p && s.Contains(p, cmp),
             _ => throw new NotSupportedException($"Operator '{op}' is not valid on scalar field '{field}'.")
         };
     }
@@ -186,7 +190,9 @@ public static class InMemoryFilterEvaluator
     {
         if (ic && a is string sa && b is string sb) return string.Equals(sa, sb, StringComparison.OrdinalIgnoreCase);
         if (a is byte[] ba && b is byte[] bb) return ba.AsSpan().SequenceEqual(bb);
-        return a is null ? b is null : a.Equals(b);
+        if (a is null || b is null) return a is null && b is null;
+        if (a.GetType() != b.GetType() && TryCompareNumbers(a, b, out var numCmp)) return numCmp == 0;
+        return a.Equals(b);
     }
 
     /// <summary>The equality a conditional guard demands: <see cref="ValEq"/>, except that a <see cref="DateTime"/> matches
@@ -210,10 +216,23 @@ public static class InMemoryFilterEvaluator
         return false;
     }
 
-    private static bool CompareSatisfies(FilterOperator op, object? a, object? b)
+    private static bool CompareSatisfies(FilterOperator op, object? a, object? b, bool allowDynamicMismatch)
     {
         if (a is null || b is null) return false; // SQL-like: comparisons with null are false
-        var c = Comparer.Default.Compare(a, b);
+        int c;
+        if (a.GetType() != b.GetType())
+        {
+            if (TryCompareNumbers(a, b, out var numCmp))
+                c = numCmp;
+            else if (allowDynamicMismatch)
+                return false;
+            else
+                c = Comparer.Default.Compare(a, b);
+        }
+        else
+        {
+            c = Comparer.Default.Compare(a, b);
+        }
         return op switch
         {
             FilterOperator.Gt => c > 0,
@@ -222,6 +241,49 @@ public static class InMemoryFilterEvaluator
             FilterOperator.Lte => c <= 0,
             _ => false
         };
+    }
+
+    private static object? UnwrapDynamic(object? value) => value switch
+    {
+        JsonElement element => UnwrapJsonElement(element),
+        JsonValue jsonValue => UnwrapJsonValue(jsonValue),
+        _ => value
+    };
+
+    private static object? UnwrapJsonValue(JsonValue jsonValue) =>
+        jsonValue.TryGetValue<JsonElement>(out var element)
+            ? UnwrapJsonElement(element)
+            : jsonValue.GetValue<object?>();
+
+    private static object? UnwrapJsonElement(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Null or JsonValueKind.Undefined => null,
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.String => element.GetString(),
+        JsonValueKind.Number => element.TryGetInt64(out var l) ? l : element.GetDouble(),
+        JsonValueKind.Array => element.EnumerateArray().Select(UnwrapJsonElement).ToList(),
+        _ => element
+    };
+
+    private static bool IsNumeric(object value) =>
+        value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
+
+    private static bool TryCompareNumbers(object a, object b, out int result)
+    {
+        result = 0;
+        if (!IsNumeric(a) || !IsNumeric(b)) return false;
+        if (a is float or double || b is float or double)
+        {
+            var da = Convert.ToDouble(a, CultureInfo.InvariantCulture);
+            var db = Convert.ToDouble(b, CultureInfo.InvariantCulture);
+            result = da.CompareTo(db);
+            return true;
+        }
+        var decA = Convert.ToDecimal(a, CultureInfo.InvariantCulture);
+        var decB = Convert.ToDecimal(b, CultureInfo.InvariantCulture);
+        result = decA.CompareTo(decB);
+        return true;
     }
 
     private static List<object?> Materialize(IEnumerable? col)

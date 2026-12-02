@@ -138,6 +138,42 @@ public abstract record Filter
 
     public static Filter HasAll(string field, IReadOnlyList<object?> values)
         => new FieldFilter(FieldPath.Of(field), FilterOperator.HasAll, FilterValue.Many(values));
+
+    /// <summary>Creates a field predicate from a dot-separated path (supporting nested members and dictionary keys).</summary>
+    public static Filter Path(string dottedPath, FilterOperator op, object? value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dottedPath);
+        var segments = dottedPath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Length == 0)
+            throw new ArgumentException("Field path cannot be empty.", nameof(dottedPath));
+
+        FilterValue filterValue;
+        if (value is FilterValue fv)
+        {
+            filterValue = fv;
+        }
+        else if (value is null && op == FilterOperator.Exists)
+        {
+            filterValue = FilterValue.Absent;
+        }
+        else if (value is System.Collections.IEnumerable items and not string and not byte[] &&
+                 op is FilterOperator.In or FilterOperator.Nin or FilterOperator.HasAny or FilterOperator.HasAll or FilterOperator.HasNone)
+        {
+            var list = new List<object?>();
+            foreach (var item in items) list.Add(item);
+            filterValue = FilterValue.Many(list);
+        }
+        else
+        {
+            filterValue = FilterValue.Of(value);
+        }
+
+        return new FieldFilter(new FieldPath(segments), op, filterValue);
+    }
+
+    /// <summary>Creates an equality field predicate from a dot-separated path.</summary>
+    public static Filter PathEq(string dottedPath, object? value)
+        => Path(dottedPath, FilterOperator.Eq, value);
 }
 
 /// <summary>Conjunction — every operand must match.</summary>

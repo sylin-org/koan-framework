@@ -168,11 +168,13 @@ public sealed class SqlFilterTranslator
     private string VisitField(FieldFilter f)
     {
         var resolved = FieldPathResolver.Resolve(_entityType, f.Field);
+        var logicalPath = resolved.CanonicalPath ?? f.Field;
         // JSON filters bind member names case-insensitively, but relational stores extract values from
         // case-sensitive JSON paths. Hand adapters the canonical resolved member path rather than the
         // caller's spelling (for example, `subject` resolves to `Subject`). Manually-built filters from
         // older callers remain compatible because CanonicalPath is optional on ResolvedField.
         MappingBindingPlan? mapped = null;
+        Type? nestedScalarType = null;
         string column;
         if (_mapping is not null)
         {
@@ -186,26 +188,78 @@ public sealed class SqlFilterTranslator
             }
             else
             {
-                if (_columns?.RefuseField(resolved.CanonicalPath ?? f.Field) is { } claimed)
+                if (_columns?.RefuseField(logicalPath) is { } claimed)
                     throw new NotSupportedException(claimed);
-                var use = _mapping.Use(resolved.CanonicalPath ?? f.Field, MappingConsumer.Filter);
-                mapped = use.Bindings.Single();
-                if (_columns?.RefuseOperator(mapped, f.Operator, f.Value) is { } refusal)
-                    throw new NotSupportedException(refusal);
-                column = RelationalMappingReads.ReadWithAliases(_mappingDialect!, _entityType, mapped);
-                if (mapped is { PhysicalPath.IsNested: true, Shape: MappingValueShape.Scalar })
-                    column = _mappingDialect!.DocumentOperand(column, mapped.PhysicalType);
+                if (TryUseMapping(logicalPath, out var use))
+                {
+                    mapped = use.Bindings.Single();
+                    if (_columns?.RefuseOperator(mapped, f.Operator, f.Value) is { } refusal)
+                        throw new NotSupportedException(refusal);
+                    column = RelationalMappingReads.ReadWithAliases(_mappingDialect!, _entityType, mapped);
+                    if (mapped is { PhysicalPath.IsNested: true, Shape: MappingValueShape.Scalar })
+                    {
+                        nestedScalarType = mapped.PhysicalType;
+                        column = _mappingDialect!.DocumentOperand(column, mapped.PhysicalType);
+                    }
+                }
+                else if (_columns is null &&
+                         resolved.DynamicSegments is not null &&
+                         FindRootObjectBinding() is { } rootObject)
+                {
+                    var physicalPath = new PhysicalPath(
+                        rootObject.PhysicalPath.Name,
+                        [.. rootObject.PhysicalPath.Segments, .. logicalPath.Segments]);
+                    var shape = resolved.TargetsCollection ? MappingValueShape.Object : MappingValueShape.Scalar;
+                    var physicalType = resolved.TargetsCollection ? resolved.LeafType : resolved.ComparableType;
+                    column = RelationalMappingReads.ReadWithAliases(
+                        _mappingDialect!,
+                        _entityType,
+                        physicalPath,
+                        shape,
+                        physicalType,
+                        logicalPath.Segments.Count > 0 ? logicalPath.Segments[0] : null);
+                    if (shape == MappingValueShape.Scalar)
+                    {
+                        nestedScalarType = physicalType;
+                        column = _mappingDialect!.DocumentOperand(column, physicalType);
+                    }
+                }
+                else
+                {
+                    mapped = _mapping.Use(logicalPath, MappingConsumer.Filter).Bindings.Single();
+                    column = string.Empty;
+                }
             }
         }
-        else column = _columnResolver(resolved.CanonicalPath ?? f.Field, resolved);
+        else column = _columnResolver(logicalPath, resolved);
 
         if (resolved.TargetsCollection)
             return VisitCollection(f, resolved, column);
 
-        return VisitScalar(f, resolved, column, mapped);
+        return VisitScalar(f, resolved, column, mapped, nestedScalarType);
     }
 
-    private string VisitScalar(FieldFilter f, ResolvedField field, string column, MappingBindingPlan? mapped)
+    private bool TryUseMapping(FieldPath logicalPath, out MappingUsePlan use)
+    {
+        try
+        {
+            use = _mapping!.Use(logicalPath, MappingConsumer.Filter);
+            return true;
+        }
+        catch (MappingValueException)
+        {
+            use = null!;
+            return false;
+        }
+    }
+
+    private MappingBindingPlan? FindRootObjectBinding() =>
+        _mapping?.Bindings.SingleOrDefault(static b =>
+            b.Descriptor.Authority == MappingAuthority.Canonical &&
+            b.Shape == MappingValueShape.Object &&
+            b.LogicalPath.IsRoot);
+
+    private string VisitScalar(FieldFilter f, ResolvedField field, string column, MappingBindingPlan? mapped, Type? nestedScalarType)
     {
         switch (f.Operator)
         {
@@ -218,7 +272,7 @@ public sealed class SqlFilterTranslator
             {
                 var raw = ScalarValue(f.Value, field.ComparableType);
                 if (raw is null) return $"({column} IS NULL)";
-                return $"({column} = {AddParam(raw, mapped)})";
+                return $"({column} = {AddParam(raw, mapped, nestedScalarType)})";
             }
             case FilterOperator.Ne:
             {
@@ -226,21 +280,21 @@ public sealed class SqlFilterTranslator
                 // The oracle's Ne is !Eq. Ne null -> "is not null"; Ne v is true for a null or missing value, which
                 // SQL <> alone would drop as unknown.
                 if (raw is null) return $"({column} IS NOT NULL)";
-                return $"({column} IS NULL OR {column} <> {AddParam(raw, mapped)})";
+                return $"({column} IS NULL OR {column} <> {AddParam(raw, mapped, nestedScalarType)})";
             }
-            case FilterOperator.Gt: return Compare(column, ">", f.Value, field.ComparableType, mapped);
-            case FilterOperator.Gte: return Compare(column, ">=", f.Value, field.ComparableType, mapped);
-            case FilterOperator.Lt: return Compare(column, "<", f.Value, field.ComparableType, mapped);
-            case FilterOperator.Lte: return Compare(column, "<=", f.Value, field.ComparableType, mapped);
+            case FilterOperator.Gt: return Compare(column, ">", f.Value, field.ComparableType, mapped, nestedScalarType);
+            case FilterOperator.Gte: return Compare(column, ">=", f.Value, field.ComparableType, mapped, nestedScalarType);
+            case FilterOperator.Lt: return Compare(column, "<", f.Value, field.ComparableType, mapped, nestedScalarType);
+            case FilterOperator.Lte: return Compare(column, "<=", f.Value, field.ComparableType, mapped, nestedScalarType);
             case FilterOperator.StartsWith:
             case FilterOperator.EndsWith:
             case FilterOperator.Contains:
             {
                 var raw = ScalarValue(f.Value, typeof(string)) as string ?? string.Empty;
-                return _dialect.StringMatch(column, f.Operator, raw, value => AddParam(value, mapped));
+                return _dialect.StringMatch(column, f.Operator, raw, value => AddParam(value, mapped, nestedScalarType));
             }
-            case FilterOperator.In: return InList(column, f, field, mapped, negate: false);
-            case FilterOperator.Nin: return InList(column, f, field, mapped, negate: true);
+            case FilterOperator.In: return InList(column, f, field, mapped, nestedScalarType, negate: false);
+            case FilterOperator.Nin: return InList(column, f, field, mapped, nestedScalarType, negate: true);
             default:
                 throw new NotSupportedException($"Operator '{f.Operator}' is not valid on scalar field '{f.Field}'.");
         }
@@ -298,7 +352,7 @@ public sealed class SqlFilterTranslator
         }
     }
 
-    private string Compare(string column, string op, FilterValue value, Type comparable, MappingBindingPlan? mapped)
+    private string Compare(string column, string op, FilterValue value, Type comparable, MappingBindingPlan? mapped, Type? nestedScalarType)
     {
         var raw = ScalarValue(value, comparable);
         // Comparisons with null are false (locked semantics); SQL 3-valued logic already drops NULL rows
@@ -309,10 +363,10 @@ public sealed class SqlFilterTranslator
             _ = EnumStorageEncoding.Format(enumeration);
             return $"({RelationalEnumOrder.Rank(column, enumeration.GetType())} {op} {AddParam(Convert.ToDecimal(enumeration, CultureInfo.InvariantCulture))})";
         }
-        return $"({column} {op} {AddParam(raw, mapped)})";
+        return $"({column} {op} {AddParam(raw, mapped, nestedScalarType)})";
     }
 
-    private string InList(string column, FieldFilter f, ResolvedField field, MappingBindingPlan? mapped, bool negate)
+    private string InList(string column, FieldFilter f, ResolvedField field, MappingBindingPlan? mapped, Type? nestedScalarType, bool negate)
     {
         var values = SetValues(f.Value, field.ComparableType).ToList();
         if (values.Count == 0)
@@ -326,7 +380,7 @@ public sealed class SqlFilterTranslator
         if (members.Count == 0)
             return negate ? $"({column} IS NOT NULL)" : $"({column} IS NULL)";
 
-        var membership = Membership(column, members.Select(value => Encode(value, mapped)).ToList(), negate);
+        var membership = Membership(column, members.Select(value => Encode(value, mapped, nestedScalarType)).ToList(), negate);
         if (!negate)
             return holdsNull
                 ? $"({column} IS NULL OR {membership})"
@@ -405,7 +459,8 @@ public sealed class SqlFilterTranslator
     private static string Conjoin(List<string> preds, string emptyResult)
         => preds.Count == 0 ? emptyResult : preds.Count == 1 ? preds[0] : "(" + string.Join(" AND ", preds) + ")";
 
-    private string AddParam(object? value, MappingBindingPlan? mapped = null) => Bind(Encode(value, mapped));
+    private string AddParam(object? value, MappingBindingPlan? mapped = null, Type? nestedScalarType = null)
+        => Bind(Encode(value, mapped, nestedScalarType));
 
     private string Bind(object? encoded)
     {
@@ -414,7 +469,7 @@ public sealed class SqlFilterTranslator
         return _dialect.Parameter(idx);
     }
 
-    private object? Encode(object? value, MappingBindingPlan? mapped)
+    private object? Encode(object? value, MappingBindingPlan? mapped, Type? nestedScalarType = null)
     {
         // Comparable-encoding contract (DATA-0100): encode the comparand to the SAME canonical store form
         // the write path produces (DateTimeOffset -> UTC-ISO text, TimeSpan -> ticks, DateOnly/TimeOnly ->
@@ -424,13 +479,11 @@ public sealed class SqlFilterTranslator
         // same encoder (DATA-0136). Non-governed types pass through unchanged.
         // A scalar read out of a JSON document is compared as the dialect's document text (DATA-0139).
         var encoded = mapped is null ? value : mapped.Encode(value);
-        return mapped switch
-        {
-            { PhysicalPath.IsNested: false, Shape: MappingValueShape.Scalar } => _encodeColumn(encoded),
-            { PhysicalPath.IsNested: true, Shape: MappingValueShape.Scalar } when _mappingDialect is not null =>
-                _mappingDialect.DocumentComparand(ComparableScalarEncoding.EncodeComparand(encoded), mapped.PhysicalType),
-            _ => ComparableScalarEncoding.EncodeComparand(encoded)
-        };
+        if (mapped is { PhysicalPath.IsNested: false, Shape: MappingValueShape.Scalar })
+            return _encodeColumn(encoded);
+        if (nestedScalarType is not null && _mappingDialect is not null)
+            return _mappingDialect.DocumentComparand(ComparableScalarEncoding.EncodeComparand(encoded), nestedScalarType);
+        return ComparableScalarEncoding.EncodeComparand(encoded);
     }
 
     private static object? ScalarValue(FilterValue value, Type targetType)

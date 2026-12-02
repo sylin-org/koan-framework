@@ -199,11 +199,30 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         if (resolved.IsManaged) return resolved.StorageName!;
         if (_mapping is not null)
         {
+            if (resolved.DynamicSegments is { } mappedDynamic && mappedDynamic.Count == path.Segments.Count)
+            {
+                var firstDynamic = -1;
+                for (var i = 0; i < mappedDynamic.Count; i++)
+                {
+                    if (mappedDynamic[i]) { firstDynamic = i; break; }
+                }
+                if (firstDynamic > 0)
+                {
+                    var prefixUse = _mapping.Use(MappingPath.Of(path.Segments.Take(firstDynamic).ToArray()), consumer);
+                    var baseBson = MongoValues.Path(prefixUse.Bindings.Single().PhysicalPath);
+                    return baseBson + "." + string.Join('.', path.Segments.Skip(firstDynamic));
+                }
+            }
             var use = _mapping.Use(MappingPath.Of(path.Segments.ToArray()), consumer);
             return MongoValues.Path(use.Bindings.Single().PhysicalPath);
         }
         if (path.Segments.Count == 1 && string.Equals(path.Leaf, IdentityName, StringComparison.Ordinal))
             return Infrastructure.Constants.Storage.Identity;
+        if (resolved.DynamicSegments is { } dynamicSegments && dynamicSegments.Count == path.Segments.Count)
+        {
+            return string.Join('.', path.Segments.Select((segment, index) =>
+                dynamicSegments[index] ? segment : Stored(segment)));
+        }
         return string.Join('.', path.Segments.Select(Stored));
     }
 

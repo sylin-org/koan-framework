@@ -27,6 +27,8 @@ public enum JobDispatchMode
 /// type-/host-level defaults and engine settings (JOBS-0005).</summary>
 public sealed class JobsOptions
 {
+    public const string SectionPath = "Koan:Jobs";
+
     public JobMode Mode { get; set; } = JobMode.Normal;
 
     /// <summary>The dispatch regime (PMC-056): <see cref="JobDispatchMode.Pull"/> (default) or
@@ -92,6 +94,10 @@ public sealed class JobsOptions
     /// <summary>When false, the background worker loop does not run — the orchestrator is driven explicitly
     /// (deterministic tests advance the clock and call Drain/Reap/ReleaseScheduled themselves).</summary>
     public bool EnableWorker { get; set; } = true;
+
+    /// <summary>When false, the Jobs hosted background worker does not start while <see cref="IJobCoordinator"/>
+    /// remains available for job submission (e.g. read-only web hosts).</summary>
+    public bool Enabled { get; set; } = true;
 
     /// <summary>Max ready rows the per-lane claim seek pulls per page (ordered, pushed down) before applying the
     /// in-memory pool/gate/exclusive filter. Bounds each lane's head seek to O(batch); a lane pages forward past its
