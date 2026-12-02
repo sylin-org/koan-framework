@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -15,8 +16,11 @@ internal readonly record struct AiCachePolicy(TimeSpan? Ttl);
 
 internal static class AiCache
 {
+    private const int MaxInProcessEntries = 4096;
+    private const int EvictionBatchSize = 1024;
+
     private static readonly ConcurrentDictionary<Type, AiCachePolicy?> PolicyCache = new();
-    private static readonly ConditionalWeakTable<object, ConcurrentDictionary<string, CacheEntry>> HostStores = new();
+    private static readonly ConditionalWeakTable<object, HostCacheStore> HostStores = new();
     private static readonly object DefaultHostSentinel = new();
 
     private static readonly Lazy<CacheClientBridge?> Bridge = new(CreateBridge, LazyThreadSafetyMode.ExecutionAndPublication);
@@ -52,7 +56,9 @@ internal static class AiCache
 
     internal static async Task<(bool Hit, T? Value)> TryGetAsync<T>(string key, CancellationToken ct)
     {
-        var store = GetHostStore();
+        ct.ThrowIfCancellationRequested();
+
+        var store = GetHostStore().Entries;
         if (store.TryGetValue(key, out var entry))
         {
             if (entry.ExpiresAtUtc is null || entry.ExpiresAtUtc.Value > DateTimeOffset.UtcNow)
@@ -81,6 +87,10 @@ internal static class AiCache
                     return (true, val);
                 }
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
             catch
             {
                 // Fall back to in-process TTL cache if external ICacheClient is unavailable or rejects.
@@ -92,14 +102,22 @@ internal static class AiCache
 
     internal static async Task SetAsync<T>(string key, T value, AiCachePolicy policy, CancellationToken ct)
     {
-        DateTimeOffset? expiresAt = policy.Ttl is { } ttl ? DateTimeOffset.UtcNow.Add(ttl) : null;
-        var store = GetHostStore();
-        if (store.Count > 4096)
-        {
-            PruneExpired(store, DateTimeOffset.UtcNow);
-        }
+        ct.ThrowIfCancellationRequested();
 
-        store[key] = new CacheEntry(value, expiresAt);
+        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset? expiresAt = policy.Ttl is { } ttl ? now.Add(ttl) : null;
+        var hostStore = GetHostStore();
+        var store = hostStore.Entries;
+
+        lock (hostStore.EvictionLock)
+        {
+            if (!store.ContainsKey(key) && store.Count >= MaxInProcessEntries)
+            {
+                EvictOverflow(store, now);
+            }
+
+            store[key] = new CacheEntry(value, expiresAt, now, ++hostStore.NextSequence);
+        }
 
         var bridge = Bridge.Value;
         if (bridge is not null && ResolveCacheClient(bridge) is { } client)
@@ -112,6 +130,10 @@ internal static class AiCache
                     await bridge.SetText(client, key, json, policy.Ttl, ct).ConfigureAwait(false);
                 }
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
             catch
             {
                 // Best-effort write-through to optional ICacheClient.
@@ -119,10 +141,40 @@ internal static class AiCache
         }
     }
 
-    private static ConcurrentDictionary<string, CacheEntry> GetHostStore()
+    internal static int GetInProcessEntryCount() => GetHostStore().Entries.Count;
+
+    private static HostCacheStore GetHostStore()
     {
         var hostKey = (object?)Ai.TryResolve() ?? (object?)AppHost.Current ?? DefaultHostSentinel;
-        return HostStores.GetValue(hostKey, static _ => new ConcurrentDictionary<string, CacheEntry>(StringComparer.Ordinal));
+        return HostStores.GetValue(hostKey, static _ => new HostCacheStore());
+    }
+
+    private static void EvictOverflow(ConcurrentDictionary<string, CacheEntry> store, DateTimeOffset now)
+    {
+        PruneExpired(store, now);
+        if (store.Count < MaxInProcessEntries)
+        {
+            return;
+        }
+
+        var targetRemaining = MaxInProcessEntries - EvictionBatchSize;
+        var removeCount = store.Count - targetRemaining;
+        if (removeCount <= 0)
+        {
+            return;
+        }
+
+        var oldestKeys = store
+            .OrderBy(static kv => kv.Value.StoredAtUtc)
+            .ThenBy(static kv => kv.Value.Sequence)
+            .Take(removeCount)
+            .Select(static kv => kv.Key)
+            .ToArray();
+
+        foreach (var oldKey in oldestKeys)
+        {
+            store.TryRemove(oldKey, out _);
+        }
     }
 
     private static void PruneExpired(ConcurrentDictionary<string, CacheEntry> store, DateTimeOffset now)
@@ -251,6 +303,8 @@ internal static class AiCache
         // Reference-type-only closes over string (canonical System.__Canon code under NativeAOT), made once per process.
         return new CacheClientBridge(
             clientType,
+            readerType,
+            writerType,
             keyCtor,
             optionsType,
             ttlProp,
@@ -258,23 +312,61 @@ internal static class AiCache
             setAsyncMethod.MakeGenericMethod(typeof(string)));
     }
 
-    private sealed record CacheEntry(object? Value, DateTimeOffset? ExpiresAtUtc);
-
-    private sealed class CacheClientBridge(
-        Type clientType,
-        ConstructorInfo keyCtor,
-        Type optionsType,
-        PropertyInfo ttlProp,
-        MethodInfo getTextMethod,
-        MethodInfo setTextMethod)
+    private sealed class HostCacheStore
     {
-        public Type ClientType { get; } = clientType;
+        public ConcurrentDictionary<string, CacheEntry> Entries { get; } = new(StringComparer.Ordinal);
+        public object EvictionLock { get; } = new();
+        public long NextSequence;
+    }
+
+    private sealed record CacheEntry(object? Value, DateTimeOffset? ExpiresAtUtc, DateTimeOffset StoredAtUtc, long Sequence);
+
+    private sealed class CacheClientBridge
+    {
+        private readonly ConstructorInfo _keyCtor;
+        private readonly Type _optionsType;
+        private readonly PropertyInfo _ttlProp;
+        private readonly MethodInfo _getTextMethod;
+        private readonly MethodInfo _setTextMethod;
+        private readonly Func<object, string, CancellationToken, ValueTask<string?>>? _compiledGet;
+        private readonly Func<object, string, string, TimeSpan?, CancellationToken, ValueTask>? _compiledSet;
+
+        public CacheClientBridge(
+            Type clientType,
+            Type readerType,
+            Type writerType,
+            ConstructorInfo keyCtor,
+            Type optionsType,
+            PropertyInfo ttlProp,
+            MethodInfo getTextMethod,
+            MethodInfo setTextMethod)
+        {
+            ClientType = clientType;
+            _keyCtor = keyCtor;
+            _optionsType = optionsType;
+            _ttlProp = ttlProp;
+            _getTextMethod = getTextMethod;
+            _setTextMethod = setTextMethod;
+
+            if (RuntimeFeature.IsDynamicCodeSupported)
+            {
+                _compiledGet = TryCompileGet(readerType, keyCtor, optionsType, getTextMethod);
+                _compiledSet = TryCompileSet(writerType, keyCtor, optionsType, ttlProp, setTextMethod);
+            }
+        }
+
+        public Type ClientType { get; }
 
         public async Task<string?> GetText(object client, string key, CancellationToken ct)
         {
-            var cacheKey = keyCtor.Invoke([key]);
-            var options = Activator.CreateInstance(optionsType)!;
-            var valueTaskObj = getTextMethod.Invoke(client, [cacheKey, options, ct]);
+            if (_compiledGet is not null)
+            {
+                return await _compiledGet(client, key, ct).ConfigureAwait(false);
+            }
+
+            var cacheKey = _keyCtor.Invoke([key]);
+            var options = Activator.CreateInstance(_optionsType)!;
+            var valueTaskObj = _getTextMethod.Invoke(client, [cacheKey, options, ct]);
             if (valueTaskObj is ValueTask<string?> vt)
             {
                 return await vt.ConfigureAwait(false);
@@ -285,18 +377,135 @@ internal static class AiCache
 
         public async Task SetText(object client, string key, string json, TimeSpan? ttl, CancellationToken ct)
         {
-            var cacheKey = keyCtor.Invoke([key]);
-            var options = Activator.CreateInstance(optionsType)!;
-            if (ttl is not null)
+            if (_compiledSet is not null)
             {
-                ttlProp.SetValue(options, ttl);
+                await _compiledSet(client, key, json, ttl, ct).ConfigureAwait(false);
+                return;
             }
 
-            var valueTaskObj = setTextMethod.Invoke(client, [cacheKey, json, options, ct]);
+            var cacheKey = _keyCtor.Invoke([key]);
+            var options = Activator.CreateInstance(_optionsType)!;
+            if (ttl is not null)
+            {
+                _ttlProp.SetValue(options, ttl);
+            }
+
+            var valueTaskObj = _setTextMethod.Invoke(client, [cacheKey, json, options, ct]);
             if (valueTaskObj is ValueTask vt)
             {
                 await vt.ConfigureAwait(false);
             }
+        }
+
+        private static Func<object, string, CancellationToken, ValueTask<string?>>? TryCompileGet(
+            Type readerType,
+            ConstructorInfo keyCtor,
+            Type optionsType,
+            MethodInfo getTextMethod)
+        {
+            if (getTextMethod.ReturnType != typeof(ValueTask<string?>)
+                || (!optionsType.IsValueType && optionsType.GetConstructor(Type.EmptyTypes) is null))
+            {
+                return null;
+            }
+
+            var parameters = getTextMethod.GetParameters();
+            if (parameters.Length != 3
+                || parameters[0].ParameterType != keyCtor.DeclaringType
+                || parameters[1].ParameterType != optionsType
+                || parameters[2].ParameterType != typeof(CancellationToken))
+            {
+                return null;
+            }
+
+            var clientParam = Expression.Parameter(typeof(object), "client");
+            var keyParam = Expression.Parameter(typeof(string), "key");
+            var ctParam = Expression.Parameter(typeof(CancellationToken), "ct");
+
+            var call = Expression.Call(
+                Expression.Convert(clientParam, readerType),
+                getTextMethod,
+                Expression.New(keyCtor, keyParam),
+                Expression.New(optionsType),
+                ctParam);
+
+            return Expression.Lambda<Func<object, string, CancellationToken, ValueTask<string?>>>(
+                call,
+                clientParam,
+                keyParam,
+                ctParam).Compile();
+        }
+
+        private static Func<object, string, string, TimeSpan?, CancellationToken, ValueTask>? TryCompileSet(
+            Type writerType,
+            ConstructorInfo keyCtor,
+            Type optionsType,
+            PropertyInfo ttlProp,
+            MethodInfo setTextMethod)
+        {
+            if (setTextMethod.ReturnType != typeof(ValueTask)
+                || (!optionsType.IsValueType && optionsType.GetConstructor(Type.EmptyTypes) is null))
+            {
+                return null;
+            }
+
+            var parameters = setTextMethod.GetParameters();
+            if (parameters.Length != 4
+                || parameters[0].ParameterType != keyCtor.DeclaringType
+                || parameters[1].ParameterType != typeof(string)
+                || parameters[2].ParameterType != optionsType
+                || parameters[3].ParameterType != typeof(CancellationToken))
+            {
+                return null;
+            }
+
+            var ttlSetMethod = ttlProp.GetSetMethod(nonPublic: false);
+            if (ttlSetMethod is null)
+            {
+                return null;
+            }
+
+            Expression ttlValueExpr;
+            var ttlParam = Expression.Parameter(typeof(TimeSpan?), "ttl");
+            if (ttlProp.PropertyType == typeof(TimeSpan?))
+            {
+                ttlValueExpr = ttlParam;
+            }
+            else if (ttlProp.PropertyType == typeof(TimeSpan))
+            {
+                ttlValueExpr = Expression.Property(ttlParam, nameof(Nullable<TimeSpan>.Value));
+            }
+            else
+            {
+                return null;
+            }
+
+            var clientParam = Expression.Parameter(typeof(object), "client");
+            var keyParam = Expression.Parameter(typeof(string), "key");
+            var jsonParam = Expression.Parameter(typeof(string), "json");
+            var ctParam = Expression.Parameter(typeof(CancellationToken), "ct");
+
+            var optionsVar = Expression.Variable(optionsType, "options");
+            var assignOptions = Expression.Assign(optionsVar, Expression.New(optionsType));
+            var setTtl = Expression.IfThen(
+                Expression.Property(ttlParam, nameof(Nullable<TimeSpan>.HasValue)),
+                Expression.Call(optionsVar, ttlSetMethod, ttlValueExpr));
+            var call = Expression.Call(
+                Expression.Convert(clientParam, writerType),
+                setTextMethod,
+                Expression.New(keyCtor, keyParam),
+                jsonParam,
+                optionsVar,
+                ctParam);
+
+            var body = Expression.Block([optionsVar], assignOptions, setTtl, call);
+            return Expression.Lambda<Func<object, string, string, TimeSpan?, CancellationToken, ValueTask>>(
+                body,
+                clientParam,
+                keyParam,
+                jsonParam,
+                ttlParam,
+                ctParam).Compile();
         }
     }
 }

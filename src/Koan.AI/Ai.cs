@@ -4,6 +4,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -105,7 +106,10 @@ public static class Ai
             options?.Attachments is not { Count: > 0 })
         {
             var (scopeSource, _) = AiCategoryScope.ResolveMerged("Chat", options?.Source);
-            var modelOrSource = $"{scopeSource ?? ""}|{options?.Model ?? ""}|{options?.SystemPrompt ?? ""}|{options?.Temperature}";
+            var systemPromptHash = options?.SystemPrompt is { Length: > 0 } rawSystemPrompt
+                ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rawSystemPrompt)))
+                : "";
+            var modelOrSource = $"{scopeSource ?? ""}|{options?.Model ?? ""}|{systemPromptHash}|{options?.Temperature}";
             var cacheKey = AiCache.BuildKey(typeof(T), modelOrSource, input, effectiveInstruction);
             var sw = Stopwatch.StartNew();
             var (hit, cached) = await AiCache.TryGetAsync<T>(cacheKey, ct).ConfigureAwait(false);

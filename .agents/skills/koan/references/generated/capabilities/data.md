@@ -25,6 +25,7 @@ keeps saying `Recipe` while everything underneath changes.
 | "where should data live?" - first store, or a change | [entity stores](data/entity-stores.md) |
 | "orders belong to customers" - things owned by things & delete policies | [relationships](data/relationships.md) |
 | "publish approved records to another audience" | [named sources](data/named-sources.md) |
+| "keep hot working sets small and archive cold rows" - lifecycle temperature partitions (`Data.Move`) | [partitions](data/partitions.md) |
 | "we outgrew SQLite" - move without rewriting verbs | [store cutover](data/store-cutover.md) |
 | "users delete things by accident" - undo | [recoverable deletion](data/recoverable-deletion.md) |
 | "emails/keys/regions keep arriving dirty, or must stay unique" | [field hygiene](data/field-hygiene.md) |

@@ -100,7 +100,7 @@ business operation so unusual routing stays visible and restores automatically.
 |---|---|---|
 | `EntityContext.Source("Published")` | use one configured named source | move the default or copy existing data |
 | `EntityContext.Adapter("mongo")` | deliberately override the elected adapter | infer a package or guarantee provider parity |
-| `EntityContext.Partition("north")` | route to one physical/logical partition | authorize a tenant |
+| `EntityContext.Partition("north")` | route to one physical/logical partition ([when to partition](partitions.md#when-to-partition-lifecycle-temperature-never-active-taxonomy)) | authorize a tenant |
 | `await EntityContext.Atomic(async ct => ...)` | run inside a native `Hold` when the route supports `write.heldTransaction` (SQLite), or a coordinated deferred scope elsewhere, auto-committing on completion | provide cross-route or cross-provider atomicity |
 | `EntityContext.Transaction("publish")` | defer supported work (`Save`, `Patch`, `Remove`) and commit it in one native transaction where the one route it targets declares `write.atomicCommit` (SQLite), sequentially elsewhere | provide cross-route or cross-provider atomicity |
 | `EntityContext.Transaction("publish", TransactionGuarantee.Atomic)` | require that native transaction, refusing any operation that cannot join it | make a provider atomic that is not |

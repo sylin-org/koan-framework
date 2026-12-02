@@ -47,7 +47,7 @@ Every agent executing this Epic MUST follow these operational rules without exce
 |---|---|---|---|
 | **V1** | Zero-Hazard NativeAOT Completion & Guard-Spec De-Bloat | `WP-V1a`, `WP-V1b` | `ARCH-0150` 7 bounded hazards + `S-B` audit |
 | **V2** | AI Pipeline Middleware, Reasoning Ergonomics & Election Diagnostics | `WP-V2a`, `WP-V2b` | Frontier dogfood `#8`, `#9b`, `#18`, `#29`, `#44` (`AI-0048`) |
-| **V3** | Versioned Write Safety, Partition Ergonomics & Bulk Bootstrap Import | `WP-V3a`, `WP-V3b` | Frontier dogfood `#17`, `#24`, `#26`, `#32`, `#38`, `#43` (`DATA-0185`) |
+| **V3** | Versioned Write Safety, Partition Ergonomics & Bulk Bootstrap Import | `WP-V3a`, `WP-V3b` | Frontier dogfood `#17`, `#24`, `#26`, `#32`, `#38`, `#43`, `#46` (`DATA-0185`) |
 | **V4** | Dynamic Metabag Filtering, Brownfield `Columns` & Jobs/Logging Polish | `WP-V4a`, `WP-V4b` | Frontier dogfood `#13`, `#27`, `#30`, `#36`, `#37`, `#39`, `#40`, `#42`, `#45` |
 | **V5** | External Source-Consumer Bundle & Unmanifested Module Diagnostics | `WP-V5a`, `WP-V5b` | Frontier dogfood `#4`, `#21` |
 
@@ -124,7 +124,7 @@ Every agent executing this Epic MUST follow these operational rules without exce
 
 ## Track V3 — Versioned Write Safety, Partition Ergonomics & Bulk Bootstrap Import (`DATA-0185`)
 
-**Goal:** Close Frontier dogfood `#17`, `#24`, `#26`, `#32`, `#38`, and `#43` across `Koan.Data.Core`.
+**Goal:** Close Frontier dogfood `#17`, `#24`, `#26`, `#32`, `#38`, `#43`, and `#46` across `Koan.Data.Core`.
 
 ### `WP-V3a` — `MutateOrInsert`, Unversioned `Mutate` Diagnostic, `Data.Import` & Batched `UpsertMany` Priors
 - **Owns:**
@@ -141,6 +141,8 @@ Every agent executing this Epic MUST follow these operational rules without exce
   3. **Dogfood `#38` (Bootstrap `Import` + Batched `UpsertMany` Priors):**
      - Expose public `Data<TEntity, TKey>.Import(IEnumerable<TEntity> items, CancellationToken ct = default)` and `Import(IEnumerable<TEntity> items, string? partition, CancellationToken ct = default)` (plus `TEntity.Import(...)`) that persists batches under `TransferFidelityScope.Exact` (preserving pre-computed lifecycle states, timestamps, and versions for brownfield/harvester imports while still enforcing schema readiness, validation, and read-only storage guards).
      - In `EntityInterceptorPipeline.Mutations.cs` (`UpsertMany`, `:627-633`), prefetch existing rows for the batch in **one** `ReadMany` (`GetMany`) dictionary lookup before the `Lifecycle.BeginUpsert` loop instead of issuing N individual `ReadPrior` queries!
+  4. **Dogfood `#46` (Conditional / Guarded `Mutate`):**
+     - Add conditional `EntityMutator.SetIfDifferent(member, value)` and a guarded `Mutate` predicate so conditional watermark bumps do not require a separate read followed by an unconditional `Mutate`.
 
 ### `WP-V3b` — `EntityContext.SubPartition`, Unified `""` Base Partition & Version-Fenced `Data.Move`
 - **Owns:**

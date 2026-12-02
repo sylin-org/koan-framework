@@ -567,12 +567,36 @@ internal sealed class RelationalStoredNullCodec : IDataMappingCodec
     public object? Decode(object? physical)
     {
         if (physical is null or DBNull) return _inner.Decode(physical);
-        if (_physicalToken is not string && _physicalToken.Equals(physical)) return RelationalColumnCodecNulls.DecodeNull(LogicalType);
+        if (_physicalToken is not string && TokensEqual(_physicalToken, physical)) return RelationalColumnCodecNulls.DecodeNull(LogicalType);
         var text = RelationalStoredValues.Text(physical);
         if (string.Equals(text, _token, StringComparison.Ordinal) ||
             (_trim && text is not null && string.Equals(text.TrimEnd(' '), _token, StringComparison.Ordinal)))
             return RelationalColumnCodecNulls.DecodeNull(LogicalType);
         return _inner.Decode(physical);
+    }
+
+    private static bool TokensEqual(object token, object physical)
+    {
+        if (token.Equals(physical)) return true;
+        if (TryAsIntegral(token, out var left) && TryAsIntegral(physical, out var right))
+            return left == right;
+        return false;
+    }
+
+    private static bool TryAsIntegral(object value, out decimal integral)
+    {
+        switch (value)
+        {
+            case sbyte v: integral = v; return true;
+            case byte v: integral = v; return true;
+            case short v: integral = v; return true;
+            case ushort v: integral = v; return true;
+            case int v: integral = v; return true;
+            case uint v: integral = v; return true;
+            case long v: integral = v; return true;
+            case ulong v: integral = v; return true;
+            default: integral = default; return false;
+        }
     }
 }
 
@@ -755,9 +779,10 @@ internal static class RelationalStoredEncodings
     }
 
     /// <summary>Whether a format writes fixed-width digits only (y, M, d, H, m, s and f runs of a fixed width).</summary>
-    internal static bool IsDigitsOnly(string format)
+    internal static bool IsDigitsOnly(string format, out int digitWidth)
     {
         ArgumentNullException.ThrowIfNull(format);
+        digitWidth = 0;
         if (format.Length == 0) return false;
         var index = 0;
         while (index < format.Length)
@@ -773,6 +798,7 @@ internal static class RelationalStoredEncodings
                 _ => false
             };
             if (!fixedWidth) return false;
+            digitWidth += run;
             index += run;
         }
         return true;
@@ -919,7 +945,10 @@ internal static class RelationalStoredEncodings
         var ordered = PreservesOrder(format);
         if (f is RelationalColumnFamily.Text or RelationalColumnFamily.Unknown)
             return Coded(new RelationalStoredFormatCodec(type, format), true, ordered, ordered, null);
-        if (f == RelationalColumnFamily.Integer && (e == typeof(DateTime) || e == typeof(DateOnly)) && IsDigitsOnly(format))
+        if (f == RelationalColumnFamily.Integer &&
+            (e == typeof(DateTime) || e == typeof(DateOnly)) &&
+            IsDigitsOnly(format, out var digitWidth) &&
+            digitWidth <= 18)
             return Coded(new RelationalStoredFormatIntegerCodec(type, format), true, ordered, ordered, null);
         return Refuse(SchemaInvestigationCodes.StoredEncodingFamily,
             new RelationalStoredRefusal { Encoding = $"{MemberFormat} = \"{format}\"" });

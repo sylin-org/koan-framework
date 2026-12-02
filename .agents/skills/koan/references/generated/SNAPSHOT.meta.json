@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "generatedUtc": "2026-12-02T03:11:49Z",
-  "sourceCommit": "8dac410bad54e6a5e49df8e8a7a4632d7c34a450",
+  "generatedUtc": "2026-12-02T04:42:24Z",
+  "sourceCommit": "b6d8d74bd3ba42a1e12e0926c27fd745808ee085",
   "note": "Verbatim copies of the named docs at main. Relative links inside a snapshot may point back into docs/reference and can 404 from this location; treat paths as repo-relative text.",
   "files": [
     ".agents/skills/koan/references/generated/capability-map.md",
@@ -18,6 +18,7 @@
     ".agents/skills/koan/references/generated/capabilities/data/entity-stores.md",
     ".agents/skills/koan/references/generated/capabilities/data/field-hygiene.md",
     ".agents/skills/koan/references/generated/capabilities/data/named-sources.md",
+    ".agents/skills/koan/references/generated/capabilities/data/partitions.md",
     ".agents/skills/koan/references/generated/capabilities/data/recoverable-deletion.md",
     ".agents/skills/koan/references/generated/capabilities/data/relationships.md",
     ".agents/skills/koan/references/generated/capabilities/data/search.md",
