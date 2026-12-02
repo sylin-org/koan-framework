@@ -14,7 +14,9 @@ using Koan.Web.Context;
 using Koan.Web.Controllers;
 using Koan.Web.Extensions;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -124,6 +126,32 @@ public sealed class CommandEndpointAndWritesAccessSpec
         }
     }
 
+    [Fact]
+    public async Task Command_endpoint_forwards_custom_action_filter_attributes_from_command_record()
+    {
+        FilteredTestCommand.ResetExecutions();
+        using var host = await Start();
+        using var client = host.GetTestClient();
+
+        using (var denied = await client.PostAsync("/api/test-filtered-cmd", JsonBody(new { message = "hello" })))
+        {
+            denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        FilteredTestCommand.ExecutionCount.Should().Be(0);
+
+        using var allowedReq = new HttpRequestMessage(HttpMethod.Post, "/api/test-filtered-cmd")
+        {
+            Content = JsonBody(new { message = "hello" })
+        };
+        allowedReq.Headers.Add("X-Guard-Token", "secret");
+        using var allowed = await client.SendAsync(allowedReq);
+        allowed.StatusCode.Should().Be(HttpStatusCode.OK);
+        allowed.Headers.TryGetValues("X-Filtered-By", out var stamped).Should().BeTrue();
+        stamped!.Should().ContainSingle().Which.Should().Be(nameof(HeaderGuardAttribute));
+        FilteredTestCommand.ExecutionCount.Should().Be(1);
+    }
+
     private static StringContent JsonBody(object value)
         => new(System.Text.Json.JsonSerializer.Serialize(value), Encoding.UTF8, "application/json");
 
@@ -216,4 +244,38 @@ public sealed class DeclaredWriteSecretNotesController : EntityController<Declar
     [Writes(nameof(DeclaredWriteSecretNote.Title))]
     public override Task<IActionResult> Upsert(DeclaredWriteSecretNote model, CancellationToken ct)
         => base.Upsert(model, ct);
+}
+
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
+public sealed class HeaderGuardAttribute : ActionFilterAttribute
+{
+    public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+    {
+        if (!context.HttpContext.Request.Headers.TryGetValue("X-Guard-Token", out var value) || value != "secret")
+        {
+            context.Result = new StatusCodeResult(StatusCodes.Status403Forbidden);
+            return;
+        }
+
+        context.HttpContext.Response.Headers["X-Filtered-By"] = nameof(HeaderGuardAttribute);
+        await next();
+    }
+}
+
+public sealed record FilteredTestResult(string Echo);
+
+[Command("POST /api/test-filtered-cmd")]
+[HeaderGuard]
+public sealed record FilteredTestCommand(string Message) : ICommand<FilteredTestResult>
+{
+    private static int _executions;
+    public static int ExecutionCount => Volatile.Read(ref _executions);
+    public static void ResetExecutions() => Interlocked.Exchange(ref _executions, 0);
+
+    public Task<Outcome<FilteredTestResult>> Run(CancellationToken ct)
+    {
+        Interlocked.Increment(ref _executions);
+        return Task.FromResult<Outcome<FilteredTestResult>>(
+            new Outcome<FilteredTestResult>.Done(new FilteredTestResult(Message)));
+    }
 }
