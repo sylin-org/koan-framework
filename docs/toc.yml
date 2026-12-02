@@ -132,6 +132,8 @@
   items:
     - name: Capability directory
       href: engineering/capability-directory.md
+    - name: Adapter standards
+      href: engineering/adapter-standards.md
     - name: Deferred capabilities
       href: engineering/deferred-capabilities.md
     - name: Media & storage shaping register

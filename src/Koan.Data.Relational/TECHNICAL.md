@@ -68,8 +68,12 @@ module-free Abstractions package. Application code should not consume these cont
 - `AutoCreate`: create a missing table and add missing projected columns when the environment guard allows it.
 - `Relaxed`: a mismatch reports `Degraded`.
 - `Strict`: a mismatch reports `Unhealthy`; repositories surface their corrective schema error.
-- Definition validation compares physical type, nullability, scalar/structured shape, identity, and generation. A
+- Definition validation compares physical type, scalar/structured shape, identity, and generation. A
   same-named incompatible value is unhealthy; name existence alone is at most degraded/unverified.
+- Nullability has one rule, owned by `RelationalSchemaOrchestrator` for every store: a key column must be
+  `NOT NULL`. A non-key column's nullability is never drift, so a legacy table may declare any mapped column
+  `NOT NULL`; the store refuses a null write itself. `IRelationalDdlExecutor.ColumnMatches` answers the type
+  question only, and an adapter never compares nullability.
 - `External`: validation is allowed, but create/add/index/TTL mutation is rejected before the DDL executor.
 
 Creation is additive. Koan does not rename/drop columns, infer destructive migrations, or promise full migration

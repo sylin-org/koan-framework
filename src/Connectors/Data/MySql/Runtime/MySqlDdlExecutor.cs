@@ -286,10 +286,7 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
                (wantCharacterSet is null ||
                 string.Equals(haveCharacterSet, wantCharacterSet, StringComparison.OrdinalIgnoreCase)) &&
                (wantCollation is null ||
-                string.Equals(haveCollation, wantCollation, StringComparison.OrdinalIgnoreCase)) &&
-               // MySQL constrains its key and nothing else, which is what Create writes and so what a table
-               // Koan owns must hold.
-               actual.Nullable != expected.IsIdentity;
+                string.Equals(haveCollation, wantCollation, StringComparison.OrdinalIgnoreCase));
     }
 
     public Task Create(RelationalTableDefinition table, CancellationToken ct = default)

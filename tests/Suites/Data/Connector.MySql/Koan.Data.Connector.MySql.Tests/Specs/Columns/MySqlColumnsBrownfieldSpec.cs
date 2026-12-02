@@ -94,14 +94,14 @@ public sealed class MySqlColumnsBrownfieldSpec(MySqlFixture fixture, ITestOutput
         {
             await conn.OpenAsync(TestContext.Current.CancellationToken);
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = $"""
-                DROP TABLE IF EXISTS `{ProjectionGuardTable}`;
-                CREATE TABLE `{ProjectionGuardTable}` (
+            cmd.CommandText = $$"""
+                DROP TABLE IF EXISTS `{{ProjectionGuardTable}}`;
+                CREATE TABLE `{{ProjectionGuardTable}}` (
                     `Id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
                     `Json` json NOT NULL,
                     `Rank` int NULL
                 ) ENGINE=InnoDB;
-                INSERT INTO `{ProjectionGuardTable}` (`Id`, `Json`, `Rank`) VALUES ('p1', '{"Rank":1}', 99);
+                INSERT INTO `{{ProjectionGuardTable}}` (`Id`, `Json`, `Rank`) VALUES ('p1', '{"Rank":1}', 99);
                 """;
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }

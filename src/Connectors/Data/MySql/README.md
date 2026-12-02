@@ -45,7 +45,7 @@ For a named source, configure the standard source connection and select it with 
 - The configured database must already exist. Managed lifecycle can create Entity tables; it does not create databases.
 - Production table creation additionally requires `AllowProductionDdl=true`; Koan never infers production DDL consent.
 - Managed tables use InnoDB. An existing non-InnoDB table is rejected because atomic-batch semantics cannot be claimed for it.
-- `SchemaMatching=Relaxed` still requires every mapped storage column, the exact primary key, and compatible identity/JSON shapes. `Strict` additionally verifies every mapped column's native type, nullability, and generated-column shape.
+- `SchemaMatching=Relaxed` still requires every mapped storage column, the exact primary key, and compatible identity/JSON shapes. `Strict` additionally verifies every mapped column's native type and generated-column shape. A key column must be `NOT NULL` in either mode; a non-key column may be `NOT NULL` or nullable.
 - Filters execute in MySQL, and paging adds a stable identity tiebreak.
 - Managed row-scope values are stored in the Entity JSON document and guard conflicting writes.
 - Unreachable endpoints, unresolved `auto`, unconfigured named sources, denied DDL/write access, and incompatible schemas fail at the connector boundary.

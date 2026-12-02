@@ -46,6 +46,7 @@ The voice is imperative. Commands are concrete. Explanations sit alongside what 
 | [packaging.md](packaging.md) | Package shape, evaluated release inventory, and artifact proof |
 | [nuget-publishing.md](nuget-publishing.md) | Release playbook: fast-forward `main`, publish only what changed, and recover when a step fails |
 | [adding-a-connector.md](adding-a-connector.md) | Scaffolding a new connector (data store, vector store, AI provider, broker, storage) from csproj to integration tests |
+| [adapter-standards.md](adapter-standards.md) | What every adapter in a family must do, the framework owner it must do it through, and which standards a shared spec enforces |
 | [docs-build-and-lint.md](docs-build-and-lint.md) | Building and validating the public documentation surface |
 | [samples-organization.md](samples-organization.md) | Organizing, graduating, and validating product samples |
 
