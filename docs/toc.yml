@@ -106,6 +106,8 @@
       href: guides/agent-skills.md
     - name: Review what changed
       href: guides/composition-lockfile.md
+    - name: Consume Koan from local source
+      href: guides/source-consumption.md
 - name: Reference
   href: reference/what-works.md
   items:

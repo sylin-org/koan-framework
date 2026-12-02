@@ -1,0 +1,33 @@
+<Project>
+  <!--
+    External source-consumer baseline for projects building against a Koan checkout
+    via <KoanReference Include="..."/> or published Sylin.Koan.* packages.
+  -->
+  <PropertyGroup>
+    <KoanRoot Condition="'$(KoanRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</KoanRoot>
+    <KoanRoot>$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath('$(KoanRoot)'))))</KoanRoot>
+    <UseLocalKoan Condition="'$(UseLocalKoan)' == '' and Exists('$(KoanRoot)src\Koan.Core\Koan.Core.csproj')">true</UseLocalKoan>
+    <UseLocalKoan Condition="'$(UseLocalKoan)' == ''">false</UseLocalKoan>
+    <KoanPackageVersion Condition="'$(KoanPackageVersion)' == ''">2.*</KoanPackageVersion>
+  </PropertyGroup>
+
+  <Import Project="$(KoanRoot)src\Koan.Core\build\Sylin.Koan.Core.props"
+          Condition="'$(UseLocalKoan)' == 'true' and Exists('$(KoanRoot)src\Koan.Core\build\Sylin.Koan.Core.props')" />
+
+  <PropertyGroup Condition="'$(UseLocalKoan)' == 'true'">
+    <DefineConstants>$(DefineConstants);KOAN_LOCAL</DefineConstants>
+    <KoanModuleIdentity Condition="'$(KoanModuleIdentity)' == '' and '$(PackageId)' != ''">$(PackageId)</KoanModuleIdentity>
+    <KoanModuleIdentity Condition="'$(KoanModuleIdentity)' == ''">Sylin.$(MSBuildProjectName)</KoanModuleIdentity>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(UseLocalKoan)' == 'true'">
+    <CompilerVisibleProperty Include="PackageId;KoanModuleIdentity;IsTestProject" />
+    <AssemblyMetadata Remove="KoanModuleIdentity" />
+    <AssemblyMetadata Include="KoanModuleIdentity" Value="$(KoanModuleIdentity)" />
+    <ProjectReference Include="$(KoanRoot)src\Koan.Core.Registry.Generators\Koan.Core.Registry.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      Condition="Exists('$(KoanRoot)src\Koan.Core.Registry.Generators\Koan.Core.Registry.Generators.csproj') and '$(MSBuildProjectName)' != 'Koan.Core.Registry.Generators' and '$(MSBuildProjectName)' != 'Koan.Orchestration.Generators'" />
+  </ItemGroup>
+</Project>

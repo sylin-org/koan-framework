@@ -32,6 +32,7 @@ capability.
 | Host MCP over HTTP | Agents | [MCP HTTP transport](mcp-http-sse-howto.md) |
 | Test Entity and provider behavior | Testing and operations | [Testing an application](testing-your-app.md) |
 | Review composition drift | Foundation and composition | [Composition lockfile](composition-lockfile.md) |
+| Consume Koan from a local source checkout | Foundation and composition | [Local source consumption](source-consumption.md) |
 | Engineer or migrate an application with a coding agent | Framework | [Agent application engineering](agent-application-engineering.md) |
 | Choose the coding skill for an outcome | Framework | [Agent skills](agent-skills.md) |
 

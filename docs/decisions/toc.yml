@@ -76,6 +76,8 @@
       href: AI-0046-crash-resumable-durable-step-checkpointing-and-run-durable.md
     - name: AI-0047 Certify hosted AI providers in two tiers, give transient failure and failure shape one owner, and add GLM as an OpenAI-dialect provider
       href: AI-0047-dual-tier-frontier-ai-certification-shared-provider-failure-and-glm-preset.md
+    - name: AI-0048 Introduce IAiMiddleware pipeline interception, provider-neutral reasoning options, startup capability election facts, and strict InMemoryAi schema mode
+      href: AI-0048-ai-pipeline-middleware-reasoning-options-and-capability-election-facts.md
     - name: AI-0015 Canonical source member architecture
       href: AI-0015-canonical-source-member-architecture.md
     - name: AI-0016 LM Studio adapter for Koan AI
@@ -512,6 +514,8 @@
       href: DATA-0183-storage-overlays-columns-layout-read-only-and-schema-investigation.md
     - name: DATA-0184 Make state transitions compare-and-set on every surface and isolate them on a clone, fence outbox settlement by owner and revision, release the write horizon before post-commit hooks, and make relational DDL replica-safe
       href: DATA-0184-atomic-state-transitions-clone-isolation-and-fenced-outbox-settle.md
+    - name: DATA-0185 Add MutateOrInsert, conditional Mutate, exact bootstrap Import, batched UpsertMany priors, unified base-partition routing, EntityContext.SubPartition, and version-fenced Move
+      href: DATA-0185-version-fenced-moves-subpartitions-and-exact-bootstrap-import.md
 - name: Web (WEB)
   items:
     - name: WEB-0010 Separate AI web surface
