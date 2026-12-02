@@ -51,9 +51,12 @@ public static class ManagedFieldJsonInjector
             return;
 
         // System.Text.Json invokes Getter before ShouldSerialize, so a non-nullable value type (e.g. bool __deleted)
-        // would throw NullReferenceException when unboxing null on normal writes where the field is absent.
-        var propertyType = clrType.IsValueType && !clrType.IsByRefLike && Nullable.GetUnderlyingType(clrType) is null
-            ? typeof(Nullable<>).MakeGenericType(clrType)
+        // would throw NullReferenceException when unboxing null on normal writes where the field is absent. A value-type
+        // field is therefore declared as object: the getter's null is legal, and a present value is written through the
+        // converter of its runtime type, exactly as the typed property wrote it. Nothing builds Nullable<T> at run time,
+        // which NativeAOT cannot do for a value type it did not compile (ARCH-0150). The property is serialize-only.
+        var propertyType = clrType.IsValueType && !clrType.IsByRefLike
+            ? typeof(object)
             : clrType;
         var prop = typeInfo.CreateJsonPropertyInfo(propertyType, name);
         prop.Get = _ => ManagedFieldWriteScope.Effective is { } s && s.TryGetValue(name, out var v) ? v : null;

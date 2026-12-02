@@ -64,6 +64,49 @@ The `koan-v2-1` Epic is **done**. Tracks `T1`, `T2`, `T2.5`, `T3` (`T3a` + `T3b`
 
 ## Audit Log (Appended by Track Coordinators)
 
+- **2026-12-01 (Stabilization Wave S-A: `WP-S1` + `WP-S2`):** Executed the Principal rulings (`koan_v2_1_principal_release_rulings.md`, Decisions A–C and E, plus dogfood #3/#5/#6/#20/#23) in one commit. Rulings 1–8 on the session's local decisions were all ratified.
+  - **ADRs (`status: current`):**
+    - `ARCH-0150`: NativeAOT value-key dispatch and the scheduled AOT floor.
+    - `DATA-0184`: atomic transitions with clone isolation, fenced outbox settle, effectively-once outbox jobs, the DDL concurrency rule and post-horizon hooks.
+    - `WEB-0096`: per-request `AppHost` scope.
+  - **WP-S1:**
+    - `RegistrySourceGenerator` emits `AssemblyMetadata("KoanModuleIdentity", <resolved id>)` when the compilation does not already carry it; test projects are skipped (#3).
+    - The enum JSON converter is non-generic, and additive collections no longer close generics over value types (Decision A).
+    - `LinqFilterCompiler` lowers `string.CompareOrdinal`, ordinal `string.Compare` and `CompareTo` against `0`, in either operand order, to range filters (#20).
+  - **WP-S2:**
+    - **Decision A:** every Data.Core reflective generic over a key or value type now dispatches through the generated `EntityOperations<TEntity,TKey>`:
+      - the internal `IEntityKeyErasedOperations` and `IEntityVariantRepositoryFactory<TKey>`;
+      - public `[EditorBrowsable(Never)]` key-erased members on `EntityShape` for the S-B consumers: `ParseKeyBoxed`, `GetRepositoryUntyped`, `SupportsConditionalReplace`, `Hold`, and `Accept` with `IEntityKeyVisitor`.
+      
+      `EntityShape`'s reflective fallback constructor is refused with a corrective `NotSupportedException` when dynamic code is unavailable. `DataAxisPreflight` counts a missing-code failure as a leak, and `TtlPurgeService` stops a missing-code entity after one Error. `ReflectiveGenericGuardSpec` allowlists the remaining reference-type-only sites, and the no-op `TryDecorate(IDataRepository<,>)` registration was removed.
+    - **Decision B / #5:** transitions prepare on a clone and copy back only after commit, so a refused or CAS-losing transition leaves the caller's instance untouched. In an uncommitted scope the caller's instance is recorded, so later edits commit. `JsonRepository` gains conditional replace.
+    - **Decision C:** settlement sits outside the dispatch `try`, under `CancellationToken.None`, fenced on `(Id, Owner, Revision)`, and failure bookkeeping uses a fenced conditional replace, never an unconditional `Upsert`. Outbox-derived jobs append through the new `IJobLedger.AppendIfAbsent` (insert-if-absent on `DataJobLedger`, atomic in memory, forwarded by the routing ledger).
+    - **#6:** the single-route horizon lease is released before post-commit hooks outside an uncommitted scope.
+    - **#23:** `CanonMetadata` keeps its persisted members across a round trip, and `CanonEntity`'s private `State` setter no longer re-stamps `CanonizedAt` on load. That second root cause defeated `Move`'s `DeleteUnchanged`.
+  - **[R] trials, each performed once and each RED:**
+    1. Generator identity guard (`ModuleIdentityGeneratorSpec`, 3 failed).
+    2. Ordinal lowering (`LinqFilterOrdinalCompareSpecs`, 6).
+    3. Clone isolation (`TransitionCloneIsolationSpec`, 2).
+    4. Unconditional outbox upsert (`FencedOutboxSettleSpec`, 1).
+    5. Settle on the stopping token (1).
+    6. Get-then-append jobs (`OutboxReplicaReplaySpec`, 1).
+    7. `CanonEntity` `State` re-touch (`CanonEntityMoveSpec`, 1).
+    8. Horizon lease held through hooks (`PostCommitLifecycleHorizonSpec`, 2).
+    9. TTL missing-code catch (1).
+    10. Preflight missing-code leak (1).
+    11. Enum alias formatting (`KoanJsonValueTypeConverterSpec`, 1).
+  - **Verification:**
+    - Build `0` warnings / `0` errors. `Koan.Core.Tests` `372`, `Koan.Tests.Data.Core` `991`, `Koan.Jobs.Tests` `173` / `8` skipped, `Integration.Bootstrap.Pillars` `18`.
+    - Recipe index and skill snapshots regenerated. `quality` `0` repair / `0` review; `product-surface --check` and `outcomes --check` current; snippets `8/8`.
+    - `green-ratchet.ps1 -CoreOnly -FullDocs`: `9/9` (`85` suites, `7,341` passed, `37` skipped, `0` failed).
+    - `aot-verify.ps1 -Connectors Sqlite` GREEN, 27.1 MB. `skills-verify.ps1 -Structure` PASS; `git diff --check` clean.
+  - **Gatekeeper fixes:** missing `using Koan.Data.Core.Model;` in two new specs; a missing `[MatchKey]` on the Move spec's Canon entity, which broke Canon discovery for its whole test project.
+  - **Recorded in `DATA-0184` as bounded, not closed:**
+    - The Entity-verb transition's fallback on adapters with neither holds nor conditional writes is still unconditional (HTTP and MCP refuse, in S-B). Making it refuse is a v2.2 item.
+    - A get-only mutable collection member is not isolated by the clone.
+    - Two effectively-once holes for outbox jobs: a replay after retention purges the record, and a replay after the first dispatch coalesced onto a holder that has since left the queue.
+    - Zero resurrection needs an outbox store with `IConditionalWriteRepository`.
+  - **Intake noted:** Frontier dogfood #34 (Mongo drops the sub-millisecond ticks of a `DateTimeOffset`, SQLite keeps them) is scheduled with the Tier 2 items for v2.2.
 - **2026-12-01 (T7):** Verified and closed Track `T7`, and with it the Epic.
   - **What shipped:** `samples/journeys/ParadigmShift` (graduated: linked from `samples/README.md`, standard `start.bat`, canonical `Program.cs` with bare `AddKoan()` and `await app.RunAsync()`, `koan.lock.json`, `README.md`, `SHOWSTOPPER.md`, `requests.http`). One unsealed `Order : Entity` and a one-line `OrdersController : EntityController<Order>` tell three acts:
     - **Act 1, adopt:** the Entity binds a legacy flat SQLite table. `legacy_orders` is seeded by a clearly labelled raw-SQL simulator of the old system. The binding uses `[Storage(Name, Layout = Columns)]`, `[Column]`, T3b `[Stored]` encodings (`Y`/`N`, `yyyyMMdd`, enum codes via `[StoredValue]`), `[Pii(Wire = Redact)]`, `Lifecycle.States` living in the legacy status column, and `[Mcp]`. `Order.Schema.Investigate()` reports native column bindings.

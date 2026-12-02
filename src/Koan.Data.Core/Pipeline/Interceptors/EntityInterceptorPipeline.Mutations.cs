@@ -429,6 +429,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         var context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, scope, token), ct);
         var persisted = await PersistPreparedUpsert(context.Current, scope, ct);
+        await ReleaseBeforeCompletion(operationScope);
         await Lifecycle.CompleteUpsert(context, persisted);
         await NotifyChanged(EntityChangeKind.Upserted, context.Current.Id, context.Current, scope, ct);
         return context.Current;
@@ -494,7 +495,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         // encrypted field values must never become the application or lifecycle result.
         if (!EqualityComparer<TKey>.Default.Equals(current.Id, result.Key))
             SetEntityIdentity(current, result.Key);
-        if (context is not null) await Lifecycle!.CompleteUpsert(context, current);
+        if (context is not null)
+        {
+            await ReleaseBeforeCompletion(operationScope);
+            await Lifecycle!.CompleteUpsert(context, current);
+        }
         await NotifyChanged(EntityChangeKind.Upserted, current.Id, current, operationScope.Scope, ct);
         return InScope(result with { Entity = current });
     }
@@ -568,7 +573,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 SetEntityIdentity(current, result.Key);
         }
 
-        if (context is not null) await Lifecycle!.CompleteUpsert(context, current);
+        if (context is not null)
+        {
+            await ReleaseBeforeCompletion(operationScope);
+            await Lifecycle!.CompleteUpsert(context, current);
+        }
         await NotifyChanged(EntityChangeKind.Upserted, current.Id, current, scope, ct);
         return InScope(result with { Entity = current });
     }
@@ -595,7 +604,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (!deleted)
             return new MutationResult<TEntity, TKey>(
                 id, MutationOutcome.Conflict, current, DataCommitOutcome.NotCommitted);
-        if (context is not null) await Lifecycle!.CompleteRemove(context);
+        if (context is not null)
+        {
+            await ReleaseBeforeCompletion(operationScope);
+            await ReleaseBeforeCompletion(onDeleteHorizon);
+            await Lifecycle!.CompleteRemove(context);
+        }
         await NotifyChanged(EntityChangeKind.Deleted, current.Id, current, scope, ct);
         return InScope(new MutationResult<TEntity, TKey>(
             current.Id, MutationOutcome.Deleted, current, DataCommitOutcome.Committed));
@@ -619,6 +633,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
             var persisted = contexts.Select(context => context.Current).ToList();
             await PersistPreparedMany(persisted, scope, ct);
+            await ReleaseBeforeCompletion(operationScope);
             for (var i = 0; i < contexts.Count; i++)
                 await Lifecycle.CompleteUpsert(contexts[i], persisted[i]);
             foreach (var item in persisted)
@@ -662,6 +677,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var removed = await DeleteWithoutLifecycle(context.Current.Id, scope, ct);
         if (removed)
         {
+            await ReleaseBeforeCompletion(operationScope);
+            await ReleaseBeforeCompletion(onDeleteHorizon);
             await Lifecycle.CompleteRemove(context);
             await NotifyChanged(EntityChangeKind.Deleted, context.Current.Id, context.Current, scope, ct);
         }
@@ -702,14 +719,15 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var scope = operationScope.Scope;
         var idList = ids as IReadOnlyList<TKey> ?? ids.ToList();
         if (Lifecycle is { HasRemove: true })
-            return await DeleteManyWithLifecycle(idList, scope, ct);
+            return await DeleteManyWithLifecycle(idList, scope, ct, [operationScope, onDeleteHorizon]);
         return await DeleteManyWithoutLifecycle(idList, scope, ct);
     }
 
     private async Task<int> DeleteManyWithLifecycle(
         IReadOnlyList<TKey> ids,
         DataScopeBinding scope,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<IAsyncDisposable>? releaseBeforeCompletion = null)
     {
         var existing = await ReadMany(ids, scope, ct);
         var contexts = new List<EntityLifecycleContext<TEntity>>(existing.Count);
@@ -732,6 +750,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 deleted,
                 DataCommitOutcome.Unknown);
         completed.AddRange(contexts);
+        // Only the caller that owns the operation's leases passes them (in release order); a bounded page of a
+        // larger delete keeps its lease for the pages that follow.
+        if (releaseBeforeCompletion is not null)
+            foreach (var lease in releaseBeforeCompletion)
+                await ReleaseBeforeCompletion(lease);
         foreach (var context in completed)
         {
             await Lifecycle!.CompleteRemove(context);
@@ -1000,7 +1023,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         try { replaced = await cas.ConditionalReplaceAsync(payload, frozen, ct); }
         catch (Exception error) when (UniqueConflict(error, out var conflict)) { throw conflict; }
         if (replaced && context is not null)
+        {
+            await ReleaseBeforeCompletion(operationScope);
             await Lifecycle!.CompleteUpsert(context, current);
+        }
         if (replaced)
             await NotifyChanged(EntityChangeKind.Upserted, current.Id, current, operationScope.Scope, ct);
         return replaced;
@@ -1100,7 +1126,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
         if (deleted && hasOnDelete)
             await EnforceOnDeletePolicies([id], operationScope.Scope, ct, skipRestrict: true);
-        if (deleted && context is not null) await Lifecycle!.CompleteRemove(context);
+        if (deleted && context is not null)
+        {
+            await ReleaseBeforeCompletion(operationScope);
+            await ReleaseBeforeCompletion(onDeleteHorizon);
+            await Lifecycle!.CompleteRemove(context);
+        }
         if (deleted) await NotifyChanged(EntityChangeKind.Deleted, current.Id, current, operationScope.Scope, ct);
         return deleted;
     }
@@ -1143,21 +1174,23 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
     }
 
+    /// <summary>
+    /// Releases a committed operation's route lease before its post-commit lifecycle notifications run (Frontier dogfood
+    /// #6, DATA-0184). The write is durable once the store call returns, so <c>AfterUpsert</c> / <c>AfterRemove</c> run
+    /// as the caller's own code would after <c>Save</c> returns: free to write another source (an <c>[Embed(Async = true)]</c>
+    /// job submitted to <c>Default</c>) instead of failing as a mutation that expands to a second route. Inside an
+    /// uncommitted scope (a held transaction, a deferring scope, an atomic dispatch) nothing is released: the scope owns
+    /// the route until it commits, and today's deferral stands.
+    /// </summary>
+    /// <remarks>Deliberately not <c>async</c>: the lease restores the ambient horizon synchronously, and an async helper
+    /// would confine that restore to its own execution context instead of the caller's.</remarks>
+    private static ValueTask ReleaseBeforeCompletion(IAsyncDisposable lease)
+        => EntityContext.UncommittedScope is null ? lease.DisposeAsync() : ValueTask.CompletedTask;
+
     // --- [Parent] OnDelete cascades & [Ttl] purge ---
 
     private readonly record struct CascadeNode(Type EntityType, object Id);
     private static readonly AsyncLocal<HashSet<CascadeNode>?> ActiveCascadeVisited = new();
-
-    private static readonly ConcurrentDictionary<Type, Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task<bool>>> RestrictCheckers = new();
-    private static readonly ConcurrentDictionary<Type, Func<IReadOnlyList<TKey>, CompiledChildEdge, HashSet<CascadeNode>, CancellationToken, Task>> CascadeDeleters = new();
-    private static readonly ConcurrentDictionary<Type, Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task>> SetNullUpdaters = new();
-
-    private static readonly MethodInfo HasAnyChildMethod = typeof(EntityInterceptorPipeline<TEntity, TKey>)
-        .GetMethod(nameof(HasAnyChildCoreAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
-    private static readonly MethodInfo CascadeChildrenMethod = typeof(EntityInterceptorPipeline<TEntity, TKey>)
-        .GetMethod(nameof(CascadeChildrenCoreAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
-    private static readonly MethodInfo SetNullChildrenMethod = typeof(EntityInterceptorPipeline<TEntity, TKey>)
-        .GetMethod(nameof(SetNullChildrenCoreAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     internal async ValueTask<DataMultiOperationLease> EnterOnDeleteHorizonIfNeeded(string operation, CancellationToken ct)
     {
@@ -1299,15 +1332,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             {
                 if (edge.OnDelete != DeleteBehavior.Restrict) continue;
                 ct.ThrowIfCancellationRequested();
-                var checker = RestrictCheckers.GetOrAdd(edge.ChildType, static childType =>
-                {
-                    var childKeyType = EntityShape.For(childType).KeyType;
-                    var method = HasAnyChildMethod.MakeGenericMethod(childType, childKeyType);
-                    return (Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task<bool>>)
-                        Delegate.CreateDelegate(typeof(Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task<bool>>), method);
-                });
-
-                if (await checker(parentIds, edge, ct).ConfigureAwait(false))
+                // The child's generated operations run the check under the child's own key type (ARCH-0150).
+                var hasChildren = await EntityShape.For(edge.ChildType).KeyErased
+                    .HasAnyByParentIds(BuildChildForeignKeyFilter(parentIds, edge), ct).ConfigureAwait(false);
+                if (hasChildren)
                 {
                     throw new Commands.Refusal(Commands.Reason.Conflict(
                         "has-children",
@@ -1330,14 +1358,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             {
                 if (edge.OnDelete != DeleteBehavior.Cascade) continue;
                 ct.ThrowIfCancellationRequested();
-                var deleter = CascadeDeleters.GetOrAdd(edge.ChildType, static childType =>
-                {
-                    var childKeyType = EntityShape.For(childType).KeyType;
-                    var method = CascadeChildrenMethod.MakeGenericMethod(childType, childKeyType);
-                    return (Func<IReadOnlyList<TKey>, CompiledChildEdge, HashSet<CascadeNode>, CancellationToken, Task>)
-                        Delegate.CreateDelegate(typeof(Func<IReadOnlyList<TKey>, CompiledChildEdge, HashSet<CascadeNode>, CancellationToken, Task>), method);
-                });
-                await deleter(parentIds, edge, visited, ct).ConfigureAwait(false);
+                var childType = edge.ChildType;
+                await EntityShape.For(childType).KeyErased.CascadeByParentIds(
+                    BuildChildForeignKeyFilter(parentIds, edge),
+                    childId => visited.Add(new CascadeNode(childType, childId)),
+                    ct).ConfigureAwait(false);
             }
 
             // 3. SetNull on nullable FK children (bounded pages).
@@ -1345,14 +1370,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             {
                 if (edge.OnDelete != DeleteBehavior.SetNull) continue;
                 ct.ThrowIfCancellationRequested();
-                var updater = SetNullUpdaters.GetOrAdd(edge.ChildType, static childType =>
-                {
-                    var childKeyType = EntityShape.For(childType).KeyType;
-                    var method = SetNullChildrenMethod.MakeGenericMethod(childType, childKeyType);
-                    return (Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task>)
-                        Delegate.CreateDelegate(typeof(Func<IReadOnlyList<TKey>, CompiledChildEdge, CancellationToken, Task>), method);
-                });
-                await updater(parentIds, edge, ct).ConfigureAwait(false);
+                if (edge.SetForeignKeyBoxed is null)
+                    throw new InvalidOperationException(
+                        $"Child property '{edge.ChildType.Name}.{edge.ReferenceProperty}' is not writable for DeleteBehavior.SetNull.");
+                await EntityShape.For(edge.ChildType).KeyErased.SetNullByParentIds(
+                    BuildChildForeignKeyFilter(parentIds, edge),
+                    edge.SetForeignKeyBoxed,
+                    ct).ConfigureAwait(false);
             }
         }
         finally
@@ -1374,82 +1398,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         return fkValues.Length == 1
             ? Filter.Eq(edge.ReferenceProperty, fkValues[0])
             : Filter.In(edge.ReferenceProperty, fkValues);
-    }
-
-    private static async Task<bool> HasAnyChildCoreAsync<TChild, TChildKey>(
-        IReadOnlyList<TKey> parentIds,
-        CompiledChildEdge edge,
-        CancellationToken ct)
-        where TChild : class, IEntity<TChildKey>
-        where TChildKey : notnull
-    {
-        var filter = BuildChildForeignKeyFilter(parentIds, edge);
-        var hit = await Data<TChild, TChildKey>.First(QueryDefinition.All.Where(filter), ct).ConfigureAwait(false);
-        return hit is not null;
-    }
-
-    private static async Task CascadeChildrenCoreAsync<TChild, TChildKey>(
-        IReadOnlyList<TKey> parentIds,
-        CompiledChildEdge edge,
-        HashSet<CascadeNode> visited,
-        CancellationToken ct)
-        where TChild : class, IEntity<TChildKey>
-        where TChildKey : notnull
-    {
-        var filter = BuildChildForeignKeyFilter(parentIds, edge);
-        var batchSize = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            var query = QueryDefinition.All
-                .Where(filter)
-                .WithPagination(1, batchSize)
-                .WithCountStrategy(null);
-            var rows = await Data<TChild, TChildKey>.All(query, ct).ConfigureAwait(false);
-            if (rows.Count == 0) break;
-
-            var toDelete = new List<TChildKey>(rows.Count);
-            foreach (var row in rows)
-            {
-                if (visited.Add(new CascadeNode(typeof(TChild), row.Id)))
-                    toDelete.Add(row.Id);
-            }
-
-            if (toDelete.Count == 0) break;
-            await Data<TChild, TChildKey>.DeleteMany(toDelete, ct).ConfigureAwait(false);
-            if (rows.Count < batchSize) break;
-        }
-    }
-
-    private static async Task SetNullChildrenCoreAsync<TChild, TChildKey>(
-        IReadOnlyList<TKey> parentIds,
-        CompiledChildEdge edge,
-        CancellationToken ct)
-        where TChild : class, IEntity<TChildKey>
-        where TChildKey : notnull
-    {
-        if (edge.SetForeignKeyBoxed is null)
-            throw new InvalidOperationException(
-                $"Child property '{edge.ChildType.Name}.{edge.ReferenceProperty}' is not writable for DeleteBehavior.SetNull.");
-
-        var filter = BuildChildForeignKeyFilter(parentIds, edge);
-        var batchSize = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            var query = QueryDefinition.All
-                .Where(filter)
-                .WithPagination(1, batchSize)
-                .WithCountStrategy(null);
-            var rows = await Data<TChild, TChildKey>.All(query, ct).ConfigureAwait(false);
-            if (rows.Count == 0) break;
-
-            foreach (var row in rows)
-                edge.SetForeignKeyBoxed(row, null);
-
-            await Data<TChild, TChildKey>.UpsertMany(rows, ct).ConfigureAwait(false);
-            if (rows.Count < batchSize) break;
-        }
     }
 
     async Task<long> ITtlPurgeableRepository.PurgeExpiredAsync(DateTimeOffset now, int batchSize, CancellationToken ct)

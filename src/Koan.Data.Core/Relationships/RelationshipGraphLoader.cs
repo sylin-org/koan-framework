@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Model;
@@ -13,8 +12,6 @@ internal sealed class RelationshipGraphLoader(
     IRelationshipMetadata metadata,
     IRelationshipQueryExecutor executor)
 {
-    private static readonly MethodInfo LoadChildEdgeMethod = GetGenericMethod(nameof(LoadChildEdge));
-
     public IAsyncEnumerable<RelationshipGraph<TEntity>> Load<TEntity, TKey>(
         IAsyncEnumerable<TEntity> entities,
         RelationshipQueryPolicy? policy = null,
@@ -160,34 +157,13 @@ internal sealed class RelationshipGraphLoader(
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var childKeyType = EntityShape.For(childType).KeyType;
-        var task = (Task<IReadOnlyDictionary<TKey, IReadOnlyList<object>>>)LoadChildEdgeMethod
-            .MakeGenericMethod(typeof(TEntity), typeof(TKey), childType, childKeyType)
-            .Invoke(this, [parentIds, referenceProperty, policy, ct])!;
-        return await task.ConfigureAwait(false);
-    }
-
-    private async Task<IReadOnlyDictionary<TParentKey, IReadOnlyList<object>>> LoadChildEdge<TParent, TParentKey, TChild, TChildKey>(
-        IReadOnlyCollection<TParentKey> parentIds,
-        string referenceProperty,
-        RelationshipQueryPolicy policy,
-        CancellationToken ct)
-        where TParent : class, IEntity<TParentKey>
-        where TParentKey : notnull
-        where TChild : class, IEntity<TChildKey>
-        where TChildKey : notnull
-    {
-        var result = await executor.LoadChildren<TParent, TParentKey, TChild, TChildKey>(
+        // The child's generated operations close the edge: this parent's (TEntity, TKey) are static type arguments here
+        // and the child's own come from its operations, so no generic method is built at run time (ARCH-0150).
+        return await EntityShape.For(childType).KeyErased.LoadByParentIds<TEntity, TKey>(
+            executor,
             parentIds,
             referenceProperty,
-            policy: policy,
-            ct: ct).ConfigureAwait(false);
-        return result.ByParent.ToDictionary(
-            static pair => pair.Key,
-            static pair => (IReadOnlyList<object>)pair.Value.Cast<object>().ToArray());
+            policy,
+            ct).ConfigureAwait(false);
     }
-
-    private static MethodInfo GetGenericMethod(string name)
-        => typeof(RelationshipGraphLoader).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
-           ?? throw new MissingMethodException(typeof(RelationshipGraphLoader).FullName, name);
 }

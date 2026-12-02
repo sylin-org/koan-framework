@@ -170,10 +170,13 @@ internal sealed class StructuredValuePlan
             var converted = array.Items.Select(item => MaterializeValue(item, element, elementPlan)).ToArray();
             if (effective.IsArray)
             {
-                var result = Array.CreateInstance(element, converted.Length);
+                var result = Array.CreateInstanceFromArrayType(effective, converted.Length);
                 for (var index = 0; index < converted.Length; index++) result.SetValue(converted[index], index);
                 return result;
             }
+            if (element.IsValueType) return MaterializeValueCollection(effective, element, converted);
+            // A reference-type element: List<T> shares canonical code with every other reference-type list, so it is
+            // closed at run time without native code NativeAOT lacks (ARCH-0150 allowlist).
             var listType = typeof(List<>).MakeGenericType(element);
             var list = (IList)Activator.CreateInstance(listType)!;
             foreach (var item in converted) list.Add(item);
@@ -184,6 +187,75 @@ internal sealed class StructuredValuePlan
         if (value is not DataObject dataObject)
             throw new InvalidCastException($"Structured object '{declaredType.FullName}' requires DataObject input.");
         return (plan ?? Compile(effective)).MaterializeObject(dataObject);
+    }
+
+    /// <summary>
+    /// Materializes a collection of value-type elements without closing a generic type over the element at run time:
+    /// NativeAOT has no native code for <c>List&lt;T&gt;</c> of a value type it did not compile (ARCH-0150). A concrete
+    /// collection with a public parameterless constructor (<c>List&lt;T&gt;</c>, <c>HashSet&lt;T&gt;</c>,
+    /// <c>Collection&lt;T&gt;</c>) is created and filled in place; that path is NativeAOT-safe because the declared type
+    /// exists. An interface the element array satisfies (<c>IEnumerable&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c>,
+    /// <c>IList&lt;T&gt;</c>, ...) receives an element array, and a type constructed from a sequence receives it through
+    /// that constructor. That array is created at run time, so under NativeAOT it exists only when something else compiled
+    /// <c>T[]</c>; when it does not, the member is refused with the concrete declaration to use instead.
+    /// </summary>
+    internal static object MaterializeValueCollection(Type collectionType, Type element, IReadOnlyList<object?> items)
+    {
+        ArgumentNullException.ThrowIfNull(collectionType);
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(items);
+        if (!collectionType.IsInterface && !collectionType.IsAbstract &&
+            collectionType.GetConstructor(Type.EmptyTypes) is { } parameterless)
+        {
+            var instance = parameterless.Invoke(null);
+            if (instance is IList list)
+            {
+                foreach (var item in items) list.Add(item);
+                return instance;
+            }
+            if (FindCollectionAdd(collectionType, element) is { } add)
+            {
+                foreach (var item in items) add.Invoke(instance, [item]);
+                return instance;
+            }
+        }
+
+        Array elements;
+        try
+        {
+            elements = Array.CreateInstance(element, items.Count);
+        }
+        catch (NotSupportedException missing) when (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+        {
+            // An interface-declared collection names no array type, so NativeAOT may not have compiled element[]; refuse
+            // with the declaration that makes it compile rather than a bare missing-code failure (ARCH-0150).
+            throw new NotSupportedException(
+                $"'{collectionType}' of the value type '{element.Name}' cannot be materialized without dynamic code " +
+                $"(NativeAOT): the runtime has no '{element.Name}[]' for it. Declare the member as a concrete collection " +
+                $"(List<{element.Name}> or {element.Name}[]) so NativeAOT compiles it (ARCH-0150).",
+                missing);
+        }
+
+        for (var index = 0; index < items.Count; index++) elements.SetValue(items[index], index);
+        if (collectionType.IsInstanceOfType(elements)) return elements;
+        foreach (var ctor in collectionType.GetConstructors())
+        {
+            var parameters = ctor.GetParameters();
+            if (parameters.Length == 1 && parameters[0].ParameterType.IsInstanceOfType(elements))
+                return ctor.Invoke([elements]);
+        }
+        return elements;
+    }
+
+    private static MethodInfo? FindCollectionAdd(Type collectionType, Type element)
+    {
+        foreach (var contract in collectionType.GetInterfaces())
+        {
+            if (!contract.IsGenericType || contract.GetGenericTypeDefinition() != typeof(ICollection<>)) continue;
+            if (contract.GetGenericArguments()[0] != element) continue;
+            return contract.GetMethod(nameof(ICollection<object>.Add));
+        }
+        return null;
     }
 
     private static PropertyPlan CompileProperty(PropertyInfo property, HashSet<Type> active, int depth)

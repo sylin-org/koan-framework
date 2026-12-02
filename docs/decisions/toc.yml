@@ -254,6 +254,8 @@
       href: ARCH-0148-universal-koan-providers-switchboard-and-per-verb-routing.md
     - name: ARCH-0149 Emit compile-time GeneratedEntityShape descriptors via RegistrySourceGenerator, replace string-matched traits with IEntityTraitAttribute, and add KOAN010-KOAN013
       href: ARCH-0149-compile-time-entity-shape-registry-and-koan010-koan013.md
+    - name: ARCH-0150 Dispatch value-keyed Entities through one static generic root and key-erased EntityShape operations, ban runtime generic closure over keys, and put the AOT floor on a schedule
+      href: ARCH-0150-nativeaot-value-key-dispatch-and-scheduled-aot-floor.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries
@@ -508,6 +510,8 @@
       href: DATA-0182-entity-backed-transactional-outbox-for-events-and-jobs.md
     - name: DATA-0183 Bind Entities to tables Koan did not shape through storage overlays - Columns layout, declared names and encodings, a row converter, read-only storage, and schema investigation
       href: DATA-0183-storage-overlays-columns-layout-read-only-and-schema-investigation.md
+    - name: DATA-0184 Make state transitions compare-and-set on every surface and isolate them on a clone, fence outbox settlement by owner and revision, release the write horizon before post-commit hooks, and make relational DDL replica-safe
+      href: DATA-0184-atomic-state-transitions-clone-isolation-and-fenced-outbox-settle.md
 - name: Web (WEB)
   items:
     - name: WEB-0010 Separate AI web surface
@@ -594,6 +598,8 @@
       href: WEB-0094-live-typed-web-client-and-unified-koan-dev-studio.md
     - name: WEB-0095 Emit a framework-agnostic reactive watch() store (subscribe + getSnapshot) from /_koan/client.mjs for React, Svelte, and Vue single-page frontends
       href: WEB-0095-universal-reactive-watch-store-and-spa-client-ergonomics.md
+    - name: WEB-0096 Push a per-request AppHost scope from the outermost Koan.Web middleware so every HTTP request, on Kestrel or TestServer, resolves Entity statics from its own host
+      href: WEB-0096-per-request-apphost-scope-middleware.md
 - name: Flow (FLOW)
   items:
     - name: FLOW-0070 Flow commands bus

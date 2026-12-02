@@ -26,11 +26,6 @@ public sealed class DataService : IDataService
     private readonly BoundedSingleFlightCache<CacheKey, object> _cache;
     private readonly BoundedSingleFlightCache<(Type Variant, Type Key), object> _variantCache;
 
-    private static readonly MethodInfo CreateVariantRepositoryMethod = typeof(DataService)
-        .GetMethod(nameof(CreateVariantRepositoryCore), BindingFlags.Instance | BindingFlags.NonPublic)!;
-    private static readonly MethodInfo GetRootScopeDiagnosticsMethod = typeof(DataService)
-        .GetMethod(nameof(GetRootScopeDiagnosticsCore), BindingFlags.Instance | BindingFlags.NonPublic)!;
-
     private record CacheKey(
         Type EntityType,
         Type KeyType,
@@ -83,11 +78,7 @@ public sealed class DataService : IDataService
         {
             return (IDataRepository<TEntity, TKey>)_variantCache.GetOrAdd(
                 (typeof(TEntity), typeof(TKey)),
-                () => CreateVariantRepositoryMethod
-                    .MakeGenericMethod(descriptor.RootType, typeof(TEntity), typeof(TKey))
-                    .Invoke(this, null)
-                    ?? throw new InvalidOperationException(
-                        $"Could not create the '{typeof(TEntity).FullName}' view of Entity root '{descriptor.RootType.FullName}'."));
+                () => CreateVariantRepository<TEntity, TKey>(descriptor.RootType));
         }
 
         var sourceRegistry = _sp.GetRequiredService<DataSourceRegistry>();
@@ -201,12 +192,8 @@ public sealed class DataService : IDataService
         var descriptor = EntityRootDescriptor.For(typeof(TEntity));
         if (descriptor.IsVariant)
         {
-            return (Axes.IAxisScopeDiagnostics)(
-                GetRootScopeDiagnosticsMethod
-                    .MakeGenericMethod(descriptor.RootType, typeof(TKey))
-                    .Invoke(this, null)
-                ?? throw new InvalidOperationException(
-                    $"Could not inspect Entity root '{descriptor.RootType.FullName}'."));
+            // The root's generated operations inspect the root under its own (TRoot, TKey) (ARCH-0150).
+            return Model.EntityShape.For(descriptor.RootType).GetScopeDiagnosticsUntyped(this);
         }
 
         // Mirror GetRepository's raw-adapter resolution but return the UNDECORATED facade (the diagnostic authority that
@@ -306,19 +293,18 @@ public sealed class DataService : IDataService
         return (IDataRepository<TEntity, TKey>)current;
     }
 
-    private IDataRepository<TVariant, TKey> CreateVariantRepositoryCore<TRoot, TVariant, TKey>()
-        where TRoot : class, IEntity<TKey>
-        where TVariant : class, TRoot, IEntity<TKey>
+    // The variant shares its root's key, which this caller names statically; the root's generated operations name the
+    // root, so the view closes over (TRoot, TVariant, TKey) with no generic method built at run time (ARCH-0150).
+    private IDataRepository<TVariant, TKey> CreateVariantRepository<TVariant, TKey>(Type rootType)
+        where TVariant : class, IEntity<TKey>
         where TKey : notnull
     {
         EntityTypeCatalog.Register(typeof(TVariant));
-        return new EntityVariantRepository<TRoot, TVariant, TKey>(
-            () => GetRepository<TRoot, TKey>());
+        var factory = Model.EntityShape.For(rootType).KeyedOperations as Model.IEntityVariantRepositoryFactory<TKey>
+            ?? throw new InvalidOperationException(
+                $"Could not create the '{typeof(TVariant).FullName}' view of Entity root '{rootType.FullName}': the root's " +
+                $"operations do not use the key type '{typeof(TKey).FullName}'.");
+        return factory.CreateVariantRepository<TVariant>(this);
     }
-
-    private Axes.IAxisScopeDiagnostics GetRootScopeDiagnosticsCore<TRoot, TKey>()
-        where TRoot : class, IEntity<TKey>
-        where TKey : notnull
-        => GetScopeDiagnostics<TRoot, TKey>();
 
 }

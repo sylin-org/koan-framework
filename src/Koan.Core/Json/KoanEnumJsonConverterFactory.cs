@@ -23,10 +23,15 @@ public sealed class KoanEnumJsonConverterFactory : JsonConverterFactory
 
     public override bool CanConvert(Type typeToConvert) => typeToConvert.IsEnum;
 
+    // ARCH-0150: one non-generic converter per enum type. System.Text.Json casts a JsonConverter<object> to the
+    // requested enum (and returns it directly for Nullable<TEnum>), so no generic type closes over an enum value
+    // type at runtime and NativeAOT never needs native code for it.
     public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
     {
-        var converterType = typeof(KoanEnumJsonConverter<>).MakeGenericType(typeToConvert);
-        return (JsonConverter)Activator.CreateInstance(converterType, new object?[] { AllowIntegerValues })!;
+        ArgumentNullException.ThrowIfNull(typeToConvert);
+        if (!typeToConvert.IsEnum)
+            throw new ArgumentException("An enum type is required.", nameof(typeToConvert));
+        return new KoanEnumJsonConverter(typeToConvert, AllowIntegerValues);
     }
 
     /// <summary>Formats an enum value using its wire name or comma-separated flag names; throws <see cref="JsonException"/> if unnamed.</summary>
@@ -47,12 +52,23 @@ public sealed class KoanEnumJsonConverterFactory : JsonConverterFactory
         return EnumNameMap.For(enumType).Parse(value, allowIntegerStrings: false);
     }
 
-    private sealed class KoanEnumJsonConverter<TEnum>(bool allowIntegerValues) : JsonConverter<TEnum>
-        where TEnum : struct, Enum
+    private sealed class KoanEnumJsonConverter : JsonConverter<object>
     {
-        private static readonly EnumNameMap Map = EnumNameMap.For(typeof(TEnum));
+        private readonly Type _enumType;
+        private readonly bool _allowIntegerValues;
+        private readonly EnumNameMap _map;
 
-        public override TEnum Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public KoanEnumJsonConverter(Type enumType, bool allowIntegerValues)
+        {
+            _enumType = enumType;
+            _allowIntegerValues = allowIntegerValues;
+            _map = EnumNameMap.For(enumType);
+        }
+
+        public override bool CanConvert(Type typeToConvert)
+            => typeToConvert == _enumType || Nullable.GetUnderlyingType(typeToConvert) == _enumType;
+
+        public override object Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             switch (reader.TokenType)
             {
@@ -60,36 +76,41 @@ public sealed class KoanEnumJsonConverterFactory : JsonConverterFactory
                 {
                     var text = reader.GetString();
                     if (string.IsNullOrWhiteSpace(text))
-                        throw new JsonException($"Cannot convert empty string to enum '{typeof(TEnum).FullName}'.");
-                    return (TEnum)Map.Parse(text, allowIntegerStrings: false);
+                        throw new JsonException($"Cannot convert empty string to enum '{_enumType.FullName}'.");
+                    return _map.Parse(text, allowIntegerStrings: false);
                 }
-                case JsonTokenType.Number when allowIntegerValues:
+                case JsonTokenType.Number when _allowIntegerValues:
                 {
-                    var numeric = ReadNumericValue(ref reader, Map.UnderlyingType);
-                    return (TEnum)Enum.ToObject(typeof(TEnum), numeric);
+                    var numeric = ReadNumericValue(ref reader, _map.UnderlyingType, _enumType);
+                    return Enum.ToObject(_enumType, numeric);
                 }
                 case JsonTokenType.Number:
-                    throw new JsonException($"Integer value is not allowed for enum '{typeof(TEnum).FullName}'.");
+                    throw new JsonException($"Integer value is not allowed for enum '{_enumType.FullName}'.");
                 default:
-                    throw new JsonException($"Unexpected token '{reader.TokenType}' when reading enum '{typeof(TEnum).FullName}'.");
+                    throw new JsonException($"Unexpected token '{reader.TokenType}' when reading enum '{_enumType.FullName}'.");
             }
         }
 
-        public override void Write(Utf8JsonWriter writer, TEnum value, JsonSerializerOptions options)
-            => writer.WriteStringValue(Map.Format(value));
+        public override void Write(Utf8JsonWriter writer, object value, JsonSerializerOptions options)
+            => writer.WriteStringValue(_map.Format(AsEnum(value)));
 
-        public override TEnum ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override object ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var text = reader.GetString();
             if (string.IsNullOrWhiteSpace(text))
-                throw new JsonException($"Cannot convert empty property name to enum '{typeof(TEnum).FullName}'.");
-            return (TEnum)Map.Parse(text, allowIntegerStrings: allowIntegerValues);
+                throw new JsonException($"Cannot convert empty property name to enum '{_enumType.FullName}'.");
+            return _map.Parse(text, allowIntegerStrings: _allowIntegerValues);
         }
 
-        public override void WriteAsPropertyName(Utf8JsonWriter writer, TEnum value, JsonSerializerOptions options)
-            => writer.WritePropertyName(Map.Format(value));
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, object value, JsonSerializerOptions options)
+            => writer.WritePropertyName(_map.Format(AsEnum(value)));
 
-        private static object ReadNumericValue(ref Utf8JsonReader reader, Type underlyingType)
+        private Enum AsEnum(object value)
+            => value is Enum typed && typed.GetType() == _enumType
+                ? typed
+                : throw new JsonException($"Value of type '{value.GetType().FullName}' cannot be written as enum '{_enumType.FullName}'.");
+
+        private static object ReadNumericValue(ref Utf8JsonReader reader, Type underlyingType, Type enumType)
         {
             if (underlyingType == typeof(int) && reader.TryGetInt32(out var i32)) return i32;
             if (underlyingType == typeof(uint) && reader.TryGetUInt32(out var u32)) return u32;
@@ -99,7 +120,7 @@ public sealed class KoanEnumJsonConverterFactory : JsonConverterFactory
             if (underlyingType == typeof(ushort) && reader.TryGetUInt16(out var u16)) return u16;
             if (underlyingType == typeof(sbyte) && reader.TryGetSByte(out var i8)) return i8;
             if (underlyingType == typeof(byte) && reader.TryGetByte(out var u8)) return u8;
-            throw new JsonException($"Numeric token cannot be converted to underlying type '{underlyingType.Name}' of enum '{typeof(TEnum).FullName}'.");
+            throw new JsonException($"Numeric token cannot be converted to underlying type '{underlyingType.Name}' of enum '{enumType.FullName}'.");
         }
     }
 

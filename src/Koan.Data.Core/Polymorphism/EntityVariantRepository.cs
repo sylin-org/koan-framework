@@ -14,13 +14,22 @@ internal sealed class EntityVariantRepository<TRoot, TVariant, TKey> :
     IDescribesCapabilities,
     Routing.IRoutedRepository
     where TRoot : class, IEntity<TKey>
-    where TVariant : class, TRoot, IEntity<TKey>
+    where TVariant : class, IEntity<TKey>
     where TKey : notnull
 {
+    // TVariant derives from TRoot, checked once below instead of by a type constraint: the view is closed from the root's
+    // generated operations, which know TRoot but receive TVariant from the caller (ARCH-0150).
     private readonly Func<IDataRepository<TRoot, TKey>> _root;
 
     public EntityVariantRepository(Func<IDataRepository<TRoot, TKey>> root)
-        => _root = root ?? throw new ArgumentNullException(nameof(root));
+    {
+        if (!typeof(TRoot).IsAssignableFrom(typeof(TVariant)))
+            throw new InvalidOperationException(
+                $"'{typeof(TVariant).FullName}' is not a variant of Entity root '{typeof(TRoot).FullName}'.");
+        _root = root ?? throw new ArgumentNullException(nameof(root));
+    }
+
+    private static TRoot AsRoot(TVariant model) => (TRoot)(object)model;
 
     /// <summary>A variant is held where its root is stored.</summary>
     public Routing.DataRouteBinding? RouteBinding => (_root() as Routing.IRoutedRepository)?.RouteBinding;
@@ -50,7 +59,7 @@ internal sealed class EntityVariantRepository<TRoot, TVariant, TKey> :
         EntityTypeCatalog.Register(typeof(TVariant));
         if (_root() is not IInsertOnlyRepository<TRoot, TKey> inserts)
             throw new NotSupportedException($"The root repository for {typeof(TVariant).Name} does not support atomic insertion.");
-        var result = await inserts.Insert(model, ct).ConfigureAwait(false);
+        var result = await inserts.Insert(AsRoot(model), ct).ConfigureAwait(false);
         return new(result.Key, result.Outcome, Convert(result.Entity), result.CommitOutcome);
     }
 
@@ -58,7 +67,7 @@ internal sealed class EntityVariantRepository<TRoot, TVariant, TKey> :
     {
         ArgumentNullException.ThrowIfNull(model);
         EntityTypeCatalog.Register(typeof(TVariant));
-        var value = await _root().Upsert(model, ct).ConfigureAwait(false);
+        var value = await _root().Upsert(AsRoot(model), ct).ConfigureAwait(false);
         return Convert(value)
             ?? throw new InvalidDataException(
                 $"Root repository '{typeof(TRoot).FullName}' returned null after saving '{typeof(TVariant).FullName}'.");
@@ -181,10 +190,10 @@ internal sealed class EntityVariantRepository<TRoot, TVariant, TKey> :
         public BatchExecutionCapabilities ExecutionCapabilities => root.ExecutionCapabilities;
 
         public IBatchSet<TVariant, TKey> Add(TVariant entity)
-            => Queue(batch => batch.Add(entity));
+            => Queue(batch => batch.Add(AsRoot(entity)));
 
         public IBatchSet<TVariant, TKey> Update(TVariant entity)
-            => Queue(batch => batch.Update(entity));
+            => Queue(batch => batch.Update(AsRoot(entity)));
 
         public IBatchSet<TVariant, TKey> Update(TKey id, Action<TVariant> mutate)
             => Queue(batch => batch.Update(id, entity =>

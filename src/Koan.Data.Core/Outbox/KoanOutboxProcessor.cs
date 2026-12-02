@@ -248,8 +248,18 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
         }
     }
 
+    /// <summary>
+    /// Dispatches a claimed entry, then settles it (DATA-0184). Settlement runs outside the dispatch failure path and
+    /// under <see cref="CancellationToken.None"/>, so graceful shutdown still deletes an already-dispatched entry, and
+    /// a settle failure is never recorded as a dispatch failure. Both the settle and the retry/dead-letter write are
+    /// fenced on this replica's claim (<see cref="KoanOutboxEntry.Owner"/> + <see cref="KoanOutboxEntry.Revision"/>):
+    /// a stalled replica whose lease expired can neither delete nor resurrect a row another replica now owns.
+    /// </summary>
     private async Task<bool> DispatchAndSettleAsync(KoanOutboxEntry entry, CancellationToken ct)
     {
+        var claimedOwner = entry.Owner;
+        var claimedRevision = entry.Revision;
+
         try
         {
             if (!_handlers.TryGetValue(entry.Kind, out var handler))
@@ -274,9 +284,6 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
                 try { routeScope?.Dispose(); }
                 finally { carrierScope?.Dispose(); }
             }
-
-            await Data<KoanOutboxEntry, string>.Delete(entry.Id, ct).ConfigureAwait(false);
-            return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -290,37 +297,119 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
                 entry.Kind,
                 entry.Attempts + 1);
 
-            var now = _clock.GetUtcNow();
-            entry.Attempts += 1;
-            entry.LastError = TruncateError(ex.Message);
-            entry.Owner = null;
-            entry.LeaseUntil = null;
-            entry.Revision = Guid.NewGuid();
+            await RecordDispatchFailure(entry, ex, claimedOwner, claimedRevision).ConfigureAwait(false);
+            return false;
+        }
 
-            var maxAttempts = Math.Max(1, _options.Value.MaxAttempts);
-            if (entry.Attempts >= maxAttempts)
+        await Settle(entry, claimedOwner, claimedRevision).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Deletes a dispatched entry only while this replica's claim still stands. Runs under
+    /// <see cref="CancellationToken.None"/>; a failure is logged and never re-enters the retry path (the handler already
+    /// ran, and a lease expiry lets a sweeper re-dispatch at-least-once).
+    /// </summary>
+    private async Task Settle(KoanOutboxEntry entry, string? claimedOwner, Guid claimedRevision)
+    {
+        var id = entry.Id;
+        try
+        {
+            var conditional = Data<KoanOutboxEntry, string>.As<IConditionalDeleteRepository<KoanOutboxEntry, string>>();
+            if (conditional is not null)
             {
-                entry.Status = OutboxStatus.Dead;
+                Expression<Func<KoanOutboxEntry, bool>> guardExpr = e =>
+                    e.Id == id && e.Owner == claimedOwner && e.Revision == claimedRevision;
+                var guard = LinqFilterCompiler.Compile(guardExpr);
+                var settled = await conditional.ConditionalDeleteAsync(id, guard, CancellationToken.None).ConfigureAwait(false);
+                if (!settled)
+                {
+                    _logger?.LogDebug(
+                        "Outbox entry '{EntryId}' (kind: {Kind}) was reclaimed by another replica before settle; leaving it to the current owner.",
+                        id,
+                        entry.Kind);
+                }
+
+                return;
+            }
+
+            await Data<KoanOutboxEntry, string>.Delete(id, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex,
+                "Failed to settle dispatched outbox entry '{EntryId}' (kind: {Kind}); it remains leased and may be re-dispatched after lease expiry.",
+                id,
+                entry.Kind);
+        }
+    }
+
+    /// <summary>
+    /// Records retry or dead-letter state only while this replica's claim still stands. A lost fence means another
+    /// replica already reclaimed and/or settled the entry, so the failure is dropped instead of resurrecting the row.
+    /// </summary>
+    private async Task RecordDispatchFailure(KoanOutboxEntry entry, Exception failure, string? claimedOwner, Guid claimedRevision)
+    {
+        var now = _clock.GetUtcNow();
+        entry.Attempts += 1;
+        entry.LastError = TruncateError(failure.Message);
+        entry.Owner = null;
+        entry.LeaseUntil = null;
+        entry.Revision = Guid.NewGuid();
+
+        var maxAttempts = Math.Max(1, _options.Value.MaxAttempts);
+        if (entry.Attempts >= maxAttempts)
+        {
+            entry.Status = OutboxStatus.Dead;
+        }
+        else
+        {
+            entry.Status = OutboxStatus.Pending;
+            entry.VisibleAt = now + ComputeBackoff(entry.Attempts);
+        }
+
+        try
+        {
+            bool recorded;
+            var cas = Data<KoanOutboxEntry, string>.As<IConditionalWriteRepository<KoanOutboxEntry, string>>();
+            if (cas is not null)
+            {
+                Expression<Func<KoanOutboxEntry, bool>> guardExpr = e =>
+                    e.Owner == claimedOwner && e.Revision == claimedRevision;
+                var guard = LinqFilterCompiler.Compile(guardExpr);
+                recorded = await cas.ConditionalReplaceAsync(entry, guard, CancellationToken.None).ConfigureAwait(false);
             }
             else
             {
-                entry.Status = OutboxStatus.Pending;
-                entry.VisibleAt = now + ComputeBackoff(entry.Attempts);
+                // Best-effort fence for adapters without conditional replace, mirroring the claim fallback.
+                var stored = await Data<KoanOutboxEntry, string>.Get(entry.Id, CancellationToken.None).ConfigureAwait(false);
+                if (stored is null ||
+                    !string.Equals(stored.Owner, claimedOwner, StringComparison.Ordinal) ||
+                    stored.Revision != claimedRevision)
+                {
+                    recorded = false;
+                }
+                else
+                {
+                    await Data<KoanOutboxEntry, string>.Upsert(entry, CancellationToken.None).ConfigureAwait(false);
+                    recorded = true;
+                }
             }
 
-            try
+            if (!recorded)
             {
-                await Data<KoanOutboxEntry, string>.Upsert(entry, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception saveEx)
-            {
-                _logger?.LogError(saveEx,
-                    "Failed to persist retry metadata for outbox entry '{EntryId}' (kind: {Kind}).",
+                _logger?.LogDebug(
+                    "Outbox entry '{EntryId}' (kind: {Kind}) was reclaimed or settled by another replica; dropping this replica's dispatch failure.",
                     entry.Id,
                     entry.Kind);
             }
-
-            return false;
+        }
+        catch (Exception saveEx)
+        {
+            _logger?.LogError(saveEx,
+                "Failed to persist retry metadata for outbox entry '{EntryId}' (kind: {Kind}).",
+                entry.Id,
+                entry.Kind);
         }
     }
 

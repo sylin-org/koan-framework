@@ -17,19 +17,10 @@ public static class DataServiceExecuteExtensions
         if (data is DataService core)
             core.DemandForEntity<TEntity>(instruction.EffectiveEffect(), "entity instruction");
 
-        // Determine the key type via AggregateMetadata and call GetRepository<TEntity,TKey>() reflectively
-        var id = AggregateMetadata.GetIdSpec(typeof(TEntity)) ?? throw new InvalidOperationException($"No Identifier on {typeof(TEntity).Name}");
-        var keyType = id.Prop.PropertyType;
-        // Prefer resolving the generic method on the concrete instance to avoid interface invocation quirks
-        var targetType = data.GetType();
-        var mi = targetType.GetMethod("GetRepository");
-        if (mi is null)
-        {
-            mi = typeof(IDataService).GetMethod(nameof(IDataService.GetRepository));
-        }
-        if (mi is null) throw new InvalidOperationException("IDataService.GetRepository method not found.");
-        var gm = mi.MakeGenericMethod(typeof(TEntity), keyType);
-        var repo = gm.Invoke(data, null)!;
+        // The Entity's generated operations resolve GetRepository<TEntity, TKey>() under its own key type, so no generic
+        // method is closed over the key at run time (ARCH-0150).
+        _ = AggregateMetadata.GetIdSpec(typeof(TEntity)) ?? throw new InvalidOperationException($"No Identifier on {typeof(TEntity).Name}");
+        var repo = Model.EntityShape.For(typeof(TEntity)).GetRepositoryUntyped(data);
         if (repo is IInstructionExecutor<TEntity> exec)
         {
             return await exec.ExecuteAsync<TResult>(instruction, ct);

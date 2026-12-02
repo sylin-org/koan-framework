@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
-using System.Reflection;
 using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Registry;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Metadata;
+using Koan.Data.Core.Model;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -20,8 +20,8 @@ public sealed class TtlPurgeService(
     ILogger<TtlPurgeService>? logger = null,
     TimeProvider? time = null) : BackgroundService
 {
-    private static readonly ConcurrentDictionary<Type, Func<IDataService, DateTimeOffset, int, CancellationToken, Task<long>>> Purgers = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly ConcurrentDictionary<Type, Exception> _unpurgeable = new();
     private readonly Lazy<Type[]> _ttlEntities = new(() =>
         KoanRegistry.GetDiscoveredImplementors(typeof(IEntity))
             .Where(static t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false })
@@ -74,51 +74,56 @@ public sealed class TtlPurgeService(
         foreach (var entityType in entities)
         {
             ct.ThrowIfCancellationRequested();
-            try
-            {
-                var purger = GetPurger(entityType);
-                total += await purger(dataService, now, batchSize, ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                logger?.LogDebug(ex, "TTL purge skipped or failed for entity {EntityType}.", entityType.Name);
-            }
+            // The Entity's generated operations resolve its repository under its own key type, so no generic method is
+            // closed over the key at run time (ARCH-0150).
+            total += await PurgeEntity(entityType, async token =>
+                EntityShape.For(entityType).GetRepositoryUntyped(dataService) is ITtlPurgeableRepository purgeable
+                    ? await purgeable.PurgeExpiredAsync(now, batchSize, token).ConfigureAwait(false)
+                    : 0, ct).ConfigureAwait(false);
         }
 
         return total;
     }
 
-    private static Func<IDataService, DateTimeOffset, int, CancellationToken, Task<long>> GetPurger(Type entityType) =>
-        Purgers.GetOrAdd(entityType, static type =>
-        {
-            var keyType = KeyTypeOf(type);
-            var method = typeof(TtlPurgeService)
-                .GetMethod(nameof(PurgeEntityAsync), BindingFlags.NonPublic | BindingFlags.Static)!
-                .MakeGenericMethod(type, keyType);
-            return (Func<IDataService, DateTimeOffset, int, CancellationToken, Task<long>>)Delegate.CreateDelegate(
-                typeof(Func<IDataService, DateTimeOffset, int, CancellationToken, Task<long>>), method);
-        });
-
-    private static Task<long> PurgeEntityAsync<TEntity, TKey>(
-        IDataService dataService,
-        DateTimeOffset now,
-        int batchSize,
-        CancellationToken ct)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+    /// <summary>
+    /// Purges one Entity. A transient failure is reported at Warning and retried on the next interval. A failure that can
+    /// never heal (the runtime is missing code for the Entity under NativeAOT, or the store does not support the purge) is
+    /// reported once at Error with the correction, and the Entity is not retried (ARCH-0150).
+    /// </summary>
+    internal async Task<long> PurgeEntity(Type entityType, Func<CancellationToken, Task<long>> purge, CancellationToken ct)
     {
-        var repo = dataService.GetRepository<TEntity, TKey>();
-        return repo is ITtlPurgeableRepository purgeable
-            ? purgeable.PurgeExpiredAsync(now, batchSize, ct)
-            : Task.FromResult(0L);
+        if (_unpurgeable.ContainsKey(entityType)) return 0;
+        try
+        {
+            return await purge(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (Axes.DataAxisPreflight.IsMissingRuntimeCode(ex))
+        {
+            if (_unpurgeable.TryAdd(entityType, ex))
+            {
+                logger?.LogError(ex,
+                    "TTL purge cannot run for entity {EntityType} and is stopped for it: {Failure}. Its expired rows stay " +
+                    "readable. Under NativeAOT, compile the assembly that declares the Entity with the Koan registry source " +
+                    "generator (Koan.Core.Registry.Generators); otherwise route the Entity to a store that supports TTL purge " +
+                    "(ARCH-0150).",
+                    entityType.Name, ex.Message);
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            // A failed purge leaves expired rows readable, so it is never quiet: one Entity's failure does not stop the
+            // others, and it is reported where operators look.
+            logger?.LogWarning(ex, "TTL purge failed for entity {EntityType}; its expired rows remain until a later purge succeeds.", entityType.Name);
+            return 0;
+        }
     }
 
-    private static Type KeyTypeOf(Type entityType) =>
-        entityType.GetInterfaces()
-            .Single(static contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IEntity<>))
-            .GetGenericArguments()[0];
+    /// <summary>Whether the purge stopped for <paramref name="entityType"/> after a failure that cannot heal.</summary>
+    internal bool IsStopped(Type entityType) => _unpurgeable.ContainsKey(entityType);
 }

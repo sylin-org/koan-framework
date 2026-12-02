@@ -30,6 +30,16 @@ public interface IJobLedger
     /// that submit one key at once each commit a job.</summary>
     Task<JobRecord?> AppendCoalescing(JobRecord record, CancellationToken ct);
 
+    /// <summary>Append <paramref name="record"/> under the id it carries unless a job already holds that id — in any
+    /// state — or, as <see cref="AppendCoalescing"/>, a queued job of its coalesce key exists (DATA-0184): returns the job
+    /// that answers the submission, or null when the record was appended. A stored row is never overwritten, so a replayed
+    /// submission of a derived id (an outbox entry) cannot put a running or settled job back in the queue. The Koan ledgers
+    /// make the id check and the append one insert-if-absent where the store offers one and no transaction defers the
+    /// write; this default — for a ledger that implements only the members above — is a read just before the append, the
+    /// at-least-once floor.</summary>
+    async Task<JobRecord?> AppendIfAbsent(JobRecord record, CancellationToken ct)
+        => await Get(record.Id, ct).ConfigureAwait(false) ?? await AppendCoalescing(record, ct).ConfigureAwait(false);
+
     /// <summary>
     /// Atomically claim the next ready job: <c>Status==Queued &amp;&amp; VisibleAt&lt;=now &amp;&amp; CancelRequestedAt==null</c>,
     /// whose lane is not in <paramref name="saturatedLanes"/>, whose work item no other job holds exclusively, and whose

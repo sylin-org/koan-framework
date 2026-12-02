@@ -190,16 +190,12 @@ internal interface IEntityRepositoryReadiness
     Task EnsureRepositoryReady(IServiceProvider services, CancellationToken ct);
 }
 
-internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>, IEntityTransitionOps<TEntity>, IEntityRepositoryReadiness
+internal sealed partial class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>, IEntityTransitionOps<TEntity>, IEntityRepositoryReadiness
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
     public Task EnsureRepositoryReady(IServiceProvider services, CancellationToken ct)
         => services.GetRequiredService<IDataService>().GetRepository<TEntity, TKey>().EnsureReady(ct);
-
-    private static readonly ConcurrentDictionary<Type, Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>>> ChildLoaders = new();
-    private static readonly MethodInfo LoadChildrenTypedMethod =
-        typeof(EntityOperations<TEntity, TKey>).GetMethod(nameof(LoadChildrenTypedCore), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     private readonly EntityShape _shape;
 
@@ -536,9 +532,8 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
         CancellationToken ct = default)
         where TChild : class, IEntity
     {
-        var loader = GetChildLoader(typeof(TChild));
-        var rows = await loader(parent.Id, referenceProperty, policy, ct).ConfigureAwait(false);
-        return (IReadOnlyList<TChild>)rows;
+        var rows = await LoadChildRows(typeof(TChild), parent.Id, referenceProperty, policy, ct).ConfigureAwait(false);
+        return rows.Cast<TChild>().ToArray();
     }
 
     public async Task<IReadOnlyList<object>> LoadChildrenUntyped(
@@ -548,9 +543,8 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
         RelationshipQueryPolicy policy,
         CancellationToken ct = default)
     {
-        var loader = GetChildLoader(childType);
-        var rows = await loader(parent.Id, referenceProperty, policy, ct).ConfigureAwait(false);
-        return ((IEnumerable)rows).Cast<object>().ToArray();
+        var rows = await LoadChildRows(childType, parent.Id, referenceProperty, policy, ct).ConfigureAwait(false);
+        return rows.ToArray();
     }
 
     public async Task<RelationshipGraph<TEntity>> LoadRelatives(
@@ -655,29 +649,21 @@ internal sealed class EntityOperations<TEntity, TKey> : IEntityOperations<TEntit
         }
     }
 
-    private static Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>> GetChildLoader(Type childType)
-        => ChildLoaders.GetOrAdd(childType, static ctType =>
-        {
-            var childKeyType = EntityRootDescriptor.For(ctType).KeyType;
-            var closed = LoadChildrenTypedMethod.MakeGenericMethod(ctType, childKeyType);
-            return (Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>>)
-                Delegate.CreateDelegate(typeof(Func<TKey, string, RelationshipQueryPolicy, CancellationToken, Task<object>>), closed);
-        });
-
-    private static async Task<object> LoadChildrenTypedCore<TChild, TChildKey>(
+    // The child's own generated operations close the (parent, child) pair: the parent's (TEntity, TKey) flow in as
+    // statically known type arguments, so no generic method is built at run time (ARCH-0150).
+    private static async Task<IReadOnlyList<object>> LoadChildRows(
+        Type childType,
         TKey parentId,
         string referenceProperty,
         RelationshipQueryPolicy policy,
         CancellationToken ct)
-        where TChild : class, IEntity<TChildKey>
-        where TChildKey : notnull
     {
         var executor = AppHost.GetRequiredService<IRelationshipQueryExecutor>("relationship child loading");
-        var result = await executor.LoadChildren<TEntity, TKey, TChild, TChildKey>(
-            [parentId], referenceProperty, policy: policy, ct: ct).ConfigureAwait(false);
-        return result.ByParent.TryGetValue(parentId, out var children)
+        var byParent = await EntityShape.For(childType).KeyErased.LoadByParentIds<TEntity, TKey>(
+            executor, [parentId], referenceProperty, policy, ct).ConfigureAwait(false);
+        return byParent.TryGetValue(parentId, out var children)
             ? children
-            : Array.Empty<TChild>();
+            : Array.Empty<object>();
     }
 
     private static bool SameValue(TEntity left, TEntity right)
@@ -1226,6 +1212,99 @@ public abstract class EntityShape
         double? minScore,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// The Entity's generated <see cref="EntityOperations{TEntity, TKey}"/> behind its key-erased contract (ARCH-0150):
+    /// every caller that holds only the Entity's <see cref="Type"/> reaches the key-typed Data surface through it, never
+    /// through a generic method or type closed at run time.
+    /// </summary>
+    internal abstract IEntityKeyErasedOperations KeyErased { get; }
+
+    /// <summary>
+    /// The Entity's operations object, for a caller that already names the key type statically and casts it to a
+    /// key-typed contract such as <see cref="IEntityVariantRepositoryFactory{TKey}"/>.
+    /// </summary>
+    internal abstract object KeyedOperations { get; }
+
+    /// <summary>Executes an instruction against the Entity's routed repository without naming the Entity statically.</summary>
+    internal abstract Task<TResult> ExecuteInstructionUntyped<TResult>(IDataService data, Instruction instruction, CancellationToken ct);
+
+    /// <summary>
+    /// Parses a textual identifier into the Entity's key type (string, <see cref="Guid"/>, integral, enum, or a type with
+    /// a string <see cref="TypeConverter"/>), boxed. Throws <see cref="FormatException"/> when <paramref name="raw"/> is not
+    /// a valid key, so an HTTP or MCP surface can map it to a bad request (ARCH-0150).
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public object ParseKeyBoxed(string raw)
+    {
+        ArgumentNullException.ThrowIfNull(raw);
+        if (TryParseKey(raw, out var key) && key is not null) return key;
+        throw new FormatException(
+            $"'{raw}' is not a valid identifier for '{EntityType.Name}': its key type is '{KeyType.Name}'.");
+    }
+
+    /// <summary>
+    /// Converts a boxed identifier into the Entity's key type: a string is parsed as <see cref="ParseKeyBoxed(string)"/>
+    /// parses it, and any other value is coerced as <see cref="CoerceKeyObject"/> coerces it (ARCH-0150).
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public object ParseKeyBoxed(object key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return key is string raw ? ParseKeyBoxed(raw) : CoerceKeyObject(key);
+    }
+
+    /// <summary>
+    /// The Entity's routed repository, <c>IDataRepository&lt;TEntity, TKey&gt;</c>, boxed: what
+    /// <see cref="IDataService.GetRepository{TEntity, TKey}"/> returns for this Entity, reached without naming
+    /// <c>TKey</c>. Test it against a key-erased capability (for example <c>ITtlPurgeableRepository</c> or
+    /// <c>IInstructionExecutor&lt;TEntity&gt;</c>) or cast it inside an <see cref="IEntityKeyVisitor{TResult}"/> (ARCH-0150).
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public object GetRepositoryUntyped(IDataService data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return KeyErased.GetRepository(data);
+    }
+
+    /// <summary>
+    /// Calls <paramref name="visitor"/> with the Entity's own <c>(TEntity, TKey)</c> as static type arguments. This is the
+    /// NativeAOT-safe replacement for <c>MakeGenericMethod(entityType, keyType)</c> and
+    /// <c>MakeGenericType(definition, entityType, keyType)</c>: the instantiation is reached from the operations the
+    /// registry source generator creates for the Entity, so its native code exists for a value-type key too (ARCH-0150).
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public TResult Accept<TResult>(IEntityKeyVisitor<TResult> visitor)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        return KeyErased.Accept(visitor);
+    }
+
+    /// <summary>The facade's read-scope diagnostic for the Entity on its active route, without naming its key type.</summary>
+    internal Axes.IAxisScopeDiagnostics GetScopeDiagnosticsUntyped(IDataService data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return KeyErased.GetScopeDiagnostics(data);
+    }
+
+    /// <summary>
+    /// The corrective refusal for an Entity whose operations were not generated at compile time when the runtime cannot
+    /// build <c>EntityOperations&lt;TEntity, TKey&gt;</c> itself: a value-type key without dynamic code (NativeAOT).
+    /// <c>null</c> when the reflective fallback is safe. A <see cref="NotSupportedException"/>: this runtime cannot build
+    /// the code, which is what the boot pre-flight classifies as missing runtime code and refuses rather than skips.
+    /// </summary>
+    internal static NotSupportedException? RefuseReflectiveOperations(Type entityType, Type keyType, bool dynamicCodeSupported)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(keyType);
+        if (dynamicCodeSupported || !keyType.IsValueType) return null;
+        return new NotSupportedException(
+            $"Entity '{entityType.FullName}' has the value-type key '{keyType.Name}', but its shape was not generated at " +
+            $"compile time, and this runtime cannot build EntityOperations<{entityType.Name}, {keyType.Name}> without " +
+            "dynamic code (NativeAOT). Compile the assembly that declares the Entity with the Koan registry source " +
+            "generator (Koan.Core.Registry.Generators) so its module initializer registers the shape through " +
+            "EntityShapeRegistry.Register<TEntity, TKey>().");
+    }
+
     private static EntityShape Create(Type entityType)
     {
         if (!typeof(IEntity).IsAssignableFrom(entityType))
@@ -1239,7 +1318,16 @@ public abstract class EntityShape
         }
 
         var closed = typeof(EntityShape<>).MakeGenericType(entityType);
-        return (EntityShape)Activator.CreateInstance(closed, nonPublic: true)!;
+        try
+        {
+            return (EntityShape)Activator.CreateInstance(closed, nonPublic: true)!;
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            // Callers see the constructor's own failure (the ARCH-0150 refusal, an invalid key), not a reflection wrapper.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex.InnerException);
+            throw;
+        }
     }
 
     private static Func<object, object?> CompileGetter(Type entityType, PropertyInfo prop)
@@ -1474,6 +1562,11 @@ public sealed class EntityShape<TEntity> : EntityShape
     private EntityShape()
         : base(typeof(TEntity))
     {
+        // The reflective fallback serves an Entity the registry source generator did not see (a test type, a dynamic
+        // assembly). Without dynamic code it is kept only where the closed type shares canonical reference-type code;
+        // a value-type key is refused with the wiring it needs (ARCH-0150).
+        if (RefuseReflectiveOperations(typeof(TEntity), KeyType, RuntimeFeature.IsDynamicCodeSupported) is { } refusal)
+            throw refusal;
         var opsType = typeof(EntityOperations<,>).MakeGenericType(typeof(TEntity), KeyType);
         Ops = (IEntityOperations<TEntity>)Activator.CreateInstance(opsType, this)!;
     }
@@ -1497,6 +1590,23 @@ public sealed class EntityShape<TEntity> : EntityShape
     }
 
     public IEntityOperations<TEntity> Ops { get; }
+
+    /// <summary>
+    /// Whether the Entity's active route replaces a row atomically under a guard (<c>write.conditionalReplace</c>), read
+    /// without naming the key type, so a single-generic surface (HTTP, MCP) can choose a compare-and-set transition
+    /// (DATA-0184, ARCH-0150). A framework seam, not application surface.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool SupportsConditionalReplace
+        => Ops is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true };
+
+    /// <summary>
+    /// A held transaction on the Entity's own route (<c>Data&lt;TEntity, TKey&gt;.Hold</c>) without naming the key type;
+    /// <c>null</c> when the route cannot hold one (DATA-0184, ARCH-0150). A framework seam, not application surface.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public Transactions.TransactionHold? Hold(string name, CancellationToken ct = default)
+        => Ops is IEntityTransitionOps<TEntity> transitions ? transitions.Hold(name, ct) : null;
 
     public Lifecycle.EntityLifecycleBuilder<TEntity> Lifecycle => EntityLifecycleHolder<TEntity>.Instance;
 
@@ -1567,4 +1677,15 @@ public sealed class EntityShape<TEntity> : EntityShape
         var hits = await Ops.SearchScored(query, limit, scope, partition, minScore, ct).ConfigureAwait(false);
         return hits.Select(static h => new EntitySearchHit(h.Entity, h.Score, h.Snippet)).ToArray();
     }
+
+    internal override IEntityKeyErasedOperations KeyErased
+        => Ops as IEntityKeyErasedOperations
+           ?? throw new InvalidOperationException(
+               $"{typeof(TEntity).Name}'s entity operations cannot be reached without naming its key type; its shape " +
+               "was built without Koan's entity operations.");
+
+    internal override object KeyedOperations => Ops;
+
+    internal override Task<TResult> ExecuteInstructionUntyped<TResult>(IDataService data, Instruction instruction, CancellationToken ct)
+        => data.Execute<TEntity, TResult>(instruction, ct);
 }

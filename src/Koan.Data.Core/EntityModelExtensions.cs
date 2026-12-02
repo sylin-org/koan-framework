@@ -1088,7 +1088,11 @@ internal static class EntityStateTransitionExecutor
         var id = shape.GetIdBoxed(entity)
             ?? throw new InvalidOperationException($"Entity '{typeof(TEntity).Name}' must have an identity before transitioning.");
 
-        var (sm, info, fromState) = PrepareTransition(catalog, entity, verb, user, mutate);
+        // DATA-0184 (dogfood #5): the transition prepares, guards and persists a detached working copy. The caller's
+        // instance changes only after the store commits, so a guard refusal, a validation failure or a lost CAS leaves
+        // it exactly as it was: no mutate, stamp or state residue.
+        var working = CloneForTransition(entity);
+        var (sm, info, fromState) = PrepareTransition(catalog, working, verb, user, mutate);
 
         if (!EntityContext.InTransaction && !DataOperationHorizon.IsInMutationHorizon
             && shape.Ops is IEntityTransitionOps<TEntity> tOps
@@ -1097,9 +1101,9 @@ internal static class EntityStateTransitionExecutor
             using (await hold)
             using (sm.EnterTransitionDispatch(info.Verb))
             {
-                var saved = await shape.Ops.Upsert(entity, ct).ConfigureAwait(false);
+                var saved = await shape.Ops.Upsert(working, ct).ConfigureAwait(false);
                 await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
-                return saved;
+                return AdoptCommitted(saved, entity);
             }
         }
 
@@ -1112,11 +1116,11 @@ internal static class EntityStateTransitionExecutor
                 bool replaced;
                 using (sm.EnterTransitionDispatch(info.Verb))
                 {
-                    replaced = await shape.Ops.ReplaceIf(entity, guardExpr, partition: null, ct).ConfigureAwait(false);
+                    replaced = await shape.Ops.ReplaceIf(working, guardExpr, partition: null, ct).ConfigureAwait(false);
                 }
 
                 if (replaced)
-                    return entity;
+                    return AdoptCommitted(working, entity);
 
                 throw new Refusal(Reason.Conflict(
                     Constants.Lifecycle.Transition,
@@ -1130,7 +1134,20 @@ internal static class EntityStateTransitionExecutor
 
         using (sm.EnterTransitionDispatch(info.Verb))
         {
-            return await shape.Ops.Upsert(entity, ct).ConfigureAwait(false);
+            if (EntityContext.UncommittedScope is not null)
+            {
+                // An uncommitted scope (a deferring transaction, an open hold, or an atomic commit dispatching what it
+                // tracked) records this write by reference and makes it durable only at Commit. The guard already passed
+                // on the working copy and a deferred write has no CAS to lose, so the caller's instance takes the prepared
+                // values and is itself what the scope records: an edit the caller makes before Commit still persists.
+                // A Rollback leaves the store untouched; the caller's instance keeps the prepared values (DATA-0184).
+                CopyPersistedMembers(working, entity, entity.GetType());
+                var recorded = await shape.Ops.Upsert(entity, ct).ConfigureAwait(false);
+                return AdoptCommitted(recorded, entity);
+            }
+
+            var saved = await shape.Ops.Upsert(working, ct).ConfigureAwait(false);
+            return AdoptCommitted(saved, entity);
         }
     }
 
@@ -1232,18 +1249,77 @@ internal static class EntityStateTransitionExecutor
         sm.ApplyStampBoxed(info.Verb, fromState, entity);
         sm.WriteStateBoxed(entity, info.ToState);
 
+        // The guard evaluates the would-be entity. Callers always prepare a working copy (a detached clone of the
+        // caller's instance, or a freshly loaded row), so a refusal discards the mutate, stamp and state with it.
         if (!sm.EvaluateGuardBoxed(info.Verb, fromState, entity, out var guardMessage))
         {
-            // The guard evaluates the would-be entity, but a refused transition persists nothing: put the state back so
-            // the caller's instance does not claim a state the store never accepted (a retry would otherwise resolve
-            // its transition from the refused to-state).
-            sm.WriteStateBoxed(entity, fromState);
             throw new Refusal(Reason.Conflict(
                 Constants.Lifecycle.Transition,
                 guardMessage ?? $"Transition '{info.Verb}' on {typeof(TEntity).Name} was refused by its guard."));
         }
 
         return (sm, info, fromState);
+    }
+
+    /// <summary>
+    /// A detached working copy of the caller's instance: every persisted member is deep-copied through the Entity
+    /// document round-trip (<see cref="Polymorphism.EntityJsonSerialization"/>), so a mutate that edits a nested
+    /// collection or object cannot reach the caller's graph; members the document does not carry keep the caller's
+    /// values (shallow) so a guard still sees them.
+    /// </summary>
+    private static TEntity CloneForTransition<TEntity>(TEntity entity)
+        where TEntity : class
+    {
+        var runtimeType = entity.GetType();
+        var detached = Polymorphism.EntityJsonSerialization.MaterializeDocument(
+            Polymorphism.EntityJsonSerialization.SerializeDocumentObject(entity),
+            runtimeType);
+        if (detached.GetType() != runtimeType)
+        {
+            throw new InvalidOperationException(
+                $"Transition isolation could not detach '{runtimeType.FullName}': its document materialized as " +
+                $"'{detached.GetType().FullName}'. Register the type in its Entity family so it round-trips exactly.");
+        }
+
+        var working = (TEntity)Pipeline.EntityCloner.ShallowClone(entity);
+        CopyPersistedMembers(detached, working, runtimeType);
+        return working;
+    }
+
+    /// <summary>
+    /// Adopts the committed values onto the caller's instance once the store accepted the write, preserving
+    /// <c>await entity.Transition(...); entity.State</c>, and returns the caller's instance.
+    /// </summary>
+    private static TEntity AdoptCommitted<TEntity>(TEntity committed, TEntity caller)
+        where TEntity : class
+    {
+        if (ReferenceEquals(committed, caller)) return caller;
+        var runtimeType = caller.GetType();
+        if (!runtimeType.IsInstanceOfType(committed)) return committed;
+        CopyPersistedMembers(committed, caller, runtimeType);
+        return caller;
+    }
+
+    /// <summary>Copies every member the Entity document reads and writes, through the document contract's own
+    /// accessors (no per-call reflection), from <paramref name="source"/> onto <paramref name="target"/>.</summary>
+    private static void CopyPersistedMembers(object source, object target, Type runtimeType)
+    {
+        var options = Polymorphism.EntityJsonSerialization.GetBypassOptions(
+            Polymorphism.EntityJsonSerialization.DocumentOptions,
+            runtimeType);
+        var typeInfo = options.GetTypeInfo(runtimeType);
+        if (typeInfo.Kind != System.Text.Json.Serialization.Metadata.JsonTypeInfoKind.Object)
+        {
+            throw new NotSupportedException(
+                $"State transitions on '{runtimeType.FullName}' need an object document contract to isolate the " +
+                "caller's instance; a type-level JSON converter replaces it. Remove the converter from the Entity type.");
+        }
+
+        foreach (var property in typeInfo.Properties)
+        {
+            if (property.Get is not { } get || property.Set is not { } set) continue;
+            set(target, get(source));
+        }
     }
 
     private static Expression<Func<TEntity, bool>> BuildCasGuard<TEntity>(

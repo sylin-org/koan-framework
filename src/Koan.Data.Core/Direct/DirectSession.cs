@@ -153,32 +153,23 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
                 // The adapter reads one row past MaxRows, so a cut answer is told from one of exactly MaxRows and no row
                 // beyond it is materialized.
                 var instruction = InstructionSql.Query(sql, _effect, parameters, _maxRows == int.MaxValue ? _maxRows : _maxRows + 1);
-                var method = typeof(DataServiceExecuteExtensions).GetMethods().FirstOrDefault(m => m.Name == "Execute" && m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 2);
-                if (method is not null)
+                var result = await ExecuteEntityInstruction<object>(entityType!, data, instruction, ct);
+                var list = new List<object>();
+                var completion = RecordSetCompletion.Complete;
+                if (result is System.Collections.IEnumerable seq && result is not string)
                 {
-                    var gm = method.MakeGenericMethod(entityType!, typeof(object));
-                    var taskObj = gm.Invoke(null, new object?[] { data, instruction, ct }) as Task<object>;
-                    if (taskObj is not null)
+                    foreach (var item in seq)
                     {
-                        var result = await taskObj;
-                        var list = new List<object>();
-                        var completion = RecordSetCompletion.Complete;
-                        if (result is System.Collections.IEnumerable seq && result is not string)
+                        if (list.Count == _maxRows)
                         {
-                            foreach (var item in seq)
-                            {
-                                if (list.Count == _maxRows)
-                                {
-                                    completion = RecordSetCompletion.RecordLimit;
-                                    break;
-                                }
-                                list.Add(item!);
-                            }
+                            completion = RecordSetCompletion.RecordLimit;
+                            break;
                         }
-                        else list.Add(result!);
-                        return new DirectRows<object>(list, completion);
+                        list.Add(item!);
                     }
                 }
+                else list.Add(result!);
+                return new DirectRows<object>(list, completion);
             }
         }
         await using var ctx = await Open(_effect, "direct query", ceiling, ct);
@@ -291,16 +282,21 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
         task = default!;
         var data = _sp.GetService(typeof(IDataService)) as IDataService;
         if (data is null) return false;
-        var method = typeof(DataServiceExecuteExtensions).GetMethods().FirstOrDefault(m => m.Name == "Execute" && m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 2);
-        if (method is null) return false;
-        var gm = method.MakeGenericMethod(entityType, typeof(TResult));
-        var obj = gm.Invoke(null, new object?[] { data, instruction, ct });
-        if (obj is Task<TResult> t)
-        {
-            task = t; return true;
-        }
-        return false;
+        task = ExecuteEntityInstruction<TResult>(entityType, data, instruction, ct);
+        return true;
     }
+
+    // The Entity's shape executes the instruction under its own type, so no generic method is closed over the entity
+    // or the result type at run time (ARCH-0150). A source that names no Koan Entity fails the operation as before.
+    private static Task<TResult> ExecuteEntityInstruction<TResult>(
+        Type entityType,
+        IDataService data,
+        Instruction instruction,
+        CancellationToken ct)
+        => Model.EntityShape.TryFor(entityType, out var shape)
+            ? shape.ExecuteInstructionUntyped<TResult>(data, instruction, ct)
+            : Task.FromException<TResult>(new InvalidOperationException(
+                $"The direct source names '{entityType.FullName}', which is not a Koan Entity."));
 
     private async Task<ConnCtx> Open(
         DataOperationEffect effect,

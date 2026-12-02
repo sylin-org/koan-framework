@@ -7,7 +7,9 @@ namespace Koan.Data.Abstractions.Filtering;
 /// Lowers a raw LINQ predicate into the normalized <see cref="Filter"/> AST so hand-written
 /// <c>x =&gt; x.Games.Contains("ffxiv")</c> converges with the JSON DSL onto identical nodes
 /// (same pushdown, same fallback, same results). Recognized shapes — logical
-/// <c>&amp;&amp;/||/!</c>, the six comparisons, string <c>StartsWith/EndsWith/Contains</c>,
+/// <c>&amp;&amp;/||/!</c>, the six comparisons (including ordinal string comparisons written as
+/// <c>string.CompareOrdinal(x.F, c) op 0</c>, <c>string.Compare(x.F, c, StringComparison.Ordinal) op 0</c> or
+/// <c>x.F.CompareTo(c) op 0</c>), string <c>StartsWith/EndsWith/Contains</c>,
 /// collection/scalar <c>Contains</c>, and <c>collection.Any(i =&gt; i.Contains(s))</c> (lifted to
 /// <see cref="FilterOperator.HasContains"/>) — become structured nodes; anything else (arbitrary
 /// method calls, computed expressions) becomes a <see cref="ClrFilter"/> that the evaluator
@@ -73,11 +75,102 @@ public static class LinqFilterCompiler
         // constant. If it references the entity (field-to-field, e.g. x.Start < x.End, or an
         // entity-derived expression) it is not a field/value filter and must not be Eval()'d — that
         // would throw — so it falls to an in-memory ClrFilter (same class as the short-circuit fix).
+        if (TryOrdinalStringCompare(b, param, rootType, out var ordinal))
+            return ordinal;
         if (TryMemberPath(b.Left, param, rootType, out var pl) && !ReferencesParam(b.Right, param))
             return new FieldFilter(pl, MapOperator(b.NodeType), FilterValue.Of(Eval(b.Right)));
         if (TryMemberPath(b.Right, param, rootType, out var pr) && !ReferencesParam(b.Left, param))
             return new FieldFilter(pr, MapOperator(Flip(b.NodeType)), FilterValue.Of(Eval(b.Left)));
         return Opaque(b, param);
+    }
+
+    // Dogfood #20: `string.CompareOrdinal(x.F, c) <op> 0`, `string.Compare(x.F, c, StringComparison.Ordinal) <op> 0`
+    // and `x.F.CompareTo(c) <op> 0` are range comparisons on x.F, so they lower to the same FieldFilter as
+    // `x.F <op> c` instead of an in-memory ClrFilter. `0 <op> call` flips the operator, and so does a call whose
+    // member operand is second (`CompareOrdinal(c, x.F)`). Only a literal zero qualifies: the compare result is a
+    // sign, not a fixed magnitude, so `>= 1` and friends stay ClrFilter.
+    private static bool TryOrdinalStringCompare(BinaryExpression b, ParameterExpression param, Type rootType, out Filter filter)
+    {
+        filter = null!;
+
+        ExpressionType op;
+        MethodCallExpression call;
+        if (IsLiteralZero(b.Right) && Unwrap(b.Left) is MethodCallExpression leftCall)
+        {
+            call = leftCall;
+            op = b.NodeType;
+        }
+        else if (IsLiteralZero(b.Left) && Unwrap(b.Right) is MethodCallExpression rightCall)
+        {
+            call = rightCall;
+            op = Flip(b.NodeType);
+        }
+        else
+        {
+            return false;
+        }
+
+        if (!TryStringCompareOperands(call, param, out var first, out var second))
+            return false;
+
+        if (TryMemberPath(first, param, rootType, out var firstPath) && !ReferencesParam(second, param))
+        {
+            filter = new FieldFilter(firstPath, MapOperator(op), FilterValue.Of(Eval(second)));
+            return true;
+        }
+
+        if (TryMemberPath(second, param, rootType, out var secondPath) && !ReferencesParam(first, param))
+        {
+            filter = new FieldFilter(secondPath, MapOperator(Flip(op)), FilterValue.Of(Eval(first)));
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsLiteralZero(Expression e) => Unwrap(e) is ConstantExpression { Value: 0 };
+
+    private static bool TryStringCompareOperands(MethodCallExpression call, ParameterExpression param, out Expression first, out Expression second)
+    {
+        first = second = null!;
+        var method = call.Method;
+        if (method.DeclaringType != typeof(string) || method.ReturnType != typeof(int)) return false;
+        var parameters = method.GetParameters();
+
+        // string.CompareOrdinal(string, string)
+        if (method.IsStatic && method.Name == nameof(string.CompareOrdinal)
+            && parameters.Length == 2
+            && parameters[0].ParameterType == typeof(string) && parameters[1].ParameterType == typeof(string))
+        {
+            first = call.Arguments[0];
+            second = call.Arguments[1];
+            return true;
+        }
+
+        // string.Compare(string, string, StringComparison.Ordinal) — any other comparison is culture or
+        // case-folding semantics that a range FieldFilter does not express.
+        if (method.IsStatic && method.Name == nameof(string.Compare)
+            && parameters.Length == 3
+            && parameters[0].ParameterType == typeof(string) && parameters[1].ParameterType == typeof(string)
+            && parameters[2].ParameterType == typeof(StringComparison)
+            && !ReferencesParam(call.Arguments[2], param)
+            && Eval(call.Arguments[2]) is StringComparison.Ordinal)
+        {
+            first = call.Arguments[0];
+            second = call.Arguments[1];
+            return true;
+        }
+
+        // x.F.CompareTo(string) — the string overload only; CompareTo(object) stays ClrFilter.
+        if (!method.IsStatic && method.Name == nameof(string.CompareTo) && call.Object is not null
+            && parameters.Length == 1 && parameters[0].ParameterType == typeof(string))
+        {
+            first = call.Object;
+            second = call.Arguments[0];
+            return true;
+        }
+
+        return false;
     }
 
     private static bool TryMethod(MethodCallExpression mc, ParameterExpression param, Type rootType, out Filter filter)
