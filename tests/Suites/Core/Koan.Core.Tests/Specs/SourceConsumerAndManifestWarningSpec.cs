@@ -34,9 +34,67 @@ public sealed class SourceConsumerAndManifestWarningSpec
         targetsDoc.Descendants("ProjectReference").Should().ContainSingle(el =>
             ((string?)el.Attribute("Include") ?? string.Empty).Contains("@(KoanReference->'$(KoanRoot)src\\%(Identity).csproj')"));
         targetsDoc.Descendants("PackageReference").Should().Contain(el =>
-            ((string?)el.Attribute("Include") ?? string.Empty).Contains("System.IO.Path]::GetFileName")
+            ((string?)el.Attribute("Include") ?? string.Empty).Contains("Sylin.%(Filename)")
             && (string?)el.Attribute("Version") == "$(KoanPackageVersion)");
-        targetsText.Should().Contain("KoanReference.PackageId").And.Contain("Sylin.Koan.Core.targets").And.Contain("Sylin.Koan.Jobs.targets");
+        targetsText.Should().Contain("PackageId").And.Contain("Sylin.Koan.Core.targets").And.Contain("_KoanAddSourceJobsImplicitUsings");
+    }
+
+    [Fact]
+    public void SourceConsumerPropsAndTargetsEvaluateCleanlyUnderMsBuildInBothModes()
+    {
+        var root = FindRepoRoot();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"koan-sc-eval-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var csproj = Path.Combine(tempDir, "SampleApp.csproj");
+            File.WriteAllText(csproj, $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <ImplicitUsings>enable</ImplicitUsings>
+                    <KoanRoot>{root}{Path.DirectorySeparatorChar}</KoanRoot>
+                  </PropertyGroup>
+                  <Import Project="$(KoanRoot)build\Koan.SourceConsumer.props" />
+                  <ItemGroup>
+                    <KoanReference Include="Koan.Data.Core/Koan.Data.Core" />
+                    <KoanReference Include="Koan.Jobs/Koan.Jobs" />
+                    <KoanReference Include="Connectors/Data/Sqlite/Koan.Data.Connector.Sqlite" />
+                    <KoanReference Include="Koan.Mcp/Koan.Mcp" PackageId="Custom.Override.Mcp" />
+                  </ItemGroup>
+                  <Import Project="$(KoanRoot)build\Koan.SourceConsumer.targets" />
+                </Project>
+                """);
+
+            var localJson = RunMsBuild(csproj, "-getItem:ProjectReference -p:UseLocalKoan=true");
+            localJson.Should().Contain("Koan.Data.Core.csproj").And.Contain("Koan.Jobs.csproj")
+                .And.Contain("Koan.Data.Connector.Sqlite.csproj").And.Contain("Koan.Mcp.csproj")
+                .And.Contain("Koan.Core.Registry.Generators.csproj");
+
+            var pkgJson = RunMsBuild(csproj, "-getItem:PackageReference -p:UseLocalKoan=false");
+            pkgJson.Should().Contain("Sylin.Koan.Data.Core").And.Contain("Sylin.Koan.Jobs")
+                .And.Contain("Sylin.Koan.Data.Connector.Sqlite").And.Contain("Custom.Override.Mcp")
+                .And.NotContain("Sylin.Koan.Mcp");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private static string RunMsBuild(string csproj, string args)
+    {
+        using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet", $"msbuild \"{csproj}\" -nologo {args}")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        })!;
+        var stdout = proc.StandardOutput.ReadToEnd();
+        var stderr = proc.StandardError.ReadToEnd();
+        proc.WaitForExit();
+        proc.ExitCode.Should().Be(0, "MSBuild stderr: {0}\nstdout: {1}", stderr, stdout);
+        return stdout;
     }
 
     [Fact]
