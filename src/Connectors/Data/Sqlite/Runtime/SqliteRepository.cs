@@ -323,8 +323,8 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
             {
                 var name = $"{prefix}{index++}";
                 parameters.Add(name, plan.JsonParameter(value));
-                var path = SqliteDialect.JsonPath(value.Binding.PhysicalPath.Segments).Replace("'", "''", StringComparison.Ordinal);
-                expression = $"json_set({expression}, '{path}', json(@{name}))";
+                var path = RelationalJsonPath.Literal(value.Binding.PhysicalPath.Segments);
+                expression = $"json_set({expression}, {path}, json(@{name}))";
             }
             assignments.Add($"{root} = {expression}");
         }
@@ -536,8 +536,8 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
             var expression = $"COALESCE({plan.QualifiedTable}.{root}, '{{}}')";
             foreach (var value in nested)
             {
-                var path = SqliteDialect.JsonPath(value.Binding.PhysicalPath.Segments).Replace("'", "''", StringComparison.Ordinal);
-                expression = $"json_set({expression}, '{path}', json(excluded.{root} -> '{path}'))";
+                var path = RelationalJsonPath.Literal(value.Binding.PhysicalPath.Segments);
+                expression = $"json_set({expression}, {path}, json(excluded.{root} -> {path}))";
             }
             assignments.Add($"{root} = {expression}");
         }

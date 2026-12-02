@@ -460,8 +460,8 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
             var expression = $"COALESCE({plan.QualifiedTable}.{root}, '{{}}')";
             foreach (var value in nested)
             {
-                var path = DuckDbDialect.JsonPath(value.Binding.PhysicalPath.Segments).Replace("'", "''", StringComparison.Ordinal);
-                var patch = PatchObject(value.Binding.PhysicalPath.Segments, $"json_extract(excluded.{root}, '{path}')");
+                var path = RelationalJsonPath.Literal(value.Binding.PhysicalPath.Segments);
+                var patch = PatchObject(value.Binding.PhysicalPath.Segments, $"json_extract(excluded.{root}, {path})");
                 expression = $"json_merge_patch({expression}, {patch})";
             }
             assignments.Add($"{root} = {expression}");
@@ -474,7 +474,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
     {
         var expression = leaf;
         for (var index = segments.Count - 1; index >= 0; index--)
-            expression = $"json_object('{DuckDbDialect.JsonPath([segments[index]])[2..].Replace("\"", string.Empty, StringComparison.Ordinal)}', {expression})";
+            expression = $"json_object({RelationalJsonPath.SqlLiteral(segments[index])}, {expression})";
         return expression;
     }
 

@@ -42,11 +42,16 @@ when disabled. What the card says and who may see it are the caller's.
 `SocialCardSvg.RenderSvg(SocialCardVisual)` is a static, reflection-free renderer with no registration and no options;
 the module, the registry and `CardImage` never call it (WEB-0097, amending WEB-0070's "renders no images"). It raises
 `Width` and `Height` to at least 240 (no ceiling), scales layout offsets by the vertical factor and sizes by the smaller
-of the two factors against 1200x630, and writes through `XmlWriter` (UTF-8, no BOM) after stripping characters XML
-forbids. Title lines wrap at 34 UTF-16 code units (3 lines), the subtitle at 68 (2 lines), spec labels cut at 24 and
-values at 28, with an ellipsis; the first 4 specs are drawn. Cuts are by code unit, so one can split a surrogate pair,
-which `XmlWriter` refuses (known defect). Colors are escaped, not validated. `ServeSvg` answers
-`image/svg+xml; charset=utf-8` and short-circuits through `KoanConditionalGet.TryNotModified` when given an ETag.
+of the two factors against 1200x630, and writes through `XmlWriter` (UTF-8, no BOM). One private sanitizer runs over
+every caller string before it reaches the writer: it keeps well-formed surrogate pairs, drops C0 controls other than tab,
+LF and CR, and replaces a lone surrogate, U+FFFE or U+FFFF with U+FFFD, so rendering does not throw on its input. Title
+lines wrap at 34 text elements (3 lines), the subtitle at 68 (2 lines), spec labels cut at 24 and values at 28, with an
+ellipsis; the first 4 specs are drawn. Counts and cuts use text elements (`StringInfo`, extended grapheme clusters), so
+an emoji, a ZWJ sequence, a flag or a letter with its combining marks is never split. Colors are escaped, not validated.
+`ServeSvg` answers `image/svg+xml; charset=utf-8` and short-circuits through `KoanConditionalGet.TryNotModified` when
+given an ETag, with `Cache-Control: private, no-cache` on the `200` and the `304` unless the
+`ServeSvg(context, card, etag, cacheControl)` overload passes another value (`KoanConditionalGet.PublicRevalidate` for
+a card that is the same for every reader).
 
 ## Options
 

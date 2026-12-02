@@ -377,7 +377,11 @@ static helpers with no registration, option or fact; no Koan controller calls th
 `ETag` from `[Version]` for `If-Match` writes and does not answer `If-None-Match`). `MatchesIfNoneMatch` tokenizes each
 `If-None-Match` value on commas outside quotes, matches `*`, and compares quoted opaque tags ordinally with `W/` stripped
 from both sides (RFC 9110 §8.8.3.2). `TryNotModified` writes `ETag` and `Cache-Control` (default
-`public, max-age=0, must-revalidate`) before deciding and returns `Results.StatusCode(304)` or `null`, for any method.
+`DefaultCacheControl` = `private, no-cache`; `PublicRevalidate` = `public, max-age=0, must-revalidate` is the explicit
+shared-cache choice; `null` writes none) before deciding, so the `304` and the `200` carry the same value, and returns
+`Results.StatusCode(304)` or `null`, for any method. `Markdown`, `ServeAtom` and `ServeJsonFeed` (and OpenGraph's
+`ServeSvg`) keep their original signatures, which pass `DefaultCacheControl`, and add an overload with a trailing
+`string? cacheControl` that is forwarded unchanged.
 `Resolve` strips a `.md`/`.json`/`.html` suffix or ranks `Accept` by quality then position, ignoring wildcards;
 `Markdown` appends `Vary: Accept` through the internal `EnsureVaryAccept`, and nothing else does. `ToAtomXml` and
 `ToJsonFeed` write through `XmlWriter` and `Utf8JsonWriter`, UTF-8 without BOM, timestamps in UTC with the `"O"` format;

@@ -49,7 +49,7 @@ public sealed class DictionaryPathFilterAndColumnsInvestigateSpec
     }
 
     [Fact]
-    public async Task Dictionary_key_that_could_leave_its_sql_literal_is_refused_before_any_sql_runs()
+    public async Task Dictionary_key_holding_a_control_character_is_refused_before_any_sql_runs()
     {
         var dbPath = TempDb();
         try
@@ -58,12 +58,13 @@ public sealed class DictionaryPathFilterAndColumnsInvestigateSpec
             using var scope = host.Enter();
             await GpuNode.UpsertMany([new() { Id = "n1", Specs = new(), Meta = new() { ["tier"] = "gold" } }]);
 
-            // A dictionary key is caller text. Unrefused, this one closes the JSON-path literal and ORs in a tautology.
-            foreach (var key in new[] { "tier') OR 1=1 --", "ti\"er", "ti\\er" })
+            // Quotes and backslashes are escaped and addressed (DictionaryKeyConvergence proves that on every store).
+            // A control character is what escaping cannot make safe: a NUL can end the statement text early.
+            foreach (var control in new[] { (char)0, (char)10, (char)27 })
             {
-                var hostile = Filter.PathEq("Meta." + key, "none");
+                var hostile = Filter.On(FieldPath.Of("Meta", "ti" + control + "er"), FilterOperator.Eq, FilterValue.Of("none"));
                 await FluentActions.Invoking(() => Data<GpuNode, string>.All(QueryDefinition.All.Where(hostile)))
-                    .Should().ThrowAsync<NotSupportedException>().WithMessage("*dictionary key*");
+                    .Should().ThrowAsync<NotSupportedException>().WithMessage("*control character*");
             }
         }
         finally { Cleanup(dbPath); }

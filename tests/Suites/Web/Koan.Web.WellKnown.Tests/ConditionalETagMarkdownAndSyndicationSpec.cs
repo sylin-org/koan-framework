@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Xml.Linq;
 using AwesomeAssertions;
@@ -27,7 +28,7 @@ public sealed class ConditionalETagMarkdownAndSyndicationSpec
         hit.Should().NotBeNull();
         ((IStatusCodeHttpResult)hit!).StatusCode.Should().Be(StatusCodes.Status304NotModified);
         hitCtx.Response.Headers.ETag.ToString().Should().Be("\"abc-v2\"");
-        hitCtx.Response.Headers.CacheControl.ToString().Should().Be("public, max-age=0, must-revalidate");
+        hitCtx.Response.Headers.CacheControl.ToString().Should().Be("private, no-cache");
 
         var missCtx = new DefaultHttpContext();
         missCtx.Request.Headers[HeaderNames.IfNoneMatch] = "\"stale\"";
@@ -140,5 +141,219 @@ public sealed class ConditionalETagMarkdownAndSyndicationSpec
         clampedDoc.Root!.Attribute("width")!.Value.Should().Be("240");
         clampedDoc.Root.Attribute("height")!.Value.Should().Be("240");
         clampedDoc.Root.Attribute("viewBox")!.Value.Should().Be("0 0 240 240");
+    }
+
+    private const string PrivateNoCache = "private, no-cache";
+    private const string Family = "\U0001F468‍\U0001F469‍\U0001F467‍\U0001F466";
+    private const string Flag = "\U0001F1EF\U0001F1F5";
+    private const string Grin = "\U0001F600";
+    private const string Ellipsis = "…";
+
+    [Fact]
+    public async Task ConditionalGet_defaults_to_private_no_cache_on_200_and_304_for_every_helper()
+    {
+        KoanConditionalGet.DefaultCacheControl.Should().Be(PrivateNoCache);
+
+        var missCtx = new DefaultHttpContext();
+        KoanConditionalGet.TryNotModified(missCtx, "v1").Should().BeNull();
+        missCtx.Response.Headers.CacheControl.ToString().Should().Be(PrivateNoCache);
+
+        var hitCtx = NotModifiedContext("v1");
+        KoanConditionalGet.TryNotModified(hitCtx, "v1").Should().NotBeNull();
+        hitCtx.Response.Headers.CacheControl.ToString().Should().Be(PrivateNoCache);
+
+        var mdOk = new DefaultHttpContext();
+        ((IStatusCodeHttpResult)KoanContentNegotiation.Markdown("# Hi", etag: "v1", context: mdOk)).StatusCode.Should().Be(StatusCodes.Status200OK);
+        mdOk.Response.Headers.CacheControl.ToString().Should().Be(PrivateNoCache);
+
+        var mdHit = NotModifiedContext("v1");
+        ((IStatusCodeHttpResult)KoanContentNegotiation.Markdown("# Hi", etag: "v1", context: mdHit)).StatusCode.Should().Be(StatusCodes.Status304NotModified);
+        mdHit.Response.Headers.CacheControl.ToString().Should().Be(PrivateNoCache);
+
+        var mdDeferred = new DefaultHttpContext();
+        await KoanContentNegotiation.Markdown("# Hi", etag: "v1").ExecuteAsync(mdDeferred);
+        mdDeferred.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
+        mdDeferred.Response.Headers.CacheControl.ToString().Should().Be(PrivateNoCache);
+
+        var feed = MinimalFeed();
+        var atomOk = new DefaultHttpContext();
+        KoanSyndication.ServeAtom(atomOk, feed, "v1");
+        atomOk.Response.Headers.CacheControl.ToString().Should().Be(PrivateNoCache);
+
+        var atomHit = NotModifiedContext("v1");
+        ((IStatusCodeHttpResult)KoanSyndication.ServeAtom(atomHit, feed, "v1")).StatusCode.Should().Be(StatusCodes.Status304NotModified);
+        atomHit.Response.Headers.CacheControl.ToString().Should().Be(PrivateNoCache);
+
+        var jsonHit = NotModifiedContext("v1");
+        ((IStatusCodeHttpResult)KoanSyndication.ServeJsonFeed(jsonHit, feed, "v1")).StatusCode.Should().Be(StatusCodes.Status304NotModified);
+        jsonHit.Response.Headers.CacheControl.ToString().Should().Be(PrivateNoCache);
+
+        var svgOk = new DefaultHttpContext();
+        SocialCardSvg.ServeSvg(svgOk, new SocialCardVisual("Card"), "v1");
+        svgOk.Response.Headers.CacheControl.ToString().Should().Be(PrivateNoCache);
+
+        var svgHit = NotModifiedContext("v1");
+        ((IStatusCodeHttpResult)SocialCardSvg.ServeSvg(svgHit, new SocialCardVisual("Card"), "v1")).StatusCode.Should().Be(StatusCodes.Status304NotModified);
+        svgHit.Response.Headers.CacheControl.ToString().Should().Be(PrivateNoCache);
+    }
+
+    [Fact]
+    public async Task ConditionalGet_honours_an_explicit_public_revalidate_choice_on_200_and_304()
+    {
+        const string publicValue = KoanConditionalGet.PublicRevalidate;
+        publicValue.Should().Be("public, max-age=0, must-revalidate");
+
+        var missCtx = new DefaultHttpContext();
+        KoanConditionalGet.TryNotModified(missCtx, "v1", publicValue).Should().BeNull();
+        missCtx.Response.Headers.CacheControl.ToString().Should().Be(publicValue);
+
+        var hitCtx = NotModifiedContext("v1");
+        KoanConditionalGet.TryNotModified(hitCtx, "v1", publicValue).Should().NotBeNull();
+        hitCtx.Response.Headers.CacheControl.ToString().Should().Be(publicValue);
+
+        var untouched = new DefaultHttpContext();
+        KoanConditionalGet.TryNotModified(untouched, "v1", cacheControl: null);
+        untouched.Response.Headers.ContainsKey(HeaderNames.CacheControl).Should().BeFalse();
+
+        var mdHit = NotModifiedContext("v1");
+        KoanContentNegotiation.Markdown("# Hi", etag: "v1", context: mdHit, cacheControl: publicValue);
+        mdHit.Response.Headers.CacheControl.ToString().Should().Be(publicValue);
+
+        var mdDeferred = new DefaultHttpContext();
+        await KoanContentNegotiation.Markdown("# Hi", etag: "v1", context: null, cacheControl: publicValue).ExecuteAsync(mdDeferred);
+        mdDeferred.Response.Headers.CacheControl.ToString().Should().Be(publicValue);
+
+        var feed = MinimalFeed();
+        var atomOk = new DefaultHttpContext();
+        KoanSyndication.ServeAtom(atomOk, feed, "v1", publicValue);
+        atomOk.Response.Headers.CacheControl.ToString().Should().Be(publicValue);
+
+        var jsonOk = new DefaultHttpContext();
+        KoanSyndication.ServeJsonFeed(jsonOk, feed, "v1", publicValue);
+        jsonOk.Response.Headers.CacheControl.ToString().Should().Be(publicValue);
+
+        var svgHit = NotModifiedContext("v1");
+        ((IStatusCodeHttpResult)SocialCardSvg.ServeSvg(svgHit, new SocialCardVisual("Card"), "v1", publicValue)).StatusCode.Should().Be(StatusCodes.Status304NotModified);
+        svgHit.Response.Headers.CacheControl.ToString().Should().Be(publicValue);
+    }
+
+    [Fact]
+    public void SocialCardSvg_cuts_emoji_titles_and_specs_on_grapheme_boundaries_and_stays_well_formed()
+    {
+        // One group is three text elements (ZWJ family, flag, emoji) and 17 UTF-16 units, so a UTF-16 cut at
+        // 33 lands inside a surrogate pair both for the over-long first word and for the full third line.
+        var group = Family + Flag + Grin;
+        string Groups(int n) => string.Concat(Enumerable.Repeat(group, n));
+        var title = string.Join(' ', Groups(20), Groups(4), Groups(4), Groups(5), Groups(6), Groups(2));
+
+        var card = new SocialCardVisual(
+            Title: title,
+            Specs:
+            [
+                (string.Concat(Enumerable.Repeat("é", 30)), string.Concat(Enumerable.Repeat(Flag, 40))),
+            ]);
+
+        string svg = null!;
+        var render = () => svg = SocialCardSvg.RenderSvg(card);
+        render.Should().NotThrow();
+
+        HasLoneSurrogate(svg).Should().BeFalse();
+        var doc = XDocument.Parse(svg);
+
+        var titleLines = doc.Descendants()
+            .Where(e => e.Name.LocalName == "text" && (string?)e.Attribute("font-weight") == "700")
+            .Select(e => e.Value)
+            .ToList();
+        titleLines.Should().HaveCount(3);
+        titleLines[0].Should().Be(TakeElements(Groups(20), 33) + Ellipsis);
+        titleLines[2].Should().EndWith(Ellipsis);
+        var allowed = new HashSet<string>(StringComparer.Ordinal) { Family, Flag, Grin, " ", Ellipsis };
+        foreach (var line in titleLines)
+        {
+            TextElements(line).Should().OnlyContain(element => allowed.Contains(element));
+            new StringInfo(line).LengthInTextElements.Should().BeLessThanOrEqualTo(34);
+        }
+
+        var texts = doc.Descendants().Where(e => e.Name.LocalName == "text").Select(e => e.Value).ToList();
+        texts.Should().Contain(string.Concat(Enumerable.Repeat("é", 23)) + Ellipsis);
+        texts.Should().Contain(string.Concat(Enumerable.Repeat(Flag, 27)) + Ellipsis);
+    }
+
+    [Fact]
+    public void SocialCardSvg_replaces_lone_surrogates_and_drops_control_characters_instead_of_throwing()
+    {
+        var card = new SocialCardVisual(
+            Title: "Broken \uD83D title\u0007 here",
+            Subtitle: "tail \uDC00",
+            Eyebrow: "EYE￾",
+            SiteName: "Site\u0001",
+            Specs: [("LABEL\u0000", "value \uD800")]);
+
+        string svg = null!;
+        var render = () => svg = SocialCardSvg.RenderSvg(card);
+        render.Should().NotThrow();
+
+        HasLoneSurrogate(svg).Should().BeFalse();
+        var doc = XDocument.Parse(svg);
+        doc.Root!.Attribute("aria-label")!.Value.Should().Be("Broken � title here");
+
+        var texts = doc.Descendants().Where(e => e.Name.LocalName == "text").Select(e => e.Value).ToList();
+        texts.Should().Contain("Broken � title here");
+        texts.Should().Contain("tail �");
+        texts.Should().Contain("EYE�");
+        texts.Should().Contain("Site");
+        texts.Should().Contain("LABEL");
+        texts.Should().Contain("value �");
+    }
+
+    private static DefaultHttpContext NotModifiedContext(string etag)
+    {
+        var ctx = new DefaultHttpContext();
+        ctx.Request.Headers[HeaderNames.IfNoneMatch] = $"W/\"{etag}\"";
+        return ctx;
+    }
+
+    private static KoanFeed MinimalFeed()
+        => new(
+            Id: "urn:koan:feed:cache",
+            Title: "Cache",
+            HomePageUrl: "https://example.test/",
+            FeedUrl: "https://example.test/feed.xml",
+            UpdatedAt: new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero),
+            Items: [],
+            AuthorName: "Koan");
+
+    private static List<string> TextElements(string value)
+    {
+        var elements = new List<string>();
+        var enumerator = StringInfo.GetTextElementEnumerator(value);
+        while (enumerator.MoveNext())
+        {
+            elements.Add(enumerator.GetTextElement());
+        }
+
+        return elements;
+    }
+
+    private static string TakeElements(string value, int count)
+        => string.Concat(TextElements(value).Take(count));
+
+    private static bool HasLoneSurrogate(string value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (char.IsHighSurrogate(value[i]) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+            {
+                i++;
+                continue;
+            }
+
+            if (char.IsSurrogate(value[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

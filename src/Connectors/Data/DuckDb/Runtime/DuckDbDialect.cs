@@ -38,18 +38,18 @@ internal sealed class DuckDbDialect : IRelationalMappingDialect
     {
         var root = $"koan_row.{Quote(path.Name)}";
         if (!path.IsNested) return root;
-        var pathText = JsonPath(path.Segments);
+        var pathText = RelationalJsonPath.Literal(path.Segments);
         var type = Nullable.GetUnderlyingType(physicalType) ?? physicalType;
         // json_extract answers JSON; ->> answers text. Numeric, enum and boolean reads cast the JSON value
         // so a comparison with an encoded comparand happens between like kinds — and an Object-shaped read
         // (a collection path handed back for array aggregation) must stay JSON, because json_each walks it.
         return shape == MappingValueShape.Object
-            ? $"({root} -> '{pathText}')"
+            ? $"({root} -> {pathText})"
             : IsNumeric(type) || type == typeof(TimeSpan)
-                ? $"CAST({root} -> '{pathText}' AS DOUBLE)"
+                ? $"CAST({root} -> {pathText} AS DOUBLE)"
                 : type == typeof(bool)
-                    ? $"CAST({root} -> '{pathText}' AS BOOLEAN)"
-                    : $"({root} ->> '{pathText}')";
+                    ? $"CAST({root} -> {pathText} AS BOOLEAN)"
+                    : $"({root} ->> {pathText})";
     }
 
     public string? JsonArrayOrderTerm(
@@ -59,14 +59,14 @@ internal sealed class DuckDbDialect : IRelationalMappingDialect
         bool descending,
         Type elementValueType)
     {
-        var pathText = JsonPath(elementSegments);
+        var pathText = RelationalJsonPath.Literal(elementSegments);
         var type = Nullable.GetUnderlyingType(elementValueType) ?? elementValueType;
-        var extracted = $"json_extract(koan_element.value, '{pathText}')";
+        var extracted = $"json_extract(koan_element.value, {pathText})";
         var value = IsNumeric(type) || type == typeof(TimeSpan)
             ? $"CAST({extracted} AS DOUBLE)"
             : type == typeof(bool)
                 ? $"CAST({extracted} AS BOOLEAN)"
-                : $"json_extract_string(koan_element.value, '{pathText}')";
+                : $"json_extract_string(koan_element.value, {pathText})";
         if (type.IsEnum) value = RelationalEnumOrder.Rank(value, type);
         // json_each rejects a scalar, and a document may hold no array at that path at all, so the type is
         // checked rather than assumed. No rows means NULL, which the framework's sorter puts first on an
@@ -79,8 +79,6 @@ internal sealed class DuckDbDialect : IRelationalMappingDialect
     internal static string Quote(string identifier) =>
         $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 
-    internal static string JsonPath(IEnumerable<string> segments) => "$" + string.Concat(segments.Select(segment =>
-        ".\"" + segment.Replace("\"", "\\\"", StringComparison.Ordinal) + "\""));
 
     private static bool IsNumeric(Type type) =>
         type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort) ||

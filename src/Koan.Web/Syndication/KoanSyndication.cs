@@ -174,12 +174,20 @@ public static class KoanSyndication
     /// <c>ETag</c> short-circuiting via <see cref="KoanConditionalGet"/>.
     /// </summary>
     public static IResult ServeAtom(HttpContext context, KoanFeed feed, string? etag = null)
+        => ServeAtom(context, feed, etag, KoanConditionalGet.DefaultCacheControl);
+
+    /// <summary>
+    /// Serves <paramref name="feed"/> as Atom, stamping <paramref name="cacheControl"/> on both the <c>200</c> and
+    /// the <c>304</c> when <paramref name="etag"/> is given. Pass <see cref="KoanConditionalGet.PublicRevalidate"/>
+    /// to let shared caches store a reader-independent feed, or <c>null</c> to leave <c>Cache-Control</c> untouched.
+    /// </summary>
+    public static IResult ServeAtom(HttpContext context, KoanFeed feed, string? etag, string? cacheControl)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(feed);
 
         if (!string.IsNullOrWhiteSpace(etag) &&
-            KoanConditionalGet.TryNotModified(context, etag) is { } notModified)
+            KoanConditionalGet.TryNotModified(context, etag, cacheControl) is { } notModified)
         {
             return notModified;
         }
@@ -192,12 +200,20 @@ public static class KoanSyndication
     /// <c>ETag</c> short-circuiting via <see cref="KoanConditionalGet"/>.
     /// </summary>
     public static IResult ServeJsonFeed(HttpContext context, KoanFeed feed, string? etag = null)
+        => ServeJsonFeed(context, feed, etag, KoanConditionalGet.DefaultCacheControl);
+
+    /// <summary>
+    /// Serves <paramref name="feed"/> as JSONFeed, stamping <paramref name="cacheControl"/> on both the <c>200</c>
+    /// and the <c>304</c> when <paramref name="etag"/> is given. Pass <see cref="KoanConditionalGet.PublicRevalidate"/>
+    /// to let shared caches store a reader-independent feed, or <c>null</c> to leave <c>Cache-Control</c> untouched.
+    /// </summary>
+    public static IResult ServeJsonFeed(HttpContext context, KoanFeed feed, string? etag, string? cacheControl)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(feed);
 
         if (!string.IsNullOrWhiteSpace(etag) &&
-            KoanConditionalGet.TryNotModified(context, etag) is { } notModified)
+            KoanConditionalGet.TryNotModified(context, etag, cacheControl) is { } notModified)
         {
             return notModified;
         }
