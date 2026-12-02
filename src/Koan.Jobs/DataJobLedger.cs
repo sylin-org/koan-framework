@@ -118,6 +118,56 @@ internal sealed class DataJobLedger : IJobLedger
         }
     }
 
+    /// <summary>
+    /// Insert-if-absent on the record's id (DATA-0184): one atomic insertion where the store offers it
+    /// (<see cref="DataCaps.Write.InsertOnly"/>) and no transaction defers the write, so two replicas replaying one
+    /// outbox entry cannot both append, and a row already holding the id — queued, running, settled, or dead — answers the
+    /// submission and keeps its status and revision. A coalescing submission first takes its key's slot as
+    /// <see cref="AppendCoalescing"/> does. Elsewhere it is a read just before the append: the at-least-once floor.
+    /// </summary>
+    public async Task<JobRecord?> AppendIfAbsent(JobRecord record, CancellationToken ct)
+    {
+        using var storageScope = JobsStorageScope.Enter();
+        if (EntityContext.InTransaction || !Data<JobRecord, string>.Capabilities.Has(DataCaps.Write.InsertOnly))
+        {
+            // A deferred write cannot be conditional (DATA-0131), and a store without insert-only cannot refuse an id.
+            return await JobRecord.Get(record.Id, ct) ?? await AppendCoalescing(record, ct);
+        }
+
+        if (record.CoalesceKey is { } key)
+        {
+            var group = JobRecord.SlotFor(key);
+            if (await FirstQueuedOf(group, ct) is { } queued) return queued;
+            record.CoalesceSlot = group;
+            try
+            {
+                return await InsertOrHolder(record, ct);
+            }
+            catch (UniqueValueConflictException) when (!ct.IsCancellationRequested)
+            {
+                // Another submission took the slot first: coalesce onto it, or — when it was claimed meanwhile — insert
+                // without the slot.
+                record.ReleaseCoalesceSlot();
+                if (await FirstQueuedOf(group, ct) is { } taken) return taken;
+            }
+        }
+
+        return await InsertOrHolder(record, ct);
+    }
+
+    /// <summary>One insert-only write of <paramref name="record"/>: null when it landed; on an identity collision, the
+    /// row that holds the id. Should that row be gone by the time it is read (purged), the submitted record answers by
+    /// its id — it was not written, and nothing is appended in its place.</summary>
+    private static async Task<JobRecord?> InsertOrHolder(JobRecord record, CancellationToken ct)
+    {
+        record.Revision = Guid.NewGuid();
+        var result = await Data<JobRecord, string>.Insert(record, null, ct);
+        if (result.Outcome == MutationOutcome.Conflict)
+            return await JobRecord.Get(record.Id, ct) ?? record;
+        await WakeStamp.TryBump(ct);   // JOBS-0009, as Append
+        return null;
+    }
+
     /// <summary>A queued, uncancelled job of a coalescing group: one indexed read.</summary>
     private static async Task<JobRecord?> FirstQueuedOf(Guid group, CancellationToken ct)
         => (await JobRecord.Query(

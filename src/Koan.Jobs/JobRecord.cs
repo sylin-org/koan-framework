@@ -127,6 +127,11 @@ public sealed class JobRecord : Entity, IAmbientExempt
     public static string SuccessorId(string predecessorId, string action)
         => JobKeys.GuidOf("successor-", predecessorId + "/" + action).ToString("N");
 
+    /// <summary>The id of the job a dispatched outbox entry <paramref name="outboxEntryId"/> submits: derived, so a replayed
+    /// entry addresses the job its earlier dispatch appended instead of appending a second one (DATA-0184).</summary>
+    internal static string OutboxSubmissionId(string outboxEntryId)
+        => JobKeys.GuidOf("outbox-", outboxEntryId).ToString("N");
+
     // --- gate (cooperative backoff / dispatch-time pool) ---
     /// <summary>The resolved resource key for this job: set at submit for <c>[JobGate]</c> types; stamped at
     /// claim time for <c>[JobPool]</c> types (the chosen pool member). Null means no gate constraint.</summary>

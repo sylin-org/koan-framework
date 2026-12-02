@@ -60,7 +60,12 @@ internal sealed class JobsOutboxHandler(
 
         try
         {
-            await coordinator.SubmitAsync(job, payload.Action, after, ct).ConfigureAwait(false);
+            // DATA-0184: the outbox delivers at-least-once (a crash between dispatch and settle replays the entry), so the
+            // submission is keyed by the entry id and a replay finds the job the first dispatch appended.
+            if (coordinator is JobCoordinator owned)
+                await owned.SubmitFromOutbox(job, payload.Action, after, entry.Id, ct).ConfigureAwait(false);
+            else
+                await coordinator.SubmitAsync(job, payload.Action, after, ct).ConfigureAwait(false);
         }
         finally
         {

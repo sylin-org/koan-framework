@@ -47,6 +47,10 @@ internal sealed class RoutingJobLedger : IJobLedger
     public Task<JobRecord?> AppendCoalescing(JobRecord record, CancellationToken ct)
         => For(record.WorkType).AppendCoalescing(record, ct);
 
+    // A job lives in exactly one ledger, chosen by its work type, so that ledger alone answers whether the id is held.
+    public Task<JobRecord?> AppendIfAbsent(JobRecord record, CancellationToken ct)
+        => For(record.WorkType).AppendIfAbsent(record, ct);
+
     // Disjoint job sets: claiming durable-then-volatile never double-claims; gates are mirrored so each honors all.
     public async Task<JobRecord?> ClaimNext(string owner, DateTimeOffset now, DateTimeOffset leaseUntil,
         IReadOnlyCollection<string> saturatedLanes, CancellationToken ct,

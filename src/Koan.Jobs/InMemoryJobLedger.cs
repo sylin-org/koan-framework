@@ -89,6 +89,23 @@ internal sealed class InMemoryJobLedger : IJobLedger
         }
     }
 
+    /// <summary>The id check and the append happen under the claim lock that every write takes, so they are one
+    /// insert-if-absent: a row already holding the id — in any state — answers, and is never replaced (DATA-0184).</summary>
+    public Task<JobRecord?> AppendIfAbsent(JobRecord record, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            var stored = Own(record);
+            if (_records.TryGetValue(stored.Id, out var holder)) return Task.FromResult<JobRecord?>(holder.Clone());
+            if (record.CoalesceKey is { } key
+                && QueuedOf(JobRecord.SlotFor(key)).FirstOrDefault() is { } queued)
+                return Task.FromResult<JobRecord?>(queued.Clone());
+            Put(stored);
+            record.Revision = stored.Revision;
+            return Task.FromResult<JobRecord?>(null);
+        }
+    }
+
     public Task<JobRecord?> ClaimNext(string owner, DateTimeOffset now, DateTimeOffset leaseUntil,
         IReadOnlyCollection<string> saturatedLanes, CancellationToken ct,
         IReadOnlyDictionary<string, PoolDispatchContext>? pools = null)

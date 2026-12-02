@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -19,19 +18,17 @@ public sealed class KoanAdditiveCollectionConverterFactory : JsonConverterFactor
 
     public override bool CanConvert(Type typeToConvert) => TryResolveShape(typeToConvert, out _);
 
+    // ARCH-0150: the converters are non-generic JsonConverter<object> instances that System.Text.Json casts to the
+    // collection type, so no generic type closes over a value-type element at runtime (NativeAOT-safe).
     public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
     {
         if (!TryResolveShape(typeToConvert, out var shape))
             throw new NotSupportedException($"Type '{typeToConvert.FullName}' is not an additive collection.");
 
         if (shape.AddMethod is not null && shape.ParameterlessCtor is not null)
-        {
-            var converterType = typeof(AdditiveCollectionConverter<,>).MakeGenericType(typeToConvert, shape.ItemType);
-            return (JsonConverter)Activator.CreateInstance(converterType, shape.ParameterlessCtor, shape.AddMethod, shape.ClearMethod)!;
-        }
+            return new AdditiveCollectionConverter(typeToConvert, shape.ItemType, shape.ParameterlessCtor, shape.AddMethod, shape.ClearMethod);
 
-        var ctorConverterType = typeof(EnumerableCtorCollectionConverter<,>).MakeGenericType(typeToConvert, shape.ItemType);
-        return (JsonConverter)Activator.CreateInstance(ctorConverterType, shape.EnumerableCtor!)!;
+        return new EnumerableCtorCollectionConverter(typeToConvert, shape.ItemType, shape.EnumerableInterface, shape.EnumerableCtor!);
     }
 
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
@@ -67,8 +64,12 @@ public sealed class KoanAdditiveCollectionConverterFactory : JsonConverterFactor
             return false;
         }
 
+        // Interfaces are read from the type itself rather than constructed with MakeGenericType, so a
+        // value-type element never requires a runtime generic instantiation.
         Type? itemType = null;
-        foreach (var iface in objectType.GetInterfaces())
+        Type? enumerableInterface = null;
+        var interfaces = objectType.GetInterfaces();
+        foreach (var iface in interfaces)
         {
             if (!iface.IsGenericType) continue;
             var def = iface.GetGenericTypeDefinition();
@@ -80,29 +81,36 @@ public sealed class KoanAdditiveCollectionConverterFactory : JsonConverterFactor
                 if (itemType is not null && itemType != candidate)
                     return false;
                 itemType = candidate;
+                enumerableInterface = iface;
             }
         }
 
-        if (itemType is null) return false;
-        if (typeof(ICollection<>).MakeGenericType(itemType).IsAssignableFrom(objectType))
-            return false;
+        if (itemType is null || enumerableInterface is null) return false;
+        foreach (var iface in interfaces)
+        {
+            if (iface.IsGenericType
+                && iface.GetGenericTypeDefinition() == typeof(ICollection<>)
+                && iface.GetGenericArguments()[0] == itemType)
+            {
+                return false;
+            }
+        }
 
         var parameterlessCtor = objectType.GetConstructor(Type.EmptyTypes);
         var addMethod = objectType.GetMethod("Add", BindingFlags.Instance | BindingFlags.Public, [itemType]);
         if (parameterlessCtor is not null && addMethod is not null)
         {
             var clearMethod = objectType.GetMethod("Clear", BindingFlags.Instance | BindingFlags.Public, Type.EmptyTypes);
-            shape = new AdditiveShape(itemType, parameterlessCtor, addMethod, clearMethod, null);
+            shape = new AdditiveShape(itemType, enumerableInterface, parameterlessCtor, addMethod, clearMethod, null);
             return true;
         }
 
-        var enumerableType = typeof(IEnumerable<>).MakeGenericType(itemType);
         foreach (var ctor in objectType.GetConstructors(BindingFlags.Instance | BindingFlags.Public))
         {
             var parameters = ctor.GetParameters();
-            if (parameters.Length == 1 && parameters[0].ParameterType.IsAssignableFrom(enumerableType))
+            if (parameters.Length == 1 && AcceptsEnumerableOf(parameters[0].ParameterType, enumerableInterface, itemType))
             {
-                shape = new AdditiveShape(itemType, null, null, null, ctor);
+                shape = new AdditiveShape(itemType, enumerableInterface, null, null, null, ctor);
                 return true;
             }
         }
@@ -110,52 +118,64 @@ public sealed class KoanAdditiveCollectionConverterFactory : JsonConverterFactor
         return false;
     }
 
+    // Equivalent to parameterType.IsAssignableFrom(typeof(IEnumerable<TItem>)) without constructing that type:
+    // IEnumerable<TItem> is assignable to itself, its non-generic base, object, and (reference elements only)
+    // a covariant IEnumerable<TBase>.
+    private static bool AcceptsEnumerableOf(Type parameterType, Type enumerableInterface, Type itemType)
+    {
+        if (parameterType == enumerableInterface || parameterType == typeof(IEnumerable) || parameterType == typeof(object))
+            return true;
+
+        return !itemType.IsValueType
+               && parameterType.IsGenericType
+               && parameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>)
+               && parameterType.GetGenericArguments()[0].IsAssignableFrom(itemType);
+    }
+
     private readonly record struct AdditiveShape(
         Type ItemType,
+        Type EnumerableInterface,
         ConstructorInfo? ParameterlessCtor,
         MethodInfo? AddMethod,
         MethodInfo? ClearMethod,
         ConstructorInfo? EnumerableCtor);
 
-    private sealed class AdditiveCollectionConverter<TCollection, TItem> : JsonConverter<TCollection>
-        where TCollection : class, IEnumerable<TItem>
+    private sealed class AdditiveCollectionConverter : JsonConverter<object>
     {
-        private readonly Func<TCollection> _create;
-        private readonly Action<TCollection, TItem> _add;
-        private readonly Action<TCollection>? _clear;
+        private readonly Type _collectionType;
+        private readonly Type _itemType;
+        private readonly ConstructorInvoker _create;
+        private readonly MethodInvoker _add;
+        private readonly MethodInvoker? _clear;
 
-        public AdditiveCollectionConverter(ConstructorInfo ctor, MethodInfo add, MethodInfo? clear)
+        public AdditiveCollectionConverter(Type collectionType, Type itemType, ConstructorInfo ctor, MethodInfo add, MethodInfo? clear)
         {
-            _create = Expression.Lambda<Func<TCollection>>(Expression.New(ctor)).Compile();
-
-            var target = Expression.Parameter(typeof(TCollection), "collection");
-            var item = Expression.Parameter(typeof(TItem), "item");
-            _add = Expression.Lambda<Action<TCollection, TItem>>(Expression.Call(target, add, item), target, item).Compile();
-
-            if (clear is not null)
-                _clear = Expression.Lambda<Action<TCollection>>(Expression.Call(target, clear), target).Compile();
+            _collectionType = collectionType;
+            _itemType = itemType;
+            _create = ConstructorInvoker.Create(ctor);
+            _add = MethodInvoker.Create(add);
+            _clear = clear is null ? null : MethodInvoker.Create(clear);
         }
 
-        public override TCollection? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override bool CanConvert(Type typeToConvert) => typeToConvert == _collectionType;
+
+        public override object? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType == JsonTokenType.Null) return null;
             if (reader.TokenType != JsonTokenType.StartArray)
-                throw new JsonException($"Expected array token when deserializing '{typeof(TCollection).FullName}'.");
+                throw new JsonException($"Expected array token when deserializing '{_collectionType.FullName}'.");
 
-            var collection = _create();
-            using (var enumerator = collection.GetEnumerator())
+            var collection = _create.Invoke();
+            if (HasAny((IEnumerable)collection))
             {
-                if (enumerator.MoveNext())
+                if (_clear is null)
                 {
-                    if (_clear is null)
-                    {
-                        throw new JsonException(
-                            $"Collection '{typeof(TCollection).FullName}' seeds constructor values but has no public Clear(). " +
-                            "Use an empty constructor or a JSON constructor that accepts the stored values.");
-                    }
-
-                    _clear(collection);
+                    throw new JsonException(
+                        $"Collection '{_collectionType.FullName}' seeds constructor values but has no public Clear(). " +
+                        "Use an empty constructor or a JSON constructor that accepts the stored values.");
                 }
+
+                _clear.Invoke(collection);
             }
 
             while (reader.Read())
@@ -163,65 +183,71 @@ public sealed class KoanAdditiveCollectionConverterFactory : JsonConverterFactor
                 if (reader.TokenType == JsonTokenType.EndArray)
                     return collection;
 
-                var item = JsonSerializer.Deserialize<TItem>(ref reader, options)!;
-                _add(collection, item);
+                var item = JsonSerializer.Deserialize(ref reader, _itemType, options);
+                _add.Invoke(collection, item);
             }
 
-            throw new JsonException($"Unexpected end of JSON when reading '{typeof(TCollection).FullName}'.");
+            throw new JsonException($"Unexpected end of JSON when reading '{_collectionType.FullName}'.");
         }
 
-        public override void Write(Utf8JsonWriter writer, TCollection value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, object value, JsonSerializerOptions options)
+            => WriteItems(writer, (IEnumerable)value, _itemType, options);
+
+        private static bool HasAny(IEnumerable collection)
         {
-            writer.WriteStartArray();
-            foreach (var item in value)
+            var enumerator = collection.GetEnumerator();
+            try
             {
-                JsonSerializer.Serialize(writer, item, options);
+                return enumerator.MoveNext();
             }
-            writer.WriteEndArray();
+            finally
+            {
+                (enumerator as IDisposable)?.Dispose();
+            }
         }
     }
 
-    private sealed class EnumerableCtorCollectionConverter<TCollection, TItem> : JsonConverter<TCollection>
-        where TCollection : class, IEnumerable<TItem>
+    private sealed class EnumerableCtorCollectionConverter : JsonConverter<object>
     {
-        private readonly Func<IEnumerable<TItem>, TCollection> _create;
+        private readonly Type _collectionType;
+        private readonly Type _itemType;
+        private readonly Type _enumerableInterface;
+        private readonly ConstructorInvoker _create;
 
-        public EnumerableCtorCollectionConverter(ConstructorInfo ctor)
+        public EnumerableCtorCollectionConverter(Type collectionType, Type itemType, Type enumerableInterface, ConstructorInfo ctor)
         {
-            var param = Expression.Parameter(typeof(IEnumerable<TItem>), "items");
-            var argType = ctor.GetParameters()[0].ParameterType;
-            var converted = argType == typeof(IEnumerable<TItem>)
-                ? (Expression)param
-                : Expression.Convert(param, argType);
-            _create = Expression.Lambda<Func<IEnumerable<TItem>, TCollection>>(Expression.New(ctor, converted), param).Compile();
+            _collectionType = collectionType;
+            _itemType = itemType;
+            _enumerableInterface = enumerableInterface;
+            _create = ConstructorInvoker.Create(ctor);
         }
 
-        public override TCollection? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override bool CanConvert(Type typeToConvert) => typeToConvert == _collectionType;
+
+        public override object? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType == JsonTokenType.Null) return null;
             if (reader.TokenType != JsonTokenType.StartArray)
-                throw new JsonException($"Expected array token when deserializing '{typeof(TCollection).FullName}'.");
+                throw new JsonException($"Expected array token when deserializing '{_collectionType.FullName}'.");
 
-            var items = new List<TItem>();
-            while (reader.Read())
-            {
-                if (reader.TokenType == JsonTokenType.EndArray)
-                    return _create(items);
-
-                items.Add(JsonSerializer.Deserialize<TItem>(ref reader, options)!);
-            }
-
-            throw new JsonException($"Unexpected end of JSON when reading '{typeof(TCollection).FullName}'.");
+            // The element type's own IEnumerable<T> contract materializes the stored values; System.Text.Json owns
+            // that list instantiation, and every element is read with the same element contract as before.
+            var items = JsonSerializer.Deserialize(ref reader, _enumerableInterface, options)
+                ?? throw new JsonException($"Unexpected end of JSON when reading '{_collectionType.FullName}'.");
+            return _create.Invoke(items);
         }
 
-        public override void Write(Utf8JsonWriter writer, TCollection value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, object value, JsonSerializerOptions options)
+            => WriteItems(writer, (IEnumerable)value, _itemType, options);
+    }
+
+    private static void WriteItems(Utf8JsonWriter writer, IEnumerable value, Type itemType, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var item in value)
         {
-            writer.WriteStartArray();
-            foreach (var item in value)
-            {
-                JsonSerializer.Serialize(writer, item, options);
-            }
-            writer.WriteEndArray();
+            JsonSerializer.Serialize(writer, item, itemType, options);
         }
+        writer.WriteEndArray();
     }
 }

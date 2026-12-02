@@ -50,7 +50,28 @@ internal sealed class JobCoordinator : IJobCoordinator
     {
         ArgumentNullException.ThrowIfNull(workItem);
         var scope = CaptureSubmission(workItem.GetType());
-        var accepted = await Accept(workItem, action, after, scope, ct).ConfigureAwait(false);
+        var accepted = await Accept(workItem, action, after, scope, jobId: null, ct).ConfigureAwait(false);
+        if (!accepted.Coalesced)
+        {
+            await Announce(scope.PendingCommit, ct).ConfigureAwait(false);
+        }
+
+        return accepted.Handle;
+    }
+
+    /// <summary>
+    /// Submit on behalf of a dispatched outbox entry (DATA-0184). The job id derives from
+    /// <paramref name="outboxEntryId"/>, so a replay of the same entry (a crash between dispatch and settle, or a stale
+    /// replica whose lease expired) finds the job it already appended — in any state — instead of appending a second one.
+    /// </summary>
+    internal async Task<JobHandle> SubmitFromOutbox(object workItem, string action, TimeSpan? after, string outboxEntryId,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(workItem);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outboxEntryId);
+        var scope = CaptureSubmission(workItem.GetType());
+        var accepted = await Accept(workItem, action, after, scope, JobRecord.OutboxSubmissionId(outboxEntryId), ct)
+            .ConfigureAwait(false);
         if (!accepted.Coalesced)
         {
             await Announce(scope.PendingCommit, ct).ConfigureAwait(false);
@@ -124,7 +145,7 @@ internal sealed class JobCoordinator : IJobCoordinator
                 currentAccepted = false;
                 enumerated++;
 
-                var accepted = await Accept(workItem, action, null, scope, ct).ConfigureAwait(false);
+                var accepted = await Accept(workItem, action, null, scope, jobId: null, ct).ConfigureAwait(false);
                 if (accepted.Coalesced)
                 {
                     coalesced++;
@@ -290,6 +311,7 @@ internal sealed class JobCoordinator : IJobCoordinator
         string action,
         TimeSpan? after,
         SubmissionScope scope,
+        string? jobId,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(workItem);
@@ -299,6 +321,13 @@ internal sealed class JobCoordinator : IJobCoordinator
         var binding = _registry.Require(workItem.GetType().FullName!);
         var policy = binding.ResolvePolicy(action, _options);
         var workId = binding.GetId(workItem);
+
+        // A derived job id (an outbox replay) is idempotent across every job state: the job it already appended —
+        // queued, running, settled, or dead — answers the submission, and nothing is appended beside it.
+        if (jobId is not null && await _ledger.Get(jobId, ct).ConfigureAwait(false) is { } existing)
+        {
+            return new AcceptedSubmission(Handle(existing.Id), Coalesced: true);
+        }
 
         // Coalesce before any Entity save. The captured ambient participates in the key, so distinct logical
         // contexts cannot collapse onto one another merely because a source changes flow while enumerating.
@@ -328,9 +357,15 @@ internal sealed class JobCoordinator : IJobCoordinator
             gateKey,
             scope.Carrier,
             route);
+        if (jobId is not null) record.Id = jobId;
         // The coalescing check above skips the work-item write for a sequential duplicate; this append is the atomic
-        // check, so concurrent duplicates coalesce too (JOBS-0010).
-        if (await _ledger.AppendCoalescing(record, ct).ConfigureAwait(false) is { } holder)
+        // check, so concurrent duplicates coalesce too (JOBS-0010). A derived id appends only where no job holds it: the
+        // read above is a fast path, and two replicas replaying one entry can both miss it, so the append itself is the
+        // insert-if-absent that never puts a running or settled job back in the queue (DATA-0184).
+        var appended = jobId is null
+            ? _ledger.AppendCoalescing(record, ct)
+            : _ledger.AppendIfAbsent(record, ct);
+        if (await appended.ConfigureAwait(false) is { } holder)
             return new AcceptedSubmission(Handle(holder.Id), Coalesced: true);
         return new AcceptedSubmission(Handle(record.Id), Coalesced: false);
     }

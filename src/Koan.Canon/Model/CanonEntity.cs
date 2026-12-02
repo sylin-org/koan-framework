@@ -31,6 +31,13 @@ namespace Koan.Canon
         /// <summary>
         /// Current canon state combining lifecycle, readiness, and consumer signals.
         /// </summary>
+        /// <remarks>
+        /// The private setter is also how a load restores the stored state (the Entity document contract restores
+        /// non-public setters), so it only aligns the metadata: restoring is not canonization activity and must not
+        /// re-stamp <see cref="CanonMetadata.CanonizedAt"/>, or no two loads of one row fingerprint alike and
+        /// <c>Data.Move</c> never deletes the source row (dogfood #23). <see cref="SetState"/> and
+        /// <see cref="ApplyState"/>, the state changes, stamp it.
+        /// </remarks>
         public CanonState State
         {
             get => _state;
@@ -38,7 +45,6 @@ namespace Koan.Canon
             {
                 _state = value ?? CanonState.Default;
                 _metadata.State = _state.Copy();
-                _metadata.Touch();
             }
         }
 
@@ -49,6 +55,7 @@ namespace Koan.Canon
         public void SetState(CanonState state)
         {
             State = state ?? CanonState.Default;
+            _metadata.Touch();
         }
 
         /// <summary>
@@ -63,6 +70,7 @@ namespace Koan.Canon
             }
 
             State = transform(State);
+            _metadata.Touch();
         }
 
         /// <summary>

@@ -118,9 +118,8 @@ public static partial class DataAxis
         if (keyType is null) return (null, null);
         try
         {
-            var method = typeof(IDataService).GetMethod(nameof(IDataService.GetScopeDiagnostics))!
-                .MakeGenericMethod(entityType, keyType);
-            return (method.Invoke(dataService, null) as IAxisScopeDiagnostics, null);
+            // The Entity's generated operations name its key type, so no generic method is built here (ARCH-0150).
+            return (Model.EntityShape.For(entityType).GetScopeDiagnosticsUntyped(dataService), null);
         }
         catch (Exception ex)
         {

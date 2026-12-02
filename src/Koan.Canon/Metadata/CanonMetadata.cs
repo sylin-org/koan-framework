@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
 using Koan.Canon;
 
 namespace Koan.Canon;
@@ -20,6 +21,14 @@ public sealed class CanonMetadata
     /// <summary>
     /// Gets or sets the canonical identifier linked to the metadata.
     /// </summary>
+    /// <remarks>
+    /// The persisted private-set members carry <see cref="JsonIncludeAttribute"/>: they are stored state, so any
+    /// System.Text.Json serializer restores them on load (the Entity document contract already restores non-public
+    /// setters; the attribute hardens every other serializer). Together with <see cref="AssignCanonicalId"/> not
+    /// re-stamping <see cref="CanonizedAt"/> for the id it already carries, a stored row round-trips unchanged, which is
+    /// what lets <c>Data.Move</c> confirm and delete the source row (dogfood #23).
+    /// </remarks>
+    [JsonInclude]
     public string? CanonicalId { get; private set; }
 
     /// <summary>
@@ -30,11 +39,13 @@ public sealed class CanonMetadata
     /// <summary>
     /// Gets or sets the origin system for the current canonical snapshot.
     /// </summary>
+    [JsonInclude]
     public string? Origin { get; private set; }
 
     /// <summary>
     /// Timestamp of the latest canonization activity.
     /// </summary>
+    [JsonInclude]
     public DateTimeOffset CanonizedAt { get; private set; } = DateTimeOffset.UtcNow;
 
     /// <summary>
@@ -123,6 +134,13 @@ public sealed class CanonMetadata
 
         lock (_gate)
         {
+            // Re-assigning the identifier the metadata already carries is not canonization activity. A load assigns
+            // the stored id again (CanonEntity.Id's setter), and must not re-stamp CanonizedAt (dogfood #23).
+            if (string.Equals(CanonicalId, canonicalId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
             CanonicalId = canonicalId;
             Touch();
         }

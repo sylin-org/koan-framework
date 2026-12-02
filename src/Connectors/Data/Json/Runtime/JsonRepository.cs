@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
@@ -14,7 +16,8 @@ using Koan.Data.Core.Scope;
 namespace Koan.Data.Connector.Json.Runtime;
 
 /// <summary>Translates the KeyValue family primitives to bounded, durable JSON file snapshots.</summary>
-internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKey>
+internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKey>,
+    IConditionalWriteRepository<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -85,6 +88,34 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
             ct);
     }
 
+    /// <summary>
+    /// Compare-and-set over the file snapshot (DATA-0184): the guard is evaluated against the stored row and the
+    /// replacement lands in the same file commit, under the entity write gate and the file slot gate, so no other
+    /// writer in this process can change the row between the check and the write.
+    /// </summary>
+    public Task<bool> ConditionalReplaceAsync(TEntity model, Filter guard, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(guard);
+        ct.ThrowIfCancellationRequested();
+        var guardFn = InMemoryFilterEvaluator.CompileConditional<TEntity>(guard);
+        return Exclusive(async () =>
+        {
+            var prepared = await GuardAndSnapshotAsync(model, ct).ConfigureAwait(false);
+            var encoded = Encode(prepared);
+            return await Commit(
+                candidate =>
+                {
+                    if (!candidate.TryGetValue(model.Id, out var stored)) return false;
+                    if (!guardFn(Materialize(stored).Entity)) return false;
+                    candidate[model.Id] = encoded;
+                    return true;
+                },
+                static replaced => replaced,
+                ct).ConfigureAwait(false);
+        }, ct);
+    }
+
     protected override Task<bool> RemoveAsync(TKey id, CancellationToken ct) => Commit(
         candidate => candidate.Remove(id),
         static changed => changed,
@@ -138,8 +169,13 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
         static _ => true,
         ct);
 
-    protected override void DescribeBackend(ICapabilities capabilities) =>
+    protected override void DescribeBackend(ICapabilities capabilities)
+    {
         JsonFeatures.DescribeBackend(capabilities);
+        // The aggregate file layout commits a guarded replacement atomically (see ConditionalReplaceAsync); the
+        // individual-files layout does not, so the capability belongs to this repository, not the shared feature set.
+        capabilities.Add(DataCaps.Write.ConditionalReplace);
+    }
 
     public override async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
     {
