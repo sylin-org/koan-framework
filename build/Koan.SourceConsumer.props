@@ -11,6 +11,12 @@
     <KoanPackageVersion Condition="'$(KoanPackageVersion)' == ''">2.*</KoanPackageVersion>
   </PropertyGroup>
 
+  <ItemDefinitionGroup>
+    <KoanReference>
+      <PackageId />
+    </KoanReference>
+  </ItemDefinitionGroup>
+
   <Import Project="$(KoanRoot)src\Koan.Core\build\Sylin.Koan.Core.props"
           Condition="'$(UseLocalKoan)' == 'true' and Exists('$(KoanRoot)src\Koan.Core\build\Sylin.Koan.Core.props')" />
 

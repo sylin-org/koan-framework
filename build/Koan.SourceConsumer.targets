@@ -12,29 +12,28 @@
   </PropertyGroup>
 
   <ItemGroup Condition="'$(UseLocalKoan)' == 'true'">
-    <ProjectReference Include="@(KoanReference->'$(KoanRoot)src\%(Identity).csproj')"
-                      Condition="'@(KoanReference)' != ''" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(UseLocalKoan)' == 'true' and ('$(ImplicitUsings)' == 'enable' or '$(ImplicitUsings)' == 'true')">
-    <_KoanJobsReference Include="@(KoanReference)"
-                        Condition="'%(Identity)' == 'Koan.Jobs/Koan.Jobs' or '%(Identity)' == 'Koan.Jobs\Koan.Jobs'" />
-    <Using Remove="Koan.Data.Core.Model" Condition="'@(_KoanJobsReference)' != ''" />
-    <Using Include="Koan.Data.Core.Model" Condition="'@(_KoanJobsReference)' != ''" />
+    <ProjectReference Include="@(KoanReference->'$(KoanRoot)src\%(Identity).csproj')" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(UseLocalKoan)' != 'true'">
-    <PackageReference Include="%(KoanReference.PackageId)"
-                      Version="$(KoanPackageVersion)"
-                      Condition="'%(KoanReference.PackageId)' != '' and '@(KoanReference)' != ''" />
-    <PackageReference Include="Sylin.$([System.IO.Path]::GetFileName('%(KoanReference.Identity)'))"
-                      Version="$(KoanPackageVersion)"
-                      Condition="'%(KoanReference.PackageId)' == '' and '@(KoanReference)' != ''" />
+    <PackageReference Include="@(KoanReference->WithMetadataValue('PackageId', '')->'Sylin.%(Filename)%(Extension)')"
+                      Version="$(KoanPackageVersion)" />
+    <PackageReference Include="@(KoanReference->HasMetadata('PackageId')->'%(PackageId)')"
+                      Version="$(KoanPackageVersion)" />
   </ItemGroup>
 
   <Import Project="$(KoanRoot)src\Koan.Core\build\Sylin.Koan.Core.targets"
           Condition="'$(UseLocalKoan)' == 'true' and Exists('$(KoanRoot)src\Koan.Core\build\Sylin.Koan.Core.targets')" />
 
-  <Import Project="$(KoanRoot)src\Koan.Jobs\build\Sylin.Koan.Jobs.targets"
-          Condition="'$(UseLocalKoan)' == 'true' and Exists('$(KoanRoot)src\Koan.Jobs\build\Sylin.Koan.Jobs.targets') and $([System.String]::Concat(';', '@(KoanReference)', ';').Replace('\', '/').Contains(';Koan.Jobs/Koan.Jobs;'))" />
+  <Target Name="_KoanAddSourceJobsImplicitUsings"
+          BeforeTargets="GenerateGlobalUsings;CoreCompile"
+          Condition="'$(UseLocalKoan)' == 'true' and ('$(ImplicitUsings)' == 'enable' or '$(ImplicitUsings)' == 'true')">
+    <PropertyGroup>
+      <_KoanHasJobsReference>$([System.String]::Concat(';', '@(KoanReference)', ';').Replace('\', '/').Contains(';Koan.Jobs/Koan.Jobs;'))</_KoanHasJobsReference>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_KoanHasJobsReference)' == 'true'">
+      <Using Remove="Koan.Data.Core.Model" />
+      <Using Include="Koan.Data.Core.Model" />
+    </ItemGroup>
+  </Target>
 </Project>
