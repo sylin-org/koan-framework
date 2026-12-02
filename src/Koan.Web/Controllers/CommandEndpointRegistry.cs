@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Data.Core.Commands;
 using Koan.Web.Attributes;
@@ -53,6 +54,22 @@ internal static class CommandEndpointRegistry
         }
 
         return interfaces[0].GetGenericArguments()[0];
+    }
+
+    internal static Type CreateControllerType(Type commandType, Type resultType)
+    {
+        ArgumentNullException.ThrowIfNull(commandType);
+        ArgumentNullException.ThrowIfNull(resultType);
+
+        if (resultType.IsValueType && !RuntimeFeature.IsDynamicCodeSupported)
+        {
+            throw new NotSupportedException(
+                $"[Command] '{commandType.FullName}' returns value type '{resultType.Name}', which cannot project " +
+                $"CommandEndpointController<{commandType.Name}, {resultType.Name}> without dynamic code (NativeAOT). " +
+                "Return a reference-type result class or record instead.");
+        }
+
+        return typeof(CommandEndpointController<,>).MakeGenericType(commandType, resultType);
     }
 
     public static IReadOnlyList<(Type CommandType, Type ResultType, CommandAttribute Attribute)> Discover(IEnumerable<Assembly> assemblies)
@@ -113,8 +130,8 @@ internal sealed class CommandEndpointFeatureProvider : IApplicationFeatureProvid
 
         foreach (var (commandType, resultType, _) in CommandEndpointRegistry.Discover(assemblies))
         {
-            var controllerType = typeof(CommandEndpointController<,>)
-                .MakeGenericType(commandType, resultType)
+            var controllerType = CommandEndpointRegistry
+                .CreateControllerType(commandType, resultType)
                 .GetTypeInfo();
 
             if (!feature.Controllers.Contains(controllerType))

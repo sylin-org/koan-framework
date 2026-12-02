@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Koan.AI;
 using Koan.AI.Contracts.Options;
 using Koan.Data.Abstractions;
@@ -16,7 +17,7 @@ namespace Koan.Data.AI.Workers;
 /// </summary>
 internal static class MediaAnalysisExecutor
 {
-    private static readonly ConcurrentDictionary<(Type EntityType, Type TargetType), Func<object, UnderstandTarget, byte[]?, CancellationToken, Task>> UnderstandDispatchCache = new();
+    private static readonly ConcurrentDictionary<Type, Func<object, UnderstandTarget, byte[]?, CancellationToken, Task>> UnderstandDispatchCache = new();
 
     private static readonly MethodInfo ExecuteUnderstandCoreMethod = typeof(MediaAnalysisExecutor)
         .GetMethod(nameof(ExecuteUnderstandCoreAsync), BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -124,13 +125,21 @@ internal static class MediaAnalysisExecutor
 
             foreach (var target in metadata.UnderstandTargets)
             {
+                if (!RuntimeFeature.IsDynamicCodeSupported && target.TargetType.IsValueType)
+                {
+                    throw new NotSupportedException(
+                        $"[Understand<{target.TargetType.Name}>] on '{typeof(TEntity).Name}' cannot close over value type '{target.TargetType.Name}' " +
+                        "when dynamic code is unavailable (NativeAOT). Use a reference-type DTO or record for [Understand<T>] under NativeAOT, " +
+                        "or invoke entity.Understand<T>() directly.");
+                }
+
                 try
                 {
                     var dispatcher = UnderstandDispatchCache.GetOrAdd(
-                        (typeof(TEntity), target.TargetType),
-                        static key =>
+                        target.TargetType,
+                        static targetType =>
                         {
-                            var closed = ExecuteUnderstandCoreMethod.MakeGenericMethod(key.EntityType, key.TargetType);
+                            var closed = ExecuteUnderstandCoreMethod.MakeGenericMethod(targetType);
                             return closed.CreateDelegate<Func<object, UnderstandTarget, byte[]?, CancellationToken, Task>>();
                         });
 
@@ -154,14 +163,12 @@ internal static class MediaAnalysisExecutor
         return results;
     }
 
-    private static async Task ExecuteUnderstandCoreAsync<TEntity, TTarget>(
-        object entityObj,
+    private static async Task ExecuteUnderstandCoreAsync<TTarget>(
+        object entity,
         UnderstandTarget target,
         byte[]? content,
         CancellationToken ct)
-        where TEntity : class
     {
-        var entity = (TEntity)entityObj;
         var options = (target.Source is not null || target.Model is not null)
             ? new ChatOptions { Source = target.Source, Model = target.Model }
             : null;

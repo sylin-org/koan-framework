@@ -7,6 +7,7 @@ using Koan.Data.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Koan.Core.Semantics;
 using Koan.Core.Composition;
 using Koan.Jobs.Composition;
@@ -23,12 +24,18 @@ public sealed class KoanJobsModule : KoanModule
     public override void Register(IServiceCollection services) => services.AddKoanJobs();
 
     /// <summary>
-    /// Refuses startup when the durable job ledger is elected and its source refuses writes (DATA-0183, F0d): Jobs keeps
-    /// its ledger there, so every submission would fail. The policy read is pure and activates no route.
-    /// <see cref="JobRecord"/> is a framework entity, so only <c>Access=ReadOnly</c> refuses.
+    /// Refuses startup when the durable job ledger is elected, background workers are active, and its source refuses
+    /// writes (DATA-0183, F0d): Jobs keeps its ledger there, so every submission would fail. The policy read is pure
+    /// and activates no route. <see cref="JobRecord"/> is a framework entity, so only <c>Access=ReadOnly</c> refuses.
     /// </summary>
     public override Task Start(IServiceProvider services, CancellationToken ct)
     {
+        var options = services.GetService<IOptions<JobsOptions>>()?.Value;
+        var configuration = services.GetService<IConfiguration>();
+        var backgroundServicesEnabled = configuration?.GetValue("Koan:BackgroundServices:Enabled", true) ?? true;
+        if (options is { Enabled: false } || options is { EnableWorker: false } || !backgroundServicesEnabled)
+            return Task.CompletedTask;
+
         IJobLedger? ledger;
         try
         {

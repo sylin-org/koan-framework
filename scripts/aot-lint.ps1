@@ -107,8 +107,11 @@ $allowlist = @(
     # Koan.Core
     @{ Path = 'src/Koan.Core/Hosting/Registry/RegistryManifestLoader.cs'; Call = '.MakeGenericMethod(targetType)'
        Why = 'IContributeTo<TTarget> targets are mutable contribution targets (AiProviderContributionTarget, ScopeContributionTarget: sealed classes); a struct target would lose every contribution. The generator emits the static closure; this is the manifest-loader fallback.' }
+    @{ Path = 'src/Koan.Core/ServiceCollectionDecoratorExtensions.cs'; Call = 'decoratorOpenGeneric.MakeGenericType(genericArgs)'
+       Why = 'Open-generic TryDecorate refuses value-type generic arguments when dynamic code is unavailable; under NativeAOT it closes only over reference types (System.__Canon).'
+       RequiredGuard = 'if (!RuntimeFeature.IsDynamicCodeSupported && Array.Exists(genericArgs, static t => t.IsValueType))' }
 
-    # Koan.Data.Core (mirrors tests/Suites/Data/Core/Koan.Tests.Data.Core/Specs/Aot/ReflectiveGenericGuardSpec.cs)
+    # Koan.Data.Core
     @{ Path = 'src/Koan.Data.Core/Composition/DataApplicationManifest.cs'; Call = 'typeof(DataEntityRootAccessor<>).MakeGenericType(root)'
        Why = 'Closed over the Entity root type alone (a reference type), and only for a string key.' }
     @{ Path = 'src/Koan.Data.Core/Lexical/LexicalRoutes.cs'; Call = '.MakeGenericMethod(type)'
@@ -164,8 +167,14 @@ $allowlist = @(
        Why = 'EmbedJob<TEntity> over an embedded Entity (a reference type).' }
     @{ Path = 'src/Koan.Data.AI/Initialization/DataAiModule.cs'; Call = 'typeof(MediaAnalysisJob<>).MakeGenericType(entityType)'
        Why = 'MediaAnalysisJob<TEntity> over a media Entity (a reference type).' }
+    @{ Path = 'src/Koan.Data.AI/PlaybookJob.cs'; Call = 'ExecuteTypedMethod.MakeGenericMethod(key.Playbook, key.Input, key.Output, key.LoadEntity)'
+       Why = 'Typed Enqueue calls register static delegates in DispatchCache; the cold-rehydration fallback refuses value-type arguments without dynamic code, so under NativeAOT it closes only over reference types.'
+       RequiredGuard = 'if (!RuntimeFeature.IsDynamicCodeSupported && (key.Playbook.IsValueType || key.Input.IsValueType || key.Output.IsValueType || key.LoadEntity.IsValueType))' }
     @{ Path = 'src/Koan.Data.AI/Workers/EmbeddingWorker.cs'; Call = '?.MakeGenericMethod(entityType)'
        Why = 'Worker methods are constrained TEntity : class, IEntity<string>.' }
+    @{ Path = 'src/Koan.Data.AI/Workers/MediaAnalysisExecutor.cs'; Call = 'ExecuteUnderstandCoreMethod.MakeGenericMethod(targetType)'
+       Why = 'Closed over the [Understand<T>] target type alone; value-type targets are refused first when dynamic code is unavailable.'
+       RequiredGuard = 'if (!RuntimeFeature.IsDynamicCodeSupported && target.TargetType.IsValueType)' }
 
     # Koan.Data.Analytics.Web
     @{ Path = 'src/Koan.Data.Analytics.Web/Controllers/AnalyticsAccessGuard.cs'; Call = 'AuthorizeAndScopeReadTypedMethod.MakeGenericMethod(type)'
@@ -200,40 +209,29 @@ $allowlist = @(
        Why = 'EntityStreamHandler<TEntity> over the Entity type alone (a reference type).' }
 
     # Koan.Web / Koan.Web.Extensions
+    @{ Path = 'src/Koan.Web/Authorization/AccessProjection.cs'; Call = 'typeof(Envelope<>).MakeGenericType(payloadType)'
+       Why = 'Value-type payloads take non-generic ValueAccessEnvelope; Envelope<T> runs only for reference-type payloads (System.__Canon) so FieldAccessResultFilter sees static type closure.'
+       RequiredGuard = 'if (payloadType.IsValueType)' }
+    @{ Path = 'src/Koan.Web/Controllers/CommandEndpointRegistry.cs'; Call = 'typeof(CommandEndpointController<,>).MakeGenericType(commandType, resultType)'
+       Why = 'TCommand is constrained to class and value-type TResult is refused when dynamic code is unavailable; under NativeAOT it closes only over reference types (System.__Canon).'
+       RequiredGuard = 'if (resultType.IsValueType && !RuntimeFeature.IsDynamicCodeSupported)' }
     @{ Path = 'src/Koan.Web/Controllers/EntityOperation.cs'; Call = 'typeof(Koan.Data.Core.Querying.Keyset<>).MakeGenericType(entity)'
        Why = 'Keyset<TEntity> over the Entity type alone (a reference type).' }
     @{ Path = 'src/Koan.Web/Initialization/WebModule.cs'; Call = 'typeof(Authorization.EntityAccess<>).MakeGenericType(entity)'
        Why = 'EntityAccess<TEntity> over the Entity type alone (a reference type).' }
     @{ Path = 'src/Koan.Web/Transformers/Initialization/WebTransformersBootstrap.cs'; Call = 'regMi.MakeGenericMethod(entityType)'
        Why = 'RegisterEnricher<TEntity> over the Entity type alone (a reference type).' }
+    @{ Path = 'src/Koan.Web/Transformers/Initialization/WebTransformersBootstrap.cs'; Call = 'regMi.MakeGenericMethod(entityType, shapeType)'
+       Why = 'Value-type entity or shape is refused before MakeGenericMethod when dynamic code is unavailable; under NativeAOT both arguments are reference types (System.__Canon).'
+       RequiredGuard = 'if ((entityType.IsValueType || shapeType.IsValueType) && !RuntimeFeature.IsDynamicCodeSupported)' }
     @{ Path = 'src/Koan.Web.Extensions/GenericControllers/GenericControllers.cs'; Call = 'r.GenericDefinition.MakeGenericType(r.EntityType)'
        Why = 'Single-parameter controller definition closed over the Entity type alone (a reference type).' }
 )
 
 # ---------------------------------------------------------------------------------------------------------------
-# Known hazards (ratified in ARCH-0150): seven non-Entity open-generic framework seams that CAN close over a
-# value type (`[Command]` value-type `TResult`, struct `IEntityTransformer` shape, value-type `AiPlaybook`
-# output, value-type `[Understand<T>]` target, value-type `AccessProjection` transformer payload, and
-# open-generic `TryDecorate`). They are ratified in `ARCH-0150` as bounded `v2.1` non-Entity hazards -- reported
-# as warnings by `aot-lint.ps1` and scheduled for `v2.2` -- while every Entity / value-key dispatch site is
-# strictly enforced as a hard failure. Delete an entry when its site is fixed; a stale entry fails the lint.
+# Known hazards (ratified in ARCH-0150): all 7 v2.1 non-Entity hazards were eliminated or guarded in v2.2 Track V1.
 # ---------------------------------------------------------------------------------------------------------------
-$knownHazards = @(
-    @{ Path = 'src/Koan.Web/Authorization/AccessGateRegistrar.cs'; Call = 'typeof(CommandEndpointController<,>).MakeGenericType(type, resultType)'
-       Why = 'TResult of ICommand<TResult> is unconstrained: a [Command] returning int/bool/Guid closes a value type.' }
-    @{ Path = 'src/Koan.Web/Controllers/CommandEndpointRegistry.cs'; Call = '.MakeGenericType(commandType, resultType)'
-       Why = 'Same CommandEndpointController<TCommand, TResult> close: TResult may be a value type.' }
-    @{ Path = 'src/Koan.Web/Transformers/Initialization/WebTransformersBootstrap.cs'; Call = 'regMi.MakeGenericMethod(entityType, shapeType)'
-       Why = 'TShape of IEntityTransformer<TEntity, TShape> is unconstrained; a struct shape closes a value type.' }
-    @{ Path = 'src/Koan.Data.AI/PlaybookJob.cs'; Call = 'ExecuteTypedMethod.MakeGenericMethod(key.Playbook, key.Input, key.Output, key.LoadEntity)'
-       Why = 'TOut of AiPlaybook<TIn, TOut> is unconstrained; a playbook returning bool/int/enum closes a value type.' }
-    @{ Path = 'src/Koan.Data.AI/Workers/MediaAnalysisExecutor.cs'; Call = 'ExecuteUnderstandCoreMethod.MakeGenericMethod(key.EntityType, key.TargetType)'
-       Why = 'TTarget of [Understand<T>] is unconstrained; an enum/bool/int target closes a value type.' }
-    @{ Path = 'src/Koan.Web/Authorization/AccessProjection.cs'; Call = 'typeof(Envelope<>).MakeGenericType(payload.GetType())'
-       Why = 'The access envelope closes over the runtime payload type; a transformer may return a value type. A non-generic envelope changed the wire contract (FieldAccessSpec), so it is ratified in ARCH-0150 as a bounded v2.1 hazard for v2.2.' }
-    @{ Path = 'src/Koan.Core/ServiceCollectionDecoratorExtensions.cs'; Call = 'decoratorOpenGeneric.MakeGenericType(genericArgs)'
-       Why = 'Public TryDecorate closes the decorator over an arbitrary service type''s generic arguments; no src/ caller today.' }
-)
+$knownHazards = @()
 
 function Get-RepoRelativePath {
     param([string]$FullName, [string]$ScanRoot)

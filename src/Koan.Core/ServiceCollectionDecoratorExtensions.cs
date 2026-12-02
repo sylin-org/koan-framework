@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Core;
@@ -12,6 +13,14 @@ public static class ServiceCollectionDecoratorExtensions
         foreach (var d in matches)
         {
             var genericArgs = d.ServiceType.GetGenericArguments();
+            if (!RuntimeFeature.IsDynamicCodeSupported && Array.Exists(genericArgs, static t => t.IsValueType))
+            {
+                throw new NotSupportedException(
+                    $"TryDecorate cannot close open-generic decorator '{decoratorOpenGeneric.FullName}' over value-type argument(s) " +
+                    $"[{string.Join(", ", Array.ConvertAll(genericArgs, static t => t.Name))}] without dynamic code (NativeAOT). " +
+                    "Register the closed decorator explicitly.");
+            }
+
             var closedDecorator = decoratorOpenGeneric.MakeGenericType(genericArgs);
             var closedService = d.ServiceType;
             var closedImpl = d.ImplementationType ?? d.ImplementationInstance?.GetType();
