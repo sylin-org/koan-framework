@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.ApplicationModels;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Web.Controllers;
@@ -211,6 +212,14 @@ internal sealed class CommandEndpointConvention : IApplicationModelConvention, I
         else if (commandAttributes.OfType<IAuthorizeData>().ToArray() is { Length: > 0 } authorizeData)
         {
             executeAction.Filters.Add(new AuthorizeFilter(authorizeData));
+        }
+
+        foreach (var filter in commandAttributes.OfType<IFilterMetadata>())
+        {
+            if (filter is not IAllowAnonymous && !executeAction.Filters.Contains(filter))
+            {
+                executeAction.Filters.Add(filter);
+            }
         }
 
         var isMcpProjected = commandType.IsDefined(typeof(ToolAttribute), inherit: false)
