@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Linq.Expressions;
 using Koan.Core.Context;
 using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
@@ -128,7 +127,8 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
             foreach (var candidate in candidates)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!await ClaimEntryAsync(candidate, now, ct).ConfigureAwait(false))
+                var claimNow = _clock.GetUtcNow();
+                if (!await ClaimEntryAsync(candidate, claimNow, ct).ConfigureAwait(false))
                     continue;
 
                 if (await DispatchAndSettleAsync(candidate, ct).ConfigureAwait(false))
@@ -215,9 +215,9 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
             bool claimed;
             if (cas is not null)
             {
-                Expression<Func<KoanOutboxEntry, bool>> guardExpr = e =>
-                    e.Status == OutboxStatus.Pending && e.Revision == readRevision;
-                var guard = LinqFilterCompiler.Compile(guardExpr);
+                var guard = Filter.All(
+                    Filter.Eq(nameof(KoanOutboxEntry.Status), OutboxStatus.Pending),
+                    Filter.Eq(nameof(KoanOutboxEntry.Revision), readRevision));
                 claimed = await cas.ConditionalReplaceAsync(entry, guard, ct).ConfigureAwait(false);
             }
             else
@@ -318,9 +318,10 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
             var conditional = Data<KoanOutboxEntry, string>.As<IConditionalDeleteRepository<KoanOutboxEntry, string>>();
             if (conditional is not null)
             {
-                Expression<Func<KoanOutboxEntry, bool>> guardExpr = e =>
-                    e.Id == id && e.Owner == claimedOwner && e.Revision == claimedRevision;
-                var guard = LinqFilterCompiler.Compile(guardExpr);
+                var guard = Filter.All(
+                    Filter.Eq(nameof(KoanOutboxEntry.Id), id),
+                    Filter.Eq(nameof(KoanOutboxEntry.Owner), claimedOwner),
+                    Filter.Eq(nameof(KoanOutboxEntry.Revision), claimedRevision));
                 var settled = await conditional.ConditionalDeleteAsync(id, guard, CancellationToken.None).ConfigureAwait(false);
                 if (!settled)
                 {
@@ -330,6 +331,19 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
                         entry.Kind);
                 }
 
+                return;
+            }
+
+            // Best-effort fence for adapters without conditional delete, mirroring RecordDispatchFailure.
+            var stored = await Data<KoanOutboxEntry, string>.Get(id, CancellationToken.None).ConfigureAwait(false);
+            if (stored is null ||
+                !string.Equals(stored.Owner, claimedOwner, StringComparison.Ordinal) ||
+                stored.Revision != claimedRevision)
+            {
+                _logger?.LogDebug(
+                    "Outbox entry '{EntryId}' (kind: {Kind}) was reclaimed by another replica before settle; leaving it to the current owner.",
+                    id,
+                    entry.Kind);
                 return;
             }
 
@@ -374,9 +388,9 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
             var cas = Data<KoanOutboxEntry, string>.As<IConditionalWriteRepository<KoanOutboxEntry, string>>();
             if (cas is not null)
             {
-                Expression<Func<KoanOutboxEntry, bool>> guardExpr = e =>
-                    e.Owner == claimedOwner && e.Revision == claimedRevision;
-                var guard = LinqFilterCompiler.Compile(guardExpr);
+                var guard = Filter.All(
+                    Filter.Eq(nameof(KoanOutboxEntry.Owner), claimedOwner),
+                    Filter.Eq(nameof(KoanOutboxEntry.Revision), claimedRevision));
                 recorded = await cas.ConditionalReplaceAsync(entry, guard, CancellationToken.None).ConfigureAwait(false);
             }
             else

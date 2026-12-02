@@ -308,7 +308,7 @@ public static class AiProviderFailure
     {
         try
         {
-            var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             var buffer = new byte[AiResilienceConstants.Limits.MaxErrorBodyBytes];
             var total = 0;
             while (total < buffer.Length)

@@ -928,15 +928,40 @@ const client = createKoanClient({ baseUrl: "http://x", fetch: fakeFetch });
   const second = store.mutateOptimistic(
     (items) => [...items, { id: "q", title: "Q" }],
     () => new Promise((resolve) => { resolveSecond = resolve; }));
-  dataset = [{ id: "a", title: "A" }, { id: "b", title: "B2" }, { id: "q", title: "Q" }];
+  dataset = [{ id: "a", title: "A" }, { id: "b", title: "B2" }];
   const overlapError = new Error("overlap");
   rejectFirst(overlapError);
   await first.catch(() => undefined);
   check(fetchesFor(TODOS) === fetchesBefore + 1, `a failed overlapping mutation refetches once (saw ${fetchesFor(TODOS) - fetchesBefore})`);
-  check(ids(store.getSnapshot()) === "a,b,q", `the refetch drops the failed change and keeps the server state (saw ${ids(store.getSnapshot())})`);
+  check(ids(store.getSnapshot()) === "a,b,q", `the refetch drops the failed change and keeps the in-flight mutation (saw ${ids(store.getSnapshot())})`);
   check(store.getSnapshot().error === overlapError, "the overlapping failure keeps its error visible");
   resolveSecond("ok");
   await second;
+
+  // Overlapping mutations where the SECOND mutation rejects while the first is still in flight:
+  // the second mutation triggers refresh() (does not restore previous with m1 baked in) while keeping m1's apply visible until m1 settles.
+  dataset = [{ id: "a", title: "A" }, { id: "b", title: "B2" }];
+  await store.refresh();
+  const fetchesBeforeSecondFail = fetchesFor(TODOS);
+  let resolveM1 = null;
+  let rejectM2 = null;
+  const m1 = store.mutateOptimistic(
+    (items) => [...items, { id: "m1", title: "M1" }],
+    () => new Promise((resolve) => { resolveM1 = resolve; }));
+  const m2 = store.mutateOptimistic(
+    (items) => [...items, { id: "m2", title: "M2" }],
+    () => new Promise((_, reject) => { rejectM2 = reject; }));
+  dataset = [{ id: "a", title: "A" }, { id: "b", title: "B3" }];
+  const secondOverlapError = new Error("second-overlap");
+  rejectM2(secondOverlapError);
+  await m2.catch(() => undefined);
+  check(fetchesFor(TODOS) === fetchesBeforeSecondFail + 1, `a failed second overlapping mutation refetches once (saw ${fetchesFor(TODOS) - fetchesBeforeSecondFail})`);
+  check(ids(store.getSnapshot()) === "a,b,m1" && titleOf(store.getSnapshot(), "b") === "B3", `second rejection refetches server truth while keeping in-flight m1 visible (saw ${ids(store.getSnapshot())})`);
+  check(store.getSnapshot().error === secondOverlapError, "the second overlapping failure keeps its error visible");
+  resolveM1("ok");
+  await m1;
+  check(ids(store.getSnapshot()) === "a,b,m1", `in-flight m1 remains visible when it settles (saw ${ids(store.getSnapshot())})`);
+  check(store.getSnapshot().error === null, "settling m1 clears the prior overlapping error when connected");
 
   // A GET published during the action is server truth: the failure does not restore the stale pre-mutation list.
   let rejectStale = null;
@@ -996,6 +1021,19 @@ const client = createKoanClient({ baseUrl: "http://x", fetch: fakeFetch });
   check(ids(superseded.getSnapshot()) === "a" && superseded.getSnapshot().loading === false, "the live refresh publishes after the superseded failure");
   unsubscribeSuperseded();
   superseded.close();
+
+  // deactivate() cancels an in-flight refresh() so its late response cannot mutate snapshot.
+  const deactivated = client.liveTodos.watch();
+  hold = true;
+  const unsubscribeDeactivated = deactivated.subscribe(() => {});
+  await waitForHeld(1);
+  const snapshotAtDeactivate = deactivated.getSnapshot();
+  unsubscribeDeactivated();
+  held.shift().respond([{ id: "late", title: "Late" }]);
+  await settle();
+  hold = false;
+  check(deactivated.getSnapshot() === snapshotAtDeactivate, "an in-flight refresh() cancelled by deactivate() never mutates snapshot");
+  deactivated.close();
 }
 
 check(held.length === 0, "no request was left in flight");

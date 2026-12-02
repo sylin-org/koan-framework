@@ -40,7 +40,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     private readonly CancellationTokenSource _lifetime = new();
     private IMinioClient? _client;
     private HttpClient? _dataClient;
-    private int _disposed;
+    private bool _disposed;
 
     public S3StorageProvider(
         IOptions<S3StorageOptions> options,
@@ -505,6 +505,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     {
         lock (_clientGate)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_client is not null) return _client;
 
             BuildClient();
@@ -518,8 +519,11 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
 
     private HttpClient DataClient()
     {
-        GetClient();
-        return _dataClient!;
+        lock (_clientGate)
+        {
+            GetClient();
+            return _dataClient!;
+        }
     }
 
     private void BuildClient()
@@ -721,13 +725,23 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        IMinioClient? client;
+        HttpClient? dataClient;
+        lock (_clientGate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            client = _client;
+            dataClient = _dataClient;
+            _client = null;
+            _dataClient = null;
+        }
 
         _lifetime.Cancel();
         _lifetime.Dispose();
-        (_client as IDisposable)?.Dispose();
+        (client as IDisposable)?.Dispose();
         _presignHttpClient.Dispose();
-        _dataClient?.Dispose();
+        dataClient?.Dispose();
     }
 }
 
@@ -736,6 +750,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
 /// </summary>
 internal sealed class S3DiagnosticHandler : DelegatingHandler
 {
+    private const int MaxErrorBodyBytes = 4096;
     private readonly ILogger? _logger;
 
     public S3DiagnosticHandler(ILogger? logger, HttpMessageHandler inner) : base(inner)
@@ -753,7 +768,7 @@ internal sealed class S3DiagnosticHandler : DelegatingHandler
 
         if (!response.IsSuccessStatusCode)
         {
-            var body = await response.Content.ReadAsStringAsync(ct);
+            var body = await ReadBoundedErrorBody(response, ct).ConfigureAwait(false);
             KoanLog.ServiceWarning(_logger, Infrastructure.S3StorageConstants.Logging.Request, "failed",
                 ("status", (int)response.StatusCode),
                 ("method", request.Method.Method),
@@ -769,5 +784,106 @@ internal sealed class S3DiagnosticHandler : DelegatingHandler
         }
 
         return response;
+    }
+
+    private static async Task<string> ReadBoundedErrorBody(HttpResponseMessage response, CancellationToken ct)
+    {
+        var content = response.Content;
+        if (content is null) return string.Empty;
+
+        var stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        var buffer = new byte[MaxErrorBodyBytes];
+        var totalRead = 0;
+        var reachedEnd = false;
+        while (totalRead < buffer.Length)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(totalRead, buffer.Length - totalRead), ct).ConfigureAwait(false);
+            if (read == 0)
+            {
+                reachedEnd = true;
+                break;
+            }
+            totalRead += read;
+        }
+
+        // Preserve response.Content for downstream SDK error parsers (e.g. Minio synchronous ReadAsStream).
+        HttpContent replacement;
+        if (reachedEnd)
+        {
+            await stream.DisposeAsync().ConfigureAwait(false);
+            replacement = totalRead == 0
+                ? new ByteArrayContent([])
+                : new ByteArrayContent(buffer, 0, totalRead);
+            CopyContentHeaders(content, replacement);
+            response.Content = replacement;
+            content.Dispose();
+        }
+        else
+        {
+            replacement = new StreamContent(new PrefixedReadStream(buffer, totalRead, stream));
+            CopyContentHeaders(content, replacement);
+            response.Content = replacement;
+        }
+
+        return totalRead == 0 ? string.Empty : Encoding.UTF8.GetString(buffer, 0, totalRead);
+    }
+
+    private static void CopyContentHeaders(HttpContent source, HttpContent destination)
+    {
+        foreach (var header in source.Headers)
+        {
+            destination.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+    }
+
+    private sealed class PrefixedReadStream(byte[] prefix, int prefixLength, Stream inner) : Stream
+    {
+        private int _offset;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_offset < prefixLength)
+            {
+                var toCopy = Math.Min(count, prefixLength - _offset);
+                Buffer.BlockCopy(prefix, _offset, buffer, offset, toCopy);
+                _offset += toCopy;
+                return toCopy;
+            }
+            return inner.Read(buffer, offset, count);
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_offset < prefixLength)
+            {
+                var toCopy = Math.Min(buffer.Length, prefixLength - _offset);
+                prefix.AsMemory(_offset, toCopy).CopyTo(buffer);
+                _offset += toCopy;
+                return ValueTask.FromResult(toCopy);
+            }
+            return inner.ReadAsync(buffer, cancellationToken);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) inner.Dispose();
+            base.Dispose(disposing);
+        }
+
+        public override ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }

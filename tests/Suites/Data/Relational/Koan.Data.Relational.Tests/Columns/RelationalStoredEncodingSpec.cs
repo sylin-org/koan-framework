@@ -385,6 +385,26 @@ public sealed class RelationalStoredEncodingSpec
         Detail(resolution, nameof(Misdeclared.Name)).Should().Contain(nameof(WrongLogicalCodec));
     }
 
+    [Fact]
+    public void A_21_digit_integer_format_is_refused_at_bind_time_instead_of_overflowing_at_runtime()
+    {
+        var integerChoice = Choose(nameof(Sample.HighPrecisionStamp), RelationalColumnFamily.Integer);
+        integerChoice.Refusal.Should().Be(SchemaInvestigationCodes.StoredEncodingFamily);
+
+        var textChoice = Choose(nameof(Sample.HighPrecisionStamp), RelationalColumnFamily.Text);
+        textChoice.Refusal.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_declared_null_token_matches_boxed_integral_values_across_integer_widths()
+    {
+        var codec = Codec(nameof(Sample.SentinelCount), RelationalColumnFamily.Integer);
+        codec.Encode(null).Should().Be(-1L);
+        codec.Decode(-1).Should().BeNull();
+        codec.Decode((short)-1).Should().BeNull();
+        codec.Decode(42).Should().Be(42L);
+    }
+
     private static string Refusal(RelationalColumnsResolution resolution, string property) =>
         resolution.Findings.Single(finding => finding.Subject == property && finding.Severity == SchemaFindingSeverity.Refusal).Code;
 
@@ -544,6 +564,8 @@ public sealed class RelationalStoredEncodingSpec
         [Stored(Zone = "Europe/Paris")] public DateTimeOffset Paris { get; set; }
         [Stored(Null = "")] public string? Note { get; set; }
         [Stored(Null = "0")] public int? Count { get; set; }
+        [Stored(Null = "-01")] public long? SentinelCount { get; set; }
+        [Stored(Format = "yyyyMMddHHmmssfffffff")] public DateTime HighPrecisionStamp { get; set; }
         [Stored(Trim = true)] public string Code { get; set; } = "";
         [Stored(Trim = true)] public Coded Padded { get; set; }
         [Stored(Null = "N/A", Trim = true)] public string? Remark { get; set; }

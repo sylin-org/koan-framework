@@ -527,9 +527,10 @@ function snippetBlock(id, heading, text, copyLabel) {
   return block;
 }
 
-function renderRecipe(recipe) {
+function renderRecipe(recipe, intentId) {
   const card = el('article', null, 'entity-card capability-recipe');
-  const headingId = `cap-recipe-${recipe.id}`;
+  const key = `${intentId}-${recipe.id}`;
+  const headingId = `cap-recipe-${key}`;
   card.setAttribute('aria-labelledby', headingId);
 
   const head = el('div', null, 'card-head');
@@ -554,9 +555,9 @@ function renderRecipe(recipe) {
   }
 
   if (recipe.install?.length) {
-    card.append(snippetBlock(`cap-install-${recipe.id}`, 'Install', recipe.install.join('\n'), `Copy install commands for ${recipe.title}`));
+    card.append(snippetBlock(`cap-install-${key}`, 'Install', recipe.install.join('\n'), `Copy install commands for ${recipe.title}`));
   }
-  card.append(snippetBlock(`cap-prompt-${recipe.id}`, 'Agent prompt', recipe.agentPrompt || '', `Copy agent prompt for ${recipe.title}`));
+  card.append(snippetBlock(`cap-prompt-${key}`, 'Agent prompt', recipe.agentPrompt || '', `Copy agent prompt for ${recipe.title}`));
   return card;
 }
 
@@ -625,7 +626,7 @@ function renderCapabilities() {
     card.append(stacks);
 
     const grid = el('div', null, 'entity-grid');
-    grid.append(...intentRecipes.map(renderRecipe));
+    grid.append(...intentRecipes.map((recipe) => renderRecipe(recipe, intent.id)));
     card.append(grid);
     cards.push(card);
   }

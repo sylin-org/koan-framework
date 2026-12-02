@@ -1091,26 +1091,60 @@ internal static class EntityStateTransitionExecutor
         // DATA-0184 (dogfood #5): the transition prepares, guards and persists a detached working copy. The caller's
         // instance changes only after the store commits, so a guard refusal, a validation failure or a lost CAS leaves
         // it exactly as it was: no mutate, stamp or state residue.
-        var working = CloneForTransition(entity);
-        var (sm, info, fromState) = PrepareTransition(catalog, working, verb, user, mutate);
-
-        if (!EntityContext.InTransaction && !DataOperationHorizon.IsInMutationHorizon
+        if (!EntityContext.InTransaction
+            && EntityContext.UncommittedScope is null
+            && !DataOperationHorizon.IsInMutationHorizon
             && shape.Ops is IEntityTransitionOps<TEntity> tOps
             && tOps.Hold("entity-transition", ct) is { } hold)
         {
             using (await hold)
-            using (sm.EnterTransitionDispatch(info.Verb))
             {
-                var saved = await shape.Ops.Upsert(working, ct).ConfigureAwait(false);
-                await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
-                return AdoptCommitted(saved, entity);
+                var stored = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
+                    ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
+
+                if (shape.VersionToken is { } vtHold)
+                {
+                    var callerVersion = vtHold.GetBoxed(entity);
+                    var storedVersion = vtHold.GetBoxed(stored);
+                    if (!IsInitialVersion(vtHold, callerVersion) && !Equals(storedVersion, callerVersion))
+                    {
+                        throw new Refusal(Reason.Conflict(
+                            "concurrency",
+                            $"Transition '{verb}' on {typeof(TEntity).Name} '{id}' conflicted with a concurrent update (expected version '{callerVersion}', actual '{storedVersion}')."));
+                    }
+                }
+
+                var (expectedSm, expectedInfo, expectedFromState) = EntityStateMachineLookup.ResolveTransition(catalog, verb, entity);
+                if (!Equals(expectedSm.ReadStateBoxed(stored), expectedFromState))
+                {
+                    throw new Refusal(Reason.Conflict(
+                        Constants.Lifecycle.Transition,
+                        $"Transition '{expectedInfo.Verb}' on {typeof(TEntity).Name} '{id}' conflicted with the stored state."));
+                }
+
+                var heldWorking = CloneForTransition(entity);
+                var (heldSm, heldInfo, _) = PrepareTransition(catalog, heldWorking, verb, user, mutate);
+                using (heldSm.EnterTransitionDispatch(heldInfo.Verb))
+                {
+                    var saved = await shape.Ops.Upsert(heldWorking, ct).ConfigureAwait(false);
+                    await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
+                    return AdoptCommitted(saved, entity);
+                }
             }
         }
+
+        var versionToken = shape.VersionToken;
+        var observedVersion = versionToken?.GetBoxed(entity);
+        var working = CloneForTransition(entity);
+        var (sm, info, fromState) = PrepareTransition(catalog, working, verb, user, mutate);
 
         if (EntityContext.Current?.Deferring is null
             && shape.Ops is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
         {
-            var guardExpr = BuildCasGuard<TEntity>(shape, id, sm.StatePropertyName, fromState);
+            var guardExpr = BuildCasGuard<TEntity>(shape, id, sm.StatePropertyName, fromState, versionToken, observedVersion);
+            if (versionToken is not null)
+                versionToken.SetBoxed(working, NextVersion(versionToken, observedVersion));
+
             try
             {
                 bool replaced;
@@ -1122,13 +1156,12 @@ internal static class EntityStateTransitionExecutor
                 if (replaced)
                     return AdoptCommitted(working, entity);
 
-                throw new Refusal(Reason.Conflict(
-                    Constants.Lifecycle.Transition,
-                    $"Transition '{info.Verb}' on {typeof(TEntity).Name} '{id}' conflicted with the stored state."));
+                await ThrowCasConflict(shape, id, info.Verb, sm, fromState, versionToken, observedVersion, ct).ConfigureAwait(false);
             }
             catch (NotSupportedException)
             {
-                // Scoped reads or adapter constraints fall back to Upsert below.
+                // Scoped reads or adapter constraints fall back to Upsert below; restore observed version so Upsert advances once.
+                versionToken?.SetBoxed(working, observedVersion);
             }
         }
 
@@ -1167,7 +1200,9 @@ internal static class EntityStateTransitionExecutor
         var catalog = EntityStateMachineLookup.RequireCatalog<TEntity>();
         var shape = EntityShape<TEntity>.Current;
 
-        if (!EntityContext.InTransaction && !DataOperationHorizon.IsInMutationHorizon
+        if (!EntityContext.InTransaction
+            && EntityContext.UncommittedScope is null
+            && !DataOperationHorizon.IsInMutationHorizon
             && shape.Ops is IEntityTransitionOps<TEntity> tOps
             && tOps.Hold("entity-transition", ct) is { } hold)
         {
@@ -1189,13 +1224,27 @@ internal static class EntityStateTransitionExecutor
             && shape.Ops is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
         {
             var casSupported = true;
+            var versionToken = shape.VersionToken;
+            IEntityStateMachineMetadata? lastMachine = null;
+            object? lastFromState = null;
+            object? lastObservedVersion = null;
+            var lastVerb = verb;
+
             for (var attempt = 0; attempt < MaxCasAttempts; attempt++)
             {
                 ct.ThrowIfCancellationRequested();
                 var current = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
                     ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
+                var observedVersion = versionToken?.GetBoxed(current);
                 var (sm, info, fromState) = PrepareTransition(catalog, current, verb, user, mutate);
-                var guardExpr = BuildCasGuard<TEntity>(shape, id, sm.StatePropertyName, fromState);
+                var guardExpr = BuildCasGuard<TEntity>(shape, id, sm.StatePropertyName, fromState, versionToken, observedVersion);
+                if (versionToken is not null)
+                    versionToken.SetBoxed(current, NextVersion(versionToken, observedVersion));
+
+                lastMachine = sm;
+                lastFromState = fromState;
+                lastObservedVersion = observedVersion;
+                lastVerb = info.Verb;
 
                 try
                 {
@@ -1217,9 +1266,7 @@ internal static class EntityStateTransitionExecutor
 
             if (casSupported)
             {
-                throw new Refusal(Reason.Conflict(
-                    Constants.Lifecycle.Transition,
-                    $"Transition '{verb}' on {typeof(TEntity).Name} '{id}' conflicted with a concurrent update."));
+                await ThrowCasConflict(shape, id, lastVerb, lastMachine!, lastFromState, versionToken, lastObservedVersion, ct).ConfigureAwait(false);
             }
         }
 
@@ -1322,29 +1369,85 @@ internal static class EntityStateTransitionExecutor
         }
     }
 
+    private static async Task ThrowCasConflict<TEntity>(
+        EntityShape<TEntity> shape,
+        object id,
+        string verb,
+        IEntityStateMachineMetadata machine,
+        object? fromState,
+        VersionTokenSpec? versionToken,
+        object? observedVersion,
+        CancellationToken ct)
+        where TEntity : class, IEntity
+    {
+        if (versionToken is not null && !IsInitialVersion(versionToken, observedVersion))
+        {
+            var stored = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false);
+            if (stored is not null
+                && Equals(machine.ReadStateBoxed(stored), fromState)
+                && !Equals(versionToken.GetBoxed(stored), observedVersion))
+            {
+                throw new Refusal(Reason.Conflict(
+                    "concurrency",
+                    $"Transition '{verb}' on {typeof(TEntity).Name} '{id}' conflicted with a concurrent update (expected version '{observedVersion}', actual '{versionToken.GetBoxed(stored)}')."));
+            }
+        }
+
+        throw new Refusal(Reason.Conflict(
+            Constants.Lifecycle.Transition,
+            $"Transition '{verb}' on {typeof(TEntity).Name} '{id}' conflicted with the stored state."));
+    }
+
     private static Expression<Func<TEntity, bool>> BuildCasGuard<TEntity>(
         EntityShape shape,
         object id,
         string statePropertyName,
-        object? fromState)
+        object? fromState,
+        VersionTokenSpec? versionToken,
+        object? observedVersion)
     {
         var param = Expression.Parameter(typeof(TEntity), "e");
         var idProp = Expression.Property(param, shape.IdProperty);
         var coercedId = shape.CoerceKeyObject(id);
         var idEq = Expression.Equal(idProp, Expression.Constant(coercedId, shape.KeyType));
 
-        var stateProp = typeof(TEntity).GetProperty(
-            statePropertyName,
+        Expression guard = Expression.AndAlso(idEq, PropertyEquals<TEntity>(param, statePropertyName, fromState));
+        if (versionToken is not null && !IsInitialVersion(versionToken, observedVersion))
+            guard = Expression.AndAlso(guard, PropertyEquals<TEntity>(param, versionToken.PropertyName, observedVersion));
+
+        return Expression.Lambda<Func<TEntity, bool>>(guard, param);
+    }
+
+    private static BinaryExpression PropertyEquals<TEntity>(ParameterExpression param, string propertyName, object? value)
+    {
+        var property = typeof(TEntity).GetProperty(
+            propertyName,
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException($"State property '{typeof(TEntity).Name}.{statePropertyName}' was not found.");
+            ?? throw new InvalidOperationException($"Property '{typeof(TEntity).Name}.{propertyName}' was not found.");
 
-        Expression stateConst = fromState is null
-            ? Expression.Constant(null, stateProp.PropertyType)
-            : Nullable.GetUnderlyingType(stateProp.PropertyType) is { } underlying
-                ? Expression.Convert(Expression.Constant(fromState, underlying), stateProp.PropertyType)
-                : Expression.Constant(fromState, stateProp.PropertyType);
+        Expression constant = value is null
+            ? Expression.Constant(null, property.PropertyType)
+            : Nullable.GetUnderlyingType(property.PropertyType) is { } underlying
+                ? Expression.Convert(Expression.Constant(value, underlying), property.PropertyType)
+                : Expression.Constant(value, property.PropertyType);
 
-        var stateEq = Expression.Equal(Expression.Property(param, stateProp), stateConst);
-        return Expression.Lambda<Func<TEntity, bool>>(Expression.AndAlso(idEq, stateEq), param);
+        return Expression.Equal(Expression.Property(param, property), constant);
+    }
+
+    private static bool IsInitialVersion(VersionTokenSpec token, object? value)
+    {
+        if (token.PropertyType == typeof(long)) return value is not long l || l <= 0;
+        if (token.PropertyType == typeof(int)) return value is not int i || i <= 0;
+        return value is not string s || string.IsNullOrEmpty(s);
+    }
+
+    // Mirrors PersistPreparedUpsert / EntityEndpointService: integral tokens count from 1, string tokens take a fresh UUIDv7.
+    private static object NextVersion(VersionTokenSpec token, object? current)
+    {
+        if (token.PropertyType == typeof(long))
+            return current is long l && l > 0 ? checked(l + 1L) : 1L;
+        if (token.PropertyType == typeof(int))
+            return current is int i && i > 0 ? checked(i + 1) : 1;
+        return Guid.CreateVersion7().ToString("N");
     }
 }
