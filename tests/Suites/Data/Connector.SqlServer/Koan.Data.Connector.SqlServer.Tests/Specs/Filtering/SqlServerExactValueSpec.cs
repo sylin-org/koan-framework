@@ -33,23 +33,23 @@ public sealed class SqlServerExactValueSpec(SqlServerFixture fixture, ITestOutpu
     public async Task Numbers_round_trip()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await OrdinaryValueConvergence.AssertNumbersRoundTripAsync(7.9e28, double.MaxValue);
+        await using var host = await Boot();
+        await OrdinaryValueConvergence.AssertNumbersRoundTrip(7.9e28, double.MaxValue);
     }
 
     [Fact(DisplayName = "SqlServer: ids differing only by case or accent stay separate rows")]
     public async Task Ids_stay_distinct()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await OrdinaryValueConvergence.AssertIdsStayDistinctAsync();
+        await using var host = await Boot();
+        await OrdinaryValueConvergence.AssertIdsStayDistinct();
     }
 
     [Fact(DisplayName = "SqlServer: a DateTime column holds and compares sub-millisecond ticks")]
     public async Task DateTime_is_exact_to_the_tick()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(DeclareClock);
+        await using var host = await Boot(DeclareClock);
         foreach (var existing in await ExactClockRow.All()) await existing.Remove();
         var near = SubMillisecond.AddTicks(1);
         await new ExactClockRow { Id = "a", At = SubMillisecond, Note = "a" }.Save();
@@ -67,7 +67,7 @@ public sealed class SqlServerExactValueSpec(SqlServerFixture fixture, ITestOutpu
     public async Task A_DateTime_set_binds_to_the_tick()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(DeclareClock);
+        await using var host = await Boot(DeclareClock);
         foreach (var existing in await ExactClockRow.All()) await existing.Remove();
         await new ExactClockRow { Id = "a", At = SubMillisecond, Note = "a" }.Save();
 
@@ -83,7 +83,7 @@ public sealed class SqlServerExactValueSpec(SqlServerFixture fixture, ITestOutpu
     public async Task Concurrent_upserts_of_a_new_id_do_not_throw()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         foreach (var existing in await ExactRaceRow.All()) await existing.Remove();
 
         for (var round = 0; round < 20; round++)

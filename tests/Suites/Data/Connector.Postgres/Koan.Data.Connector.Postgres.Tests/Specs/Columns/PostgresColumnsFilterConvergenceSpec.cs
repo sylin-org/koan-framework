@@ -17,7 +17,7 @@ public sealed class PostgresColumnsFilterConvergenceSpec(PostgresFixture fixture
     {
         RequireBackingStore();
 
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:Default:Layout"] = nameof(StorageLayout.Columns),
             ["Koan:Data:Sources:Default:StorageLifecycle"] = "External"
@@ -50,7 +50,7 @@ public sealed class PostgresColumnsFilterConvergenceSpec(PostgresFixture fixture
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await FilterConvergence.AssertPushesDownAsync(host.Services);
+        await FilterConvergence.AssertPushesDown(host.Services);
 
         await using var verify = new NpgsqlConnection(Fixture.ConnectionString);
         await verify.OpenAsync(TestContext.Current.CancellationToken);

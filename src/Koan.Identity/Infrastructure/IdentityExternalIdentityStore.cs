@@ -41,10 +41,10 @@ internal sealed class IdentityExternalIdentityStore : IExternalIdentityStore
     {
         // On one OAuth/OIDC sign-in this fires before IdentityAuthFlowHandler.OnSignIn — both reconcile the same login,
         // sequentially within the request, so we memoize the resolved person on HttpContext.Items for OnSignIn to reuse
-        // without running a duplicate ReconcileAsync round-trip. This path carries the full userinfo JSON (incl. email),
+        // without running a duplicate Reconcile round-trip. This path carries the full userinfo JSON (incl. email),
         // so on OAuth2 — where the cookie identity does NOT carry an email claim — Link() is the de-facto email source;
         // the handler covers OIDC and email-stamping providers.
-        var person = await _reconciler.ReconcileAsync(ClaimsFrom(identity), ct).ConfigureAwait(false);
+        var person = await _reconciler.Reconcile(ClaimsFrom(identity), ct).ConfigureAwait(false);
         if (_httpContextAccessor?.HttpContext is { } httpContext)
         {
             httpContext.Items[ReconciledItemKey] = new ReconciledExternalLogin(identity.Provider, person.Id);
@@ -60,7 +60,7 @@ internal sealed class IdentityExternalIdentityStore : IExternalIdentityStore
         var outcome = await _links.Bind(person, identity.Provider, SubjectOf(identity), identity.ClaimsJson, ct).ConfigureAwait(false);
         // The bound login now arrives as the person, carrying what its userinfo says, as a sign-in with it would.
         if (outcome == BindOutcome.Bound)
-            await _reconciler.ReconcileAsync(ClaimsFrom(identity), ct).ConfigureAwait(false);
+            await _reconciler.Reconcile(ClaimsFrom(identity), ct).ConfigureAwait(false);
         return outcome;
     }
 

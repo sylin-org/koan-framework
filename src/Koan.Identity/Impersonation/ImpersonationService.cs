@@ -11,7 +11,7 @@ namespace Koan.Identity.Impersonation;
 public sealed class ImpersonationService
 {
     /// <summary>Request to impersonate <paramref name="target"/>. Pending until a different approver approves.</summary>
-    public async Task<ImpersonationGrant> RequestAsync(string actor, string target, string reason, string? ticket, CancellationToken ct = default)
+    public async Task<ImpersonationGrant> Request(string actor, string target, string reason, string? ticket, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("Impersonation requires a reason.", nameof(reason));
         if (string.Equals(actor, target, StringComparison.Ordinal)) throw new InvalidOperationException("Cannot impersonate yourself.");
@@ -21,7 +21,7 @@ public sealed class ImpersonationService
     }
 
     /// <summary>Approve a pending request, time-boxed. The approver must differ from the requesting actor (no self-approval).</summary>
-    public async Task<ImpersonationGrant?> ApproveAsync(string grantId, string approver, TimeSpan ttl, CancellationToken ct = default)
+    public async Task<ImpersonationGrant?> Approve(string grantId, string approver, TimeSpan ttl, CancellationToken ct = default)
     {
         var grant = await ImpersonationGrant.Get(grantId, ct).ConfigureAwait(false);
         if (grant is null) return null;
@@ -43,7 +43,7 @@ public sealed class ImpersonationService
     }
 
     /// <summary>Revoke a grant (by the target or an admin). Idempotent.</summary>
-    public async Task<bool> RevokeAsync(string grantId, CancellationToken ct = default)
+    public async Task<bool> Revoke(string grantId, CancellationToken ct = default)
     {
         var grant = await ImpersonationGrant.Get(grantId, ct).ConfigureAwait(false);
         if (grant is null || grant.Revoked) return false;
@@ -53,7 +53,7 @@ public sealed class ImpersonationService
     }
 
     /// <summary>True when <paramref name="actor"/> currently has an active, approved, unexpired grant to impersonate <paramref name="target"/>.</summary>
-    public async Task<bool> IsActiveAsync(string actor, string target, CancellationToken ct = default)
+    public async Task<bool> IsActive(string actor, string target, CancellationToken ct = default)
     {
         var now = DateTimeOffset.UtcNow;
         var grants = await ImpersonationGrant.Query(g => g.Actor == actor && g.Target == target, ct).ConfigureAwait(false);
@@ -61,7 +61,7 @@ public sealed class ImpersonationService
     }
 
     /// <summary>All grants targeting <paramref name="target"/> (for the target's "who can act as me" view + revoke).</summary>
-    public Task<IReadOnlyList<ImpersonationGrant>> ForTargetAsync(string target, CancellationToken ct = default)
+    public Task<IReadOnlyList<ImpersonationGrant>> ForTarget(string target, CancellationToken ct = default)
         => ImpersonationGrant.Query(g => g.Target == target, ct);
 
     /// <summary>
@@ -69,9 +69,9 @@ public sealed class ImpersonationService
     /// approved, unexpired grant for <paramref name="target"/>. Fail-closed: returns <see langword="null"/> when
     /// there is no active grant, so the session bridge cannot mint a principal without authorization.
     /// </summary>
-    public async Task<ClaimsPrincipal?> BuildSessionAsync(string actor, string target, CancellationToken ct = default)
+    public async Task<ClaimsPrincipal?> BuildSession(string actor, string target, CancellationToken ct = default)
     {
-        if (!await IsActiveAsync(actor, target, ct).ConfigureAwait(false)) return null;
+        if (!await IsActive(actor, target, ct).ConfigureAwait(false)) return null;
         return new ClaimsPrincipal(ImpersonationClaims.BuildImpersonatedIdentity(target, actor));
     }
 }

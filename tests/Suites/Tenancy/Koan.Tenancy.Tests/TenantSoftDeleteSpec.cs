@@ -39,7 +39,7 @@ public sealed class TenantSoftDeleteSpec
     [Fact(DisplayName = "tenant × soft-delete: Delete soft-removes only the caller's row; other tenants are untouched and can't see it")]
     public async Task Soft_delete_stays_tenant_scoped()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -60,7 +60,7 @@ public sealed class TenantSoftDeleteSpec
     [Fact(DisplayName = "tenant × soft-delete: .HardDelete() is plane-specific — it still cannot reach another tenant's row")]
     public async Task HardDelete_stays_tenant_scoped()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -78,7 +78,7 @@ public sealed class TenantSoftDeleteSpec
     {
         // Test env (non-Production) ⇒ the ARCH-0101 §8 pre-flight WARNS and boot continues, so the RUNTIME fail-closed
         // (the subject of this test) still fires on the read. This is the Development half of the §8 posture.
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"), adapter: "fake-noniso");
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), adapter: "fake-noniso");
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -94,7 +94,7 @@ public sealed class TenantSoftDeleteSpec
         // The Production half of the §8 posture: the SAME soft-delete-on-JSON leak that merely warns in Development is a
         // hard boot refusal in Production. The refusal is the data-axis pre-flight (DataAxisLeakException), naming
         // the leaky [SoftDelete] entities; headless Tenancy itself has no HTTP-resolver prerequisite.
-        var act = async () => await TenancyRuntimeFixture.CreateAsync(
+        var act = async () => await TenancyRuntimeFixture.Create(
             environment: "Production", adapter: "fake-noniso");
 
         (await act.Should().ThrowAsync<Koan.Data.Core.Axes.DataAxisLeakException>())

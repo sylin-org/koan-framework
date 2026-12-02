@@ -33,7 +33,7 @@ public sealed class SqliteVecPillarBootstrapSpec
                 .WithSetting("Koan:Environment", "Test")
                 .WithSetting("Koan:Data:SqliteVec:ConnectionString", $"Data Source={dbPath}")
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
 
             var repo = host.Services.GetRequiredService<IVectorService>().TryGetRepository<SqliteVecDoc, string>();
             repo.Should().NotBeNull("the sqlite-vec connector must be discovered + elected via [VectorAdapter]");

@@ -67,7 +67,7 @@ public static class CollectionSetConvergence
 
     /// <summary>Seeds the rows and asserts every case, listing every divergence; returns a note for each value the
     /// per-member form finds in no row although a row holds it.</summary>
-    public static async Task<IReadOnlyList<string>> AssertConvergesAsync(IServiceProvider services, bool doublesCompareExactly = true)
+    public static async Task<IReadOnlyList<string>> AssertConverges(IServiceProvider services, bool doublesCompareExactly = true)
     {
         foreach (var existing in await ListMemberDoc.All()) await existing.Remove();
         foreach (var row in Corpus()) await row.Save();

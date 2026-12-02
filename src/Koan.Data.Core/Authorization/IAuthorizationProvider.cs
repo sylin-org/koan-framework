@@ -13,5 +13,5 @@ public interface IAuthorizationProvider
     /// <summary>Lower runs first.</summary>
     int Order { get; }
 
-    Task<AuthorizeDecision?> EvaluateAsync(AuthorizeRequest request, CancellationToken ct = default);
+    Task<AuthorizeDecision?> Evaluate(AuthorizeRequest request, CancellationToken ct = default);
 }

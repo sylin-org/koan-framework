@@ -17,12 +17,12 @@ public abstract class CacheAdapterConformanceSpecs : IAsyncLifetime
 
     protected abstract string Provider { get; }
 
-    protected abstract Task<(IServiceProvider Services, IAsyncDisposable Lifetime)> StartHostAsync(
+    protected abstract Task<(IServiceProvider Services, IAsyncDisposable Lifetime)> StartHost(
         CancellationToken cancellationToken);
 
     public async ValueTask InitializeAsync()
     {
-        var started = await StartHostAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        var started = await StartHost(TestContext.Current.CancellationToken).ConfigureAwait(false);
         _lifetime = started.Lifetime;
         _client = started.Services.GetRequiredService<ICacheClient>();
         started.Services.GetServices<ICacheStore>()

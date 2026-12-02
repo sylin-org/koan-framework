@@ -20,8 +20,8 @@ public sealed class MultiSourceControllerRoutingSpec
     {
         var alpha = new InMemoryMediaSource();
         var beta = new InMemoryMediaSource();
-        await alpha.AddAsync("id-a", Fixtures.WideJpeg(width: 200, height: 150), "image/jpeg");
-        await beta.AddAsync("id-b", Fixtures.WideJpeg(width: 300, height: 200), "image/jpeg");
+        await alpha.Add("id-a", Fixtures.WideJpeg(width: 200, height: 150), "image/jpeg");
+        await beta.Add("id-b", Fixtures.WideJpeg(width: 300, height: 200), "image/jpeg");
 
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();

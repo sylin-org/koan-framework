@@ -37,7 +37,7 @@ public abstract class AdapterSurfaceSpecsBase<TFactory> : IClassFixture<TFactory
         // process-wide cache to drain. AggregateConfigs.Reset() stays until Phase 1c.2.
         Koan.Data.Core.AggregateConfigs.Reset();
         _scope = AppHost.PushScope(Factory.Services);
-        await Factory.ResetAsync();
+        await Factory.Reset();
 
         // Force explicit schema creation via the EnsureCreated instruction. Relational adapters
         // route this through the orchestrator's create path, bypassing the lazy validation gate

@@ -13,7 +13,7 @@ public sealed class SqlServerSetMembershipConvergenceSpec(SqlServerFixture fixtu
     public async Task Set_filters_converge()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(SetMembershipConvergence.Declaration(offsetColumns: true, clockColumns: false));
-        await SetMembershipConvergence.AssertConvergesAsync(host.Services, offsetColumns: true, clockColumns: false);
+        await using var host = await Boot(SetMembershipConvergence.Declaration(offsetColumns: true, clockColumns: false));
+        await SetMembershipConvergence.AssertConverges(host.Services, offsetColumns: true, clockColumns: false);
     }
 }

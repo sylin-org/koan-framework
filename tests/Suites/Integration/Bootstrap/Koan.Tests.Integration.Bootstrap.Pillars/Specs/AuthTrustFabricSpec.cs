@@ -23,7 +23,7 @@ public sealed class AuthTrustFabricSpec
             .WithSetting("Koan:Storage:Profiles:local:Container", "trust-bootstrap")
             .WithSetting("Koan:Storage:Providers:Local:BasePath", Path.GetTempPath())
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var issuer = host.Services.GetService<IIssuer>();
         issuer.Should().NotBeNull();

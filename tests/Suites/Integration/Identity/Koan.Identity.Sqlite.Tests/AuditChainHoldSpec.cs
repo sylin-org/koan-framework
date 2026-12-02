@@ -29,7 +29,7 @@ public sealed class AuditChainHoldSpec
         .WithSetting("Koan:Data:Sources:Default:ConnectionString", $"Data Source={path}")
         .WithSetting("Koan:Identity:HashChainAudit", "true")
         .ConfigureServices(services => services.AddKoan())
-        .StartAsync();
+        .Start();
 
     private static void Remove(string path)
     {
@@ -57,7 +57,7 @@ public sealed class AuditChainHoldSpec
             }
 
             await roles.Define("role:two", "Two", ["global:two"]);
-            var verified = await chain.VerifyAsync(Ct);
+            var verified = await chain.Verify(Ct);
             verified.Intact.Should().BeTrue(verified.Detail);
             verified.EventsOrBrokenAt.Should().BeGreaterThan(0, "the role changes that stand are chained");
         }
@@ -87,7 +87,7 @@ public sealed class AuditChainHoldSpec
                     outside = Task.Run(async () =>
                     {
                         using var scope = AppHost.PushScope(host.Services);
-                        await chain.AppendAsync(new AuditEvent { Action = "outside.append", Subject = "s", Target = "T/1" }, ev => ev.Save(Ct), Ct);
+                        await chain.Append(new AuditEvent { Action = "outside.append", Subject = "s", Target = "T/1" }, ev => ev.Save(Ct), Ct);
                     }, Ct);
                 await Task.Delay(100, Ct);
                 outside.IsCompleted.Should().BeFalse("the hold has the store");
@@ -98,7 +98,7 @@ public sealed class AuditChainHoldSpec
 
             await outside.WaitAsync(TimeSpan.FromSeconds(10), Ct);
             clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "nothing waited for the hold's limit");
-            var verified = await chain.VerifyAsync(Ct);
+            var verified = await chain.Verify(Ct);
             verified.Intact.Should().BeTrue(verified.Detail);
         }
         finally
@@ -119,12 +119,12 @@ public sealed class AuditChainHoldSpec
 
             using (EntityContext.Transaction("deferring"))
             {
-                await chain.AppendAsync(new AuditEvent { Action = "deferred.one", Subject = "s", Target = "T/1" }, ev => ev.Save(Ct), Ct);
-                await chain.AppendAsync(new AuditEvent { Action = "deferred.two", Subject = "s", Target = "T/2" }, ev => ev.Save(Ct), Ct);
+                await chain.Append(new AuditEvent { Action = "deferred.one", Subject = "s", Target = "T/1" }, ev => ev.Save(Ct), Ct);
+                await chain.Append(new AuditEvent { Action = "deferred.two", Subject = "s", Target = "T/2" }, ev => ev.Save(Ct), Ct);
                 await EntityContext.Commit(Ct);
             }
 
-            var verified = await chain.VerifyAsync(Ct);
+            var verified = await chain.Verify(Ct);
             verified.Intact.Should().BeTrue(verified.Detail);
             verified.EventsOrBrokenAt.Should().Be(2);
         }
@@ -153,7 +153,7 @@ public sealed class AuditChainHoldSpec
 
             clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2), "nothing waits on its own transaction");
             (await AuditEvent.Query(audit => audit.Action == "identity.created", Ct)).Should().ContainSingle().Which.Hash.Should().NotBeNull();
-            var verified = await chain.VerifyAsync(Ct);
+            var verified = await chain.Verify(Ct);
             verified.Intact.Should().BeTrue(verified.Detail);
         }
         finally
@@ -174,12 +174,12 @@ public sealed class AuditChainHoldSpec
 
             using (await EntityContext.Hold("ended", Ct))
             {
-                await chain.AppendAsync(new AuditEvent { Action = "in.hold", Subject = "s", Target = "T/1" }, ev => ev.Save(Ct), Ct);
+                await chain.Append(new AuditEvent { Action = "in.hold", Subject = "s", Target = "T/1" }, ev => ev.Save(Ct), Ct);
                 await EntityContext.Commit(Ct);
-                await chain.AppendAsync(new AuditEvent { Action = "after.commit", Subject = "s", Target = "T/2" }, ev => ev.Save(Ct), Ct);
+                await chain.Append(new AuditEvent { Action = "after.commit", Subject = "s", Target = "T/2" }, ev => ev.Save(Ct), Ct);
             }
 
-            var verified = await chain.VerifyAsync(Ct);
+            var verified = await chain.Verify(Ct);
             verified.Intact.Should().BeTrue(verified.Detail);
             verified.EventsOrBrokenAt.Should().Be(2);
         }
@@ -198,14 +198,14 @@ public sealed class AuditChainHoldSpec
             await using (var first = await Start(path))
             {
                 using var app = AppHost.PushScope(first.Services);
-                await first.Services.GetRequiredService<AuditChain>().AppendAsync(new AuditEvent { Action = "first", Subject = "s", Target = "T/1" }, ev => ev.Save(Ct), Ct);
+                await first.Services.GetRequiredService<AuditChain>().Append(new AuditEvent { Action = "first", Subject = "s", Target = "T/1" }, ev => ev.Save(Ct), Ct);
             }
 
             await using var second = await Start(path);
             using var again = AppHost.PushScope(second.Services);
             var chain = second.Services.GetRequiredService<AuditChain>();
-            await chain.AppendAsync(new AuditEvent { Action = "second", Subject = "s", Target = "T/2" }, ev => ev.Save(Ct), Ct);
-            var verified = await chain.VerifyAsync(Ct);
+            await chain.Append(new AuditEvent { Action = "second", Subject = "s", Target = "T/2" }, ev => ev.Save(Ct), Ct);
+            var verified = await chain.Verify(Ct);
             verified.Intact.Should().BeTrue(verified.Detail);
             verified.EventsOrBrokenAt.Should().Be(2);
         }

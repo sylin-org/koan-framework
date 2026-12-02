@@ -35,7 +35,7 @@ public static class AnalyticsGoldenQuestions
 /// <summary>Runs every golden question and reports the reasons wrong answers gave — empty is the green state.</summary>
 public static class AnalyticsHarness
 {
-    public static async Task<IReadOnlyList<string>> AuditAsync(IServiceProvider services, CancellationToken ct = default)
+    public static async Task<IReadOnlyList<string>> Audit(IServiceProvider services, CancellationToken ct = default)
     {
         var failures = new List<string>();
         var registry = services.GetService(typeof(AnalyticsCatalogRegistry)) as AnalyticsCatalogRegistry
@@ -50,7 +50,7 @@ public static class AnalyticsHarness
             AnalyticsResult answer;
             try
             {
-                answer = await question.ExecuteAsync(services, question.RowCap, null, ct).ConfigureAwait(false);
+                answer = await question.Execute(services, question.RowCap, null, ct).ConfigureAwait(false);
             }
             catch (Exception error)
             {

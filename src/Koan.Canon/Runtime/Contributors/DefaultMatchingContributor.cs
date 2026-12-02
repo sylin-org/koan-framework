@@ -183,7 +183,7 @@ internal sealed class DefaultMatchingContributor<TModel> : ICanonPipelineContrib
             return;
         }
 
-        var existing = await context.Persistence.GetCanonicalAsync<TModel>(canonicalId, cancellationToken);
+        var existing = await context.Persistence.GetCanonical<TModel>(canonicalId, cancellationToken);
 
         if (existing is null)
         {

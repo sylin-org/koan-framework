@@ -20,7 +20,7 @@ public sealed class OverlayCompositionSpec
         var output = await host.AsMedia(overlayResolver: resolver)
             .Overlay("logo", position: Position.BottomRight)
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         // Sample a pixel inside the overlay region — bottom-right corner area
@@ -38,7 +38,7 @@ public sealed class OverlayCompositionSpec
         var output = await host.AsMedia(overlayResolver: resolver)
             .Overlay("logo", position: Position.TopLeft)
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         var sample = img[5, 5];
@@ -56,7 +56,7 @@ public sealed class OverlayCompositionSpec
         var output = await host.AsMedia(overlayResolver: resolver)
             .Overlay("logo", size: OverlaySize.Fraction(0.5), position: Position.TopLeft)
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         // Overlay should cover roughly 200x200 from top-left
@@ -76,7 +76,7 @@ public sealed class OverlayCompositionSpec
         var output = await host.AsMedia(overlayResolver: resolver)
             .Overlay("logo", size: OverlaySize.Pixels(50, 50), position: Position.TopLeft)
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img[5, 5].B.Should().BeGreaterThan(200, "blue inside 50x50 overlay window");
@@ -93,7 +93,7 @@ public sealed class OverlayCompositionSpec
         var output = await host.AsMedia(overlayResolver: resolver)
             .Overlay("logo", position: Position.BottomRight, padding: OverlayPadding.FromPixels(30))
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         // With 30px padding, the overlay sits at (200-20-30, 200-20-30) = (150, 150)
@@ -119,7 +119,7 @@ public sealed class OverlayCompositionSpec
             .Overlay("red", position: Position.Center)
             .Overlay("green", position: Position.Center)
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         var sample = img[100, 100];
@@ -134,7 +134,7 @@ public sealed class OverlayCompositionSpec
         var act = async () => await host.AsMedia()  // no overlay resolver
             .Overlay("logo")
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*Overlay step requires IOverlayResolver*");
     }
@@ -149,7 +149,7 @@ public sealed class OverlayCompositionSpec
         var output = await host.AsMedia(overlayResolver: resolver)
             .Overlay("missing")
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         // Center pixel still host black
@@ -173,7 +173,7 @@ public sealed class OverlayCompositionSpec
             .Overlay("b")
             .Overlay("c")
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
 
         resolver.CallCount.Should().Be(3);
     }
@@ -192,7 +192,7 @@ public sealed class OverlayCompositionSpec
             .Resize(100, 100)
             .Overlay("logo", position: Position.Center)
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
 
         output.Width.Should().Be(100);
         output.Height.Should().Be(100);
@@ -215,7 +215,7 @@ public sealed class OverlayCompositionSpec
 
         var output = await host.AsMedia(overlayResolver: resolver)
             .Overlay("logo", position: Position.BottomRight)
-            .ToBytesAsync();
+            .ToBytes();
 
         output.Format.Should().Be("webp");
         output.FrameCount.Should().Be(3, "overlay must not collapse animation");

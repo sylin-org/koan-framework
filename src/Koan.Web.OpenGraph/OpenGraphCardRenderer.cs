@@ -29,7 +29,7 @@ internal sealed class OpenGraphCardRenderer : IOpenGraphCardRenderer
         _baseUrl = baseUrl;
     }
 
-    public async Task<string?> RenderShellAsync(HttpRequest request, CancellationToken ct = default)
+    public async Task<string?> RenderShell(HttpRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -39,13 +39,13 @@ internal sealed class OpenGraphCardRenderer : IOpenGraphCardRenderer
             return null;
         }
 
-        var shell = await _shellCache.GetShellAsync(options.ShellPath, ct).ConfigureAwait(false);
+        var shell = await _shellCache.GetShell(options.ShellPath, ct).ConfigureAwait(false);
         if (shell is null)
         {
             return null; // shell unavailable: let the app's own fallback serve it
         }
 
-        var card = await ResolveCardAsync(request, ct).ConfigureAwait(false);
+        var card = await ResolveCard(request, ct).ConfigureAwait(false);
         var head = BuildHead(card, options, request);
         return Inject(shell, head, options.PlaceholderMarker);
     }
@@ -61,7 +61,7 @@ internal sealed class OpenGraphCardRenderer : IOpenGraphCardRenderer
 
     // WEB-0083: read for this request's reader, every time. A token nothing resolves and a row the reader may not read
     // both fall through to the default card, so a card says nothing of what exists beyond the reader's sight.
-    private async Task<SocialCard?> ResolveCardAsync(HttpRequest request, CancellationToken ct)
+    private async Task<SocialCard?> ResolveCard(HttpRequest request, CancellationToken ct)
     {
         var path = request.Path.Value ?? "/";
         foreach (var registration in _cards.Registrations)

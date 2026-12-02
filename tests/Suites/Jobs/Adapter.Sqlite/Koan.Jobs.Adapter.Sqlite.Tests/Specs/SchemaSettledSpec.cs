@@ -12,7 +12,7 @@ public sealed class SchemaSettledSpec
         var path = Path.Combine(Path.GetTempPath(), $"koan-jobs-settled-{Guid.NewGuid():n}.db");
         try
         {
-            await using var host = await JobsHarness.StartSqliteAtAsync(path, clearOnStart: false, ownsDb: false);
+            await using var host = await JobsHarness.StartSqliteAt(path, clearOnStart: false, ownsDb: false);
             var atStart = SchemaVersion(path);
             await Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
             SchemaVersion(path).Should().Be(atStart);

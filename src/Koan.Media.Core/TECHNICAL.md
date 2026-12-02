@@ -29,8 +29,8 @@ throws from the change callback; it does not roll forward a partially rebuilt ca
 
 ## Pipeline posture
 
-The pipeline is lazy until `ProbeAsync`, `WriteToAsync`, `ToBytesAsync`, or `MaterializeAsync`. Prefer
-`WriteToAsync` for output; `ToBytesAsync` is the explicitly buffered terminal. Limits are checked from the header
+The pipeline is lazy until `Probe`, `WriteTo`, `ToBytes`, or `Materialize`. Prefer
+`WriteTo` for output; `ToBytes` is the explicitly buffered terminal. Limits are checked from the header
 before any pixel is allocated. `MediaDecoder`, `Resampler`, `FrameTransforms`, `EncoderSelector` and `TextRenderer`
 are the engine (MEDIA-0010); its types stay internal, and no Skia type crosses a public signature.
 

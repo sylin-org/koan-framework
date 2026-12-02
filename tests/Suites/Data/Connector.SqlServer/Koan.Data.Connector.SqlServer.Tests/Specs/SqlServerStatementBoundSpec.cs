@@ -52,7 +52,7 @@ public sealed class SqlServerStatementBoundSpec(SqlServerFixture fixture)
                 .Property(row => row.C17).Name("C17")
                 .Property(row => row.C18).Name("C18")
                 .Property(row => row.C19).Name("C19"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Wide"))
         {
@@ -66,7 +66,7 @@ public sealed class SqlServerStatementBoundSpec(SqlServerFixture fixture)
             {
                 var ids = Enumerable.Range(1, size).Select(static i => (long)i).ToList();
                 row.C01 = $"claimed at {size}";
-                (await conditional.ConditionalReplaceAsync(row, LinqFilterCompiler.Compile<WideRow>(item => ids.Contains(item.Id))))
+                (await conditional.ConditionalReplace(row, LinqFilterCompiler.Compile<WideRow>(item => ids.Contains(item.Id))))
                     .Should().BeTrue($"a guard of {size} members fits the statement or binds as one value");
             }
         }

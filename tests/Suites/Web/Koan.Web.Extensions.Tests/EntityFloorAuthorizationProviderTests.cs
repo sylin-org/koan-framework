@@ -33,7 +33,7 @@ public sealed class EntityFloorAuthorizationProviderTests
     private static readonly EntityFloorAuthorizationProvider Provider = new(new AccessGateCache());
 
     private static async Task<AuthorizeDecision?> Evaluate(System.Type entity, ClaimsPrincipal user)
-        => await Provider.EvaluateAsync(new AuthorizeRequest
+        => await Provider.Evaluate(new AuthorizeRequest
         {
             Subject = user,
             Action = EntityAuthorizeActions.Write,
@@ -57,7 +57,7 @@ public sealed class EntityFloorAuthorizationProviderTests
     [Fact]
     public async Task Resource_that_is_not_a_type_defers()
     {
-        var d = await Provider.EvaluateAsync(new AuthorizeRequest
+        var d = await Provider.Evaluate(new AuthorizeRequest
         {
             Subject = Anonymous(),
             Action = EntityAuthorizeActions.Read,

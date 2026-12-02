@@ -22,24 +22,24 @@ public sealed class FirebirdSortPushdownSpec(FirebirdFixture fixture, ITestOutpu
     public async Task Scalar_ordering_converges_and_is_claimed()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await SortPushdownConvergence.AssertScalarOrderingConvergesAsync(host.Services);
+        await using var host = await Boot();
+        await SortPushdownConvergence.AssertScalarOrderingConverges(host.Services);
     }
 
     [Fact(DisplayName = "Firebird: a paged window is the real window of the whole ordering")]
     public async Task Paged_windows_stay_exact()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await SortPushdownConvergence.AssertPagesAsync();
+        await using var host = await Boot();
+        await SortPushdownConvergence.AssertPages();
     }
 
     [Fact(DisplayName = "Firebird: scalar-ordered pages record no fallback")]
     public async Task Scalar_pages_never_fall_back()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await SortPushdownConvergence.AssertScalarOrderingConvergesAsync(host.Services);
+        await using var host = await Boot();
+        await SortPushdownConvergence.AssertScalarOrderingConverges(host.Services);
         await PushdownGuard.NothingFallsBack(host.Services, "scalar-ordered pages", async () =>
         {
             _ = await Data<SortedWidget, string>.Page(1, 2, "Sequence");

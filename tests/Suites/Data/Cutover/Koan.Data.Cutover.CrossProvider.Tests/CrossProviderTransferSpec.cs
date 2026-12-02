@@ -175,5 +175,5 @@ public sealed class CrossProviderTransferSpec(CrossDatabaseFixture databases)
             ["Koan:Data:Route:StatePath"] = Path.Combine(root, "control", "active-route.json")
         })
         .ConfigureServices(static services => services.AddKoan())
-        .StartAsync(TestContext.Current.CancellationToken);
+        .Start(TestContext.Current.CancellationToken);
 }

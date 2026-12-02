@@ -86,7 +86,7 @@ The rest of this guide is the **seam beneath** the entity model — use it for c
 ## The model in one picture
 
 ```
-[RequireCapability] / [Authorize] / IAuthorize.AuthorizeAsync(...)   ← requirement sources (the WHAT)
+[RequireCapability] / [Authorize] / IAuthorize.Authorize(...)   ← requirement sources (the WHAT)
                               │
                           IAuthorize  ← the one decision seam (subject defaults to WorkloadIdentity.Current)
                               │  runs providers in Order; first non-null wins; else AuthorizeOptions.DefaultDecision
@@ -152,7 +152,7 @@ public class ReportController(IAuthorize authorize) : ControllerBase
 {
     public async Task<IActionResult> Export()
     {
-        var decision = await authorize.AuthorizeAsync(new AuthorizeRequest
+        var decision = await authorize.Authorize(new AuthorizeRequest
         {
             Subject = User,                    // or omit to use WorkloadIdentity.Current
             Action = "report.export",
@@ -177,7 +177,7 @@ public class CerbosAuthorizationProvider : IAuthorizationProvider
 {
     public int Order => 200; // after the RBAC floor and named policies
 
-    public async Task<AuthorizeDecision?> EvaluateAsync(AuthorizeRequest request, CancellationToken ct = default)
+    public async Task<AuthorizeDecision?> Evaluate(AuthorizeRequest request, CancellationToken ct = default)
     {
         var allowed = await _cerbos.CheckAsync(request.Subject, request.Action, request.Resource, ct);
         return allowed ? AuthorizeDecision.Allowed() : AuthorizeDecision.Forbidden("cerbos denied");

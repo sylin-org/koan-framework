@@ -23,7 +23,7 @@ public sealed class EntityCacheMassDeleteSpec
     public async Task A_mass_delete_stops_serving_cached_rows(string verb)
     {
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var appScope = AppHost.PushScope(host.Services);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
 

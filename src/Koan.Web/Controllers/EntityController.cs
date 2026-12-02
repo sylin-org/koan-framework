@@ -759,7 +759,7 @@ public abstract class EntityWriteController<TEntity> : EntityReadController<TEnt
             return (null, new Problem(StatusCodes.Status415UnsupportedMediaType,
                 "HTML form submissions require Sylin.Koan.Web.Forms.").ToResult());
         }
-        var (words, unfit) = await formReader.ReadAsync(HttpContext, operation, ct);
+        var (words, unfit) = await formReader.Read(HttpContext, operation, ct);
         return unfit is null ? (words, null) : (null, this.Refused(unfit));
     }
 

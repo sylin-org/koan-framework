@@ -32,7 +32,7 @@ public static class OrdinaryValueConvergence
 
     /// <summary>Saves each number and asserts it reads back: a double to the bit, a decimal by value.</summary>
     /// <param name="extra">Larger doubles a store's document holds (DATA-0164 names the limit where one does not).</param>
-    public static async Task AssertNumbersRoundTripAsync(params double[] extra)
+    public static async Task AssertNumbersRoundTrip(params double[] extra)
     {
         foreach (var existing in await OrdinaryValueWidget.All()) await existing.Remove();
         var doubles = Doubles.Concat(extra).ToArray();
@@ -66,7 +66,7 @@ public static class OrdinaryValueConvergence
     }
 
     /// <summary>Ids differing only by case or accent are separate rows: each upsert, read and removal touches its own.</summary>
-    public static async Task AssertIdsStayDistinctAsync()
+    public static async Task AssertIdsStayDistinct()
     {
         foreach (var existing in await ExactIdWidget.All()) await existing.Remove();
         foreach (var id in Ids) await new ExactIdWidget { Id = id, Label = id }.Save();

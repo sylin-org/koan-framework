@@ -6,7 +6,7 @@ namespace Koan.Media.Core.Tests.Specs.Svg;
 
 /// <summary>
 /// MEDIA-0006 end-to-end: source = SVG bytes, terminal = raster encoder.
-/// Exercises the SVG pre-decode branch in <c>MediaPipeline.ToBytesAsync</c>
+/// Exercises the SVG pre-decode branch in <c>MediaPipeline.ToBytes</c>
 /// + the planner's implicit Vector → Raster Rasterize step + the
 /// Svg.Skia adapter + the raster encode pass. These tests
 /// don't open Skia themselves — they prove the whole chain stitches up.
@@ -27,7 +27,7 @@ public sealed class SvgPipelineIntegrationSpec
     public async Task Probe_of_svg_bytes_returns_svg_format_static_single_frame()
     {
         await using var src = SvgStream(BlackSquare100());
-        var info = await src.AsMedia().ProbeAsync();
+        var info = await src.AsMedia().Probe();
 
         info.Format.Should().Be("svg");
         info.IsAnimated.Should().BeFalse();
@@ -48,7 +48,7 @@ public sealed class SvgPipelineIntegrationSpec
         var output = await src.AsMedia()
             .ResizeFit(640, 640)
             .EncodeAs("webp", 80)
-            .ToBytesAsync();
+            .ToBytes();
 
         output.Format.Should().Be("webp");
         output.SourceFormat.Should().Be("svg", "the SVG-side source format is preserved on the output");
@@ -75,7 +75,7 @@ public sealed class SvgPipelineIntegrationSpec
             .Sample(new FrameSelector.Index(0))
             .Resize(320, 320)
             .EncodeAs("png", 100)
-            .ToBytesAsync();
+            .ToBytes();
 
         output.Format.Should().Be("png");
         output.SourceFormat.Should().Be("svg");
@@ -96,7 +96,7 @@ public sealed class SvgPipelineIntegrationSpec
         await using var src = SvgStream(BlackSquare100());
         var act = async () => await src.AsMedia()
             .EncodeAs("webp", 80)
-            .ToBytesAsync();
+            .ToBytes();
 
         var ex = await act.Should().ThrowAsync<MediaPipelineKindMismatchException>();
         ex.Which.GotKind.Should().Be(MediaKind.Vector);
@@ -121,7 +121,7 @@ public sealed class SvgPipelineIntegrationSpec
         // sees a PNG decoded from the rasterizer output and preserves
         // format).
         await using var src = SvgStream(BlackSquare100());
-        var output = await src.AsMedia().ToBytesAsync();
+        var output = await src.AsMedia().ToBytes();
 
         output.SourceFormat.Should().Be("svg");
         output.Format.Should().Be("png", "the rasterizer always emits PNG and the implicit encoder preserves format");
@@ -141,7 +141,7 @@ public sealed class SvgPipelineIntegrationSpec
         var act = async () => await src.AsMedia()
             .Resize(200, 200)
             .EncodeAs("webp", 80)
-            .ToBytesAsync();
+            .ToBytes();
 
         await act.Should().ThrowAsync<SvgValidationException>();
     }

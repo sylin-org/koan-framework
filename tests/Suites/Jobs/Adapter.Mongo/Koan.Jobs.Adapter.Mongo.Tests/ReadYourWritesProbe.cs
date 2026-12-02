@@ -23,7 +23,7 @@ public sealed class ReadYourWritesProbe : IClassFixture<MongoJobsFixture>
     [Fact]
     public async Task immediate_query_sees_the_just_saved_row()
     {
-        await using var host = await JobsHarness.StartWithSettingsAsync(_fx.Settings);
+        await using var host = await JobsHarness.StartWithSettings(_fx.Settings);
         try { await Probe.RemoveAll(); } catch { /* fresh */ }
 
         var misses = 0;
@@ -44,7 +44,7 @@ public sealed class ReadYourWritesProbe : IClassFixture<MongoJobsFixture>
     {
         // Mirrors the claim's read of a just-SETTLED job: an existing row's field is updated, then immediately queried
         // for the OLD value. The settle is Status Running->Completed; the next claim queries Status==Queued/Running.
-        await using var host = await JobsHarness.StartWithSettingsAsync(_fx.Settings);
+        await using var host = await JobsHarness.StartWithSettings(_fx.Settings);
         try { await Phased.RemoveAll(); } catch { /* fresh */ }
 
         var stale = 0;

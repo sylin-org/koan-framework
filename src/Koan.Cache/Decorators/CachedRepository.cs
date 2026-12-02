@@ -157,7 +157,7 @@ internal sealed class CachedRepository<TEntity, TKey> :
         switch (effectiveStrategy)
         {
             case CacheStrategy.GetOrSet:
-                return await _cacheClient.GetOrAddAsync<TEntity>(key, async innerCt =>
+                return await _cacheClient.GetOrAdd<TEntity>(key, async innerCt =>
                 {
                     var value = await _inner.Get(id, innerCt);
                     return value;
@@ -165,7 +165,7 @@ internal sealed class CachedRepository<TEntity, TKey> :
 
             case CacheStrategy.GetOnly:
                 {
-                    var cached = await _cacheClient.GetAsync<TEntity>(key, options, typeof(TEntity), ct);
+                    var cached = await _cacheClient.Get<TEntity>(key, options, typeof(TEntity), ct);
                     if (cached is not null)
                     {
                         return cached;
@@ -278,7 +278,7 @@ internal sealed class CachedRepository<TEntity, TKey> :
         return result;
     }
 
-    public async Task<bool> ConditionalReplaceAsync(TEntity model, Filter guard, CancellationToken ct = default)
+    public async Task<bool> ConditionalReplace(TEntity model, Filter guard, CancellationToken ct = default)
     {
         if (_inner is not IConditionalWriteRepository<TEntity, TKey> conditional ||
             !DataCaps.Describe(_inner, _inner.GetType().Name).Has(DataCaps.Write.ConditionalReplace))
@@ -286,15 +286,15 @@ internal sealed class CachedRepository<TEntity, TKey> :
         // Capture the existing canonical cache identity before any native await; never seed from a write payload.
         CacheKey? key = _entityPolicy.Strategy != CacheStrategy.NoCache && TryBuildEntityKey(null, model.Id, out var captured)
             ? captured : (CacheKey?)null;
-        var replaced = await conditional.ConditionalReplaceAsync(model, guard, ct);
+        var replaced = await conditional.ConditionalReplace(model, guard, ct);
         if (replaced && key is { } committedKey)
             await RemoveKey(committedKey, ct);
         return replaced;
     }
 
-    public async Task<bool> ConditionalDeleteAsync(TKey id, Filter guard, CancellationToken ct = default)
+    public async Task<bool> ConditionalDelete(TKey id, Filter guard, CancellationToken ct = default)
     {
-        var deleted = await ConditionalDeletes().ConditionalDeleteAsync(id, guard, ct);
+        var deleted = await ConditionalDeletes().ConditionalDelete(id, guard, ct);
         if (deleted) await Remove(id, ct);
         return deleted;
     }
@@ -375,7 +375,7 @@ internal sealed class CachedRepository<TEntity, TKey> :
             : new CachingBatchSet(this, batch);
     }
 
-    public async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public async Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         if (_instructionExecutor is null)
         {
@@ -383,8 +383,8 @@ internal sealed class CachedRepository<TEntity, TKey> :
         }
 
         return ChangesRows(instruction)
-            ? await FlushingAfter(() => _instructionExecutor.ExecuteAsync<TResult>(instruction, ct), ct)
-            : await _instructionExecutor.ExecuteAsync<TResult>(instruction, ct);
+            ? await FlushingAfter(() => _instructionExecutor.Execute<TResult>(instruction, ct), ct)
+            : await _instructionExecutor.Execute<TResult>(instruction, ct);
     }
 
     public Task EnsureReady(CancellationToken ct = default) => _inner.EnsureReady(ct);
@@ -423,7 +423,7 @@ internal sealed class CachedRepository<TEntity, TKey> :
             case CacheStrategy.GetOrSet:
             case CacheStrategy.SetOnly:
                 var options = EntryOptions();
-                await _cacheClient.SetAsync(key.Value, entity, options, typeof(TEntity), ct);
+                await _cacheClient.Set(key.Value, entity, options, typeof(TEntity), ct);
                 break;
             case CacheStrategy.GetOnly:
             case CacheStrategy.Invalidate:

@@ -38,7 +38,7 @@ public sealed class ArchivedAxisEquivalenceSpec(SqliteFixture fixture, ITestOutp
     public async Task Delete_soft_removes_and_reads_hide_it()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var a = await new Doc { Title = "a" }.Save();
@@ -60,7 +60,7 @@ public sealed class ArchivedAxisEquivalenceSpec(SqliteFixture fixture, ITestOutp
     public async Task Restore_makes_an_archived_row_visible_again()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var a = await new Doc { Title = "a" }.Save();
@@ -79,7 +79,7 @@ public sealed class ArchivedAxisEquivalenceSpec(SqliteFixture fixture, ITestOutp
     public async Task HardDelete_physically_removes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var a = await new Doc { Title = "a" }.Save();
@@ -93,7 +93,7 @@ public sealed class ArchivedAxisEquivalenceSpec(SqliteFixture fixture, ITestOutp
     public async Task HardDelete_purges_an_already_archived_row()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var a = await new Doc { Title = "a" }.Save();
@@ -108,7 +108,7 @@ public sealed class ArchivedAxisEquivalenceSpec(SqliteFixture fixture, ITestOutp
     public async Task Mass_delete_soft_removes_all_visible()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         await new Doc { Title = "a" }.Save();
@@ -128,7 +128,7 @@ public sealed class ArchivedAxisEquivalenceSpec(SqliteFixture fixture, ITestOutp
     public async Task A_non_applicable_entity_is_byte_identical()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var a = await new Plain { Title = "a" }.Save();

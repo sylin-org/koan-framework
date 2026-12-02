@@ -187,7 +187,7 @@ internal sealed class DataJobLedger : IJobLedger
             bool landed;
             if (!EntityContext.InTransaction && ConditionalWriter() is { } cas)
             {
-                landed = await cas.ConditionalReplaceAsync(record,
+                landed = await cas.ConditionalReplace(record,
                     Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<JobRecord>(r => r.Revision == read), ct);
             }
             else

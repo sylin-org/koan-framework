@@ -16,7 +16,7 @@ public sealed class SqliteInsertOnlySpec(SqliteFixture fixture, ITestOutputHelpe
     public async Task Duplicate_preserves_physical_bytes_and_ordinary_save_still_updates()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<InsertProbe, string>();
         DataCaps.Describe(repository, "sqlite").Has(DataCaps.Write.InsertOnly).Should().BeTrue();
         var insert = (IInsertOnlyRepository<InsertProbe, string>)repository;
@@ -42,7 +42,7 @@ public sealed class SqliteInsertOnlySpec(SqliteFixture fixture, ITestOutputHelpe
     public async Task Concurrent_native_insertions_commit_exactly_one_identity()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<InsertProbe, string>();
         var insert = (IInsertOnlyRepository<InsertProbe, string>)repository;
         var id = Guid.NewGuid().ToString("N");
@@ -74,7 +74,7 @@ public sealed class SqliteInsertOnlySpec(SqliteFixture fixture, ITestOutputHelpe
                     .Container("KOAN_INSERT_GENERATED")
                     .Key(item => item.Id).Name("ID").Generated()
                     .Property(item => item.Value).Name("VALUE"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         var insert = (IInsertOnlyRepository<GeneratedProbe, long>)host.Services
             .GetRequiredService<IDataService>().GetRepository<GeneratedProbe, long>();
         var model = new GeneratedProbe { Value = Guid.NewGuid().ToString("N") };
@@ -115,7 +115,7 @@ public sealed class SqliteInsertOnlySpec(SqliteFixture fixture, ITestOutputHelpe
     public async Task Trigger_ignore_and_another_tables_primary_key_violation_are_not_identity_conflicts()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var insert = (IInsertOnlyRepository<TriggerProbe, string>)host.Services
             .GetRequiredService<IDataService>().GetRepository<TriggerProbe, string>();
         _ = await TriggerProbe.Get("ignored");
@@ -167,7 +167,7 @@ public sealed class SqliteInsertOnlySpec(SqliteFixture fixture, ITestOutputHelpe
                     .Container("KOAN_INSERT_NONUNIQUE")
                     .Key(item => item.Id).Name("ID")
                     .Property(item => item.Value).Name("VALUE"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         using (EntityContext.Source("External"))
         {
             var insert = (IInsertOnlyRepository<GeneratedProbe, long>)host.Services
@@ -184,7 +184,7 @@ public sealed class SqliteInsertOnlySpec(SqliteFixture fixture, ITestOutputHelpe
     public async Task Non_generated_default_numeric_identity_rejects_before_native_insert()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<NumericProbe, long>();
         var insert = (IInsertOnlyRepository<NumericProbe, long>)repository;
         await FluentActions.Invoking(() => insert.Insert(new NumericProbe()))

@@ -5,7 +5,7 @@ namespace Koan.Web.AdapterSurface.TestKit.Containers;
 
 public sealed class SqlServerContainerHelper : KoanWebContainerHelper<SqlServerFixture>
 {
-    public async Task ResetAsync()
+    public async Task Reset()
     {
         if (ConnectionString is null) return;
         await using var conn = new SqlConnection(ConnectionString);

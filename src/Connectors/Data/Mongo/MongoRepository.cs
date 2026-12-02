@@ -275,7 +275,7 @@ internal sealed partial class MongoRepository<TEntity, TKey> :
             exceeded);
     }
 
-    public async Task<bool> ConditionalReplaceAsync(
+    public async Task<bool> ConditionalReplace(
         TEntity model,
         Filter guard,
         CancellationToken ct = default)
@@ -295,7 +295,7 @@ internal sealed partial class MongoRepository<TEntity, TKey> :
         return result.MatchedCount == 1;
     }
 
-    public async Task<bool> ConditionalDeleteAsync(
+    public async Task<bool> ConditionalDelete(
         TKey id,
         Filter guard,
         CancellationToken ct = default)
@@ -383,7 +383,7 @@ internal sealed partial class MongoRepository<TEntity, TKey> :
         return new BatchResult(adds.Count, updates.Count + mutationModels.Count, checked((int)result.DeletedCount));
     }
 
-    public async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public async Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
         return instruction.Name switch

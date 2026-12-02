@@ -200,7 +200,7 @@ public static class SetMembershipConvergence
             .Property(row => row.Name).Name("NAME"));
 
     /// <summary>Seeds both entities and asserts every case, listing every divergence.</summary>
-    public static async Task AssertConvergesAsync(IServiceProvider services, bool offsetColumns = true, bool clockColumns = true)
+    public static async Task AssertConverges(IServiceProvider services, bool offsetColumns = true, bool clockColumns = true)
     {
         var failures = new List<string>();
         await Seed<SetMemberDoc>(index => new SetMemberDoc

@@ -189,7 +189,7 @@ public sealed class EffectiveStoragePolicySpec
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     // Test output lands under %TEMP% on Windows (tests/Directory.Build.props), so the walk starts from this source file,
     // whose path [CallerFilePath] bakes in at compile time. tests/ carries its own Directory.Build.props, so the root is

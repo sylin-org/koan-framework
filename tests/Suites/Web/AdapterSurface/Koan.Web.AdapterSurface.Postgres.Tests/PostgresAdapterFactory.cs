@@ -11,9 +11,9 @@ public sealed class PostgresAdapterFactory : AdapterTestFactoryBase, IAdapterCap
     public override string? UnavailableReason => _pg.UnavailableReason;
     bool IAdapterCapabilities.SupportsRawQuery => true;
 
-    protected override async ValueTask StartBackingStoreAsync() => await _pg.InitializeAsync();
-    protected override async ValueTask StopBackingStoreAsync() => await _pg.DisposeAsync();
-    public override Task ResetAsync() => _pg.ResetAsync();
+    protected override async ValueTask StartBackingStore() => await _pg.Initialize();
+    protected override async ValueTask StopBackingStore() => await _pg.DisposeAsync();
+    public override Task Reset() => _pg.Reset();
 
     protected override IEnumerable<KeyValuePair<string, string?>> AdapterConfiguration() => new Dictionary<string, string?>
     {

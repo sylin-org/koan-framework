@@ -14,7 +14,7 @@ public sealed class RoleMongoSpec(MongoFixture fixture)
     [Fact] public async Task Mongo_round_trips_collection_membership_and_cache_invalidation()
     {
         await using var host = await KoanIntegrationHost.Configure().WithSettings(fixture.SettingsForBoot())
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var app = AppHost.PushScope(host.Services);
         var roles = host.Services.GetRequiredService<RoleCollection>();
         await roles.Define("role:mongo", "Mongo role", ["global:post_create"]);
@@ -29,7 +29,7 @@ public sealed class RoleMongoSpec(MongoFixture fixture)
     [Fact] public async Task Mongo_round_trips_an_overwrite_lists_it_and_resolves_it()
     {
         await using var host = await KoanIntegrationHost.Configure().WithSettings(fixture.SettingsForBoot())
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var app = AppHost.PushScope(host.Services);
         var roles = host.Services.GetRequiredService<RoleCollection>();
         var resource = $"board:{Guid.NewGuid():N}";
@@ -55,7 +55,7 @@ public sealed class RoleMongoSpec(MongoFixture fixture)
     [Fact] public async Task Mongo_pages_a_roles_members_and_reads_a_persons_roles_by_person()
     {
         await using var host = await KoanIntegrationHost.Configure().WithSettings(fixture.SettingsForBoot())
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var app = AppHost.PushScope(host.Services);
         var roles = host.Services.GetRequiredService<RoleCollection>();
         var key = $"role:mongo-paged:{Guid.NewGuid():N}";

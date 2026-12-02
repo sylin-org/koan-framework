@@ -34,7 +34,7 @@ public sealed class RequireCapabilityAttribute : Attribute, IAsyncAuthorizationF
         var cad = context.ActionDescriptor as ControllerActionDescriptor;
         var entityType = EntityOf(cad?.ControllerTypeInfo?.AsType() ?? typeof(object));
 
-        var decision = await authorize.AuthorizeAsync(new AuthorizeRequest
+        var decision = await authorize.Authorize(new AuthorizeRequest
         {
             Subject = context.HttpContext.User,
             Action = _action,

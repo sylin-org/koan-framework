@@ -18,9 +18,9 @@ public sealed class QdrantVectorAodbConformanceSpec(QdrantTestFactory fixture)
     : VectorAodbConformanceSpecsBase
 {
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackendAsync() => fixture.Restart();
+    protected override Task RestartBackend() => fixture.Restart();
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHostAsync()
+    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
     {
         if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
         await fixture.Reset().ConfigureAwait(false);
@@ -58,14 +58,14 @@ public sealed class QdrantVectorAodbConformanceSpec(QdrantTestFactory fixture)
                 koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
                 koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
             }))
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
         return (host, null);
     }
 
-    protected override async Task ProveV01SpacePlanAsync()
+    protected override async Task ProveV01SpacePlan()
     {
-        await base.ProveV01SpacePlanAsync();
+        await base.ProveV01SpacePlan();
 
         await fixture.PutCollection("QdrantWrongShapeDoc", """
             {"vectors":{"wrong":{"size":4,"distance":"Cosine"}}}
@@ -77,9 +77,9 @@ public sealed class QdrantVectorAodbConformanceSpec(QdrantTestFactory fixture)
         Assert.Contains("dimension is 4", shape.Message, StringComparison.Ordinal);
     }
 
-    protected override async Task ProveV08SimilarityAsync()
+    protected override async Task ProveV08Similarity()
     {
-        await base.ProveV08SimilarityAsync();
+        await base.ProveV08Similarity();
 
         await Vector<QdrantEuclideanDoc>.Save("same", Point(0));
         await Vector<QdrantEuclideanDoc>.Save("five-away", Point(3, 4));
@@ -99,7 +99,7 @@ public sealed class QdrantVectorAodbConformanceSpec(QdrantTestFactory fixture)
         Assert.Equal(VectorMetric.DotProduct, dot.Execution.Metric);
     }
 
-    protected override async Task ProveV13FilterAsync()
+    protected override async Task ProveV13Filter()
     {
         var corpus = new (string Id, Dictionary<string, object?> Metadata)[]
         {
@@ -155,10 +155,10 @@ public sealed class QdrantVectorAodbConformanceSpec(QdrantTestFactory fixture)
         Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
-    protected override async Task ProveV20SourcePoliciesAsync()
+    protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicyAsync<QdrantReadOnlyDoc>();
-        await AssertExternalSourcePolicyAsync<QdrantExternalDoc>();
+        await AssertReadOnlySourcePolicy<QdrantReadOnlyDoc>();
+        await AssertExternalSourcePolicy<QdrantExternalDoc>();
     }
 }
 

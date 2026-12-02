@@ -36,7 +36,7 @@ public sealed class CommandTenantSpec
     [Fact]
     public async Task A_tenants_command_writes_that_tenants_rows_and_numbers_within_the_tenant()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = "Closed" });
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = "Closed" });
         var bound = TimeSpan.FromSeconds(30);
 
         TenantSlip acme, globex;

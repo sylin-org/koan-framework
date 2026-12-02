@@ -3,11 +3,11 @@ using Koan.Packaging.Infrastructure;
 using Koan.Packaging.Models;
 using Koan.Packaging.Services;
 
-return await PackagingProgram.RunAsync(args);
+return await PackagingProgram.Run(args);
 
 internal static class PackagingProgram
 {
-    public static async Task<int> RunAsync(string[] args)
+    public static async Task<int> Run(string[] args)
     {
         try
         {
@@ -26,16 +26,16 @@ internal static class PackagingProgram
             {
                 case "quality":
                 {
-                    var packages = await repository.DiscoverPackagesAsync(cancellationToken);
+                    var packages = await repository.DiscoverPackages(cancellationToken);
                     var report = packageQualityCompiler.Compile(packages);
-                    await WriteOutputAsync(
+                    await WriteOutput(
                         options.Value("output"),
                         PackageQualityCompiler.ToJson(report).TrimEnd(),
                         cancellationToken);
                     var markdown = options.Value("markdown");
                     if (markdown is not null)
                     {
-                        await WriteOutputAsync(
+                        await WriteOutput(
                             markdown,
                             PackageQualityCompiler.ToMarkdown(report).TrimEnd(),
                             cancellationToken);
@@ -50,8 +50,8 @@ internal static class PackagingProgram
                 }
                 case "product-surface":
                 {
-                    var packages = await repository.DiscoverPackagesAsync(cancellationToken);
-                    var surface = await productSurfaceCompiler.CompileAsync(packages, cancellationToken);
+                    var packages = await repository.DiscoverPackages(cancellationToken);
+                    var surface = await productSurfaceCompiler.Compile(packages, cancellationToken);
                     var markdownContent = ProductSurfaceCompiler.ToMarkdown(surface).TrimEnd();
                     if (options.Has("check"))
                     {
@@ -70,14 +70,14 @@ internal static class PackagingProgram
                         var markdown = options.Value("markdown");
                         if (output is not null || markdown is null)
                         {
-                            await WriteOutputAsync(
+                            await WriteOutput(
                                 output,
                                 ProductSurfaceCompiler.ToJson(surface).TrimEnd(),
                                 cancellationToken);
                         }
                         if (markdown is not null)
                         {
-                            await WriteOutputAsync(markdown, markdownContent, cancellationToken);
+                            await WriteOutput(markdown, markdownContent, cancellationToken);
                         }
                     }
 
@@ -88,7 +88,7 @@ internal static class PackagingProgram
                 }
                 case PackagingConstants.Outcomes.Command:
                 {
-                    var packages = await repository.DiscoverPackagesAsync(cancellationToken);
+                    var packages = await repository.DiscoverPackages(cancellationToken);
                     var manifest = outcomeManifestCompiler.Compile(
                         packages.Select(package => package.PackageId).ToArray());
                     var json = OutcomeManifestCompiler.ToJson(manifest);
@@ -125,11 +125,11 @@ internal static class PackagingProgram
                 }
                 case "inventory":
                 {
-                    var packages = await repository.DiscoverPackagesAsync(cancellationToken);
+                    var packages = await repository.DiscoverPackages(cancellationToken);
                     var json = JsonSerializer.Serialize(
                         packages,
                         new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
-                    await WriteOutputAsync(options.Value("output"), json, cancellationToken);
+                    await WriteOutput(options.Value("output"), json, cancellationToken);
                     Console.WriteLine($"inventory  {packages.Count} package project(s)");
                     return 0;
                 }
@@ -155,13 +155,13 @@ internal static class PackagingProgram
                     }
                     else
                     {
-                        packages = await repository.DiscoverPackagesAsync(cancellationToken);
+                        packages = await repository.DiscoverPackages(cancellationToken);
                     }
 
                     using var feedClient = new HttpNuGetFeedClient();
                     var gitReader = new GitProvenanceReader(root, processRunner);
                     var planner = new ReleasePlanner(root, feedClient, gitReader);
-                    var plan = await planner.PlanAsync(packages, offline: offline, headShaOverride: headSha, cancellationToken: cancellationToken);
+                    var plan = await planner.Plan(packages, offline: offline, headShaOverride: headSha, cancellationToken: cancellationToken);
 
                     foreach (var pkg in plan.Packages)
                     {
@@ -169,14 +169,14 @@ internal static class PackagingProgram
                         Console.WriteLine($"PLAN|{pkg.PackageId}|{pkg.Version}|{marker}|{pkg.Reason}");
                     }
 
-                    await WriteOutputAsync(outputPath, ReleasePlanner.ToJson(plan), cancellationToken);
+                    await WriteOutput(outputPath, ReleasePlanner.ToJson(plan), cancellationToken);
                     if (!string.IsNullOrWhiteSpace(propsPath))
                     {
-                        await WriteOutputAsync(propsPath, ReleasePlanner.ToProps(plan), cancellationToken);
+                        await WriteOutput(propsPath, ReleasePlanner.ToProps(plan), cancellationToken);
                     }
                     if (!string.IsNullOrWhiteSpace(markdownPath))
                     {
-                        await WriteOutputAsync(markdownPath, ReleasePlanner.ToMarkdown(plan), cancellationToken);
+                        await WriteOutput(markdownPath, ReleasePlanner.ToMarkdown(plan), cancellationToken);
                     }
 
                     var publishing = plan.Packages.Where(pkg => pkg.Publish).ToArray();
@@ -213,7 +213,7 @@ internal static class PackagingProgram
           outcomes        [--output PATH] [--check]
         """);
 
-    private static async Task WriteOutputAsync(string? path, string content, CancellationToken cancellationToken)
+    private static async Task WriteOutput(string? path, string content, CancellationToken cancellationToken)
     {
         if (path is null)
         {

@@ -64,14 +64,14 @@ public sealed class IdentityManagementApiSpec : IdentityHostScopedSpec
         await new Identity { Id = id, DisplayName = "C" }.Save();
         var ctrl = SelfService(id);
         var sessions = _fx.Services.GetRequiredService<SessionService>();
-        var keep = await sessions.RecordAsync(id, "Phone", "Safari", "iOS", null);
-        await sessions.RecordAsync(id, "Laptop", "Firefox", "Linux", null);
+        var keep = await sessions.Record(id, "Phone", "Safari", "iOS", null);
+        await sessions.Record(id, "Laptop", "Firefox", "Linux", null);
 
         var result = ctrl.SignOutOthers(new IdentitySelfServiceController.SignOutOthersRequest(keep.Id), default);
         var ok = (await result).Result as OkObjectResult;
         ok.Should().NotBeNull();
 
-        (await sessions.ListAsync(id)).Count(s => s.IsActive).Should().Be(1, "only the current session survives");
+        (await sessions.List(id)).Count(s => s.IsActive).Should().Be(1, "only the current session survives");
     }
 
     [Fact]

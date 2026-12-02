@@ -26,7 +26,7 @@ internal sealed class JobsOutboxHandler(
 
     public string Kind => KindName;
 
-    public async Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
+    public async Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
@@ -65,7 +65,7 @@ internal sealed class JobsOutboxHandler(
             if (coordinator is JobCoordinator owned)
                 await owned.SubmitFromOutbox(job, payload.Action, after, entry.Id, ct).ConfigureAwait(false);
             else
-                await coordinator.SubmitAsync(job, payload.Action, after, ct).ConfigureAwait(false);
+                await coordinator.Submit(job, payload.Action, after, ct).ConfigureAwait(false);
         }
         finally
         {

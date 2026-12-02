@@ -10,8 +10,8 @@ namespace Koan.Jobs;
 /// <summary>
 /// The one concern that claims, executes, settles, recalls, cancels, and advances jobs (JOBS-0005 §7). It talks only
 /// to <see cref="IJobLedger"/> (storage-agnostic) and the <see cref="JobTypeRegistry"/> (bound handlers). Deterministic
-/// by design: <see cref="DrainAsync"/> processes all currently-ready work to completion (the test driver); in production
-/// the worker service claims through <see cref="TryStartNextAsync"/> and owns each execution as a background task
+/// by design: <see cref="Drain"/> processes all currently-ready work to completion (the test driver); in production
+/// the worker service claims through <see cref="TryStartNext"/> and owns each execution as a background task
 /// (JOBS-0010). All time comes from an injected <see cref="TimeProvider"/>.
 /// </summary>
 internal sealed class JobOrchestrator
@@ -60,20 +60,20 @@ internal sealed class JobOrchestrator
 
     /// <summary>Fold this node's accumulated throughput deltas into its internal metric shard rows (§20.2).
     /// No-op unless <see cref="JobsOptions.MetricsEnabled"/>. Driven by the worker on <c>MetricsFlushInterval</c>.</summary>
-    public Task FlushMetricsAsync(CancellationToken ct = default) => _metrics.FlushAsync(ct);
+    public Task FlushMetrics(CancellationToken ct = default) => _metrics.Flush(ct);
 
     public string Owner => _owner;
 
     /// <summary>Process every currently-ready job to completion, including chain follow-ons that become ready.
     /// Jobs with a future <c>VisibleAt</c> (delayed/deferred) are left until the clock advances. Deterministic.</summary>
-    public async Task DrainAsync(CancellationToken ct = default)
+    public async Task Drain(CancellationToken ct = default)
     {
         var inflight = new List<Task>();
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                await AssignReservationsAsync(ct);
+                await AssignReservations(ct);
 
                 // Global cap: don't claim more work than this node can run concurrently.
                 if (_options.WorkerConcurrency > 0 && inflight.Count >= _options.WorkerConcurrency)
@@ -83,9 +83,9 @@ internal sealed class JobOrchestrator
                     continue;
                 }
 
-                if (await ClaimReadyAsync(ct) is { } work)
+                if (await ClaimReady(ct) is { } work)
                 {
-                    inflight.Add(ExecuteAndReleaseAsync(work.Record, work.Binding, work.Policy, work.Lane, ct));
+                    inflight.Add(ExecuteAndRelease(work.Record, work.Binding, work.Policy, work.Lane, ct));
                     continue;
                 }
 
@@ -112,7 +112,7 @@ internal sealed class JobOrchestrator
     /// <summary>Cancel one job, landing on whatever state it is in when the write lands (JOBS-0010): a queued job is
     /// cancelled, a running one is marked and its handler on this node signalled, and a settled one is left alone. Each
     /// write is a compare on the revision read; a miss reads the job again, a bounded number of times.</summary>
-    public async Task CancelAsync(JobRecord? current, DateTimeOffset now, CancellationToken ct)
+    public async Task Cancel(JobRecord? current, DateTimeOffset now, CancellationToken ct)
     {
         var id = current?.Id;
         for (var attempt = 0; attempt <= Infrastructure.Constants.Submission.CancelRereads && current is not null; attempt++)
@@ -148,19 +148,19 @@ internal sealed class JobOrchestrator
     /// <summary>The worker's dispatch step (JOBS-0010): claim one ready job and start its execution in the background
     /// without awaiting it. The returned task never faults — execution and settlement failures are logged and settled
     /// inside it — and its handler observes <paramref name="executionCt"/>. Null when nothing is claimable.</summary>
-    public async Task<Task?> TryStartNextAsync(CancellationToken executionCt, CancellationToken ct = default)
+    public async Task<Task?> TryStartNext(CancellationToken executionCt, CancellationToken ct = default)
     {
-        if (await ClaimReadyAsync(ct) is not { } work) return null;
-        return Task.Run(() => ExecuteAndReleaseAsync(work.Record, work.Binding, work.Policy, work.Lane, executionCt), CancellationToken.None);
+        if (await ClaimReady(ct) is not { } work) return null;
+        return Task.Run(() => ExecuteAndRelease(work.Record, work.Binding, work.Policy, work.Lane, executionCt), CancellationToken.None);
     }
 
     /// <summary>Claim the next ready job and take its lane slot. The claim already skipped saturated lanes, so the
     /// slot is free; the wait is defensive.</summary>
-    private async Task<ClaimedWork?> ClaimReadyAsync(CancellationToken ct)
+    private async Task<ClaimedWork?> ClaimReady(CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
-        var pools = await ResolvePoolContextsAsync(ct);
-        if (await ClaimBoundNextAsync(now, SaturatedLanes(), pools, ct) is not { } claimed) return null;
+        var pools = await ResolvePoolContexts(ct);
+        if (await ClaimBoundNext(now, SaturatedLanes(), pools, ct) is not { } claimed) return null;
         var (rec, binding) = claimed;
         var policy = binding.ResolvePolicy(rec.Action, _options);
         var lane = LaneSem(policy.Lane, policy.MaxConcurrency);
@@ -170,25 +170,25 @@ internal sealed class JobOrchestrator
 
     private sealed record ClaimedWork(JobRecord Record, JobTypeBinding Binding, ResolvedActionPolicy Policy, SemaphoreSlim Lane);
 
-    private async Task ExecuteAndReleaseAsync(JobRecord rec, JobTypeBinding binding, ResolvedActionPolicy policy, SemaphoreSlim lane, CancellationToken workerCt)
+    private async Task ExecuteAndRelease(JobRecord rec, JobTypeBinding binding, ResolvedActionPolicy policy, SemaphoreSlim lane, CancellationToken workerCt)
     {
-        try { await ExecuteClaimedAsync(rec, binding, policy, workerCt); }
+        try { await ExecuteClaimed(rec, binding, policy, workerCt); }
         catch (Exception ex) { _logger.LogError(ex, "Unhandled error settling job {JobId}", rec.Id); }
         finally { lane.Release(); }
     }
 
-    /// <summary>Claim and execute exactly one ready job through the same path as <see cref="DrainAsync"/>, returning
+    /// <summary>Claim and execute exactly one ready job through the same path as <see cref="Drain"/>, returning
     /// its execution result. Returns null when nothing is ready or when the work-item could not be loaded.
     /// Designed for in-process stage-handler integration testing via <c>JobStagePilot</c>.</summary>
-    public async Task<JobRunResult?> ExecuteNextAsync(CancellationToken ct = default)
+    public async Task<JobRunResult?> ExecuteNext(CancellationToken ct = default)
     {
-        if (await ClaimReadyAsync(ct) is not { } work) return null;
+        if (await ClaimReady(ct) is not { } work) return null;
 
         var (rec, binding, policy, sem) = work;
         JobContext? ctx;
         try
         {
-            try { ctx = await ExecuteClaimedAsync(rec, binding, policy, ct); }
+            try { ctx = await ExecuteClaimed(rec, binding, policy, ct); }
             catch (Exception ex) { _logger.LogError(ex, "Unhandled error settling job {JobId}", rec.Id); ctx = null; }
         }
         finally { sem.Release(); }
@@ -197,7 +197,7 @@ internal sealed class JobOrchestrator
             : new JobRunResult(rec.Id, rec.WorkType, rec.Action, ctx.Signal, ctx.DeferUntil, ctx.NextAction, ctx.GateKeyOverride);
     }
 
-    private async Task<JobContext?> ExecuteClaimedAsync(JobRecord rec, JobTypeBinding binding, ResolvedActionPolicy policy, CancellationToken workerCt)
+    private async Task<JobContext?> ExecuteClaimed(JobRecord rec, JobTypeBinding binding, ResolvedActionPolicy policy, CancellationToken workerCt)
     {
         // JOBS-0010: every write this execution makes to its row goes through it, and an execution whose claim was taken
         // over, on another node or on this one, writes nothing.
@@ -218,7 +218,7 @@ internal sealed class JobOrchestrator
         catch (Exception ex)
         {
             dataScope?.Dispose();
-            await SettleCarrierFailureAsync(rec, run, ex);
+            await SettleCarrierFailure(rec, run, ex);
             return null;
         }
         using var _data = dataScope;
@@ -228,10 +228,10 @@ internal sealed class JobOrchestrator
 
         object? workItem;
         try { workItem = await binding.Load(rec.WorkId, workerCt); }
-        catch (Exception ex) { await SettleFailureAsync(rec, run, binding, policy, ex); return null; }
-        // Type-level triggers (TriggerAsync) use an ephemeral singleton that is never persisted; re-create it here.
+        catch (Exception ex) { await SettleFailure(rec, run, binding, policy, ex); return null; }
+        // Type-level triggers (Trigger) use an ephemeral singleton that is never persisted; re-create it here.
         workItem ??= rec.WorkId == Infrastructure.Constants.Work.SingletonId ? binding.NewSingleton(rec.WorkId) : null;
-        if (workItem is null) { await SettleFailureAsync(rec, run, binding, policy, new InvalidOperationException($"Work-item {rec.WorkType}/{rec.WorkId} not found.")); return null; }
+        if (workItem is null) { await SettleFailure(rec, run, binding, policy, new InvalidOperationException($"Work-item {rec.WorkType}/{rec.WorkId} not found.")); return null; }
         Notify(rec.WorkType, JobEventKind.Claimed, workItem, rec);
 
         var loaded = WorkItemImage.Capture(workItem);   // the item as Koan stores it: what settle compares against (JOBS-0010)
@@ -296,12 +296,12 @@ internal sealed class JobOrchestrator
                 Notify(rec.WorkType, JobEventKind.Abandoned, workItem, rec);
                 return ctx;
             }
-            await SettleSuccessAsync(rec, run, workItem, binding, policy, ctx, loaded);
+            await SettleSuccess(rec, run, workItem, binding, policy, ctx, loaded);
         }
         catch (RescheduleException rex)
         {
             var until = rex.Until ?? _clock.GetUtcNow() + (rex.After ?? TimeSpan.Zero);
-            await ApplyDeferralAsync(rec, run, policy, until, rex.Gate, rex.Gate ? rex.GateKey : null, hasOverride: rex.Gate, "reschedule-exception");
+            await ApplyDeferral(rec, run, policy, until, rex.Gate, rex.Gate ? rex.GateKey : null, hasOverride: rex.Gate, "reschedule-exception");
         }
         catch (OperationCanceledException)
         {
@@ -311,15 +311,15 @@ internal sealed class JobOrchestrator
                 Notify(rec.WorkType, JobEventKind.Abandoned, workItem, rec);
             }
             else if (timeoutCts.IsCancellationRequested)
-                await SettleFailureAsync(rec, run, binding, policy, new TimeoutException($"Action '{rec.Action}' exceeded its timeout."));
+                await SettleFailure(rec, run, binding, policy, new TimeoutException($"Action '{rec.Action}' exceeded its timeout."));
             else if (await IsCancelMarkerSet(rec.Id))
-                await SettleCancelledAsync(rec, run);
+                await SettleCancelled(rec, run);
             else
-                await SettleShutdownAsync(rec, run); // worker stopping — revert for reclaim
+                await SettleShutdown(rec, run); // worker stopping — revert for reclaim
         }
         catch (Exception ex)
         {
-            await SettleFailureAsync(rec, run, binding, policy, ex);
+            await SettleFailure(rec, run, binding, policy, ex);
         }
         finally
         {
@@ -345,9 +345,9 @@ internal sealed class JobOrchestrator
         var cts = CancellationTokenSource.CreateLinkedTokenSource(workerCt);
         var timer = new PeriodicTimer(interval, _clock);
         var jobId = rec.Id;
-        _ = RenewLoopAsync();
+        _ = RenewLoop();
 
-        async Task RenewLoopAsync()
+        async Task RenewLoop()
         {
             try
             {
@@ -413,7 +413,7 @@ internal sealed class JobOrchestrator
     /// as stored and ownership is given up. Asked to cancel while it ran, a job its execution would return to the queue — a
     /// retry, a deferral, a shutdown — settles Cancelled instead; a completion or a failure settles as decided. Null when the
     /// claim was taken over: nothing was written, so a revived zombie never clobbers its successor.</summary>
-    private async Task<JobRecord?> EndClaimAsync(JobRecord rec, ClaimedRow run, DateTimeOffset now, Action<JobRecord> decide)
+    private async Task<JobRecord?> EndClaim(JobRecord rec, ClaimedRow run, DateTimeOffset now, Action<JobRecord> decide)
     {
         var written = await run.Write(row =>
         {
@@ -448,7 +448,7 @@ internal sealed class JobOrchestrator
     /// <summary>Append the chain's next stage before this one settles (JOBS-0010), so a process death between the two costs a
     /// second run, never the chain: the job runs again and addresses the same row. A job's exclusivity holds the next stage
     /// back until this one leaves Running.</summary>
-    private async Task<string> AppendSuccessorAsync(JobRecord rec, JobTypeBinding binding, object workItem, string next, DateTimeOffset now)
+    private async Task<string> AppendSuccessor(JobRecord rec, JobTypeBinding binding, object workItem, string next, DateTimeOffset now)
     {
         var nextPolicy = binding.ResolvePolicy(next, _options);
         // Chain stages inherit the gate key resolved at submit (the chain's gate pool is fixed — §18) and the ambient
@@ -461,13 +461,13 @@ internal sealed class JobOrchestrator
     }
 
     /// <summary>A stage that settled asked to cancel stops the chain: the successor it appended is cancelled.</summary>
-    private async Task StopSuccessorIfCancelledAsync(string? successorId, JobRecord written, DateTimeOffset now)
+    private async Task StopSuccessorIfCancelled(string? successorId, JobRecord written, DateTimeOffset now)
     {
         if (successorId is not null && written.CancelRequestedAt is not null)
-            await CancelAsync(await _ledger.Get(successorId, CancellationToken.None), now, CancellationToken.None);
+            await Cancel(await _ledger.Get(successorId, CancellationToken.None), now, CancellationToken.None);
     }
 
-    private async Task SettleSuccessAsync(JobRecord rec, ClaimedRow run, object workItem, JobTypeBinding binding, ResolvedActionPolicy policy, JobContext ctx, WorkItemImage? loaded)
+    private async Task SettleSuccess(JobRecord rec, ClaimedRow run, object workItem, JobTypeBinding binding, ResolvedActionPolicy policy, JobContext ctx, WorkItemImage? loaded)
     {
         // Write back only what the handler changed on the reference it was given, merged onto the stored row (JOBS-0010):
         // a handler that worked on its own copy left this one clean, and a write another writer made while the job ran
@@ -478,7 +478,7 @@ internal sealed class JobOrchestrator
         if (ctx.Signal is JobSignal.Reschedule or JobSignal.Backoff)
         {
             var until = ctx.DeferUntil ?? _clock.GetUtcNow();
-            await ApplyDeferralAsync(rec, run, policy, until, ctx.Signal == JobSignal.Backoff, ctx.GateKeyOverride, ctx.GateKeyOverrideSet, "cooperative-backoff");
+            await ApplyDeferral(rec, run, policy, until, ctx.Signal == JobSignal.Backoff, ctx.GateKeyOverride, ctx.GateKeyOverrideSet, "cooperative-backoff");
             return;
         }
 
@@ -489,9 +489,9 @@ internal sealed class JobOrchestrator
             JobSignal.StopChain => null,
             _ => binding.NextInChain(rec.Action),
         };
-        var successorId = next is null ? null : await AppendSuccessorAsync(rec, binding, workItem, next, now);
+        var successorId = next is null ? null : await AppendSuccessor(rec, binding, workItem, next, now);
 
-        var written = await EndClaimAsync(rec, run, now, row =>
+        var written = await EndClaim(rec, run, now, row =>
         {
             row.LastError = null;
             row.DeferReason = null;
@@ -500,17 +500,17 @@ internal sealed class JobOrchestrator
             SetStatus(row, JobStatus.Completed, now, "completed");
         });
         if (written is null) return;
-        await StopSuccessorIfCancelledAsync(successorId, written, now);
+        await StopSuccessorIfCancelled(successorId, written, now);
         _metrics.Record(rec.WorkType, JobStatus.Completed, now);
         Notify(rec.WorkType, JobEventKind.Completed, workItem, written);
     }
 
-    private async Task SettleFailureAsync(JobRecord rec, ClaimedRow run, JobTypeBinding binding, ResolvedActionPolicy policy, Exception ex)
+    private async Task SettleFailure(JobRecord rec, ClaimedRow run, JobTypeBinding binding, ResolvedActionPolicy policy, Exception ex)
     {
         var now = _clock.GetUtcNow();
         if (rec.Attempt < policy.MaxAttempts)
         {
-            var written = await EndClaimAsync(rec, run, now, row =>
+            var written = await EndClaim(rec, run, now, row =>
             {
                 row.LastError = ex.Message;
                 row.LastSettledAt = now;
@@ -525,8 +525,8 @@ internal sealed class JobOrchestrator
         // Under OnFailure.Continue the chain advances either way.
         if (policy.OnFailure == OnFailure.Continue && binding.NextInChain(rec.Action) is { } next
             && await binding.Load(rec.WorkId, CancellationToken.None) is { } wi)
-            successorId = await AppendSuccessorAsync(rec, binding, wi, next, now);
-        var failed = await EndClaimAsync(rec, run, now, row =>
+            successorId = await AppendSuccessor(rec, binding, wi, next, now);
+        var failed = await EndClaim(rec, run, now, row =>
         {
             row.LastError = ex.Message;
             row.LastSettledAt = now;
@@ -535,7 +535,7 @@ internal sealed class JobOrchestrator
             SetStatus(row, JobStatus.Failed, now, $"failed after {policy.MaxAttempts} attempts: {ex.Message}");
         });
         if (failed is null) return;
-        await StopSuccessorIfCancelledAsync(successorId, failed, now);
+        await StopSuccessorIfCancelled(successorId, failed, now);
         _metrics.Record(rec.WorkType, JobStatus.Failed, now);
         Notify(rec.WorkType, JobEventKind.Failed, null, failed, ex.Message);
     }
@@ -543,10 +543,10 @@ internal sealed class JobOrchestrator
     /// <summary>The captured Koan context could not be restored (unknown axis, invalid format/version, or insufficient
     /// trust). Deterministic — retrying would fail identically — so dead-letter immediately rather than run the handler
     /// in a wrong/absent context. The work item is never loaded.</summary>
-    private async Task SettleCarrierFailureAsync(JobRecord rec, ClaimedRow run, Exception ex)
+    private async Task SettleCarrierFailure(JobRecord rec, ClaimedRow run, Exception ex)
     {
         var now = _clock.GetUtcNow();
-        var written = await EndClaimAsync(rec, run, now, row =>
+        var written = await EndClaim(rec, run, now, row =>
         {
             row.LastError = ex.Message;
             row.LastSettledAt = now;
@@ -559,10 +559,10 @@ internal sealed class JobOrchestrator
         Notify(rec.WorkType, JobEventKind.DeadLettered, null, written, ex.Message);
     }
 
-    private async Task SettleUnregisteredWorkTypeAsync(JobRecord rec)
+    private async Task SettleUnregisteredWorkType(JobRecord rec)
     {
         var now = _clock.GetUtcNow();
-        var written = await EndClaimAsync(rec, new ClaimedRow(_ledger, rec), now, row =>
+        var written = await EndClaim(rec, new ClaimedRow(_ledger, rec), now, row =>
         {
             row.LastError = $"No job binding is registered for work type '{rec.WorkType}'.";
             row.LastSettledAt = now;
@@ -584,7 +584,7 @@ internal sealed class JobOrchestrator
                 rec.WorkType);
     }
 
-    private async Task ApplyDeferralAsync(JobRecord rec, ClaimedRow run, ResolvedActionPolicy policy,
+    private async Task ApplyDeferral(JobRecord rec, ClaimedRow run, ResolvedActionPolicy policy,
         DateTimeOffset until, bool gate, string? gateKeyOverride, bool hasOverride, string reason)
     {
         var now = _clock.GetUtcNow();
@@ -602,7 +602,7 @@ internal sealed class JobOrchestrator
 
         if (deadlineHit || maxHit)
         {
-            var dead = await EndClaimAsync(rec, run, now, row =>
+            var dead = await EndClaim(rec, run, now, row =>
             {
                 Deferred(row);
                 row.DeadReason = DeadReason.PerpetuallyDeferred.ToString();
@@ -616,7 +616,7 @@ internal sealed class JobOrchestrator
         }
 
         var visibleAt = ApplyJitter(until);
-        var written = await EndClaimAsync(rec, run, now, row =>
+        var written = await EndClaim(rec, run, now, row =>
         {
             Deferred(row);
             row.DeferReason = reason;
@@ -639,10 +639,10 @@ internal sealed class JobOrchestrator
         }
     }
 
-    private async Task SettleCancelledAsync(JobRecord rec, ClaimedRow run)
+    private async Task SettleCancelled(JobRecord rec, ClaimedRow run)
     {
         var now = _clock.GetUtcNow();
-        var written = await EndClaimAsync(rec, run, now, row =>
+        var written = await EndClaim(rec, run, now, row =>
         {
             row.LastSettledAt = now;
             row.ExpireAt = ExpiryAt(_options.ArchiveAfter, now);
@@ -653,10 +653,10 @@ internal sealed class JobOrchestrator
         Notify(rec.WorkType, JobEventKind.Cancelled, null, written);
     }
 
-    private async Task SettleShutdownAsync(JobRecord rec, ClaimedRow run)
+    private async Task SettleShutdown(JobRecord rec, ClaimedRow run)
     {
         var now = _clock.GetUtcNow();
-        var written = await EndClaimAsync(rec, run, now, row =>
+        var written = await EndClaim(rec, run, now, row =>
         {
             row.Attempt = Math.Max(0, row.Attempt - 1); // worker stopped before completing; don't penalize
             row.VisibleAt = now;
@@ -668,7 +668,7 @@ internal sealed class JobOrchestrator
     /// <summary>Archival sweep (§19.3): purge Completed/Cancelled past <c>ArchiveAfter</c>, Failed/Dead past
     /// <c>FailedAfter</c>, then trim each work-type's terminal rows to <c>RetainPerWorkType</c>. Each is independently
     /// gated; all off → no-op. Returns the total rows removed.</summary>
-    public async Task<int> ArchiveAsync(CancellationToken ct = default)
+    public async Task<int> Archive(CancellationToken ct = default)
     {
         var now = _clock.GetUtcNow();
         var purged = 0;
@@ -686,7 +686,7 @@ internal sealed class JobOrchestrator
 
         // §20.2 metrics rollup: bucket-age retention of the node-sharded JobMetric rows.
         if (_metrics.Enabled && _options.MetricsRetention > TimeSpan.Zero)
-            purged += await _metrics.PurgeAsync(now - _options.MetricsRetention, ct);
+            purged += await _metrics.Purge(now - _options.MetricsRetention, ct);
 
         // §19.4 self-reporting guardrail: name the job-per-row anti-pattern when a work-type's active set is huge.
         if (_options.JobPerRowWarnThreshold > 0)
@@ -718,7 +718,7 @@ internal sealed class JobOrchestrator
     /// <summary>Reclaim jobs whose lease lapsed (reaper sweep): revert Running → Queued for re-dispatch. The reaper runs
     /// beside the executions it may reclaim (JOBS-0010), so each reclaim is a compare on the revision the sweep read: a
     /// row its owner renewed, settled or that another node cancelled since keeps that write.</summary>
-    public async Task ReapAsync(CancellationToken ct = default)
+    public async Task Reap(CancellationToken ct = default)
     {
         using var storageScope = JobsStorageScope.Enter();
         var now = _clock.GetUtcNow();
@@ -752,7 +752,7 @@ internal sealed class JobOrchestrator
             var rows = await page(Infrastructure.Constants.Retention.PageSize);
             var reclaimed = 0;
             foreach (var row in rows)
-                if (await ReclaimAsync(row, now, note, ct)) reclaimed++;
+                if (await Reclaim(row, now, note, ct)) reclaimed++;
             if (rows.Count < Infrastructure.Constants.Retention.PageSize || reclaimed == 0) return;
         }
     }
@@ -760,7 +760,7 @@ internal sealed class JobOrchestrator
     /// <summary>End a lapsed claim (JOBS-0010): the row returns to the queue as a compare on the revision the sweep read,
     /// never read again — a renewal, a settlement or a cancellation landing since keeps the row, and the next sweep looks
     /// again. A job asked to cancel settles Cancelled instead.</summary>
-    private async Task<bool> ReclaimAsync(JobRecord row, DateTimeOffset now, string note, CancellationToken ct)
+    private async Task<bool> Reclaim(JobRecord row, DateTimeOffset now, string note, CancellationToken ct)
     {
         row.Owner = null;
         row.LeaseUntil = null;
@@ -793,7 +793,7 @@ internal sealed class JobOrchestrator
 
     /// <summary>PMC-055: register this worker in the fleet roster, or heartbeat its existing entry. The worker calls it
     /// on its own <c>WorkerHeartbeatInterval</c> timer, independent of the work it runs (JOBS-0010).</summary>
-    public async Task BeatAsync(CancellationToken ct = default)
+    public async Task Beat(CancellationToken ct = default)
     {
         using var storageScope = JobsStorageScope.Enter();
         var now = _clock.GetUtcNow();
@@ -811,7 +811,7 @@ internal sealed class JobOrchestrator
 
     /// <summary>PMC-055: graceful departure — peers see the resignation immediately instead of
     /// waiting out the death timeout on a planned shutdown.</summary>
-    public async Task ResignAsync(CancellationToken ct = default)
+    public async Task Resign(CancellationToken ct = default)
     {
         using var storageScope = JobsStorageScope.Enter();
         var node = await WorkerNode.Get(_owner, ct);
@@ -830,7 +830,7 @@ internal sealed class JobOrchestrator
     /// fresh foreign reservation; releases re-verify the stored row immediately before writing. A lost release race is the
     /// same at-least-once window the optimistic claim floor already carries. No transition rows and no events: assignment is
     /// not lifecycle.</para></summary>
-    public async Task AssignReservationsAsync(CancellationToken ct = default)
+    public async Task AssignReservations(CancellationToken ct = default)
     {
         using var storageScope = JobsStorageScope.Enter();
         if (_options.DispatchMode != JobDispatchMode.Reservation) return;
@@ -908,7 +908,7 @@ internal sealed class JobOrchestrator
     /// those rows are deterministic poison, so the orchestrator terminalizes them and keeps looking instead of leaking
     /// a Running lease or making a caller mistake a retired row for an empty queue.
     /// </summary>
-    private async Task<(JobRecord Record, JobTypeBinding Binding)?> ClaimBoundNextAsync(
+    private async Task<(JobRecord Record, JobTypeBinding Binding)?> ClaimBoundNext(
         DateTimeOffset now,
         IReadOnlyCollection<string> saturatedLanes,
         IReadOnlyDictionary<string, PoolDispatchContext>? pools,
@@ -928,19 +928,19 @@ internal sealed class JobOrchestrator
             var binding = _registry.Get(rec.WorkType);
             if (binding is not null) return (rec, binding);
 
-            await SettleUnregisteredWorkTypeAsync(rec);
+            await SettleUnregisteredWorkType(rec);
         }
 
         return null;
     }
 
-    private async Task<IReadOnlyDictionary<string, PoolDispatchContext>?> ResolvePoolContextsAsync(CancellationToken ct)
+    private async Task<IReadOnlyDictionary<string, PoolDispatchContext>?> ResolvePoolContexts(CancellationToken ct)
     {
         if (_poolResolvers.Count == 0) return null;
         var dict = new Dictionary<string, PoolDispatchContext>(_poolResolvers.Count, StringComparer.Ordinal);
         foreach (var resolver in _poolResolvers)
         {
-            var members = await resolver.GetMembersAsync(ct);
+            var members = await resolver.GetMembers(ct);
             dict[resolver.PoolName] = new PoolDispatchContext(resolver.PoolName, members, resolver.CapacityPerMember);
         }
         return dict;

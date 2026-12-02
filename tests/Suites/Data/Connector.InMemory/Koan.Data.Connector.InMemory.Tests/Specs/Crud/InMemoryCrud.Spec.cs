@@ -12,7 +12,7 @@ public sealed class InMemoryCrudSpec(InMemoryFixture fixture, ITestOutputHelper 
     public async Task Upsert_query_count_and_remove_flow()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("crud");
         using var lease = Lease(partition);
 
@@ -54,7 +54,7 @@ public sealed class InMemoryCrudSpec(InMemoryFixture fixture, ITestOutputHelper 
     public async Task Stored_values_are_detached_snapshots_until_saved_again()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("snapshots"));
 
         var original = new SnapshotEntity
@@ -93,7 +93,7 @@ public sealed class InMemoryCrudSpec(InMemoryFixture fixture, ITestOutputHelper 
     public async Task Variant_round_trips_through_its_root_as_a_detached_snapshot()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("variants"));
 
         var original = new InMemoryLibraryItem.Book

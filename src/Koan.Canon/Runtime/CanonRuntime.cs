@@ -73,7 +73,7 @@ internal sealed class CanonRuntime : ICanonRuntime
         var context = new CanonPipelineContext<T>(entity, metadata, effectiveOptions, _persistence, _services);
         if (effectiveOptions.StageBehavior == CanonStageBehavior.StageOnly)
         {
-            var stage = await CreateStageAsync(context, cancellationToken);
+            var stage = await CreateStage(context, cancellationToken);
             var detail = $"stage:{stage.Id}";
 
             // canon-rides-jobs: the receipt rides the job engine. No coordinator (a hand-built
@@ -81,7 +81,7 @@ internal sealed class CanonRuntime : ICanonRuntime
             if (_services?.GetService(typeof(IJobCoordinator)) is IJobCoordinator coordinator)
             {
                 CanonModule.SeedStageJobs();   // idempotent — covers late-loading host manifests
-                var handle = await coordinator.SubmitAsync(stage, "", null, cancellationToken);
+                var handle = await coordinator.Submit(stage, "", null, cancellationToken);
                 detail = $"{detail} job:{handle.JobId}";
             }
 
@@ -101,7 +101,7 @@ internal sealed class CanonRuntime : ICanonRuntime
         if (descriptor is null || !descriptor.HasSteps)
         {
             entity.Metadata = metadata.Clone();
-            var directCanonical = await _persistence.PersistCanonicalAsync(entity, cancellationToken);
+            var directCanonical = await _persistence.PersistCanonical(entity, cancellationToken);
             var directMetadata = directCanonical.Metadata.Clone();
             return NotifyOutcome(new CanonizationResult<T>(directCanonical, CanonizationOutcome.Canonized, directMetadata, [], effectiveOptions.ForceRebuild, effectiveOptions.SkipDistribution));
         }
@@ -171,8 +171,8 @@ internal sealed class CanonRuntime : ICanonRuntime
         T canonical;
         try
         {
-            canonical = await _persistence.PersistCanonicalAsync(entity, cancellationToken);
-            await CommitSupersededAsync(context, canonical.Id, cancellationToken);
+            canonical = await _persistence.PersistCanonical(entity, cancellationToken);
+            await CommitSuperseded(context, canonical.Id, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -184,7 +184,7 @@ internal sealed class CanonRuntime : ICanonRuntime
 
         try
         {
-            await CommitIndexesAsync(context, cancellationToken);
+            await CommitIndexes(context, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -201,7 +201,7 @@ internal sealed class CanonRuntime : ICanonRuntime
 
         try
         {
-            await EmitAuditAsync(context, cancellationToken);
+            await EmitAudit(context, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -222,7 +222,7 @@ internal sealed class CanonRuntime : ICanonRuntime
         return result;
     }
 
-    private static async Task CommitSupersededAsync<T>(
+    private static async Task CommitSuperseded<T>(
         CanonPipelineContext<T> context,
         string winnerId,
         CancellationToken cancellationToken)
@@ -237,14 +237,14 @@ internal sealed class CanonRuntime : ICanonRuntime
 
         foreach (var loserId in supersededIds)
         {
-            var loser = await context.Persistence.GetCanonicalAsync<T>(loserId, cancellationToken);
+            var loser = await context.Persistence.GetCanonical<T>(loserId, cancellationToken);
             if (loser is null || loser.State.Lifecycle == CanonLifecycle.Superseded)
             {
                 continue;
             }
 
             loser.MarkSuperseded(winnerId, "identity-union");
-            await context.Persistence.PersistCanonicalAsync(loser, cancellationToken);
+            await context.Persistence.PersistCanonical(loser, cancellationToken);
         }
     }
 
@@ -256,7 +256,7 @@ internal sealed class CanonRuntime : ICanonRuntime
             $"Canon commit failed at checkpoint '{checkpoint}'. {correction}",
             innerException);
 
-    private static async Task CommitIndexesAsync<T>(CanonPipelineContext<T> context, CancellationToken cancellationToken)
+    private static async Task CommitIndexes<T>(CanonPipelineContext<T> context, CancellationToken cancellationToken)
         where T : CanonEntity, new()
     {
         if (!context.TryGetItem(DefaultMatchingContributor<T>.PendingIndexesContextKey, out List<CanonIndex>? pending)
@@ -271,7 +271,7 @@ internal sealed class CanonRuntime : ICanonRuntime
         }
     }
 
-    private async Task EmitAuditAsync<T>(CanonPipelineContext<T> context, CancellationToken cancellationToken)
+    private async Task EmitAudit<T>(CanonPipelineContext<T> context, CancellationToken cancellationToken)
         where T : CanonEntity, new()
     {
         if (!context.TryGetItem(ReconcileContributor<T>.AuditEntriesContextKey, out List<CanonAuditEntry>? entries) || entries is null || entries.Count == 0)
@@ -304,7 +304,7 @@ internal sealed class CanonRuntime : ICanonRuntime
             throw new ArgumentException("Canonical identifier must be provided.", nameof(canonicalId));
         }
 
-        var entity = await _persistence.GetCanonicalAsync<T>(canonicalId, cancellationToken)
+        var entity = await _persistence.GetCanonical<T>(canonicalId, cancellationToken)
             ?? throw new InvalidOperationException($"Canonical entity '{typeof(T).Name}' with identifier '{canonicalId}' was not found.");
 
         var options = CanonizationOptions.Default.Copy();
@@ -394,7 +394,7 @@ internal sealed class CanonRuntime : ICanonRuntime
         return CanonizationOutcome.Canonized;
     }
 
-    private async Task<CanonStage<TModel>> CreateStageAsync<TModel>(CanonPipelineContext<TModel> context, CancellationToken cancellationToken)
+    private async Task<CanonStage<TModel>> CreateStage<TModel>(CanonPipelineContext<TModel> context, CancellationToken cancellationToken)
         where TModel : CanonEntity, new()
     {
         var stage = new CanonStage<TModel>
@@ -419,7 +419,7 @@ internal sealed class CanonRuntime : ICanonRuntime
         }
 
         stage.Metadata[Infrastructure.Constants.Context.StageBehavior] = context.Options.StageBehavior.ToString();
-        stage = await _persistence.PersistStageAsync(stage, cancellationToken);
+        stage = await _persistence.PersistStage(stage, cancellationToken);
         context.AttachStage(stage);
         return stage;
     }

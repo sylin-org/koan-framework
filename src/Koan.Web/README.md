@@ -399,7 +399,7 @@ public sealed class Doorway : IAuthorizationProvider
 {
     public int Order => 10;
 
-    public async Task<AuthorizeDecision?> EvaluateAsync(AuthorizeRequest request, CancellationToken ct)
+    public async Task<AuthorizeDecision?> Evaluate(AuthorizeRequest request, CancellationToken ct)
     {
         if (request.Resource is not MethodInfo verb || AccessAttribute<Bit>.Of(verb) is not [var bit] || request.Context is not { } route)
             return null;                                         // not declared, or a listing: defer

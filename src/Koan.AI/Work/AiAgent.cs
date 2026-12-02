@@ -10,12 +10,12 @@ namespace Koan.AI;
 
 public interface IAiToolProvider
 {
-    Task<IReadOnlyList<AiToolDefinition>> GetToolsAsync(
+    Task<IReadOnlyList<AiToolDefinition>> GetTools(
         IReadOnlyList<Type>? entityTypes,
         ClaimsPrincipal? principal,
         CancellationToken ct = default);
 
-    Task<string> ExecuteToolAsync(
+    Task<string> ExecuteTool(
         string toolName,
         string argumentsJson,
         ClaimsPrincipal? principal,
@@ -47,7 +47,7 @@ public abstract class AiAgent : IAiWork<string, string>
             throw new ArgumentException($"Type '{agentType.Name}' must be a concrete AiAgent.", nameof(agentType));
         }
 
-        return AiAgentRunner.RunAsync(agentType, promptOrInput, user, ct);
+        return AiAgentRunner.Run(agentType, promptOrInput, user, ct);
     }
 }
 
@@ -59,25 +59,25 @@ public static class AiAgentExtensions
             object promptOrInput,
             ClaimsPrincipal? user = null,
             CancellationToken ct = default)
-            => AiAgentRunner.RunAsync(typeof(TAgent), promptOrInput, user, ct);
+            => AiAgentRunner.Run(typeof(TAgent), promptOrInput, user, ct);
 
         public static Task<TOut> Ask<TOut>(
             object promptOrInput,
             ClaimsPrincipal? user = null,
             CancellationToken ct = default)
-            => AiAgentRunner.RunAsync<TOut>(typeof(TAgent), promptOrInput, user, ct);
+            => AiAgentRunner.Run<TOut>(typeof(TAgent), promptOrInput, user, ct);
 
         public static Task<AiTraced<string>> AskTraced(
             object promptOrInput,
             ClaimsPrincipal? user = null,
             CancellationToken ct = default)
-            => Ai.Traced(() => AiAgentRunner.RunAsync(typeof(TAgent), promptOrInput, user, ct));
+            => Ai.Traced(() => AiAgentRunner.Run(typeof(TAgent), promptOrInput, user, ct));
     }
 }
 
 internal static class AiAgentRunner
 {
-    internal static async Task<string> RunAsync(
+    internal static async Task<string> Run(
         Type agentType,
         object promptOrInput,
         ClaimsPrincipal? user,
@@ -87,7 +87,7 @@ internal static class AiAgentRunner
         ArgumentNullException.ThrowIfNull(promptOrInput);
 
         var (systemPrompt, userMessage) = BuildPrompts(agentType, promptOrInput);
-        var (toolProvider, tools) = await ResolveToolsAsync(agentType, user, ct).ConfigureAwait(false);
+        var (toolProvider, tools) = await ResolveTools(agentType, user, ct).ConfigureAwait(false);
 
         var messages = new List<AiMessage>((history?.Count ?? 0) + 1);
         if (history is { Count: > 0 })
@@ -151,7 +151,7 @@ internal static class AiAgentRunner
                     Latency: TimeSpan.Zero));
 
                 var sw = Stopwatch.StartNew();
-                var result = await toolProvider.ExecuteToolAsync(call.Name, call.ArgumentsJson, user, ct).ConfigureAwait(false);
+                var result = await toolProvider.ExecuteTool(call.Name, call.ArgumentsJson, user, ct).ConfigureAwait(false);
                 sw.Stop();
 
                 AiTraceScope.Record(new AiStepReceipt(
@@ -184,14 +184,14 @@ internal static class AiAgentRunner
         return finalResponse.Text;
     }
 
-    internal static async Task<TOut> RunAsync<TOut>(
+    internal static async Task<TOut> Run<TOut>(
         Type agentType,
         object promptOrInput,
         ClaimsPrincipal? user,
         CancellationToken ct,
         IReadOnlyList<AiMessage>? history = null)
     {
-        var text = await RunAsync(agentType, promptOrInput, user, ct, history).ConfigureAwait(false);
+        var text = await Run(agentType, promptOrInput, user, ct, history).ConfigureAwait(false);
         if (AiShape<TOut>.TryParse(text, out var parsed, out _) && parsed is not null)
         {
             return parsed;
@@ -218,7 +218,7 @@ internal static class AiAgentRunner
         return (template, AiTemplateRenderer.FormatInput(promptOrInput));
     }
 
-    private static async Task<(IAiToolProvider? Provider, IReadOnlyList<AiToolDefinition>? Tools)> ResolveToolsAsync(
+    private static async Task<(IAiToolProvider? Provider, IReadOnlyList<AiToolDefinition>? Tools)> ResolveTools(
         Type agentType,
         ClaimsPrincipal? user,
         CancellationToken ct)
@@ -258,7 +258,7 @@ internal static class AiAgentRunner
             return (null, null);
         }
 
-        var tools = await provider.GetToolsAsync(entityTypes, user, ct).ConfigureAwait(false);
+        var tools = await provider.GetTools(entityTypes, user, ct).ConfigureAwait(false);
         return (provider, tools.Count > 0 ? tools : null);
     }
 }

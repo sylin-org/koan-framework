@@ -16,19 +16,19 @@ public interface ICanonPersistence
     /// Custom persistence implementations own this read together with canonical writes. Returning
     /// <see langword="null"/> means the record is absent; storage and provider failures must propagate.
     /// </remarks>
-    Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
+    Task<TModel?> GetCanonical<TModel>(string canonicalId, CancellationToken cancellationToken)
         where TModel : CanonEntity, new();
 
     /// <summary>
     /// Persists the canonical entity and returns the materialized snapshot.
     /// </summary>
-    Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
+    Task<TModel> PersistCanonical<TModel>(TModel entity, CancellationToken cancellationToken)
         where TModel : CanonEntity, new();
 
     /// <summary>
     /// Persists the staging record and returns the materialized snapshot.
     /// </summary>
-    Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
+    Task<CanonStage<TModel>> PersistStage<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
         where TModel : CanonEntity, new();
 
     /// <summary>

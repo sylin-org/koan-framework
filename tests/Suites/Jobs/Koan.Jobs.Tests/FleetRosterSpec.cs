@@ -12,7 +12,7 @@ public sealed class FleetRosterSpec
     public async Task reaper_reclaims_jobs_of_a_confirmed_dead_worker()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var g = new GreetJob { Name = "orphaned" };
         var id = g.Id;
         await GreetJob.Upsert(g);
@@ -47,7 +47,7 @@ public sealed class FleetRosterSpec
     public async Task jobs_of_live_workers_survive_the_reaper()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var g = new GreetJob { Name = "inflight" };
         var id = g.Id;
         await GreetJob.Upsert(g);
@@ -76,7 +76,7 @@ public sealed class FleetRosterSpec
     public async Task zombie_settlement_bounces_at_the_fence()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var g = new GreetJob { Name = "contested" };
         var id = g.Id;
         await GreetJob.Upsert(g);
@@ -122,13 +122,13 @@ public sealed class FleetRosterSpec
     public async Task beat_registers_resign_removes_and_health_counts()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var orchestrator = (JobOrchestrator)host.Services.GetService(typeof(JobOrchestrator))!;
 
-        await orchestrator.BeatAsync();
+        await orchestrator.Beat();
         (await WorkerNode.Query(w => w.LastSeenAt >= Now(host) - TimeSpan.FromSeconds(5))).Should().ContainSingle();
 
-        await orchestrator.ResignAsync();
+        await orchestrator.Resign();
         (await WorkerNode.Query(_ => true)).Should().BeEmpty();
     }
 }

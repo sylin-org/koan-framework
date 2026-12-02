@@ -10,7 +10,7 @@ namespace Koan.Identity.Audit;
 /// SEC-0007 Layer 3 (optional) — tamper-evident audit. When enabled (<c>Koan:Identity:HashChainAudit</c>), each
 /// <see cref="AuditEvent"/> is stamped with a monotonic <c>Sequence</c> and a <c>Hash</c> =
 /// SHA-256(sequence | prevHash | canonical content), chained from the prior event. Editing or removing any past
-/// event breaks the recomputation, which <see cref="VerifyAsync"/> detects and pinpoints. Opt-in because chaining
+/// event breaks the recomputation, which <see cref="Verify"/> detects and pinpoints. Opt-in because chaining
 /// serializes audit writes — a deliberate cost for a tamper-evident trail. The head is the top of the store, read in the
 /// transaction the append writes in, so a rollback takes its numbers with it (ARCH-0142). On a route that holds, an append joins
 /// the open hold or is a short hold of its own, the store's turn being the line, which holds across processes too; on
@@ -28,11 +28,11 @@ public sealed class AuditChain
     /// correct, so a verification never reports a gap nobody made. In a scope that defers its writes, its atomic commit included, the append follows the
     /// commit, since nothing it would chain from has landed and a hold of its own would wait for the flow's own transaction.
     /// </summary>
-    public Task AppendAsync(AuditEvent e, Func<AuditEvent, Task> save, CancellationToken ct = default)
+    public Task Append(AuditEvent e, Func<AuditEvent, Task> save, CancellationToken ct = default)
     {
         if (EntityContext.UncommittedScope is { IsHeld: false } deferring)
         {
-            deferring.AfterCommit(token => AppendAsync(e, save, token));
+            deferring.AfterCommit(token => Append(e, save, token));
             return Task.CompletedTask;
         }
 
@@ -89,12 +89,12 @@ public sealed class AuditChain
     }
 
     /// <summary>Recompute the chain from the store and report the first break (if any).</summary>
-    public async Task<AuditChainVerification> VerifyAsync(CancellationToken ct = default)
+    public async Task<AuditChainVerification> Verify(CancellationToken ct = default)
     {
         await _lock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var chained = await LoadChainAsync(ct).ConfigureAwait(false);
+            var chained = await LoadChain(ct).ConfigureAwait(false);
             return Verify(chained);
         }
         finally
@@ -108,14 +108,14 @@ public sealed class AuditChain
     /// chain is re-hashed from the first changed event in one turn. Used by privacy erasure; it
     /// refuses to bless unexplained prior tampering.
     /// </summary>
-    internal Task<(int Changed, int Rehashed)> RewriteAsync(
+    internal Task<(int Changed, int Rehashed)> Rewrite(
         Func<AuditEvent, bool> rewrite,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(rewrite);
         return InATurn(async () =>
         {
-            var chained = await LoadChainAsync(ct).ConfigureAwait(false);
+            var chained = await LoadChain(ct).ConfigureAwait(false);
             var before = Verify(chained);
             if (!before.Intact)
                 throw new InvalidOperationException(
@@ -168,7 +168,7 @@ public sealed class AuditChain
         return new AuditChainVerification(true, chained.Count, "intact");
     }
 
-    private static async Task<List<AuditEvent>> LoadChainAsync(CancellationToken ct)
+    private static async Task<List<AuditEvent>> LoadChain(CancellationToken ct)
     {
         var chained = new List<AuditEvent>();
         for (var page = 1; ; page++)

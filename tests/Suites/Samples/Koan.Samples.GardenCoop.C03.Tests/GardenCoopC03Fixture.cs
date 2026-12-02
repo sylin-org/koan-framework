@@ -33,7 +33,7 @@ public sealed class GardenCoopC03Fixture : IAsyncLifetime
         };
     }
 
-    public async Task<HttpClient> CreateAuthenticatedClientAsync(string subject, string tenantId, string[]? roles = null, CancellationToken ct = default)
+    public async Task<HttpClient> CreateAuthenticatedClient(string subject, string tenantId, string[]? roles = null, CancellationToken ct = default)
     {
         var client = CreateClient();
         var login = await client.PostAsJsonAsync("/auth/dev/login", new

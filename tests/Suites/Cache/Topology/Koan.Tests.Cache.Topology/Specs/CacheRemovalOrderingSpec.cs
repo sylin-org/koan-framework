@@ -35,7 +35,7 @@ public sealed class CacheRemovalOrderingSpec
                 services.AddSingleton<ICacheStore>(store);
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 
         using (AppHost.PushScope(host.Services))
         {
@@ -62,7 +62,7 @@ public sealed class CacheRemovalOrderingSpec
             finally
             {
                 releaseFactory.TrySetResult();
-                await DrainAsync(deadline.Token, removeTask, factoryTask);
+                await Drain(deadline.Token, removeTask, factoryTask);
             }
 
             (await factoryTask).Should().Be(Stale);
@@ -97,7 +97,7 @@ public sealed class CacheRemovalOrderingSpec
                 services.AddSingleton<ICacheStore>(remote);
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 
         using (AppHost.PushScope(host.Services))
         {
@@ -135,7 +135,7 @@ public sealed class CacheRemovalOrderingSpec
             {
                 local.BeforeSet = null;
                 releaseBackfill.TrySetResult();
-                await DrainAsync(deadline.Token, removeTask, readerTask);
+                await Drain(deadline.Token, removeTask, readerTask);
             }
 
             (await readerTask).Should().Be(Stale,
@@ -172,7 +172,7 @@ public sealed class CacheRemovalOrderingSpec
                 services.AddSingleton<ICacheStore>(remote);
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 
         using (AppHost.PushScope(host.Services))
         {
@@ -214,7 +214,7 @@ public sealed class CacheRemovalOrderingSpec
                 local.BeforeSet = null;
                 remote.BeforeSet = null;
                 releaseL2Write.TrySetResult();
-                await DrainAsync(deadline.Token, removeTask);
+                await Drain(deadline.Token, removeTask);
                 factoryError = await Record.ExceptionAsync(() => factoryTask);
             }
 
@@ -248,7 +248,7 @@ public sealed class CacheRemovalOrderingSpec
                 services.AddSingleton<ICacheStore>(store);
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 
         using (AppHost.PushScope(host.Services))
         {
@@ -289,7 +289,7 @@ public sealed class CacheRemovalOrderingSpec
             finally
             {
                 releaseFactory.TrySetResult();
-                await DrainAsync(deadline.Token, heldTask);
+                await Drain(deadline.Token, heldTask);
             }
 
             (await heldTask).Should().Be(Stale);
@@ -309,7 +309,7 @@ public sealed class CacheRemovalOrderingSpec
                 services.AddSingleton<ICacheStore>(store);
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 
         using (AppHost.PushScope(host.Services))
         {
@@ -343,7 +343,7 @@ public sealed class CacheRemovalOrderingSpec
             finally
             {
                 releaseFactory.TrySetResult();
-                await DrainAsync(deadline.Token, removeTask, heldTask);
+                await Drain(deadline.Token, removeTask, heldTask);
             }
 
             (await heldTask).Should().Be(Stale);
@@ -377,7 +377,7 @@ public sealed class CacheRemovalOrderingSpec
                 services.AddSingleton<ICacheStore>(store);
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 
         using (AppHost.PushScope(host.Services))
         {
@@ -406,7 +406,7 @@ public sealed class CacheRemovalOrderingSpec
             finally
             {
                 releaseFactory.TrySetResult();
-                await DrainAsync(deadline.Token, removeTask, heldTask);
+                await Drain(deadline.Token, removeTask, heldTask);
             }
 
             (await heldTask).Should().Be(Stale);
@@ -441,7 +441,7 @@ public sealed class CacheRemovalOrderingSpec
                 services.AddSingleton<ICacheStore>(store);
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 
         using (AppHost.PushScope(host.Services))
         {
@@ -464,9 +464,9 @@ public sealed class CacheRemovalOrderingSpec
             }
             finally
             {
-                await DrainAsync(deadline.Token, heldTask);
+                await Drain(deadline.Token, heldTask);
                 live.Cancel();
-                await DrainAsync(deadline.Token, heldTask);
+                await Drain(deadline.Token, heldTask);
             }
 
             (await heldTask.WaitAsync(DrainBound, deadline.Token)).Should().Be(Stale,
@@ -493,7 +493,7 @@ public sealed class CacheRemovalOrderingSpec
     private static TaskCompletionSource Started()
         => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private static async Task DrainAsync(CancellationToken deadlineToken, params Task?[] tasks)
+    private static async Task Drain(CancellationToken deadlineToken, params Task?[] tasks)
     {
         foreach (var task in tasks)
         {

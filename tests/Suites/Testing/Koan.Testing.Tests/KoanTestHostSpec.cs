@@ -15,12 +15,12 @@ public sealed class KoanTestHostSpec
     private sealed record ProbeMarker(string Value);
 
     [Fact]
-    public async Task StartAsync_boots_AddKoan_sets_AppHost_Current_and_cleans_up_on_DisposeAsync()
+    public async Task StartAsync_boots_AddKoan_sets_AppHost_Current_and_cleans_up_on_Dispose()
     {
         AppHost.Current.Should().BeNull();
 
         IServiceProvider? startedServices;
-        await using (var host = await KoanTestHost.StartAsync(
+        await using (var host = await KoanTestHost.Start(
             configureServices: s => s.AddSingleton(new ProbeMarker("configured")),
             configureHost: b => b.WithSetting("Koan:Testing:Probe", "ok")))
         {
@@ -34,14 +34,14 @@ public sealed class KoanTestHostSpec
     }
 
     [Fact]
-    public async Task StartAsync_restores_outer_AppHost_scope_on_DisposeAsync()
+    public async Task StartAsync_restores_outer_AppHost_scope_on_Dispose()
     {
         using var outer = new ServiceCollection().BuildServiceProvider();
         using var outerScope = AppHost.PushScope(outer);
 
         AppHost.Current.Should().BeSameAs(outer);
 
-        await using (var host = await KoanTestHost.StartAsync())
+        await using (var host = await KoanTestHost.Start())
         {
             AppHost.Current.Should().BeSameAs(host.Services);
         }

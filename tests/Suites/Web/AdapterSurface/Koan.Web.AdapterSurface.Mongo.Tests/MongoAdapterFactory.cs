@@ -15,9 +15,9 @@ public sealed class MongoAdapterFactory : AdapterTestFactoryBase
     public override string? UnavailableReason => _mongo.UnavailableReason;
     protected override string HostEnvironment => "Test";
 
-    protected override async ValueTask StartBackingStoreAsync() => await _mongo.InitializeAsync();
-    protected override async ValueTask StopBackingStoreAsync() => await _mongo.DisposeAsync();
-    public override Task ResetAsync() => _mongo.ResetAsync();
+    protected override async ValueTask StartBackingStore() => await _mongo.Initialize();
+    protected override async ValueTask StopBackingStore() => await _mongo.DisposeAsync();
+    public override Task Reset() => _mongo.Reset();
 
     protected override IEnumerable<KeyValuePair<string, string?>> AdapterConfiguration() => new Dictionary<string, string?>
     {

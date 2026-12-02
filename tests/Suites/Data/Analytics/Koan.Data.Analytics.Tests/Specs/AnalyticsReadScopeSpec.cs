@@ -29,7 +29,7 @@ public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDispos
         if (_host is not null) await _host.DisposeAsync();
     }
 
-    private async Task<IServiceProvider> BootAndSeedAsync(string tag)
+    private async Task<IServiceProvider> BootAndSeed(string tag)
     {
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-scope-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
@@ -39,7 +39,7 @@ public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDispos
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         _host = host;
         AppHost.Current = host.Services;
 
@@ -57,7 +57,7 @@ public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDispos
         Analytics.Question<ScopedProbe, string>($"scope-{tag}-count", q => q.Where(p => p.Name.StartsWith(tag)).Count());
         Analytics.Question<ScopedProbe, string>($"scope-{tag}-sum-by-name",
             q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Sum(p => p.Score));
-        await BootAndSeedAsync(tag);
+        await BootAndSeed(tag);
 
         var count = await Analytics.Of<ScopedProbe, string>().Run($"scope-{tag}-count", ct: CancellationToken.None);
         Convert.ToInt64(count.Rows.Single().Values["count"]).Should().Be(2, "a soft-deleted row is not readable, so it is not counted");
@@ -84,19 +84,19 @@ public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDispos
             .By(p => p.Name)
             .Sum(p => p.Score)
             .Materialize(_ => { }));
-        var services = await BootAndSeedAsync(tag);
+        var services = await BootAndSeed(tag);
 
-        var scopedRefresh = () => question.RefreshAsync(services, CancellationToken.None);
+        var scopedRefresh = () => question.Refresh(services, CancellationToken.None);
         await scopedRefresh.Should().ThrowAsync<NotSupportedException>("the projection would hold only this scope's rows");
 
         using (ScopedProbe.WithDeleted())
-            (await question.RefreshAsync(services, CancellationToken.None)).RowCount.Should().Be(2);
+            (await question.Refresh(services, CancellationToken.None)).RowCount.Should().Be(2);
 
         // Materialized and fresh, yet the scoped caller is answered live under its own scope.
         var answer = await Analytics.Of<ScopedProbe, string>().Run(name, ct: CancellationToken.None);
         answer.ServedFrom.Should().Be("live");
         answer.Rows.Select(row => (string?)row.Values["Name"]).Should().Equal($"{tag}-a");
-        (await question.ExplainAsync(services, null, CancellationToken.None)).Would.Should().Be("compute");
+        (await question.Explain(services, null, CancellationToken.None)).Would.Should().Be("compute");
 
         var rows = () => Analytics.Rows(name);
         await rows.Should().ThrowAsync<NotSupportedException>();

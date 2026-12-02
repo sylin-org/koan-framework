@@ -10,7 +10,7 @@ public sealed class SentinelWakeSpec
     [Fact]
     public async Task in_memory_hosts_leave_no_stamp()
     {
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         GreetJob.Reset();
         var g = new GreetJob { Name = "local" };
         await g.Job.Submit("");

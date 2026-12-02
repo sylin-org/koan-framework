@@ -46,23 +46,23 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
 
     // ── The contributor, end-to-end against the real resolvers + store ──────────────────────────────────────────
 
-    private async Task RunContributorAsync(DefaultHttpContext context, Func<DefaultHttpContext, Task> inside)
+    private async Task RunContributor(DefaultHttpContext context, Func<DefaultHttpContext, Task> inside)
     {
         var contributor = new TenantResolutionContributor(
             _fx.Services.GetServices<ITenantResolver>(),
             _fx.Services.GetRequiredService<IOptions<TenancyResolutionOptions>>());
         var webContext = new WebContext(context);
-        await contributor.ContributeAsync(webContext);
+        await contributor.Contribute(webContext);
         using var entered = webContext.EnterPending();
         await inside(context);
     }
 
-    private async Task<string?> RunContextAsync(Action<DefaultHttpContext> configure)
+    private async Task<string?> RunContext(Action<DefaultHttpContext> configure)
     {
         var ctx = new DefaultHttpContext { RequestServices = _fx.Services };
         configure(ctx);
         string? scoped = null;
-        await RunContributorAsync(ctx, _ =>
+        await RunContributor(ctx, _ =>
         {
             scoped = Tenant.Current?.Id;
             return Task.CompletedTask;
@@ -107,7 +107,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         await new Membership { TenantId = "tr-address-a", IdentityId = "address-alice", Roles = { "koan:member" } }.Save();
         await new Membership { TenantId = "tr-address-b", IdentityId = "address-alice", Roles = { "koan:member" } }.Save();
 
-        var scoped = await RunContextAsync(ctx =>
+        var scoped = await RunContext(ctx =>
         {
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim(ClaimTypes.NameIdentifier, "address-alice"), new Claim("tenant", "tr-address-a")], "test"));
@@ -126,7 +126,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         await new TenantRecord { Id = "tr-foreign", Name = "Foreign", Code = "foreign" }.Save();
         await new Membership { TenantId = "tr-own", IdentityId = "address-bob", Roles = { "koan:member" } }.Save();
 
-        var scoped = await RunContextAsync(ctx =>
+        var scoped = await RunContext(ctx =>
         {
             SignedIn(ctx, "address-bob");
             ctx.Request.Headers["X-Koan-Tenant"] = "own";
@@ -145,7 +145,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         await new Membership { TenantId = "tr-header-a", IdentityId = "header-carol", Roles = { "koan:member" } }.Save();
         await new Membership { TenantId = "tr-header-b", IdentityId = "header-carol", Roles = { "koan:member" } }.Save();
 
-        var scoped = await RunContextAsync(ctx =>
+        var scoped = await RunContext(ctx =>
         {
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim(ClaimTypes.NameIdentifier, "header-carol"), new Claim("tenant", "tr-header-a")], "test"));
@@ -171,7 +171,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         var webContext = new WebContext(context);
 
         await new TenantResolutionContributor([new SubdomainTenantResolver(options), new PathTenantResolver(options)], options)
-            .ContributeAsync(webContext);
+            .Contribute(webContext);
 
         webContext.IsRejected.Should().BeTrue("nothing says which tenant the person means");
         webContext.RejectionStatusCode.Should().Be(StatusCodes.Status404NotFound);
@@ -193,7 +193,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         var webContext = new WebContext(context);
 
         await new TenantResolutionContributor([new SubdomainTenantResolver(options), new PathTenantResolver(options)], options)
-            .ContributeAsync(webContext);
+            .Contribute(webContext);
 
         webContext.IsRejected.Should().BeFalse();
         using var entered = webContext.EnterPending();
@@ -220,7 +220,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
             context.Request.Path = "/t/order-b/orders";
             var webContext = new WebContext(context);
 
-            await new TenantResolutionContributor(order, options).ContributeAsync(webContext);
+            await new TenantResolutionContributor(order, options).Contribute(webContext);
 
             using var entered = webContext.EnterPending();
             (Tenant.Current?.Id).Should().Be("tr-order-b");
@@ -234,7 +234,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         await new TenantRecord { Id = "tr-acme", Name = "Acme", Code = "acme" }.Save();
         await new Membership { TenantId = "tr-acme", IdentityId = "carrier-alice", Roles = { "koan:member" } }.Save();
 
-        var scoped = await RunContextAsync(ctx =>
+        var scoped = await RunContext(ctx =>
         {
             SignedIn(ctx, "carrier-alice");
             ctx.Request.Headers["X-Koan-Tenant"] = "acme"; // the Code, not the id
@@ -250,7 +250,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         await new TenantRecord { Id = "tr-globex", Name = "Globex", Code = "globex" }.Save();
         await new Membership { TenantId = "tr-globex", IdentityId = "carrier-bob", Roles = { "koan:member" } }.Save();
 
-        var scoped = await RunContextAsync(ctx =>
+        var scoped = await RunContext(ctx =>
         {
             SignedIn(ctx, "carrier-bob");
             ctx.Request.Path = "/t/globex/orders";
@@ -266,7 +266,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         await new TenantRecord { Id = "tr-initech", Name = "Initech" }.Save();
         await new Membership { TenantId = "tr-initech", IdentityId = "carrier-claire", Roles = { "koan:member" } }.Save();
 
-        var scoped = await RunContextAsync(ctx =>
+        var scoped = await RunContext(ctx =>
         {
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
             {
@@ -284,7 +284,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         await new TenantRecord { Id = "tr-secret", Name = "Secret", Code = "secret" }.Save();
         // mallory is signed in but holds NO membership in tr-secret.
 
-        var scoped = await RunContextAsync(ctx =>
+        var scoped = await RunContext(ctx =>
         {
             SignedIn(ctx, "mallory");
             ctx.Request.Headers["X-Koan-Tenant"] = "secret";
@@ -298,7 +298,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
     {
         await new TenantRecord { Id = "tr-anon", Name = "Anon", Code = "anon" }.Save();
 
-        var scoped = await RunContextAsync(ctx => ctx.Request.Headers["X-Koan-Tenant"] = "anon");
+        var scoped = await RunContext(ctx => ctx.Request.Headers["X-Koan-Tenant"] = "anon");
 
         scoped.Should().BeNull("an anonymous principal can never be a member, so it is never scoped");
     }
@@ -306,7 +306,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
     [Fact]
     public async Task An_unknown_routing_code_resolves_to_nothing()
     {
-        var scoped = await RunContextAsync(ctx =>
+        var scoped = await RunContext(ctx =>
         {
             SignedIn(ctx, "carrier-alice");
             ctx.Request.Headers["X-Koan-Tenant"] = "no-such-tenant-code";
@@ -326,7 +326,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         var ctx = new DefaultHttpContext { RequestServices = _fx.Services };
         SignedIn(ctx, "roleproj-user");
         ctx.Request.Headers["X-Koan-Tenant"] = "roleproj";
-        await RunContributorAsync(ctx, c =>
+        await RunContributor(ctx, c =>
         {
             inRoleInside = c.User.IsInRole("koan:manager");
             return Task.CompletedTask;
@@ -354,7 +354,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         var ctx = new DefaultHttpContext { RequestServices = _fx.Services };
         SignedIn(ctx, "backdoor-user");
         ctx.Request.Headers["X-Koan-Tenant"] = "backdoor";
-        await RunContributorAsync(ctx, c =>
+        await RunContributor(ctx, c =>
         {
             tenancyOperatorInside = c.User.IsInRole(TenancyRoles.Operator);
             identityOperatorInside = c.User.IsInRole(IdentityRoles.Operator);
@@ -377,7 +377,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         var ctx = new DefaultHttpContext { RequestServices = _fx.Services };
         SignedIn(ctx, "outsider");
         ctx.Request.Headers["X-Koan-Tenant"] = "noproj";
-        await RunContributorAsync(ctx, c =>
+        await RunContributor(ctx, c =>
         {
             scoped = Tenant.Current is not null;
             inRole = c.User.IsInRole("koan:manager");
@@ -396,13 +396,13 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         var membership = await new Membership { TenantId = "tr-churn", IdentityId = "churn-user", Roles = { "koan:member" } }.Save();
 
         // Request 1 — scoped while a member.
-        (await RunContextAsync(ctx => { SignedIn(ctx, "churn-user"); ctx.Request.Headers["X-Koan-Tenant"] = "churn"; }))
+        (await RunContext(ctx => { SignedIn(ctx, "churn-user"); ctx.Request.Headers["X-Koan-Tenant"] = "churn"; }))
             .Should().Be("tr-churn");
 
         await membership.Remove();
 
         // Request 2 — the SAME carrier no longer scopes, because authorization is re-evaluated on the request path.
-        (await RunContextAsync(ctx => { SignedIn(ctx, "churn-user"); ctx.Request.Headers["X-Koan-Tenant"] = "churn"; }))
+        (await RunContext(ctx => { SignedIn(ctx, "churn-user"); ctx.Request.Headers["X-Koan-Tenant"] = "churn"; }))
             .Should().BeNull("enforcement is on the request path, not a write-only flag");
     }
 
@@ -413,7 +413,7 @@ public sealed class TenantResolutionSpec : IdentityHostScopedSpec
         await new TenantRecord { Id = "tr-inactive", Name = "Inactive", Code = "inactive" }.Save();
         await new Membership { TenantId = "tr-inactive", IdentityId = "inactive-user", Roles = { "koan:member" } }.Save();
 
-        var scoped = await RunContextAsync(ctx =>
+        var scoped = await RunContext(ctx =>
         {
             SignedIn(ctx, "inactive-user");
             ctx.Request.Headers["X-Koan-Tenant"] = "inactive";

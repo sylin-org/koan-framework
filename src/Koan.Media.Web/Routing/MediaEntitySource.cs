@@ -15,7 +15,7 @@ public class MediaEntitySource<TEntity> : IMediaSource
     where TEntity : MediaEntity
 {
     /// <inheritdoc />
-    public async Task<MediaSourceHead?> HeadAsync(string id, CancellationToken ct = default)
+    public async Task<MediaSourceHead?> Head(string id, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
 
@@ -51,7 +51,7 @@ public class MediaEntitySource<TEntity> : IMediaSource
     }
 
     /// <inheritdoc />
-    public async Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
+    public async Task<MediaSourceHandle?> Open(string id, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
 
@@ -73,20 +73,20 @@ public class MediaEntitySource<TEntity> : IMediaSource
     }
 
     /// <inheritdoc />
-    public Task<MediaDerivationHead?> HeadDerivationAsync(
+    public Task<MediaDerivationHead?> HeadDerivation(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-        => MediaDerivationStore.HeadAsync(sourceId, recipeFingerprint, ct);
+        => MediaDerivationStore.Head(sourceId, recipeFingerprint, ct);
 
     /// <inheritdoc />
-    public Task<MediaDerivationHandle?> OpenDerivationAsync(
+    public Task<MediaDerivationHandle?> OpenDerivation(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-        => MediaDerivationStore.OpenAsync(sourceId, recipeFingerprint, ct);
+        => MediaDerivationStore.Open(sourceId, recipeFingerprint, ct);
 
     /// <inheritdoc />
-    public Task TryStoreDerivationAsync(
+    public Task TryStoreDerivation(
         string sourceId, string recipeFingerprint, MediaOutput output,
         string? recipeName, string? recipeVersion, CancellationToken ct = default)
-        => MediaDerivationStore.TryStoreAsync(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct);
+        => MediaDerivationStore.TryStore(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct);
 }
 
 /// <summary>Describes one registered media source participating in <see cref="IMediaSourceResolver"/>.</summary>
@@ -176,31 +176,31 @@ internal sealed class CompositeMediaSource : IMediaSource
         _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
     }
 
-    public async Task<MediaSourceHead?> HeadAsync(string id, CancellationToken ct = default)
+    public async Task<MediaSourceHead?> Head(string id, CancellationToken ct = default)
     {
         foreach (var reg in _resolver.Registrations)
         {
             var source = reg.Factory(_services);
-            var head = await source.HeadAsync(id, ct).ConfigureAwait(false);
+            var head = await source.Head(id, ct).ConfigureAwait(false);
             if (head is not null) return head;
         }
 
         return null;
     }
 
-    public async Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
+    public async Task<MediaSourceHandle?> Open(string id, CancellationToken ct = default)
     {
         foreach (var reg in _resolver.Registrations)
         {
             var source = reg.Factory(_services);
-            var handle = await source.OpenAsync(id, ct).ConfigureAwait(false);
+            var handle = await source.Open(id, ct).ConfigureAwait(false);
             if (handle is not null) return handle;
         }
 
         return null;
     }
 
-    public async Task<MediaDerivationHead?> HeadDerivationAsync(
+    public async Task<MediaDerivationHead?> HeadDerivation(
         string sourceId,
         string recipeFingerprint,
         CancellationToken ct = default)
@@ -208,14 +208,14 @@ internal sealed class CompositeMediaSource : IMediaSource
         foreach (var reg in _resolver.Registrations)
         {
             var source = reg.Factory(_services);
-            var head = await source.HeadDerivationAsync(sourceId, recipeFingerprint, ct).ConfigureAwait(false);
+            var head = await source.HeadDerivation(sourceId, recipeFingerprint, ct).ConfigureAwait(false);
             if (head is not null) return head;
         }
 
         return null;
     }
 
-    public async Task<MediaDerivationHandle?> OpenDerivationAsync(
+    public async Task<MediaDerivationHandle?> OpenDerivation(
         string sourceId,
         string recipeFingerprint,
         CancellationToken ct = default)
@@ -223,14 +223,14 @@ internal sealed class CompositeMediaSource : IMediaSource
         foreach (var reg in _resolver.Registrations)
         {
             var source = reg.Factory(_services);
-            var handle = await source.OpenDerivationAsync(sourceId, recipeFingerprint, ct).ConfigureAwait(false);
+            var handle = await source.OpenDerivation(sourceId, recipeFingerprint, ct).ConfigureAwait(false);
             if (handle is not null) return handle;
         }
 
         return null;
     }
 
-    public async Task TryStoreDerivationAsync(
+    public async Task TryStoreDerivation(
         string sourceId,
         string recipeFingerprint,
         MediaOutput output,
@@ -241,9 +241,9 @@ internal sealed class CompositeMediaSource : IMediaSource
         foreach (var reg in _resolver.Registrations)
         {
             var source = reg.Factory(_services);
-            if (await source.HeadAsync(sourceId, ct).ConfigureAwait(false) is not null)
+            if (await source.Head(sourceId, ct).ConfigureAwait(false) is not null)
             {
-                await source.TryStoreDerivationAsync(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct)
+                await source.TryStoreDerivation(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct)
                     .ConfigureAwait(false);
                 return;
             }
@@ -252,7 +252,7 @@ internal sealed class CompositeMediaSource : IMediaSource
         if (_resolver.Registrations.Count > 0)
         {
             var fallback = _resolver.Registrations[0].Factory(_services);
-            await fallback.TryStoreDerivationAsync(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct)
+            await fallback.TryStoreDerivation(sourceId, recipeFingerprint, output, recipeName, recipeVersion, ct)
                 .ConfigureAwait(false);
         }
     }

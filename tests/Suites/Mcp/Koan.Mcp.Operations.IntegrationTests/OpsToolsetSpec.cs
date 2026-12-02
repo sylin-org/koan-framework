@@ -29,7 +29,7 @@ public sealed class OpsEnabledSpec : IClassFixture<OpsEnabledFixture>
     [Fact]
     public async Task Ops_tools_are_listed_when_the_toolsets_are_enabled()
     {
-        var tools = await _fx.ListToolsAsync();
+        var tools = await _fx.ListTools();
         var names = tools.Select(t => t!["name"]?.GetValue<string>()).ToList();
         names.Should().Contain("koan_jobs_trigger");
         names.Should().Contain("koan_cache_flush");
@@ -39,7 +39,7 @@ public sealed class OpsEnabledSpec : IClassFixture<OpsEnabledFixture>
     [Fact]
     public async Task Trigger_without_a_grant_fails_loud_naming_the_ops_grant()
     {
-        var result = await _fx.CallToolAsAsync("koan_jobs_trigger",
+        var result = await _fx.CallToolAs("koan_jobs_trigger",
             new JsonObject { ["workType"] = typeof(ImportJob).FullName, ["action"] = "import" },
             Agent("ungranted-agent"));
 
@@ -56,7 +56,7 @@ public sealed class OpsEnabledSpec : IClassFixture<OpsEnabledFixture>
         await new AgentGrant { Subject = "jobs-agent", Resource = "@ops:jobs" }.Save();
         var workType = typeof(ImportJob).FullName!;
 
-        var result = await _fx.CallToolAsAsync("koan_jobs_trigger",
+        var result = await _fx.CallToolAs("koan_jobs_trigger",
             new JsonObject { ["workType"] = workType, ["action"] = "import" }, Agent("jobs-agent"));
 
         McpHarnessFixtureBase.IsError(result).Should().BeFalse(McpHarnessFixtureBase.ContentText(result));
@@ -65,7 +65,7 @@ public sealed class OpsEnabledSpec : IClassFixture<OpsEnabledFixture>
         // the trigger reached the REAL ledger (not a mock) — a job record exists for the work type.
         using var scope = _fx.Services.CreateScope();
         var coordinator = scope.ServiceProvider.GetRequiredService<IJobCoordinator>();
-        var records = await coordinator.WhereAsync(new JobQuery(WorkType: workType), CancellationToken.None);
+        var records = await coordinator.Where(new JobQuery(WorkType: workType), CancellationToken.None);
         records.Should().NotBeEmpty("koan_jobs_trigger submitted a job to the ledger");
 
         // the mutation was audited (SEC-0005 AgentAction).
@@ -78,7 +78,7 @@ public sealed class OpsEnabledSpec : IClassFixture<OpsEnabledFixture>
     {
         await new AgentGrant { Subject = "cache-agent", Resource = "@ops:cache" }.Save();
 
-        var result = await _fx.CallToolAsAsync("koan_cache_flush_all", new JsonObject(), Agent("cache-agent"));
+        var result = await _fx.CallToolAs("koan_cache_flush_all", new JsonObject(), Agent("cache-agent"));
 
         McpHarnessFixtureBase.IsError(result).Should().BeFalse(McpHarnessFixtureBase.ContentText(result));
         McpHarnessFixtureBase.ContentText(result).Should().Contain("DRY RUN");
@@ -94,7 +94,7 @@ public sealed class OpsDisabledSpec : IClassFixture<OpsDisabledFixture>
     [Fact]
     public async Task Ops_tools_are_absent_when_the_toolsets_are_disabled()
     {
-        var tools = await _fx.ListToolsAsync();
+        var tools = await _fx.ListTools();
         var names = tools.Select(t => t!["name"]?.GetValue<string>()).ToList();
         names.Should().NotContain("koan_jobs_trigger");
         names.Should().NotContain("koan_cache_flush");

@@ -24,14 +24,14 @@ using var adminClient = web.AsUser("alice", roles: ["admin"], tenantId: "acme");
 web.AdvanceTime(TimeSpan.FromMinutes(30)); // advances FakeTimeProvider for TTL/jobs
 ```
 
-For Entity data conformance across custom or multi-key types, subclass `EntityConformanceSpecs<TEntity, TKey>` (`Sylin.Koan.Testing`) and implement `NewValid()`. For AI flows, stub providers offline with `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) and assert verdicts, groundedness, and traced budgets with `AssertAi` (`Passed`, `Rejected`, `GroundedAsync`, `WithinBudget`). Use deterministic local infrastructure when it proves the same contract, and provider integration when provider behavior is the claim.
+For Entity data conformance across custom or multi-key types, subclass `EntityConformanceSpecs<TEntity, TKey>` (`Sylin.Koan.Testing`) and implement `NewValid()`. For AI flows, stub providers offline with `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) and assert verdicts, groundedness, and traced budgets with `AssertAi` (`Passed`, `Rejected`, `Grounded`, `WithinBudget`). Use deterministic local infrastructure when it proves the same contract, and provider integration when provider behavior is the claim.
 
 Capability minimums:
 
 - **Data/provider:** write/read/query, projections (`Select`) and scalar aggregates (`Exists`/`Sum`/`Avg`/`Min`/`Max`), `[RenamedFrom]` + `Schema.Backfill`, selected adapter, unsupported operation or bad connection.
 - **Data movement:** source inventory, resumable copy/verification, route switch, and recovery boundary.
 - **Auth/tenancy:** anonymous denial, allowed action, forbidden action, and cross-tenant denial on every doorway.
-- **Jobs:** durable receipt, retry/idempotency, crash-resumable `JobContext.Step(durable: true)` / `AiPlaybook.RunDurable` checkpoints, transactional-outbox `IKoanOutboxProcessor.FlushPendingAsync`, progress/failure, cancellation, and restart where promised.
+- **Jobs:** durable receipt, retry/idempotency, crash-resumable `JobContext.Step(durable: true)` / `AiPlaybook.RunDurable` checkpoints, transactional-outbox `IKoanOutboxProcessor.FlushPending`, progress/failure, cancellation, and restart where promised.
 - **Communication:** acceptance versus settlement, duplicate/retry semantics, and transport outage.
 - **Cache:** hit/miss, invalidation, isolation, stale/degraded policy, and authoritative source behavior.
 - **Storage/media:** ownership, retrieval, bounds, unauthorized access, and processing failure.

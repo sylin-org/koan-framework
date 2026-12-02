@@ -73,7 +73,7 @@ public sealed class SegmentationContributionSpec
     [Fact]
     public async Task Real_host_reports_one_value_free_receipt_for_each_active_state_pillar()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(withLocalStorage: true);
+        await using var runtime = await TenancyRuntimeFixture.Create(withLocalStorage: true);
         runtime.ResetEntityCaches();
 
         var facts = runtime.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts

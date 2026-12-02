@@ -14,7 +14,7 @@ public sealed class MongoPartitionSchemaBoundSpec(MongoFixture fixture, ITestOut
     public async Task More_partitions_than_the_schema_memo_all_read_and_write()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var prefix = NewPartition("schema");
 
         for (var i = 0; i < Partitions; i++)

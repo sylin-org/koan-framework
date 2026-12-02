@@ -23,7 +23,7 @@ public sealed class TablesAtBootSpec
     [Fact]
     public async Task A_tenant_scoped_entity_has_its_table_at_start_and_needs_a_tenant_for_its_rows()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = "Closed" });
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = "Closed" });
         var file = runtime.DatabasePath;
 
         Objects(file, "%TenantBootNote").Should().BeGreaterThan(0);

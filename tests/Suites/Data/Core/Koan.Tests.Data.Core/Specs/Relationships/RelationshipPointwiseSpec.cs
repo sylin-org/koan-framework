@@ -13,7 +13,7 @@ public sealed class RelationshipPointwiseSpec : IAsyncLifetime
     private DataCoreRuntimeFixture _fixture = null!;
 
     public async ValueTask InitializeAsync()
-        => _fixture = await DataCoreRuntimeFixture.CreateAsync();
+        => _fixture = await DataCoreRuntimeFixture.Create();
 
     public async ValueTask DisposeAsync()
         => await _fixture.DisposeAsync();

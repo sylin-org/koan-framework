@@ -23,8 +23,8 @@ public sealed class EdgeNavigabilitySpec : IClassFixture<EdgeFixture>
     {
         var tool = _fx.ResolveToolName(entity, EntityEndpointOperationKind.Upsert);
         var args = new JsonObject { ["model"] = model };
-        if (user is null) await _fx.CallToolAsync(tool, args);
-        else await _fx.CallToolAsAsync(tool, args, user);
+        if (user is null) await _fx.CallTool(tool, args);
+        else await _fx.CallToolAs(tool, args, user);
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class EdgeNavigabilitySpec : IClassFixture<EdgeFixture>
         // Navigate the author→article (via AuthorId) edge using the target's own governed Collection tool.
         var collection = _fx.ResolveToolName("article", EntityEndpointOperationKind.Collection);
         var filter = new JsonObject { ["authorId"] = "an7-nav-author" }.ToJsonString();
-        var result = await _fx.CallToolAsAsync(collection, new JsonObject { ["filter"] = filter }, reader);
+        var result = await _fx.CallToolAs(collection, new JsonObject { ["filter"] = filter }, reader);
 
         var items = JsonNode.Parse(McpHarnessFixtureBase.ContentText(result) ?? "[]")!.AsArray();
         var ids = items.OfType<JsonObject>().Select(a => a["id"]?.GetValue<string>()).ToList();

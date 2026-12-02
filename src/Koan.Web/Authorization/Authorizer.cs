@@ -20,11 +20,11 @@ public sealed class Authorizer : IAuthorize
         _options = options.Value;
     }
 
-    public async Task<AuthorizeDecision> AuthorizeAsync(AuthorizeRequest request, CancellationToken ct = default)
+    public async Task<AuthorizeDecision> Authorize(AuthorizeRequest request, CancellationToken ct = default)
     {
         foreach (var provider in _providers)
         {
-            var decision = await provider.EvaluateAsync(request, ct).ConfigureAwait(false);
+            var decision = await provider.Evaluate(request, ct).ConfigureAwait(false);
             if (decision is not null) return decision;
         }
 

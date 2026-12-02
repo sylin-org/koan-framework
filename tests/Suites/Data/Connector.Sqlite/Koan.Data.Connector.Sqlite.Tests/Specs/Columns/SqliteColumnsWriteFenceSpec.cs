@@ -150,7 +150,7 @@ public sealed class SqliteColumnsWriteFenceSpec
                 ["Koan:Data:Sources:Fence:Access"] = DataSourceAccess.ReadWrite.ToString()
             })
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     private static async Task Execute(string connectionString, string sql)
     {

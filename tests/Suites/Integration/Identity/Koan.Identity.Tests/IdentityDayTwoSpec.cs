@@ -41,19 +41,19 @@ public sealed class IdentityDayTwoSpec : IdentityHostScopedSpec
         await new Identity { Id = "imp-actor", DisplayName = "Actor" }.Save();
         await new Identity { Id = "imp-target", DisplayName = "Target" }.Save();
 
-        var grant = await svc.RequestAsync("imp-actor", "imp-target", "support ticket #42", "T-42");
+        var grant = await svc.Request("imp-actor", "imp-target", "support ticket #42", "T-42");
         grant.IsApproved.Should().BeFalse("a request is pending until approved");
-        (await svc.IsActiveAsync("imp-actor", "imp-target")).Should().BeFalse("a pending request is not active");
+        (await svc.IsActive("imp-actor", "imp-target")).Should().BeFalse("a pending request is not active");
 
         // No self-approval — the approver must differ from the requesting actor.
-        var selfApprove = async () => await svc.ApproveAsync(grant.Id, "imp-actor", TimeSpan.FromMinutes(15));
+        var selfApprove = async () => await svc.Approve(grant.Id, "imp-actor", TimeSpan.FromMinutes(15));
         await selfApprove.Should().ThrowAsync<InvalidOperationException>();
 
-        await svc.ApproveAsync(grant.Id, "imp-approver", TimeSpan.FromMinutes(15));
-        (await svc.IsActiveAsync("imp-actor", "imp-target")).Should().BeTrue("a different approver activates it, time-boxed");
+        await svc.Approve(grant.Id, "imp-approver", TimeSpan.FromMinutes(15));
+        (await svc.IsActive("imp-actor", "imp-target")).Should().BeTrue("a different approver activates it, time-boxed");
 
-        (await svc.RevokeAsync(grant.Id)).Should().BeTrue();
-        (await svc.IsActiveAsync("imp-actor", "imp-target")).Should().BeFalse("the target/admin can revoke");
+        (await svc.Revoke(grant.Id)).Should().BeTrue();
+        (await svc.IsActive("imp-actor", "imp-target")).Should().BeFalse("the target/admin can revoke");
     }
 
     [Fact]
@@ -97,18 +97,18 @@ public sealed class IdentityDayTwoSpec : IdentityHostScopedSpec
         using (Tenant.Use("studio-jit"))
         {
             var before = DateTimeOffset.UtcNow;
-            var grant = await jit.GrantSupportAccessAsync("support-agent", "Orders", TimeSpan.FromMinutes(-1)); // already past
+            var grant = await jit.GrantSupportAccess("support-agent", "Orders", TimeSpan.FromMinutes(-1)); // already past
             grant.IsActive(DateTimeOffset.UtcNow).Should().BeFalse("a past TTL is immediately inactive (no standing access)");
             grant.IssuedAt.Should().NotBeNull("a JIT grant records when it was issued");
             grant.IssuedAt!.Value.Should().BeOnOrAfter(before);
             grant.ClientId.Should().BeNull("a JIT grant is issued to no OAuth client");
 
-            await jit.ExtendAsync(grant.Id, TimeSpan.FromHours(1));
+            await jit.Extend(grant.Id, TimeSpan.FromHours(1));
             var extended = await AgentGrant.Get(grant.Id);
             extended!.IsActive(DateTimeOffset.UtcNow).Should().BeTrue("one-click extend reactivates it");
             extended.IssuedAt.Should().BeCloseTo(grant.IssuedAt.Value, TimeSpan.FromMilliseconds(1), "extending keeps when it was issued");
 
-            (await jit.RevokeAsync(grant.Id)).Should().BeTrue();
+            (await jit.Revoke(grant.Id)).Should().BeTrue();
             (await AgentGrant.Get(grant.Id)).Should().BeNull("revoke removes the grant (fresh-per-request enforcement)");
         }
     }
@@ -123,32 +123,32 @@ public sealed class IdentityDayTwoSpec : IdentityHostScopedSpec
         for (var i = 0; i < 3; i++)
         {
             var e = new AuditEvent { Action = $"chain.test.{i}", Subject = "chain-subject", Target = $"X/{i}" };
-            await chain.AppendAsync(e, ev => ev.Save());
+            await chain.Append(e, ev => ev.Save());
             events.Add(e);
         }
-        (await chain.VerifyAsync()).Intact.Should().BeTrue("a freshly-chained sequence verifies");
+        (await chain.Verify()).Intact.Should().BeTrue("a freshly-chained sequence verifies");
 
         // Alter a past event's content → content-hash break, pinpointed.
         events[1].After = "TAMPERED";
         await events[1].Save();
-        var altered = await chain.VerifyAsync();
+        var altered = await chain.Verify();
         altered.Intact.Should().BeFalse("altering a chained event breaks the hash chain");
         altered.EventsOrBrokenAt.Should().Be(events[1].Sequence, "the break is pinpointed to the tampered event");
 
         // Restore the content → verifies again (only Hash/content matter, not when the row was touched).
         events[1].After = null;
         await events[1].Save();
-        (await chain.VerifyAsync()).Intact.Should().BeTrue("restoring the content re-verifies");
+        (await chain.Verify()).Intact.Should().BeTrue("restoring the content re-verifies");
 
         // Remove a past event → sequence gap.
         await events[1].Remove();
-        var removed = await chain.VerifyAsync();
+        var removed = await chain.Verify();
         removed.Intact.Should().BeFalse("removing a chained event breaks the sequence");
         removed.Detail.Should().Contain("sequence gap", "the chain detects a deletion, not just an alteration");
 
         // Restore the shared fixture's chain so this destructive proof cannot contaminate later acceptance facts.
         await events[1].Save();
-        (await chain.VerifyAsync()).Intact.Should().BeTrue("restoring the removed event repairs the test fixture");
+        (await chain.Verify()).Intact.Should().BeTrue("restoring the removed event repairs the test fixture");
     }
 
     [Fact]
@@ -158,13 +158,13 @@ public sealed class IdentityDayTwoSpec : IdentityHostScopedSpec
         await new Identity { Id = "bs-actor", DisplayName = "A" }.Save();
         await new Identity { Id = "bs-target", DisplayName = "T" }.Save();
 
-        (await svc.BuildSessionAsync("bs-actor", "bs-target"))
+        (await svc.BuildSession("bs-actor", "bs-target"))
             .Should().BeNull("no active grant → no impersonated principal (the session bridge fail-closes)");
 
-        var grant = await svc.RequestAsync("bs-actor", "bs-target", "reason", null);
-        await svc.ApproveAsync(grant.Id, "bs-approver", TimeSpan.FromMinutes(10));
+        var grant = await svc.Request("bs-actor", "bs-target", "reason", null);
+        await svc.Approve(grant.Id, "bs-approver", TimeSpan.FromMinutes(10));
 
-        var principal = await svc.BuildSessionAsync("bs-actor", "bs-target");
+        var principal = await svc.BuildSession("bs-actor", "bs-target");
         principal.Should().NotBeNull();
         principal!.FindFirst(ClaimTypes.NameIdentifier)!.Value.Should().Be("bs-target");
         ImpersonationClaims.ActorOf(principal).Should().Be("bs-actor");
@@ -216,15 +216,15 @@ public sealed class IdentityDayTwoSpec : IdentityHostScopedSpec
 
             using var scope = _fx.Services.CreateScope();
             var resolver = scope.ServiceProvider.GetRequiredService<EffectiveAccessResolver>();
-            (await resolver.ResolveAsync(target)).Capabilities.Should().Contain(["global:everyone_parity", "global:authenticated_parity"],
+            (await resolver.Resolve(target)).Capabilities.Should().Contain(["global:everyone_parity", "global:authenticated_parity"],
                 "the implicit roles' permissions stay in the effective view");
             var authorize = new CapturingAuthorize();
-            await new AccessExplainer(resolver, authorize, roles).CanAsync(target, "read", "Orders");
+            await new AccessExplainer(resolver, authorize, roles).Can(target, "read", "Orders");
             RoleClaims(authorize.Principal!).Should().Equal(targetRequest, "the forward explainer simulates what a request would carry");
 
             var impersonation = _fx.Services.GetRequiredService<ImpersonationService>();
-            var grant = await impersonation.RequestAsync(actor, target, "parity", null);
-            await impersonation.ApproveAsync(grant.Id, $"parity-approver:{suffix}", TimeSpan.FromMinutes(10));
+            var grant = await impersonation.Request(actor, target, "parity", null);
+            await impersonation.Approve(grant.Id, $"parity-approver:{suffix}", TimeSpan.FromMinutes(10));
             var signIns = new CapturingAuthentication();
             var controller = WithServices(new ImpersonationController(impersonation), signIns,
                 new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, actor)], "test")));
@@ -349,7 +349,7 @@ public sealed class IdentityDayTwoSpec : IdentityHostScopedSpec
     private sealed class CapturingAuthorize : IAuthorize
     {
         public ClaimsPrincipal? Principal { get; private set; }
-        public Task<AuthorizeDecision> AuthorizeAsync(AuthorizeRequest request, CancellationToken ct = default)
+        public Task<AuthorizeDecision> Authorize(AuthorizeRequest request, CancellationToken ct = default)
         {
             Principal = request.Subject;
             return Task.FromResult<AuthorizeDecision>(AuthorizeDecision.Allowed());

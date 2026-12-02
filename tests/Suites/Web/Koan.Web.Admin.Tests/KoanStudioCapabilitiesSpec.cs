@@ -37,7 +37,7 @@ public sealed class KoanStudioCapabilitiesSpec
     [Fact]
     public async Task Development_projects_composed_modules_and_every_embedded_recipe_with_a_status()
     {
-        await using var host = await AdminWebHost.StartAsync();
+        await using var host = await AdminWebHost.Start();
         Authenticate(host.Client);
 
         var response = await host.Client.GetAsync(CapabilitiesRoute, Ct);
@@ -82,7 +82,7 @@ public sealed class KoanStudioCapabilitiesSpec
     [Fact]
     public async Task A_recipe_whose_required_packages_the_host_composed_is_active_with_nothing_to_install()
     {
-        await using var host = await AdminWebHost.StartAsync();
+        await using var host = await AdminWebHost.Start();
         Authenticate(host.Client);
 
         var json = await host.Client.GetStringAsync(CapabilitiesRoute, Ct);
@@ -109,7 +109,7 @@ public sealed class KoanStudioCapabilitiesSpec
     [Fact]
     public async Task Capabilities_projection_never_carries_configuration_values_or_secrets()
     {
-        await using var host = await AdminWebHost.StartAsync();
+        await using var host = await AdminWebHost.Start();
         Authenticate(host.Client);
 
         var json = await host.Client.GetStringAsync(CapabilitiesRoute, Ct);
@@ -129,7 +129,7 @@ public sealed class KoanStudioCapabilitiesSpec
         var settings = new Dictionary<string, string?>();
         if (studioEnabled is not null) settings["Koan:Admin:StudioEnabled"] = studioEnabled;
 
-        await using var host = await AdminWebHost.StartAsync(environment, settings);
+        await using var host = await AdminWebHost.Start(environment, settings);
         Authenticate(host.Client);
 
         var capabilities = await host.Client.GetAsync(CapabilitiesRoute, Ct);
@@ -142,7 +142,7 @@ public sealed class KoanStudioCapabilitiesSpec
     [Fact]
     public async Task Capabilities_require_the_admin_policy_like_studio_context()
     {
-        await using var host = await AdminWebHost.StartAsync(
+        await using var host = await AdminWebHost.Start(
             settings: new Dictionary<string, string?>
             {
                 ["Koan:Admin:Authorization:AutoCreateDevelopmentPolicy"] = "false"
@@ -160,7 +160,7 @@ public sealed class KoanStudioCapabilitiesSpec
     [Fact]
     public async Task Studio_html_serves_the_capabilities_and_needs_tab_with_a_search_landmark()
     {
-        await using var host = await AdminWebHost.StartAsync();
+        await using var host = await AdminWebHost.Start();
         Authenticate(host.Client);
 
         var html = await host.Client.GetStringAsync("/_koan", Ct);

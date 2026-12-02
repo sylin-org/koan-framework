@@ -11,7 +11,7 @@ namespace Koan.Media.Web.Routing;
 /// </summary>
 internal static class MediaDerivationStore
 {
-    public static async Task<MediaDerivationHead?> HeadAsync(
+    public static async Task<MediaDerivationHead?> Head(
         string sourceId,
         string recipeFingerprint,
         CancellationToken ct = default)
@@ -33,7 +33,7 @@ internal static class MediaDerivationStore
             ContentType: string.IsNullOrEmpty(row.ContentType) ? "application/octet-stream" : row.ContentType!);
     }
 
-    public static async Task<MediaDerivationHandle?> OpenAsync(
+    public static async Task<MediaDerivationHandle?> Open(
         string sourceId,
         string recipeFingerprint,
         CancellationToken ct = default)
@@ -49,7 +49,7 @@ internal static class MediaDerivationStore
             string.IsNullOrEmpty(row.ContentType) ? "application/octet-stream" : row.ContentType!);
     }
 
-    public static async Task TryStoreAsync(
+    public static async Task TryStore(
         string sourceId,
         string recipeFingerprint,
         MediaOutput output,
@@ -61,7 +61,7 @@ internal static class MediaDerivationStore
         if (await MediaDerivation.Get(rowId, ct).ConfigureAwait(false) is not null) return;
 
         using var buffer = new MemoryStream();
-        await output.WriteToAsync(buffer, ct).ConfigureAwait(false);
+        await output.WriteTo(buffer, ct).ConfigureAwait(false);
         var bytes = buffer.ToArray();
 
         var blobKey = Convert.ToHexStringLower(SHA256.HashData(bytes));

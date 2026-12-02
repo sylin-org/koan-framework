@@ -11,15 +11,15 @@ namespace Koan.Canon;
 /// </summary>
 internal sealed class DefaultCanonPersistence : ICanonPersistence
 {
-    public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
+    public Task<TModel?> GetCanonical<TModel>(string canonicalId, CancellationToken cancellationToken)
         where TModel : CanonEntity, new()
         => Data<TModel, string>.Get(canonicalId, cancellationToken);
 
-    public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
+    public Task<TModel> PersistCanonical<TModel>(TModel entity, CancellationToken cancellationToken)
         where TModel : CanonEntity, new()
         => entity.Save(cancellationToken);
 
-    public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
+    public Task<CanonStage<TModel>> PersistStage<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
         where TModel : CanonEntity, new()
         => stage.Save(cancellationToken);
 

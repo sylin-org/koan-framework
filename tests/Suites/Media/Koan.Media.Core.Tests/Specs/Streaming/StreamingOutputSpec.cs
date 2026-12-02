@@ -6,9 +6,9 @@ using Koan.Media.Core.Tests.Support;
 namespace Koan.Media.Core.Tests.Specs.Streaming;
 
 /// <summary>
-/// MEDIA-0008: streaming encoders via WriteToAsync.
-/// <para>The ADR makes <see cref="IMediaPipeline.WriteToAsync"/> the
-/// canonical terminal materialisation, with <see cref="IMediaPipeline.ToBytesAsync"/>
+/// MEDIA-0008: streaming encoders via WriteTo.
+/// <para>The ADR makes <see cref="IMediaPipeline.WriteTo"/> the
+/// canonical terminal materialisation, with <see cref="IMediaPipeline.ToBytes"/>
 /// preserved as a buffered shim. These specs lock in the contract:
 /// the streaming and buffered paths produce bit-identical bytes;
 /// animated sources stream through with their frame count intact;
@@ -32,13 +32,13 @@ public sealed class StreamingOutputSpec
         var streamedOutput = await sourceA.AsMedia()
             .Resize(400, 300)
             .EncodeAs("jpeg", 85)
-            .WriteToAsync(streamed)
+            .WriteTo(streamed)
 ;
 
         var buffered = await sourceB.AsMedia()
             .Resize(400, 300)
             .EncodeAs("jpeg", 85)
-            .ToBytesAsync()
+            .ToBytes()
 ;
 
         streamed.ToArray().Should().Equal(buffered.Bytes,
@@ -62,7 +62,7 @@ public sealed class StreamingOutputSpec
 
         await using var sink = new MemoryStream();
         var output = await source.AsMedia()
-            .WriteToAsync(sink)
+            .WriteTo(sink)
 ;
 
         sink.Length.Should().BeGreaterThan(0, "the encoder must have written something into the destination");
@@ -84,7 +84,7 @@ public sealed class StreamingOutputSpec
         await using var tracking = new TrackingStream();
 
         await source.AsMedia()
-            .WriteToAsync(tracking)
+            .WriteTo(tracking)
 ;
 
         tracking.AsyncWriteCount.Should().BeGreaterThan(0,
@@ -106,7 +106,7 @@ public sealed class StreamingOutputSpec
         cts.Cancel();
 
         var act = async () => await source.AsMedia()
-            .WriteToAsync(sink, cts.Token)
+            .WriteTo(sink, cts.Token)
 ;
 
         await act.Should().ThrowAsync<OperationCanceledException>(
@@ -127,14 +127,14 @@ public sealed class StreamingOutputSpec
         await srcA.AsMedia()
             .Resize(200, 200)
             .EncodeAs("jpeg", 80)
-            .WriteToAsync(firstSink)
+            .WriteTo(firstSink)
 ;
 
         await using var secondSink = new MemoryStream();
         await srcB.AsMedia()
             .Resize(200, 200)
             .EncodeAs("jpeg", 80)
-            .WriteToAsync(secondSink)
+            .WriteTo(secondSink)
 ;
 
         firstSink.ToArray().Should().Equal(secondSink.ToArray(),
@@ -142,9 +142,9 @@ public sealed class StreamingOutputSpec
     }
 
     [Fact]
-    public async Task ToBytesAsync_shim_replays_bytes_through_MediaOutput_WriteToAsync()
+    public async Task ToBytesAsync_shim_replays_bytes_through_MediaOutput_WriteTo()
     {
-        // The buffered shim returns a MediaOutput whose WriteToAsync
+        // The buffered shim returns a MediaOutput whose WriteTo
         // closure replays the captured bytes. Storage write-through
         // (MEDIA-0007 §c) relies on this property — the controller
         // tees the encode through a MemoryStream and then drives the
@@ -154,13 +154,13 @@ public sealed class StreamingOutputSpec
         var output = await src.AsMedia()
             .Resize(200, 150)
             .EncodeAs("jpeg", 80)
-            .ToBytesAsync()
+            .ToBytes()
 ;
 
         await using var sink = new MemoryStream();
-        await output.WriteToAsync(sink, CancellationToken.None);
+        await output.WriteTo(sink, CancellationToken.None);
         sink.ToArray().Should().Equal(output.Bytes,
-            "MediaOutput.WriteToAsync on the buffered path must replay the same bytes that Bytes carries");
+            "MediaOutput.WriteTo on the buffered path must replay the same bytes that Bytes carries");
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class StreamingOutputSpec
     {
         // Backward compatibility: hand-constructed MediaOutput values
         // (e.g. test fixtures, the MEDIA-0007 GCSpec stand-in) carry
-        // bytes through the Bytes field and no WriteToAsync override.
+        // bytes through the Bytes field and no WriteTo override.
         // The default writer must fall back to those bytes so legacy
         // call sites continue to work.
         var bytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
@@ -183,7 +183,7 @@ public sealed class StreamingOutputSpec
             Fingerprint: "fixture");
 
         await using var sink = new MemoryStream();
-        await output.WriteToAsync(sink, CancellationToken.None);
+        await output.WriteTo(sink, CancellationToken.None);
         sink.ToArray().Should().Equal(bytes,
             "the default writer must copy Bytes verbatim so legacy MediaOutput producers stay correct");
     }

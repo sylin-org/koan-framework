@@ -22,14 +22,14 @@ public sealed class ConditionalPublicationCacheSpec
     public async Task Uncached_native_conditional_replace_is_available_in_the_same_host()
     {
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var appScope = AppHost.PushScope(host.Services);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var saved = await new UncachedPublication { Revision = "old" }.Save();
         var conditional = Data<UncachedPublication, string>.As<IConditionalWriteRepository<UncachedPublication, string>>();
 
         conditional.Should().NotBeNull();
-        (await conditional!.ConditionalReplaceAsync(
+        (await conditional!.ConditionalReplace(
             new UncachedPublication { Id = saved.Id, Revision = "new" }, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<UncachedPublication>(row => row.Revision == "old")))
             .Should().BeTrue();
         (await UncachedPublication.Get(saved.Id))!.Revision.Should().Be("new");
@@ -40,7 +40,7 @@ public sealed class ConditionalPublicationCacheSpec
     {
         var cache = new ObservedCacheStore();
         var native = new ConditionalObserver();
-        await using var host = await Configure(cache, native).StartAsync(TestContext.Current.CancellationToken);
+        await using var host = await Configure(cache, native).Start(TestContext.Current.CancellationToken);
         using var appScope = AppHost.PushScope(host.Services);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var saved = await new CachedPublication { Revision = "old" }.Save();
@@ -70,7 +70,7 @@ public sealed class ConditionalPublicationCacheSpec
     {
         var cache = new ObservedCacheStore();
         var native = new ConditionalObserver();
-        await using var host = await Configure(cache, native).StartAsync(TestContext.Current.CancellationToken);
+        await using var host = await Configure(cache, native).Start(TestContext.Current.CancellationToken);
         using var appScope = AppHost.PushScope(host.Services);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var saved = await new CachedPublication { Revision = "old" }.Save();
@@ -103,7 +103,7 @@ public sealed class ConditionalPublicationCacheSpec
     {
         var cache = new ObservedCacheStore();
         var native = new ConditionalObserver();
-        await using var host = await Configure(cache, native).StartAsync(TestContext.Current.CancellationToken);
+        await using var host = await Configure(cache, native).Start(TestContext.Current.CancellationToken);
         using var appScope = AppHost.PushScope(host.Services);
         var named = Guid.NewGuid().ToString("N");
         using var route = EntityContext.With(adapter: "inmemory", partition: named);
@@ -145,7 +145,7 @@ public sealed class ConditionalPublicationCacheSpec
     {
         var cache = new ObservedCacheStore();
         var native = new ConditionalObserver();
-        await using var host = await Configure(cache, native).StartAsync(TestContext.Current.CancellationToken);
+        await using var host = await Configure(cache, native).Start(TestContext.Current.CancellationToken);
         using var appScope = AppHost.PushScope(host.Services);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var caller = EntityContext.Current;
@@ -225,10 +225,10 @@ public sealed class ConditionalPublicationCacheSpec
         : IDataRepository<CachedPublication, string>, IConditionalWriteRepository<CachedPublication, string>, IDescribesCapabilities
     {
         public void Describe(ICapabilities caps) => DataCaps.Describe(inner, inner.GetType().Name).CopyInto(caps);
-        public Task<bool> ConditionalReplaceAsync(CachedPublication model, Filter guard, CancellationToken ct = default)
+        public Task<bool> ConditionalReplace(CachedPublication model, Filter guard, CancellationToken ct = default)
         {
             Interlocked.Increment(ref observer.Calls);
-            return ((IConditionalWriteRepository<CachedPublication, string>)inner).ConditionalReplaceAsync(model, guard, ct);
+            return ((IConditionalWriteRepository<CachedPublication, string>)inner).ConditionalReplace(model, guard, ct);
         }
         public Task EnsureReady(CancellationToken ct = default) => inner.EnsureReady(ct);
         public Task<CachedPublication?> Get(string id, CancellationToken ct = default) => inner.Get(id, ct);

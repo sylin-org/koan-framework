@@ -16,7 +16,7 @@ public sealed class SqlServerFieldTransformRoundTripSpec(SqlServerFixture fixtur
     {
         RequireBackingStore();
         var contributor = new FieldTransformRoundTrip.Contributor();
-        await using var host = await BootAsync(services => FieldTransformRoundTrip.Register(services, contributor));
-        await FieldTransformRoundTrip.AssertRoundTripAsync(contributor);
+        await using var host = await Boot(services => FieldTransformRoundTrip.Register(services, contributor));
+        await FieldTransformRoundTrip.AssertRoundTrip(contributor);
     }
 }

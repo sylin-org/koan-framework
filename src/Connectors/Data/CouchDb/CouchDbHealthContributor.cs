@@ -27,6 +27,6 @@ internal sealed class CouchDbHealthContributor : DataAdapterHealthContributorBas
     {
         var route = _factory.ResolveRoute(_services, source);
         var client = _services.GetRequiredService<Runtime.CouchDbClientManager>().Get(route);
-        _ = await client.PingAsync(ct).ConfigureAwait(false);
+        _ = await client.Ping(ct).ConfigureAwait(false);
     }
 }

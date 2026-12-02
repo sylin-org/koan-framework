@@ -100,7 +100,7 @@ internal sealed class RelationshipGraphLoader(
 
             var parents = keys.Count == 0
                 ? new Dictionary<object, object>()
-                : await edge.LoadByKeysAsync(keys, ct).ConfigureAwait(false);
+                : await edge.LoadByKeys(keys, ct).ConfigureAwait(false);
 
             for (var index = 0; index < entities.Count; index++)
             {

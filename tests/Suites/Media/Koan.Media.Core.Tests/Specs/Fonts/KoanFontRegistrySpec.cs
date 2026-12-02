@@ -52,7 +52,7 @@ public sealed class KoanFontRegistrySpec
         var act = async () => await host.AsMedia()
             .OverlayText("Hello")
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
         var ex = await act.Should().ThrowAsync<InvalidOperationException>();
         ex.Which.Message.Should().Contain("no fonts");
         ex.Which.Message.Should().Contain("AddKoanFont");
@@ -67,7 +67,7 @@ public sealed class KoanFontRegistrySpec
         var act = async () => await host.AsMedia(fonts: fonts)
             .OverlayText("Hello")
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
         await act.Should().ThrowAsync<InvalidOperationException>();
     }
 

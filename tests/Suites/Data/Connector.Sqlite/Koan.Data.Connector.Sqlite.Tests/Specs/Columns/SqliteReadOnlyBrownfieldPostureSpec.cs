@@ -59,7 +59,7 @@ public sealed class SqliteReadOnlyBrownfieldPostureSpec
                     [$"Koan:Data:Sources:{SourceName}:StorageLifecycle"] = StorageLifecycle.External.ToString()
                 })
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken))
+                .Start(TestContext.Current.CancellationToken))
             {
                 using var scope = host.Enter();
 

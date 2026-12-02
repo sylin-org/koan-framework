@@ -13,6 +13,6 @@ public interface ITenantResolver
     TenantCarrierRank Rank { get; }
 
     /// <summary>Return the candidate tenant id, or <c>null</c> when this carrier is absent.</summary>
-    ValueTask<string?> ResolveAsync(TenantResolutionRequest request, CancellationToken ct = default)
+    ValueTask<string?> Resolve(TenantResolutionRequest request, CancellationToken ct = default)
         => new((string?)null);
 }

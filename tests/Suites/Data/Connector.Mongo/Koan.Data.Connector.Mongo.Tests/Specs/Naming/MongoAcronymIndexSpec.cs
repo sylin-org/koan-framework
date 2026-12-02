@@ -17,7 +17,7 @@ public sealed class MongoAcronymIndexSpec(MongoFixture fixture, ITestOutputHelpe
     public async Task A_unique_index_on_an_acronym_member_is_keyed_by_the_stored_field_and_enforces_uniqueness()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("acronym-unique");
         using var lease = Lease(partition);
 
@@ -36,7 +36,7 @@ public sealed class MongoAcronymIndexSpec(MongoFixture fixture, ITestOutputHelpe
     public async Task An_existing_collection_gains_the_correctly_keyed_index_beside_the_legacy_one()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("acronym-existing");
         using var lease = Lease(partition);
         var collection = Collection(host.Services, partition, typeof(Shelf));
@@ -54,7 +54,7 @@ public sealed class MongoAcronymIndexSpec(MongoFixture fixture, ITestOutputHelpe
     public async Task An_explicitly_named_index_with_the_legacy_keys_is_refused_with_the_way_to_drop_it()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("acronym-named");
         using var lease = Lease(partition);
         var collection = Collection(host.Services, partition, typeof(Catalogue));

@@ -303,7 +303,7 @@ internal sealed class ComfyUiAdapter :
         return await ListCheckpoints(_http, ct).ConfigureAwait(false);
     }
 
-    public async Task<AiSourceInspection> InspectAsync(
+    public async Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {

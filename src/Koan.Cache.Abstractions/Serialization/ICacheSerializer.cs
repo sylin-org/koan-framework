@@ -11,11 +11,11 @@ public interface ICacheSerializer
 
     bool CanHandle(Type type);
 
-    ValueTask<CacheValue> SerializeAsync<T>(T value, CacheEntryOptions options, CancellationToken ct);
+    ValueTask<CacheValue> Serialize<T>(T value, CacheEntryOptions options, CancellationToken ct);
 
     ValueTask<CacheValue> Serialize(object value, Type runtimeType, CacheEntryOptions options, CancellationToken ct);
 
-    ValueTask<T?> DeserializeAsync<T>(CacheValue value, CancellationToken ct);
+    ValueTask<T?> Deserialize<T>(CacheValue value, CancellationToken ct);
 
     ValueTask<object?> Deserialize(CacheValue value, Type returnType, CancellationToken ct);
 }

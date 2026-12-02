@@ -33,7 +33,7 @@ public sealed class CliReadinessProbe
         _runner = runner ?? SystemCliProcessRunner.Instance;
     }
 
-    public async Task<CliReadinessResult> ProbeAsync(
+    public async Task<CliReadinessResult> Probe(
         string toolName,
         IReadOnlyList<string>? authIndicatorPaths = null,
         IReadOnlyList<string>? authEnvVars = null,
@@ -61,7 +61,7 @@ public sealed class CliReadinessProbe
         string? versionDetail = null;
         if (checkVersion)
         {
-            (version, versionDetail) = await TryReadVersionAsync(
+            (version, versionDetail) = await TryReadVersion(
                 resolution,
                 versionTimeout ?? DefaultVersionTimeout,
                 ct).ConfigureAwait(false);
@@ -83,7 +83,7 @@ public sealed class CliReadinessProbe
             Detail: versionDetail);
     }
 
-    private async Task<(string? Version, string? Detail)> TryReadVersionAsync(
+    private async Task<(string? Version, string? Detail)> TryReadVersion(
         CliExecutableResolution resolution,
         TimeSpan timeout,
         CancellationToken ct)

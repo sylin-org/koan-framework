@@ -39,7 +39,7 @@ public sealed class PostCommitLifecycleHorizonSpec
     [Fact]
     public async Task An_AfterUpsert_hook_writes_another_source_after_the_save()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             HorizonDocument.Lifecycle.AfterUpsert(AuditUpsert));
         using var partition = runtime.UsePartition();
 
@@ -52,7 +52,7 @@ public sealed class PostCommitLifecycleHorizonSpec
     [Fact]
     public async Task An_AfterRemove_hook_writes_another_source_after_the_delete()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             HorizonDocument.Lifecycle.AfterRemove(AuditRemove));
         using var partition = runtime.UsePartition();
 

@@ -35,7 +35,7 @@ public sealed class ExposureEnforcementSpec : IClassFixture<NoneExposureFixture>
     [Fact]
     public async Task An_entity_tool_is_refused_by_name()
     {
-        var call = await _fx.CallToolAsync(_fx.ResolveToolName("marble", EntityEndpointOperationKind.DeleteAll), new JsonObject());
+        var call = await _fx.CallTool(_fx.ResolveToolName("marble", EntityEndpointOperationKind.DeleteAll), new JsonObject());
 
         McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
         call["_meta"]!["errorCode"]!.GetValue<string>().Should().Be("exposure_mode");
@@ -44,7 +44,7 @@ public sealed class ExposureEnforcementSpec : IClassFixture<NoneExposureFixture>
     [Fact]
     public async Task A_custom_verb_is_refused_by_name()
     {
-        var call = await _fx.CallToolAsync("gadget_ping", new JsonObject());
+        var call = await _fx.CallTool("gadget_ping", new JsonObject());
 
         McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
         call["_meta"]!["errorCode"]!.GetValue<string>().Should().Be("exposure_mode");

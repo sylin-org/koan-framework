@@ -21,7 +21,7 @@ public sealed class DidYouMeanSpec : IClassFixture<DryRunFixture>
     private async Task<JsonNode> Upsert(JsonObject model)
     {
         var tool = _fx.ResolveToolName("widget", EntityEndpointOperationKind.Upsert);
-        return await _fx.CallToolAsync(tool, new JsonObject { ["model"] = model });
+        return await _fx.CallTool(tool, new JsonObject { ["model"] = model });
     }
 
     private static JsonArray? DidYouMean(JsonNode call) => call["_meta"]?["diagnostics"]?["didYouMean"] as JsonArray;

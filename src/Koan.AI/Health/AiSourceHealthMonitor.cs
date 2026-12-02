@@ -189,7 +189,7 @@ internal sealed class AiSourceHealthMonitor : BackgroundService
 
             if (adapterRegistry.Get(provider) is IAiSourceInspector inspector)
             {
-                var inspection = await inspector.InspectAsync(
+                var inspection = await inspector.Inspect(
                     new AiSourceCandidate { Provider = provider, Endpoint = connectionString },
                     cts.Token);
                 return inspection.Available;

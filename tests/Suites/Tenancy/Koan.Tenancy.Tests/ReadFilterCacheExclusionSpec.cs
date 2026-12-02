@@ -114,7 +114,7 @@ public sealed class ReadFilterCacheExclusionSpec : IDisposable
     [Fact(DisplayName = "no leak: a [Cacheable] entity with a non-equality axis is cache-excluded and never serves a hidden row")]
     public async Task Cacheable_with_a_non_equality_axis_is_excluded_and_does_not_leak()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(
+        await using var runtime = await TenancyRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = "Closed" },
             configureServices: s => s.AddSingleton<IReadFilterContributor>(new VisReadContributor()),
             configureDeclarations: RegisterAxis);
@@ -138,7 +138,7 @@ public sealed class ReadFilterCacheExclusionSpec : IDisposable
         // No managed field at all — exclusion must come from the contributor's ExcludesFromCache, not the managed
         // registry. Without that signal the entity is cached by id with no scope segment and viewer B hits viewer A's
         // entry (adversarial-review HIGH #2).
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(
+        await using var runtime = await TenancyRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = "Closed" },
             configureServices: s => s.AddSingleton<IReadFilterContributor>(new PredVisReadContributor()));
         runtime.ResetEntityCaches();
@@ -159,7 +159,7 @@ public sealed class ReadFilterCacheExclusionSpec : IDisposable
     [Fact(DisplayName = "no leak: a Data-only equality axis is cache-excluded until it joins cross-pillar segmentation")]
     public async Task Cacheable_with_a_data_only_equality_axis_is_excluded()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(
+        await using var runtime = await TenancyRuntimeFixture.Create(
             configureDeclarations: RegisterDataLocalEqualityAxis);
         runtime.ResetEntityCaches();
         using var _iso = Isolate();

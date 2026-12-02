@@ -23,7 +23,7 @@ public sealed class CrossAdapterTransactionsSpec
     [Fact]
     public async Task Transaction_coordinates_saves_across_multiple_adapters()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"cross-adapter-tx-{Guid.CreateVersion7():n}";
 
@@ -80,7 +80,7 @@ public sealed class CrossAdapterTransactionsSpec
     [Fact]
     public async Task Transaction_rollback_discards_changes_across_all_adapters()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"cross-adapter-tx-{Guid.CreateVersion7():n}";
 
@@ -137,7 +137,7 @@ public sealed class CrossAdapterTransactionsSpec
     [Fact]
     public async Task Transaction_groups_operations_by_adapter()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"cross-adapter-tx-{Guid.CreateVersion7():n}";
 
@@ -181,7 +181,7 @@ public sealed class CrossAdapterTransactionsSpec
     [Fact]
     public async Task Transaction_capabilities_reflect_involved_adapters()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"cross-adapter-tx-{Guid.CreateVersion7():n}";
 
@@ -226,7 +226,7 @@ public sealed class CrossAdapterTransactionsSpec
     [Fact]
     public async Task Transaction_with_mixed_saves_and_deletes()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"cross-adapter-tx-{Guid.CreateVersion7():n}";
 

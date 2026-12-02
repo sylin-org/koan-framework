@@ -43,7 +43,7 @@ public sealed class ProjectionsAndAggregatesSpec
     [Fact]
     public async Task Select_supports_ToList_First_Page_FirstPage_Stream_and_refuses_Secret()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
 
         await new LedgerItem { Id = "l-1", Category = "books", Count = 2, Amount = 10.50m, Active = true, ApiSecret = "s1" }.Save();
@@ -99,7 +99,7 @@ public sealed class ProjectionsAndAggregatesSpec
     [Fact]
     public async Task Exists_Sum_Avg_Min_Max_evaluate_scoped_and_empty_sets_with_LINQ_semantics()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var partition = runtime.UsePartition();
         var facts = runtime.Services.GetRequiredService<IKoanRuntimeFacts>();
 

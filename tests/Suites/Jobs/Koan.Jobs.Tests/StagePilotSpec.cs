@@ -11,11 +11,11 @@ public sealed class StagePilotSpec
     [Fact]
     public async Task chain_stage_settle_and_successor_are_assertable()
     {
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var pipeline = new Pipeline();
         var id = pipeline.Id;
 
-        var result = await host.Pilot.RunStageAsync(pipeline, Stage.Fetch);
+        var result = await host.Pilot.RunStage(pipeline, Stage.Fetch);
 
         // Signal: no explicit verb called -- default chain advance.
         result.Run.Signal.Should().Be(JobSignal.None);
@@ -43,10 +43,10 @@ public sealed class StagePilotSpec
     {
         BranchJob.Reset();
         BranchJob.Mode = "stop";
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
 
         var job = new BranchJob();
-        var result = await host.Pilot.RunStageAsync(job, "a");
+        var result = await host.Pilot.RunStage(job, "a");
 
         result.Run.Signal.Should().Be(JobSignal.StopChain);
         result.Settled.Status.Should().Be(JobStatus.Completed);
@@ -58,10 +58,10 @@ public sealed class StagePilotSpec
     {
         BranchJob.Reset();
         BranchJob.Mode = "branch";
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
 
         var job = new BranchJob();
-        var result = await host.Pilot.RunStageAsync(job, "a");
+        var result = await host.Pilot.RunStage(job, "a");
 
         result.Run.Signal.Should().Be(JobSignal.ContinueWith);
         result.Run.NextAction.Should().Be("z");
@@ -75,10 +75,10 @@ public sealed class StagePilotSpec
     {
         RescheduleJob.Reset();
         RescheduleJob.RescheduleUntil = 1;
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
 
         var job = new RescheduleJob();
-        var result = await host.Pilot.RunStageAsync(job, "");
+        var result = await host.Pilot.RunStage(job, "");
 
         result.Run.Signal.Should().Be(JobSignal.Reschedule);
         result.Run.DeferUntil.Should().NotBeNull();

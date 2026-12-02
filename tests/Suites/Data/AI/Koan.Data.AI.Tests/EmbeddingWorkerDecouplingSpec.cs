@@ -35,7 +35,7 @@ public sealed class EmbeddingWorkerDecouplingSpec
                 ["Koan:BackgroundServices:Enabled"] = "false"
             })
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using var _ = host.Enter();
         var article = await new DecoupledEmbedArticle
@@ -71,7 +71,7 @@ public sealed class EmbeddingWorkerDecouplingSpec
                 ["Koan:BackgroundServices:Enabled"] = "false"
             })
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using var _ = host.Enter();
         var article = await new DecoupledEmbedArticle
@@ -116,7 +116,7 @@ public sealed class EmbeddingWorkerDecouplingSpec
                 if (ctx.Current.Title == "Boom")
                     throw new InvalidOperationException("Simulated post-upsert hook failure.");
             })))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using var _ = host.Enter();
         var ct = TestContext.Current.CancellationToken;

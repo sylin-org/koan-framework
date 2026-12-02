@@ -314,7 +314,7 @@ public sealed class SqliteCommandSpec(SqliteFixture fixture, ITestOutputHelper o
                 else services.AddKoan(declare);
                 configure?.Invoke(services);
             })
-            .StartAsync(Cancellation);
+            .Start(Cancellation);
         if (provision)
         {
             await new CommandSlip { Id = "first", Number = 0, Body = "first" }.Save(Cancellation);
@@ -882,7 +882,7 @@ public sealed class SqliteCommandSpec(SqliteFixture fixture, ITestOutputHelper o
                     services.AddKoan();
                     services.AddSingleton<IKoanContextCarrier, CarriedValue>();
                 })
-                .StartAsync(Cancellation);
+                .Start(Cancellation);
             await using (host)
             {
                 Outcome<(string? Partition, string? Carried)> outcome;
@@ -916,7 +916,7 @@ public sealed class SqliteCommandSpec(SqliteFixture fixture, ITestOutputHelper o
                     services.AddKoan();
                     services.AddSingleton<IHostedService>(seed);
                 })
-                .StartAsync(Cancellation);
+                .Start(Cancellation);
             await using (host)
                 Done(await seed.Answered.Task.WaitAsync(Bound, Cancellation)).Number.Should().Be(1);
         }

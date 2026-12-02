@@ -184,7 +184,7 @@ public sealed class SqliteTransferPlaceSpec
             .WithSetting("Koan:Data:Sources:Spelled:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Spelled:ConnectionString", $"Data Source={OtherSpelling(primary)}")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         return new TransferHost(host, primary, preview);
     }
 

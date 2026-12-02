@@ -377,7 +377,7 @@ public sealed class CensusRule : IAuthorizationProvider
 {
     public int Order => 10;
 
-    public Task<AuthorizeDecision?> EvaluateAsync(AuthorizeRequest request, CancellationToken ct = default)
+    public Task<AuthorizeDecision?> Evaluate(AuthorizeRequest request, CancellationToken ct = default)
     {
         if (request.Resource is not MethodInfo { Name: nameof(AdminController.Census) }) return Task.FromResult<AuthorizeDecision?>(null);
         if (request.Subject.HasClaim("flagged", "true")) return Task.FromResult<AuthorizeDecision?>(AuthorizeDecision.Forbidden("flagged"));

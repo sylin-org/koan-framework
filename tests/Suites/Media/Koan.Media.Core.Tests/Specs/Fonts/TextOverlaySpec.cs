@@ -29,7 +29,7 @@ public sealed class TextOverlaySpec
         var output = await host.AsMedia(fonts: fonts)
             .OverlayText(text, fontSize: 48, position: position ?? Position.Center)
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
         return TestImage.Load(output.Bytes);
     }
 
@@ -99,7 +99,7 @@ public sealed class TextOverlaySpec
         var output = await host.AsMedia(fonts: fonts)
             .OverlayText(text, fontSize: 48, position: position)
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
         return TestImage.Load(output.Bytes);
     }
 
@@ -205,7 +205,7 @@ public sealed class TextOverlaySpec
         var output = await one.AsMedia(fonts: fonts)
             .OverlayText("Top\nBottom", fontSize: 48, position: Position.TopLeft)
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
         using var img = TestImage.Load(output.Bytes);
 
         var inkedRows = Enumerable.Range(0, img.Height).Where(y => Enumerable.Range(0, 300).Any(x => img[x, y].R > 128)).ToList();
@@ -224,7 +224,7 @@ public sealed class TextOverlaySpec
     {
         var fonts = Fonts();
         await using var host = Fixtures.SolidPng(100, 100, new Rgba(0, 0, 0));
-        var act = async () => await host.AsMedia(fonts: fonts).OverlayText("Hi", font: "brand").EncodeAs("png").ToBytesAsync();
+        var act = async () => await host.AsMedia(fonts: fonts).OverlayText("Hi", font: "brand").EncodeAs("png").ToBytes();
         var ex = await act.Should().ThrowAsync<InvalidOperationException>();
         ex.Which.Message.Should().Contain("brand").And.Contain("default");
     }

@@ -178,5 +178,5 @@ public sealed class SqliteCachePersistenceSpec : IDisposable
                 services.AddLogging();
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 }

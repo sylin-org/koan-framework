@@ -22,7 +22,7 @@ public sealed class DuckDbCapabilitySpec
         await using var host = await Boot(Path.Combine(TempDir("options"), "main.duckdb"))
             .WithSetting($"Koan:Data:DuckDb:{prefix}AutoInstallExtensions", "true")
             .WithSetting($"Koan:Data:DuckDb:{prefix}ExtensionDirectory", ".koan/test-extensions")
-            .StartAsync();
+            .Start();
         var options = host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<DuckDbOptions>>().Value;
         options.AutoInstallExtensions.Should().BeTrue();
         options.ExtensionDirectory.Should().Be(".koan/test-extensions");
@@ -31,7 +31,7 @@ public sealed class DuckDbCapabilitySpec
     [Fact]
     public async Task It_declares_no_mutation_outcomes_because_it_implements_none()
     {
-        await using var host = await Boot(Path.Combine(TempDir("outcomes"), "main.duckdb")).StartAsync();
+        await using var host = await Boot(Path.Combine(TempDir("outcomes"), "main.duckdb")).Start();
         var repository = host.Services.GetRequiredService<Koan.Data.Core.IDataService>().GetRepository<OutcomeProbe, string>();
 
         Koan.Data.Abstractions.Capabilities.DataCaps.Describe(repository, repository.GetType().Name)
@@ -61,7 +61,7 @@ public sealed class DuckDbCapabilitySpec
     {
         var dir = TempDir("files");
         Directory.CreateDirectory(dir);
-        await using var host = await Boot(Path.Combine(dir, "main.duckdb")).StartAsync();
+        await using var host = await Boot(Path.Combine(dir, "main.duckdb")).Start();
         var direct = host.Services.GetRequiredService<IDataService>().Direct(adapter: "duckdb");
 
         // Two parquet files through the engine's own COPY, then a glob read across both.
@@ -95,7 +95,7 @@ public sealed class DuckDbCapabilitySpec
             Path.Combine(dir, "main.duckdb"),
             "Koan:Data:DuckDb:Extensions:0", "sqlite_scanner")
             .WithSetting("Koan:Data:DuckDb:AutoInstallExtensions", "true")
-            .StartAsync();
+            .Start();
         // The declared sqlite extension makes foreign stores addressable. ATTACH is connection-scoped,
         // so the build and the read share one transaction-scope connection — exactly the shape real
         // foreign-store work takes.
@@ -114,7 +114,7 @@ public sealed class DuckDbCapabilitySpec
         Directory.CreateDirectory(dir);
         await using var host = await Boot(
             Path.Combine(dir, "main.duckdb"),
-            "Koan:Data:DuckDb:Extensions:0", "nosuchextension").StartAsync();
+            "Koan:Data:DuckDb:Extensions:0", "nosuchextension").Start();
 
         var refusal = (await FluentActions.Invoking(async () =>
                 await host.Services.GetRequiredService<IDataService>().Direct(adapter: "duckdb").Scalar<long>("SELECT 1"))
@@ -133,7 +133,7 @@ public sealed class DuckDbCapabilitySpec
         Directory.CreateDirectory(dir);
         var dataPath = Path.Combine(dir, "store.duckdb");
 
-        await using (var writer = await Boot(dataPath).StartAsync())
+        await using (var writer = await Boot(dataPath).Start())
         {
             await new CapProbe { Value = "kept" }.Save();
         }
@@ -145,7 +145,7 @@ public sealed class DuckDbCapabilitySpec
             .WithSetting("Koan:Data:Sources:Default:Adapter", "duckdb")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", $"Data Source={dataPath};Mode=ReadOnly")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync())
+            .Start())
         {
             (await CapProbe.All(CancellationToken.None)).Should().Contain(p => p.Value == "kept",
                 "a read-only open reads the store it was pointed at");
@@ -161,7 +161,7 @@ public sealed class DuckDbCapabilitySpec
             .WithSetting("Koan:Data:Sources:Default:Adapter", "duckdb")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", $"Data Source={missing};Mode=ReadOnly")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync())
+            .Start())
         {
             await FluentActions.Invoking(async () => await new CapProbe { Value = "no" }.Save())
                 .Should().ThrowAsync<Exception>("a read-only open never creates a store");
@@ -176,7 +176,7 @@ public sealed class DuckDbCapabilitySpec
         Directory.CreateDirectory(dir);
         var dataPath = Path.Combine(dir, "store.duckdb");
 
-        await using (var host = await Boot(dataPath).StartAsync())
+        await using (var host = await Boot(dataPath).Start())
         {
             await new CapProbe { Value = "persisted" }.Save();
         }

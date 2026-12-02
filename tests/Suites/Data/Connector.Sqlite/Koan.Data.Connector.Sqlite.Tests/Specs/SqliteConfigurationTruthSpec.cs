@@ -32,7 +32,7 @@ public sealed class SqliteConfigurationTruthSpec
                              .WithEnvironment(Environments.Production)
                              .WithSetting("Koan:Data:Sqlite:ConnectionString", Connection(path))
                              .ConfigureServices(services => services.AddKoan())
-                             .StartAsync())
+                             .Start())
             {
                 host.Services.GetRequiredService<IHostEnvironment>()
                     .EnvironmentName.Should().Be(Environments.Production);
@@ -70,7 +70,7 @@ public sealed class SqliteConfigurationTruthSpec
                              .WithSetting("Koan:Data:Sqlite:ConnectionString", Connection(path))
                              .WithSetting("Koan:Data:Sqlite:DdlPolicy", "NoDdl")
                              .ConfigureServices(services => services.AddKoan())
-                             .StartAsync())
+                             .Start())
             {
                 var options = host.Services.GetRequiredService<IOptions<SqliteOptions>>().Value;
                 options.DdlPolicy.Should().Be(RelationalDdlPolicy.NoDdl);
@@ -107,7 +107,7 @@ public sealed class SqliteConfigurationTruthSpec
                 services.AddKoan();
                 services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
             })
-            .StartAsync();
+            .Start();
 
         host.Services.GetRequiredService<IOptions<SqliteOptions>>()
             .Value.ConnectionString.Should().Be(Connection(scopedPath));
@@ -129,7 +129,7 @@ public sealed class SqliteConfigurationTruthSpec
                 services.AddKoan();
                 services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
             })
-            .StartAsync();
+            .Start();
 
         host.Services.GetRequiredService<IOptions<SqliteOptions>>()
             .Value.ConnectionString.Should().Be("Data Source=.koan/data/Koan.sqlite");
@@ -154,7 +154,7 @@ public sealed class SqliteConfigurationTruthSpec
                                  services.AddKoan();
                                  services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
                              })
-                             .StartAsync())
+                             .Start())
             {
                 host.Services.GetRequiredService<IOptions<SqliteOptions>>()
                     .Value.ConnectionString.Should().Be(Connection(sqlitePath));

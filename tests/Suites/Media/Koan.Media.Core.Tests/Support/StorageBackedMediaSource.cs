@@ -8,8 +8,8 @@ namespace Koan.Media.Core.Tests.Support;
 /// derivation surface introduced by MEDIA-0007. Sources and derivations
 /// live in the same in-memory namespace, keyed by
 /// <c>{sourceId}:{recipeFingerprint}</c>, and the source itself implements
-/// the <see cref="IMediaSource.OpenDerivationAsync"/> and
-/// <see cref="IMediaSource.TryStoreDerivationAsync"/> methods. Lets
+/// the <see cref="IMediaSource.OpenDerivation"/> and
+/// <see cref="IMediaSource.TryStoreDerivation"/> methods. Lets
 /// the cache-as-storage specs verify the contract end-to-end without
 /// pulling in Koan.Storage.
 /// </summary>
@@ -21,16 +21,16 @@ public sealed class StorageBackedMediaSource : IMediaSource
     // Derivation rows: derivedKey ({sourceId}:{fingerprint}) -> entry.
     private readonly ConcurrentDictionary<string, DerivationRow> _derivations = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Number of times <see cref="OpenDerivationAsync"/> returned a non-null hit.</summary>
+    /// <summary>Number of times <see cref="OpenDerivation"/> returned a non-null hit.</summary>
     public int DerivationHitCount;
 
-    /// <summary>Number of times <see cref="TryStoreDerivationAsync"/> persisted a row.</summary>
+    /// <summary>Number of times <see cref="TryStoreDerivation"/> persisted a row.</summary>
     public int DerivationWriteCount;
 
-    /// <summary>Optional faulting hook applied to <see cref="TryStoreDerivationAsync"/>.</summary>
+    /// <summary>Optional faulting hook applied to <see cref="TryStoreDerivation"/>.</summary>
     public Func<string, string, Exception?>? WriteFault { get; set; }
 
-    public async Task<string> AddSourceAsync(string id, Stream content, string contentType = "image/jpeg", CancellationToken ct = default)
+    public async Task<string> AddSource(string id, Stream content, string contentType = "image/jpeg", CancellationToken ct = default)
     {
         var bytes = await Fixtures.Snapshot(content, ct).ConfigureAwait(false);
         await using var ms = new MemoryStream(bytes);
@@ -49,7 +49,7 @@ public sealed class StorageBackedMediaSource : IMediaSource
     public IEnumerable<KeyValuePair<string, DerivationRow>> AllDerivations()
         => _derivations.ToArray();
 
-    public Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
+    public Task<MediaSourceHandle?> Open(string id, CancellationToken ct = default)
     {
         if (!_sources.TryGetValue(id, out var row))
             return Task.FromResult<MediaSourceHandle?>(null);
@@ -60,7 +60,7 @@ public sealed class StorageBackedMediaSource : IMediaSource
             LastModified: null));
     }
 
-    public Task<MediaDerivationHandle?> OpenDerivationAsync(string sourceId, string recipeFingerprint, CancellationToken ct = default)
+    public Task<MediaDerivationHandle?> OpenDerivation(string sourceId, string recipeFingerprint, CancellationToken ct = default)
     {
         var key = DerivedKey(sourceId, recipeFingerprint);
         if (!_derivations.TryGetValue(key, out var row))
@@ -71,7 +71,7 @@ public sealed class StorageBackedMediaSource : IMediaSource
             ContentType: row.ContentType));
     }
 
-    public Task TryStoreDerivationAsync(
+    public Task TryStoreDerivation(
         string sourceId,
         string recipeFingerprint,
         MediaOutput output,

@@ -82,7 +82,7 @@ public sealed class KoanDataCoreModule : KoanModule
             // DATA-0183 (F0c): outside the provisioning catch below, which swallows every failure.
             DemandWritableOutbox(services);
             await TablesAtBoot.Make(services, dataLogger, ct).ConfigureAwait(false);
-            await EnsureOutboxBootReadyAsync(services, dataLogger, ct).ConfigureAwait(false);
+            await EnsureOutboxBootReady(services, dataLogger, ct).ConfigureAwait(false);
         }
     }
 
@@ -148,7 +148,7 @@ public sealed class KoanDataCoreModule : KoanModule
             $"Access={DataSourceAccess.ReadWrite}.");
     }
 
-    private static async System.Threading.Tasks.Task EnsureOutboxBootReadyAsync(
+    private static async System.Threading.Tasks.Task EnsureOutboxBootReady(
         IServiceProvider services,
         ILogger? logger,
         System.Threading.CancellationToken ct)

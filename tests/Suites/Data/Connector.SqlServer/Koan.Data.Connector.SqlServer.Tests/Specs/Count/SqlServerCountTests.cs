@@ -16,7 +16,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task EntityCount_DefaultsToOptimized()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-default");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -33,7 +33,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task EntityCount_Exact_ForcesFullScan()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-exact");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -51,7 +51,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task EntityCount_Fast_UsesPartitionStats()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-fast");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -70,7 +70,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task EntityCount_Where_WorksWithStrategies()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-where");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -97,7 +97,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task ExactCount_SetsIsEstimateFalse()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-isest-exact");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -114,7 +114,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task FastCount_SetsIsEstimateTrue()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-isest-fast");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -134,7 +134,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task CountStrategy_Exact_PerformsFullScan()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-strategy-exact");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -155,7 +155,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task CountStrategy_Fast_UsesPartitionStats()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-strategy-fast");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -175,7 +175,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task SqlServer_FastCount_UsesDmDbPartitionStats()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-dmdb");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -195,7 +195,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task FastCount_WithPredicate_FallbacksToExact()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-fallback");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -213,7 +213,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task Count_ReturnsLongType()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-long");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -229,7 +229,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task Count_EmptyTable_ReturnsZero()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-empty");
         using var lease = Lease(partition);
         var repo = Repo(host);
@@ -243,7 +243,7 @@ public sealed class SqlServerCountTests(SqlServerFixture fixture, ITestOutputHel
     public async Task Count_RawQuery_WorksCorrectly()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("count-raw");
         using var lease = Lease(partition);
         var repo = Repo(host);

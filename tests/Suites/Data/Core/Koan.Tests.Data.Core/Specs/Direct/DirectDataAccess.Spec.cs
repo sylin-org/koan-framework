@@ -24,7 +24,7 @@ public sealed class DirectDataAccessSpec
     [Fact]
     public async Task Direct_is_registered_by_default_and_executes_sql()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
 
         // The fold's behavioral delta: Direct is wired by default via AddKoanDataCore() —
         // no separate AddKoanDataDirect() package/registration is required.
@@ -59,7 +59,7 @@ public sealed class DirectDataAccessSpec
     [Fact]
     public async Task A_direct_query_past_its_max_rows_says_it_was_cut()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         var data = runtime.Services.GetRequiredService<IDataService>();
         var connection = $"Data Source={runtime.SqlitePath}";
         await data.Direct(adapter: "sqlite").WithConnectionString(connection).Effect(DataOperationEffect.SchemaOrAdmin)
@@ -94,7 +94,7 @@ public sealed class DirectDataAccessSpec
     [Fact]
     public async Task Direct_transaction_commits_and_rolls_back()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
 
         var data = runtime.Services.GetRequiredService<IDataService>();
         var connectionString = $"Data Source={runtime.SqlitePath}";
@@ -138,7 +138,7 @@ public sealed class DirectDataAccessSpec
     [Fact]
     public async Task Explicit_connection_string_is_used_literally_instead_of_the_configured_default()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
 
         var overridePath = Path.Combine(runtime.RootPath, "direct-override.sqlite");
         overridePath.Should().NotBe(runtime.SqlitePath);
@@ -155,7 +155,7 @@ public sealed class DirectDataAccessSpec
     [Fact]
     public async Task Explicit_connection_string_rejects_auto_intent_before_provider_io()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         var data = runtime.Services.GetRequiredService<IDataService>();
 
         var act = () => data.Direct(adapter: "sqlite").WithConnectionString("auto");
@@ -168,7 +168,7 @@ public sealed class DirectDataAccessSpec
     [Fact]
     public async Task Compatibility_source_auto_is_resolved_by_the_provider_before_physical_io()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?>
             {

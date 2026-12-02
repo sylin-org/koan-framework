@@ -102,7 +102,7 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
         }.Save();
 
         var chain = _fixture.Services.GetRequiredService<AuditChain>();
-        await chain.AppendAsync(
+        await chain.Append(
             new AuditEvent
             {
                 Actor = identityId,
@@ -114,7 +114,7 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
             audit => audit.Save());
 
         var lifecycle = _fixture.Services.GetRequiredService<IdentityLifecycleService>();
-        var preview = await lifecycle.PreviewErasureAsync(identityId);
+        var preview = await lifecycle.PreviewErasure(identityId);
 
         preview.CanComplete.Should().BeTrue();
         preview.Owners.Select(static owner => owner.Owner).Should().BeEquivalentTo(
@@ -127,7 +127,7 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
         (await TestIdentityErasureRow.Query(row => row.IdentityId == identityId)).Should().ContainSingle();
 
         TestIdentityErasureContributor.FailNextErasure(identityId);
-        var incomplete = await lifecycle.EraseAsync(identityId);
+        var incomplete = await lifecycle.Erase(identityId);
 
         incomplete.Complete.Should().BeFalse();
         incomplete.HasValidHash().Should().BeTrue();
@@ -141,9 +141,9 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
         (await TestIdentityErasureRow.Query(row => row.IdentityId == identityId)).Should().ContainSingle(
             "the failed owner truthfully leaves its work for retry");
         await AssertAuditContainsNeither(identityId, marker);
-        (await chain.VerifyAsync()).Intact.Should().BeTrue("authorized sanitation re-hashes retained evidence");
+        (await chain.Verify()).Intact.Should().BeTrue("authorized sanitation re-hashes retained evidence");
 
-        var complete = await lifecycle.EraseAsync(identityId);
+        var complete = await lifecycle.Erase(identityId);
 
         complete.Complete.Should().BeTrue();
         complete.HasValidHash().Should().BeTrue();
@@ -161,7 +161,7 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
         sanitizedTenantAudit!.Actor.Should().Be("erased-subject");
         sanitizedTenantAudit.Summary.Should().NotContain(identityId).And.NotContain(marker);
         await AssertAuditContainsNeither(identityId, marker);
-        (await chain.VerifyAsync()).Intact.Should().BeTrue();
+        (await chain.Verify()).Intact.Should().BeTrue();
     }
 
     [Fact]
@@ -178,13 +178,13 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
             Target = $"Identity/{identityId}",
             After = "original",
         };
-        await chain.AppendAsync(chained, audit => audit.Save());
+        await chain.Append(chained, audit => audit.Save());
         chained.After = "unexplained-tamper";
         await chained.Save();
-        (await chain.VerifyAsync()).Intact.Should().BeFalse();
+        (await chain.Verify()).Intact.Should().BeFalse();
 
         var lifecycle = _fixture.Services.GetRequiredService<IdentityLifecycleService>();
-        var refused = await lifecycle.EraseAsync(identityId);
+        var refused = await lifecycle.Erase(identityId);
 
         refused.Complete.Should().BeFalse();
         refused.Owners.Single(owner => owner.Owner == IdentityErasureConstants.AuditOwner)
@@ -192,11 +192,11 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
 
         chained.After = "original";
         await chained.Save();
-        (await chain.VerifyAsync()).Intact.Should().BeTrue("restoring the hashed content repairs the chain");
+        (await chain.Verify()).Intact.Should().BeTrue("restoring the hashed content repairs the chain");
 
-        var retried = await lifecycle.EraseAsync(identityId);
+        var retried = await lifecycle.Erase(identityId);
         retried.Complete.Should().BeTrue();
-        (await chain.VerifyAsync()).Intact.Should().BeTrue();
+        (await chain.Verify()).Intact.Should().BeTrue();
         await AssertAuditContainsNeither(identityId, "Invalid Chain Subject");
     }
 
@@ -208,12 +208,12 @@ public sealed class IdentityErasureSpec : IdentityHostScopedSpec
             new IIdentityErasureContributor[] { contributor, contributor },
             NullLogger<IdentityLifecycleService>.Instance);
 
-        var plan = await lifecycle.PreviewErasureAsync("duplicate-owner-subject");
+        var plan = await lifecycle.PreviewErasure("duplicate-owner-subject");
 
         plan.CanComplete.Should().BeFalse();
         plan.Owners.Should().ContainSingle();
         plan.Owners[0].Correction.Should().Contain(TestIdentityErasureContributor.OwnerName);
-        var erase = async () => await lifecycle.EraseAsync("duplicate-owner-subject");
+        var erase = async () => await lifecycle.Erase("duplicate-owner-subject");
         await erase.Should().ThrowAsync<InvalidOperationException>().WithMessage("*exactly one contributor*");
     }
 

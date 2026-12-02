@@ -13,7 +13,7 @@ public sealed class InMemoryFixture : KoanContainerFixture
     public override string Engine => "inmemory";
     protected override string Adapter => "inmemory";
 
-    protected override Task<string> StartContainerAsync() => Task.FromResult("memory://default");
+    protected override Task<string> StartContainer() => Task.FromResult("memory://default");
 
-    protected override ValueTask StopContainerAsync() => ValueTask.CompletedTask;
+    protected override ValueTask StopContainer() => ValueTask.CompletedTask;
 }

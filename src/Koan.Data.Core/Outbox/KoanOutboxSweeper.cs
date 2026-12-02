@@ -60,7 +60,7 @@ internal sealed class KoanOutboxSweeper(
             {
                 try
                 {
-                    await processor.FlushPendingAsync(stoppingToken).ConfigureAwait(false);
+                    await processor.FlushPending(stoppingToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

@@ -23,14 +23,14 @@ public sealed class AnalyticsParameterSpec(SqliteFixture fixture) : IAsyncDispos
 
     private const string QuestionName = "param-spec-high-or-above";
 
-    private async Task<IServiceProvider> BootAndSeedAsync(string? namePrefix = null)
+    private async Task<IServiceProvider> BootAndSeed(string? namePrefix = null)
     {
         var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         _host = host;
         AppHost.Current = host.Services;
         string Name(int index) => namePrefix is null ? $"p{index}" : $"{namePrefix}-p{index}";
@@ -50,7 +50,7 @@ public sealed class AnalyticsParameterSpec(SqliteFixture fixture) : IAsyncDispos
             .WithParameter<int>("min-priority")
             .Where(t => t.Name.StartsWith(prefix) && t.Priority >= Analytics.P<int>("min-priority"))
             .Count());
-        var services = await BootAndSeedAsync(prefix);
+        var services = await BootAndSeed(prefix);
 
         var answer = await Analytics.Of<AnalyticsProbe, string>().Run(
             QuestionName, new Dictionary<string, object?> { ["min-priority"] = 5 }, CancellationToken.None);
@@ -66,7 +66,7 @@ public sealed class AnalyticsParameterSpec(SqliteFixture fixture) : IAsyncDispos
             .WithParameter<int>("min-priority")
             .Where(t => t.Priority >= Analytics.P<int>("min-priority"))
             .Count());
-        var services = await BootAndSeedAsync();
+        var services = await BootAndSeed();
 
         var refusal = (await FluentActions.Awaiting(() =>
             Analytics.Of<AnalyticsProbe, string>().Run(QuestionName + "-missing", null, CancellationToken.None))
@@ -79,7 +79,7 @@ public sealed class AnalyticsParameterSpec(SqliteFixture fixture) : IAsyncDispos
     public async Task An_undeclared_parameter_value_refuses_without_computing()
     {
         Analytics.Question<AnalyticsProbe, string>(QuestionName + "-strict", q => q.Count());
-        var services = await BootAndSeedAsync();
+        var services = await BootAndSeed();
 
         var refusal = (await FluentActions.Awaiting(() =>
             Analytics.Of<AnalyticsProbe, string>().Run(QuestionName + "-strict", new Dictionary<string, object?> { ["bogus"] = 1 }, CancellationToken.None))

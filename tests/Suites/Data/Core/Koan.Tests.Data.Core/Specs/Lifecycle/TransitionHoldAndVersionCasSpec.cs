@@ -33,7 +33,7 @@ public sealed class TransitionHoldAndVersionCasSpec
     [Fact]
     public async Task Concurrent_sqlite_hold_transitions_on_stale_instances_admit_one_winner_and_never_overwrite()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             configureServices: _ => HoldOrder.Lifecycle.States(o => o.Stage, sm => sm
                 .Initial(OrderStage.Draft)
@@ -73,7 +73,7 @@ public sealed class TransitionHoldAndVersionCasSpec
     [Fact]
     public async Task InMemory_versioned_transitions_advance_version_and_reject_stale_version_edits()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             configureServices: _ => VersionedOrder.Lifecycle.States(o => o.Stage, sm => sm
                 .Initial(OrderStage.Draft)
                 .On("approve", OrderStage.Draft, OrderStage.Approved)));

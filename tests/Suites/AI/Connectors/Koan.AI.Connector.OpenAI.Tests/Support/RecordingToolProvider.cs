@@ -18,14 +18,14 @@ public sealed class RecordingToolProvider : IAiToolProvider
     /// <summary>Every tool execution, in order.</summary>
     public IReadOnlyList<(string Name, string ArgumentsJson)> Calls => _calls.ToArray();
 
-    public Task<IReadOnlyList<AiToolDefinition>> GetToolsAsync(
+    public Task<IReadOnlyList<AiToolDefinition>> GetTools(
         IReadOnlyList<Type>? entityTypes,
         ClaimsPrincipal? principal,
         CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<AiToolDefinition>>(
             [new AiToolDefinition(ToolName, "Current weather for a city.", ParametersSchema)]);
 
-    public Task<string> ExecuteToolAsync(
+    public Task<string> ExecuteTool(
         string toolName,
         string argumentsJson,
         ClaimsPrincipal? principal,

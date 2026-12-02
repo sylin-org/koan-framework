@@ -56,7 +56,7 @@ public sealed class StreamChangesSseSpec
         var dbRoot = CreateTempDbRoot();
         try
         {
-            using var host = await StartTestHostAsync(dbRoot);
+            using var host = await StartTestHost(dbRoot);
             using var scope = AppHost.PushScope(host.Services);
             using var client = host.GetTestClient();
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -76,7 +76,7 @@ public sealed class StreamChangesSseSpec
             var note = new StreamNote { Title = "first-note" };
             await note.Save(cts.Token);
 
-            var upsertEvent = await ReadNextSseEventAsync(reader, cts.Token);
+            var upsertEvent = await ReadNextSseEvent(reader, cts.Token);
             upsertEvent.Event.Should().Be("upserted");
             using (var doc = JsonDocument.Parse(upsertEvent.Data))
             {
@@ -100,7 +100,7 @@ public sealed class StreamChangesSseSpec
                 await EntityContext.Commit(cts.Token);
             }
 
-            var txEvent = await ReadNextSseEventAsync(reader, cts.Token);
+            var txEvent = await ReadNextSseEvent(reader, cts.Token);
             txEvent.Event.Should().Be("upserted");
             using (var doc = JsonDocument.Parse(txEvent.Data))
             {
@@ -110,7 +110,7 @@ public sealed class StreamChangesSseSpec
 
             // 3. Direct Remove -> deleted event
             await note.Remove(cts.Token);
-            var deleteEvent = await ReadNextSseEventAsync(reader, cts.Token);
+            var deleteEvent = await ReadNextSseEvent(reader, cts.Token);
             deleteEvent.Event.Should().Be("deleted");
             using (var doc = JsonDocument.Parse(deleteEvent.Data))
             {
@@ -132,7 +132,7 @@ public sealed class StreamChangesSseSpec
         var dbRoot = CreateTempDbRoot();
         try
         {
-            using var host = await StartTestHostAsync(dbRoot);
+            using var host = await StartTestHost(dbRoot);
             using var scope = AppHost.PushScope(host.Services);
             using var clientA = host.GetTestClient();
             using var clientB = host.GetTestClient();
@@ -164,14 +164,14 @@ public sealed class StreamChangesSseSpec
                 await orderA.Save(cts.Token);
             }
 
-            var eventA = await ReadNextSseEventAsync(readerA, cts.Token);
+            var eventA = await ReadNextSseEvent(readerA, cts.Token);
             using (var docA = JsonDocument.Parse(eventA.Data))
             {
                 docA.RootElement.GetProperty("key").GetString().Should().Be(orderA.Id);
                 docA.RootElement.GetProperty("data").GetProperty("item").GetString().Should().Be("widget-a");
             }
 
-            var eventB = await ReadNextSseEventAsync(readerB, cts.Token);
+            var eventB = await ReadNextSseEvent(readerB, cts.Token);
             using (var docB = JsonDocument.Parse(eventB.Data))
             {
                 docB.RootElement.GetProperty("key").GetString().Should().Be(orderB.Id);
@@ -192,7 +192,7 @@ public sealed class StreamChangesSseSpec
         var dbRoot = CreateTempDbRoot();
         try
         {
-            using var host = await StartTestHostAsync(
+            using var host = await StartTestHost(
                 dbRoot,
                 services => services.AddScoped<EntityAccess<GuardedStreamDocument>, GuardedStreamDocumentAccess>());
             using var scope = AppHost.PushScope(host.Services);
@@ -230,7 +230,7 @@ public sealed class StreamChangesSseSpec
             };
             await aliceDoc.Save(cts.Token);
 
-            var received = await ReadNextSseEventAsync(reader, cts.Token);
+            var received = await ReadNextSseEvent(reader, cts.Token);
             received.Event.Should().Be("upserted");
             using (var doc = JsonDocument.Parse(received.Data))
             {
@@ -255,7 +255,7 @@ public sealed class StreamChangesSseSpec
         var dbRoot = CreateTempDbRoot();
         try
         {
-            using var host = await StartTestHostAsync(
+            using var host = await StartTestHost(
                 dbRoot,
                 services => services.AddScoped<EntityAccess<GuardedStreamDocument>, GuardedStreamDocumentAccess>());
             using var scope = AppHost.PushScope(host.Services);
@@ -291,7 +291,7 @@ public sealed class StreamChangesSseSpec
             // Deleting Alice's doc MUST be delivered to Alice as a "deleted" event.
             await aliceDoc.Remove(cts.Token);
 
-            var deletedEvent = await ReadNextSseEventAsync(reader, cts.Token);
+            var deletedEvent = await ReadNextSseEvent(reader, cts.Token);
             deletedEvent.Event.Should().Be("deleted");
             using (var doc = JsonDocument.Parse(deletedEvent.Data))
             {
@@ -307,7 +307,7 @@ public sealed class StreamChangesSseSpec
         }
     }
 
-    private static async Task<IHost> StartTestHostAsync(
+    private static async Task<IHost> StartTestHost(
         string dbRoot,
         Action<IServiceCollection>? configureExtraServices = null)
     {
@@ -354,7 +354,7 @@ public sealed class StreamChangesSseSpec
         return host;
     }
 
-    private static async Task<(string Event, string Data)> ReadNextSseEventAsync(
+    private static async Task<(string Event, string Data)> ReadNextSseEvent(
         StreamReader reader,
         CancellationToken ct)
     {

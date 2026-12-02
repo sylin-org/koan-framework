@@ -19,5 +19,5 @@ public interface IConditionalWriteRepository<TEntity, TKey>
     /// (its pre-update state). Returns <c>true</c> if the replace applied; <c>false</c> if the guard no longer held
     /// (another writer won the race — the store is unchanged).
     /// </summary>
-    Task<bool> ConditionalReplaceAsync(TEntity model, Filter guard, CancellationToken ct = default);
+    Task<bool> ConditionalReplace(TEntity model, Filter guard, CancellationToken ct = default);
 }

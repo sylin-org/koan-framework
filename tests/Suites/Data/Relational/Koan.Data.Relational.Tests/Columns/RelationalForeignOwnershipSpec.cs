@@ -33,7 +33,7 @@ public sealed class RelationalForeignOwnershipSpec
             },
             ["ID"]));
 
-        var validation = await new RelationalSchemaOrchestrator().ValidateAsync(
+        var validation = await new RelationalSchemaOrchestrator().Validate(
             Mapping<FlatOrder>(provider), ddl, new Features("sqlite"), Foreign());
 
         ddl.CatalogReads.Should().Be(1);
@@ -55,11 +55,11 @@ public sealed class RelationalForeignOwnershipSpec
             ["ID"]));
         var orchestrator = new RelationalSchemaOrchestrator();
 
-        var validation = await orchestrator.ValidateAsync(Mapping<FlatOrder>(provider), ddl, new Features("sqlite"), Foreign());
+        var validation = await orchestrator.Validate(Mapping<FlatOrder>(provider), ddl, new Features("sqlite"), Foreign());
         validation.Findings.Should().ContainSingle(finding => finding.Code == SchemaInvestigationCodes.ColumnMissing)
             .Which.Corrective.Should().BeTrue();
 
-        var ensure = () => orchestrator.EnsureCreatedAsync(Mapping<FlatOrder>(provider), ddl, new Features("sqlite"), Foreign());
+        var ensure = () => orchestrator.EnsureCreated(Mapping<FlatOrder>(provider), ddl, new Features("sqlite"), Foreign());
         (await ensure.Should().ThrowAsync<InvalidOperationException>())
             .Which.Message.Should().Contain("never creates or alters it");
         ddl.Mutations.Should().Be(0);
@@ -85,8 +85,8 @@ public sealed class RelationalForeignOwnershipSpec
         var orchestrator = new RelationalSchemaOrchestrator();
         var features = new Features("sqlite", indexes: true);
 
-        var optional = await orchestrator.EnsureCreatedAsync(Mapping<IndexedOrder>(provider), ddl, features, Foreign());
-        var required = await orchestrator.ValidateAsync(Mapping<RequiredOrder>(provider), ddl, features, Foreign());
+        var optional = await orchestrator.EnsureCreated(Mapping<IndexedOrder>(provider), ddl, features, Foreign());
+        var required = await orchestrator.Validate(Mapping<RequiredOrder>(provider), ddl, features, Foreign());
 
         optional.Findings.Should().ContainSingle(finding => finding.Subject == "IndexNotBuilt:ix_ref")
             .Which.Kind.Should().Be(RelationalSchemaFindingKind.Unverified);
@@ -108,7 +108,7 @@ public sealed class RelationalForeignOwnershipSpec
             },
             ["Id"]));
 
-        var ensure = () => new RelationalSchemaOrchestrator().EnsureCreatedAsync(
+        var ensure = () => new RelationalSchemaOrchestrator().EnsureCreated(
             Document<Reading>(provider), ddl, new Features("sqlite"), Framework());
 
         var thrown = (await ensure.Should().ThrowAsync<SchemaMismatchException>()).Which;
@@ -126,7 +126,7 @@ public sealed class RelationalForeignOwnershipSpec
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase) { ["ID"] = null },
             ["ID"]));
 
-        await new RelationalSchemaOrchestrator().EnsureCreatedAsync(
+        await new RelationalSchemaOrchestrator().EnsureCreated(
             Mapping<FlatOrder>(provider), ddl, new Features("sqlite"),
             new RelationalSchemaPolicy { DefaultSchema = "main", Ddl = RelationalDdlPolicy.AutoCreate });
 
@@ -146,7 +146,7 @@ public sealed class RelationalForeignOwnershipSpec
             },
             ["Id"]));
 
-        var ensure = () => new RelationalSchemaOrchestrator().EnsureCreatedAsync(
+        var ensure = () => new RelationalSchemaOrchestrator().EnsureCreated(
             Document<Reading>(provider), ddl, new Features("mysql", projects: true), Framework());
 
         var thrown = (await ensure.Should().ThrowAsync<SchemaMismatchException>()).Which;
@@ -176,8 +176,8 @@ public sealed class RelationalForeignOwnershipSpec
             },
             ["ID"]));
 
-        await orchestrator.ValidateAsync(Document<Reading>(provider), document, new Features("sqlite"), Framework());
-        await orchestrator.ValidateAsync(Mapping<FlatOrder>(provider), flat, new Features("sqlite"),
+        await orchestrator.Validate(Document<Reading>(provider), document, new Features("sqlite"), Framework());
+        await orchestrator.Validate(Mapping<FlatOrder>(provider), flat, new Features("sqlite"),
             new RelationalSchemaPolicy { DefaultSchema = "main" });
 
         document.CatalogReads.Should().Be(0);

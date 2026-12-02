@@ -31,7 +31,7 @@ public sealed class OriginTests
     private static readonly EntityFloorAuthorizationProvider Provider = new(new AccessGateCache());
 
     private static Task<AuthorizeDecision?> Eval(Type entity, string action, ClaimsPrincipal user)
-        => Provider.EvaluateAsync(new AuthorizeRequest { Subject = user, Action = action, Resource = entity });
+        => Provider.Evaluate(new AuthorizeRequest { Subject = user, Action = action, Resource = entity });
 
     private static ClaimsPrincipal Anon(OriginTier? origin = null)
     {

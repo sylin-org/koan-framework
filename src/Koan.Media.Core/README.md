@@ -35,7 +35,7 @@ using Koan.Media.Core.Pipeline;
 var output = await source.AsMedia()
     .Resize(width: 320)
     .EncodeAs("jpeg", Quality.Web)
-    .WriteToAsync(destination, ct);
+    .WriteTo(destination, ct);
 ```
 
 Static `[MediaRecipe]` factories and `Koan:Media:Recipes` configuration enter one catalog. Invalid steps, duplicate

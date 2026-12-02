@@ -166,7 +166,7 @@ public sealed class SearchableAndSelectiveWithSpec
 
     public sealed class SearchSubjectContext : IWebContextContributor
     {
-        public ValueTask ContributeAsync(WebContext context)
+        public ValueTask Contribute(WebContext context)
         {
             var subject = context.HttpContext.Request.Headers["X-Search-Subject"].ToString();
             if (!string.IsNullOrWhiteSpace(subject))

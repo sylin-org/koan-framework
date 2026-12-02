@@ -61,9 +61,9 @@ internal sealed class JobWorkerService : BackgroundService
 
         try
         {
-            await _orchestrator.BeatAsync(stoppingToken);            // join the fleet roster (PMC-055)
-            await _scheduler.RecoverAsync(stoppingToken);          // reclaim anything left mid-flight by a crash
-            await _scheduler.SubmitBootActionsAsync(stoppingToken); // fire @boot actions once
+            await _orchestrator.Beat(stoppingToken);            // join the fleet roster (PMC-055)
+            await _scheduler.Recover(stoppingToken);          // reclaim anything left mid-flight by a crash
+            await _scheduler.SubmitBootActions(stoppingToken); // fire @boot actions once
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
         catch (Exception ex) { _logger.LogError(ex, "Job boot sequence failed"); }
@@ -71,14 +71,14 @@ internal sealed class JobWorkerService : BackgroundService
         try
         {
             await Task.WhenAll(
-                Duty("roster heartbeat", _options.WorkerHeartbeatInterval, _orchestrator.BeatAsync, runFirst: false, stoppingToken),
-                Duty("reaper", _options.ReaperInterval, _scheduler.ReapAsync, runFirst: false, stoppingToken),
-                Duty("scheduler", _options.PollInterval, _scheduler.TriggerDueAsync, runFirst: true, stoppingToken),
-                Duty("archival sweep", _options.ArchiveInterval, ct => _orchestrator.ArchiveAsync(ct), runFirst: false, stoppingToken),
+                Duty("roster heartbeat", _options.WorkerHeartbeatInterval, _orchestrator.Beat, runFirst: false, stoppingToken),
+                Duty("reaper", _options.ReaperInterval, _scheduler.Reap, runFirst: false, stoppingToken),
+                Duty("scheduler", _options.PollInterval, _scheduler.TriggerDue, runFirst: true, stoppingToken),
+                Duty("archival sweep", _options.ArchiveInterval, ct => _orchestrator.Archive(ct), runFirst: false, stoppingToken),
                 _options.MetricsEnabled
-                    ? Duty("metrics flush", _options.MetricsFlushInterval, _orchestrator.FlushMetricsAsync, runFirst: false, stoppingToken)
+                    ? Duty("metrics flush", _options.MetricsFlushInterval, _orchestrator.FlushMetrics, runFirst: false, stoppingToken)
                     : Task.CompletedTask,
-                DispatchAsync(stoppingToken));
+                Dispatch(stoppingToken));
         }
         finally
         {
@@ -88,12 +88,12 @@ internal sealed class JobWorkerService : BackgroundService
 
             // Graceful departure: resign from the fleet roster so peers see the planned shutdown
             // immediately instead of waiting out the death timeout (PMC-055). Best-effort.
-            try { await _orchestrator.ResignAsync(CancellationToken.None); }
+            try { await _orchestrator.Resign(CancellationToken.None); }
             catch (Exception ex) { _logger.LogDebug(ex, "Fleet-roster resignation failed on shutdown"); }
 
             // Flush the last accumulated deltas on graceful stop (best-effort; metrics are lossy-tolerant).
             if (_options.MetricsEnabled)
-                try { await _orchestrator.FlushMetricsAsync(CancellationToken.None); } catch (Exception ex) { _logger.LogDebug(ex, "Final metrics flush failed"); }
+                try { await _orchestrator.FlushMetrics(CancellationToken.None); } catch (Exception ex) { _logger.LogDebug(ex, "Final metrics flush failed"); }
         }
     }
 
@@ -130,7 +130,7 @@ internal sealed class JobWorkerService : BackgroundService
     /// <summary>The dispatcher. It wakes on a submission hint, on a settled execution, on a moved wake stamp
     /// (JOBS-0009) or at <c>PollInterval</c>, claims ready work up to this node's free capacity, starts each execution
     /// in the background and returns to waiting. It never waits for an execution to finish.</summary>
-    private async Task DispatchAsync(CancellationToken stoppingToken)
+    private async Task Dispatch(CancellationToken stoppingToken)
     {
         // With a durable ledger, the wake stamp lets peers notice submissions at WakeProbeInterval cadence while the
         // full claim scan still runs at most one PollInterval apart.
@@ -153,7 +153,7 @@ internal sealed class JobWorkerService : BackgroundService
 
                 if (pass)
                 {
-                    await DispatchPassAsync(stoppingToken);
+                    await DispatchPass(stoppingToken);
                     lastPass = _clock.GetUtcNow();
                     if (probesWakeStamp)
                     {
@@ -195,13 +195,13 @@ internal sealed class JobWorkerService : BackgroundService
     }
 
     /// <summary>Claim ready work while this node has capacity, starting each execution without awaiting it.</summary>
-    private async Task DispatchPassAsync(CancellationToken stoppingToken)
+    private async Task DispatchPass(CancellationToken stoppingToken)
     {
-        await _orchestrator.AssignReservationsAsync(stoppingToken);   // dispatch duty when Reservation (PMC-056)
+        await _orchestrator.AssignReservations(stoppingToken);   // dispatch duty when Reservation (PMC-056)
         while (!stoppingToken.IsCancellationRequested)
         {
             if (_options.WorkerConcurrency > 0 && _executions.Count >= _options.WorkerConcurrency) return;
-            var execution = await _orchestrator.TryStartNextAsync(stoppingToken, stoppingToken);
+            var execution = await _orchestrator.TryStartNext(stoppingToken, stoppingToken);
             if (execution is null) return;
             Track(execution);
         }

@@ -5,7 +5,7 @@ namespace Koan.Packaging.Infrastructure;
 
 internal sealed class ProcessRunner
 {
-    public async Task<ProcessResult> RunAsync(
+    public async Task<ProcessResult> Run(
         string fileName,
         IEnumerable<string> arguments,
         string workingDirectory,
@@ -38,13 +38,13 @@ internal sealed class ProcessRunner
 
         using var process = new Process { StartInfo = startInfo };
         process.Start();
-        var stdoutTask = CaptureAsync(process.StandardOutput, echo ? Console.Out : null, cancellationToken);
-        var stderrTask = CaptureAsync(process.StandardError, echo ? Console.Error : null, cancellationToken);
+        var stdoutTask = Capture(process.StandardOutput, echo ? Console.Out : null, cancellationToken);
+        var stderrTask = Capture(process.StandardError, echo ? Console.Error : null, cancellationToken);
         await process.WaitForExitAsync(cancellationToken);
         return new ProcessResult(process.ExitCode, await stdoutTask, await stderrTask);
     }
 
-    public async Task<string> RequireAsync(
+    public async Task<string> Require(
         string fileName,
         IEnumerable<string> arguments,
         string workingDirectory,
@@ -52,7 +52,7 @@ internal sealed class ProcessRunner
         bool echo = false,
         IReadOnlyDictionary<string, string?>? environment = null)
     {
-        var result = await RunAsync(fileName, arguments, workingDirectory, cancellationToken, echo, environment);
+        var result = await Run(fileName, arguments, workingDirectory, cancellationToken, echo, environment);
         if (result.ExitCode != 0)
         {
             throw new InvalidOperationException(
@@ -62,7 +62,7 @@ internal sealed class ProcessRunner
         return result.StandardOutput.Trim();
     }
 
-    private static async Task<string> CaptureAsync(
+    private static async Task<string> Capture(
         StreamReader reader,
         TextWriter? liveOutput,
         CancellationToken cancellationToken)

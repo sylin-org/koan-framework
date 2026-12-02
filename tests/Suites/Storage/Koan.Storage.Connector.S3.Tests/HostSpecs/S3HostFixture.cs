@@ -62,7 +62,7 @@ public sealed class S3HostFixture : IAsyncLifetime
         Host = await KoanIntegrationHost.Configure()
             .WithSettings(settings)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         _previousHost = AppHost.Current;
         AppHost.Current = Host.Services;

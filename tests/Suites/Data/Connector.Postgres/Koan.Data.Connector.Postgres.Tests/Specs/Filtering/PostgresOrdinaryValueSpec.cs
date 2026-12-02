@@ -10,15 +10,15 @@ public sealed class PostgresOrdinaryValueSpec(PostgresFixture fixture, ITestOutp
     public async Task Numbers_round_trip()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await OrdinaryValueConvergence.AssertNumbersRoundTripAsync(7.9e28);
+        await using var host = await Boot();
+        await OrdinaryValueConvergence.AssertNumbersRoundTrip(7.9e28);
     }
 
     [Fact(DisplayName = "Postgres: ids differing only by case or accent stay separate rows")]
     public async Task Ids_stay_distinct()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await OrdinaryValueConvergence.AssertIdsStayDistinctAsync();
+        await using var host = await Boot();
+        await OrdinaryValueConvergence.AssertIdsStayDistinct();
     }
 }

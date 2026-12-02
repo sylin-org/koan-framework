@@ -12,7 +12,7 @@ public sealed class InMemoryLedgerSpec(ITestOutputHelper output)
     public async Task settled_jobs_beyond_the_terminal_capacity_are_released()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync(o => o.InMemoryTerminalCapacity = 3);
+        await using var host = await JobsHarness.StartInMemory(o => o.InMemoryTerminalCapacity = 3);
         var jobs = Enumerable.Range(0, 10).Select(i => new GreetJob { Name = $"n{i}" }).ToList();
         await jobs.Submit();
         await host.Drain();
@@ -29,7 +29,7 @@ public sealed class InMemoryLedgerSpec(ITestOutputHelper output)
         // JOBS-0010: with no settled history kept, the ledger forgets a job the moment it settles; a handle waiting on it
         // still hears its real outcome, and a handle that asks afterwards is told nobody can read it, never Dead.
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync(o => o.InMemoryTerminalCapacity = 0);
+        await using var host = await JobsHarness.StartInMemory(o => o.InMemoryTerminalCapacity = 0);
         var handle = await new GreetJob { Name = "evicted" }.Job.Submit();
         var waiting = handle.Completion(TimeSpan.FromMinutes(1));
         await host.Drain();
@@ -131,7 +131,7 @@ public sealed class InMemoryLedgerSpec(ITestOutputHelper output)
 
     private static async Task<TimeSpan> TimeClaims(int claims, int backlog)
     {
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var now = host.Clock.GetUtcNow();
         var wt = typeof(GreetJob).FullName!;
         await host.Ledger.AppendMany(Enumerable.Range(0, backlog).Select(i => Row(wt, $"later{i}", now.AddDays(1).AddSeconds(i))).ToList(), default);

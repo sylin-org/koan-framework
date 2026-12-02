@@ -5,5 +5,5 @@ namespace Koan.Data.Core.Outbox;
 /// </summary>
 public interface IKoanOutboxProcessor
 {
-    Task<int> FlushPendingAsync(CancellationToken ct = default);
+    Task<int> FlushPending(CancellationToken ct = default);
 }

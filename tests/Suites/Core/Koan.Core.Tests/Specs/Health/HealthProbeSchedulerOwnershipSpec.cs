@@ -59,7 +59,7 @@ public sealed class HealthProbeSchedulerOwnershipSpec
                 await service.StartAsync(CancellationToken.None);
             }
             lifetime.SignalStarted();
-            await WaitUntilAsync(() => Volatile.Read(ref starts) > 0);
+            await WaitUntil(() => Volatile.Read(ref starts) > 0);
 
             lifetime.SignalStopping();
             using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(2));
@@ -68,7 +68,7 @@ public sealed class HealthProbeSchedulerOwnershipSpec
                 await hostedServices[index].StopAsync(shutdown.Token);
             }
             lifetime.SignalStopped();
-            await WaitUntilAsync(() => Volatile.Read(ref stops) >= Volatile.Read(ref starts));
+            await WaitUntil(() => Volatile.Read(ref stops) >= Volatile.Read(ref starts));
 
             shutdown.IsCancellationRequested.Should().BeFalse(
                 "the cancellation-aware scheduler must finish within graceful shutdown");
@@ -91,7 +91,7 @@ public sealed class HealthProbeSchedulerOwnershipSpec
         return services;
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
+    private static async Task WaitUntil(Func<bool> condition)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         while (!condition())

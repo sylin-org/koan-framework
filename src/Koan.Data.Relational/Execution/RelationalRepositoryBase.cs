@@ -285,7 +285,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         return count.Value;
     }
 
-    public async Task<bool> ConditionalReplaceAsync(TEntity model, Filter guard, CancellationToken ct = default)
+    public async Task<bool> ConditionalReplace(TEntity model, Filter guard, CancellationToken ct = default)
     {
         if (!SupportsConditionalWrite)
             throw new NotSupportedException(ConditionalWriteUnsupportedMessage);
@@ -333,7 +333,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         return await ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
     }
 
-    public async Task<bool> ConditionalDeleteAsync(TKey id, Filter guard, CancellationToken ct = default)
+    public async Task<bool> ConditionalDelete(TKey id, Filter guard, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(guard);
         var plan = await BoundPlan(ct).ConfigureAwait(false);
@@ -371,7 +371,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         return total;
     }
 
-    public async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public async Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
         switch (instruction.Name)
@@ -701,7 +701,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
 
     protected virtual Task<RelationalSession> OpenReadOnlySession(CancellationToken ct) => OpenSession(ct);
 
-    protected virtual ValueTask<DbTransaction> BeginLocalTransactionAsync(
+    protected virtual ValueTask<DbTransaction> BeginLocalTransaction(
         DbConnection connection,
         bool immediate,
         CancellationToken ct) => connection.BeginTransactionAsync(ct);
@@ -722,7 +722,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
                     savepoint: null);
 
             const string savepoint = "koan_operation";
-            await AdoCommands.ExecuteAsync(
+            await AdoCommands.Execute(
                 session.Connection,
                 RepositoryDialect.SavepointSql(savepoint),
                 parameters: null,
@@ -739,7 +739,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
                 savepoint);
         }
 
-        var tx = await BeginLocalTransactionAsync(session.Connection, immediate, ct).ConfigureAwait(false);
+        var tx = await BeginLocalTransaction(session.Connection, immediate, ct).ConfigureAwait(false);
         return new RelationalOperationTransaction(
             session.Connection,
             tx,
@@ -922,7 +922,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         string sql,
         SqlParameters? parameters,
         CancellationToken ct) =>
-        AdoCommands.ExecuteAsync(
+        AdoCommands.Execute(
             session.Connection,
             sql,
             parameters,
@@ -937,7 +937,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         string sql,
         SqlParameters? parameters,
         CancellationToken ct) =>
-        AdoCommands.ExecuteScalarAsync(
+        AdoCommands.ExecuteScalar(
             session.Connection,
             sql,
             parameters,
@@ -952,7 +952,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         string sql,
         SqlParameters? parameters,
         CancellationToken ct) =>
-        AdoCommands.ExecuteScalarInt64Async(
+        AdoCommands.ExecuteScalarInt64(
             session.Connection,
             sql,
             parameters,
@@ -976,7 +976,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         string sql,
         SqlParameters? parameters,
         CancellationToken ct) =>
-        AdoCommands.QueryEntitiesAsync(
+        AdoCommands.QueryEntities(
             session.Connection,
             sql,
             parameters,
@@ -1015,7 +1015,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         if (instruction.Name == RelationalInstructions.SqlNonQuery)
             return (TResult)(object)await ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
 
-        var rows = await AdoCommands.QueryRowsAsync(
+        var rows = await AdoCommands.QueryRows(
             session.Connection,
             sql,
             parameters,

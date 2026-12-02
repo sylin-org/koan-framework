@@ -13,7 +13,7 @@ internal sealed class ShellCache
 {
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
 
-    public async Task<string?> GetShellAsync(string? path, CancellationToken ct = default)
+    public async Task<string?> GetShell(string? path, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {

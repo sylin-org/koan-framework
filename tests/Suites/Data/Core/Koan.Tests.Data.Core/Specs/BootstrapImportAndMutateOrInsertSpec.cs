@@ -42,7 +42,7 @@ public sealed class BootstrapImportAndMutateOrInsertSpec
         [Version] public long Version { get; set; }
     }
 
-    private static Task<DataCoreRuntimeFixture> Boot() => DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+    private static Task<DataCoreRuntimeFixture> Boot() => DataCoreRuntimeFixture.Create(configureServices: _ =>
     {
         BootstrapRecord.Lifecycle.States(r => r.Stage, sm => sm
             .Initial(Stage.Draft).On("activate", Stage.Draft, Stage.Active).On("retire", Stage.Active, Stage.Retired));

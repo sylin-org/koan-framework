@@ -13,15 +13,15 @@ public sealed class MongoLargeIdentitySetSpec(MongoFixture fixture, ITestOutputH
     public async Task Unscoped()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(LargeIdentitySets.Declare);
-        await LargeIdentitySets.AssertUnscopedAsync();
+        await using var host = await Boot(LargeIdentitySets.Declare);
+        await LargeIdentitySets.AssertUnscoped();
     }
 
     [Fact(DisplayName = "Mongo: 70,000 ids are read and removed under a read scope")]
     public async Task Scoped()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(LargeIdentitySets.Declare);
-        await LargeIdentitySets.AssertScopedAsync();
+        await using var host = await Boot(LargeIdentitySets.Declare);
+        await LargeIdentitySets.AssertScoped();
     }
 }

@@ -16,7 +16,7 @@ public sealed class MongoFilterConvergenceSpec(MongoFixture fixture, ITestOutput
     public async Task Adapter_converges_with_oracle_across_the_corpus()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await FilterConvergence.AssertPushesDownAsync(host.Services);
+        await using var host = await Boot();
+        await FilterConvergence.AssertPushesDown(host.Services);
     }
 }

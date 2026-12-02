@@ -39,7 +39,7 @@ public sealed class SqliteConcurrentIndexProvisioningSpec
             ["Koan:Data:Sqlite:BusyTimeout"] = BusyTimeout,
         })
         .ConfigureServices(services => services.AddKoan())
-        .StartAsync(TestContext.Current.CancellationToken);
+        .Start(TestContext.Current.CancellationToken);
 
     private static SqliteConnection Raw(string file)
     {

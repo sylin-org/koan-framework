@@ -6,7 +6,7 @@ namespace Koan.Cache.Abstractions.Stores;
 
 public interface ICacheWriter
 {
-    ValueTask SetAsync<T>(CacheKey key, T value, CacheEntryOptions options, CancellationToken ct);
+    ValueTask Set<T>(CacheKey key, T value, CacheEntryOptions options, CancellationToken ct);
 
     ValueTask<bool> Remove(CacheKey key, CancellationToken ct);
 

@@ -26,7 +26,7 @@ public sealed class MultiAxisCompositionSpec(SqliteFixture fixture, ITestOutputH
     public async Task Two_axes_scope_one_read()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         Doc x, y;

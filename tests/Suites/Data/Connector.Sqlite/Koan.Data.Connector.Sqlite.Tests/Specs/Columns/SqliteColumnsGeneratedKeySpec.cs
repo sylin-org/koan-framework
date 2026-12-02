@@ -96,7 +96,7 @@ public sealed class SqliteColumnsGeneratedKeySpec
                 ["Koan:Data:Sources:Gen:Access"] = DataSourceAccess.ReadWrite.ToString()
             })
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     private static async Task Execute(string connectionString, string sql)
     {

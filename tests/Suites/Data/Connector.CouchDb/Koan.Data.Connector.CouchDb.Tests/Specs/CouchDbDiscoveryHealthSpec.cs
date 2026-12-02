@@ -23,7 +23,7 @@ public sealed class CouchDbDiscoveryHealthSpec(CouchDbFixture fixture, ITestOutp
         var uri = $"couchdb://koan:koan@{http.Host}:{http.Port}";
 
         using var client = new CouchDbClient(uri, userId: null, password: null);
-        var healthy = await client.PingAsync(CancellationToken.None);
+        var healthy = await client.Ping(CancellationToken.None);
 
         healthy.Should().BeTrue();
     }
@@ -36,7 +36,7 @@ public sealed class CouchDbDiscoveryHealthSpec(CouchDbFixture fixture, ITestOutp
         var uri = $"couchdb://{http.Host}:{http.Port}";
 
         using var client = new CouchDbClient(uri, userId: null, password: null);
-        var healthy = await client.PingAsync(CancellationToken.None);
+        var healthy = await client.Ping(CancellationToken.None);
 
         healthy.Should().BeTrue();
     }

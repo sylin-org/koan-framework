@@ -69,7 +69,7 @@ public sealed class StreamableHttpTransport
     {
         if (context is null) throw new ArgumentNullException(nameof(context));
         var options = _options.CurrentValue;
-        if (!await PreflightAsync(context, options)) return;
+        if (!await Preflight(context, options)) return;
 
         // The spec requires a POST client to accept BOTH representations the server may choose between.
         if (!AcceptsJsonAndEventStream(context.Request))
@@ -115,7 +115,7 @@ public sealed class StreamableHttpTransport
             return;
         }
 
-        var response = await _dispatcher.DispatchAsync(envelope, RequestPrincipal(context), _server.CreateHandler(), context.RequestAborted);
+        var response = await _dispatcher.Dispatch(envelope, RequestPrincipal(context), _server.CreateHandler(), context.RequestAborted);
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = "application/json";
         await context.Response.WriteAsync(response is null ? string.Empty : McpJson.ToCompactJson(response), context.RequestAborted);
@@ -145,7 +145,7 @@ public sealed class StreamableHttpTransport
             || (!string.Equals(format, "json", StringComparison.OrdinalIgnoreCase) && AcceptsHtml(context.Request));
         if (wantsConsole && context.RequestServices.GetService<IMcpConsoleRenderer>() is { } renderer)
         {
-            await renderer.RenderConsoleAsync(context, ResolveBaseRoute(options));
+            await renderer.RenderConsole(context, ResolveBaseRoute(options));
             return;
         }
 
@@ -162,7 +162,7 @@ public sealed class StreamableHttpTransport
 
     /// <summary>Enabled + HTTPS-in-prod + Origin (DNS-rebinding) checks. Writes the failure response and returns false
     /// when a check fails.</summary>
-    private async Task<bool> PreflightAsync(HttpContext context, McpServerOptions options)
+    private async Task<bool> Preflight(HttpContext context, McpServerOptions options)
     {
         if (!options.EnableStreamableHttpTransport)
         {

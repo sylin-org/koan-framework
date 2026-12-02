@@ -29,7 +29,7 @@ public sealed class TenancyIsolationGradeSpec
     [Fact]
     public async Task Container_isolation_grade_isolates_tenants_into_distinct_tables_without_row_bleed()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: new Dictionary<string, string?>
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: new Dictionary<string, string?>
         {
             ["Koan:Tenancy:Posture"] = "Closed",
             ["Koan:Tenancy:IsolationGrade"] = nameof(IsolationGrade.Container)
@@ -79,7 +79,7 @@ public sealed class TenancyIsolationGradeSpec
 
         try
         {
-            await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: new Dictionary<string, string?>
+            await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: new Dictionary<string, string?>
             {
                 ["Koan:Tenancy:Posture"] = "Closed",
                 ["Koan:Tenancy:IsolationGrade"] = nameof(IsolationGrade.Physical),

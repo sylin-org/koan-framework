@@ -32,7 +32,7 @@ speaking llama-server's OpenAI-compatible contract; the report and TECHNICAL say
 
 - Core contracts (`Koan.AI.Contracts`): `IChatAdapter` (`Chat`, `Stream`, `CanServe`),
   `IEmbedAdapter` (`Embed`), optional `IAiModelManager` (pull/remove/list), `IAiSourceInspector`
-  (`InspectAsync` for endpoint candidates), and the readiness family `IAdapterReadiness`,
+  (`Inspect` for endpoint candidates), and the readiness family `IAdapterReadiness`,
   `IAdapterReadinessConfiguration`, `IAsyncAdapterInitializer` with `ReadinessStateManager` +
   `AdapterNotReadyException`. Capabilities are strings from `AiCapability` — claim only what you
   prove: Chat, Embed, Streaming, ModelList, ServeGGUF are the local-runtime set; decline Vision,

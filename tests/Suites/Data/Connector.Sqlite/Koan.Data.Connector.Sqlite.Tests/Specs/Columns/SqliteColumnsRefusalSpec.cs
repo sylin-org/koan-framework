@@ -44,7 +44,7 @@ public sealed class SqliteColumnsRefusalSpec : IDisposable
                     ["Koan:Data:Sources:MissingFile:StorageLifecycle"] = StorageLifecycle.External.ToString()
                 })
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
 
             var noTable = (await FluentActions.Invoking(() => MissingTableEntity.All())
@@ -101,7 +101,7 @@ public sealed class SqliteColumnsRefusalSpec : IDisposable
                         AppliesTo: t => t == typeof(ManagedColumnsEntity),
                         RequiredCapability: DataCaps.Isolation.RowScoped));
                 })
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
 
             // B2: managed-fields-unsupported
@@ -216,11 +216,11 @@ public sealed class SqliteColumnsRefusalSpec : IDisposable
         null,
         [])
     {
-        public override Task<AnalyticsResult> ExecuteAsync(IServiceProvider services, int rowCap, IReadOnlyDictionary<string, object?>? parameterValues, AnalyticsAskOptions? ask, CancellationToken cancellationToken)
+        public override Task<AnalyticsResult> Execute(IServiceProvider services, int rowCap, IReadOnlyDictionary<string, object?>? parameterValues, AnalyticsAskOptions? ask, CancellationToken cancellationToken)
             => throw new NotSupportedException();
-        public override Task<AnalyticsExplanation> ExplainAsync(IServiceProvider services, IReadOnlyDictionary<string, object?>? parameterValues, CancellationToken cancellationToken)
+        public override Task<AnalyticsExplanation> Explain(IServiceProvider services, IReadOnlyDictionary<string, object?>? parameterValues, CancellationToken cancellationToken)
             => throw new NotSupportedException();
-        public override Task<ProjectionRefreshReceipt> RefreshAsync(IServiceProvider services, CancellationToken cancellationToken, string trigger = "programmatic")
+        public override Task<ProjectionRefreshReceipt> Refresh(IServiceProvider services, CancellationToken cancellationToken, string trigger = "programmatic")
             => throw new NotSupportedException();
     }
 

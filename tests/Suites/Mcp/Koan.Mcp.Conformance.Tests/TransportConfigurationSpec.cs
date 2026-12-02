@@ -16,7 +16,7 @@ public sealed class TransportConfigurationSpec
             .WithSetting("Koan:BackgroundServices:Enabled", "false")
             .WithSetting("Koan:Mcp:EnableStdioTransport", "false")
             .WithSetting("Koan:Mcp:EnableStreamableHttpTransport", "true")
-            .ConfigureServices(services => services.AddKoan()).StartAsync();
+            .ConfigureServices(services => services.AddKoan()).Start();
         var options = host.Services.GetRequiredService<IOptions<McpServerOptions>>().Value;
         Assert.True(options.EnableStreamableHttpTransport);
     }

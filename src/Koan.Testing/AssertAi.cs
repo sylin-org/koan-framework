@@ -36,7 +36,7 @@ public static class AssertAi
         }
     }
 
-    public static async Task GroundedAsync(
+    public static async Task Grounded(
         string candidate,
         object against,
         double passAbove = 0.80,

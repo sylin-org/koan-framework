@@ -60,7 +60,7 @@ public static class Ai
     /// Execute an async AI workflow while capturing step-level latency, tokens, and provider receipts.
     /// </summary>
     public static Task<AiTraced<T>> Traced<T>(Func<Task<T>> operation)
-        => AiTraceScope.RunAsync(operation);
+        => AiTraceScope.Run(operation);
 
     /// <summary>
     /// Execute an async AI workflow while streaming live step-started, step-completed, and final completion events.
@@ -68,7 +68,7 @@ public static class Ai
     public static IAsyncEnumerable<AiTraceEvent> StreamTrace<T>(
         Func<CancellationToken, Task<T>> operation,
         CancellationToken ct = default)
-        => AiTraceScope.StreamAsync(operation, ct);
+        => AiTraceScope.Stream(operation, ct);
 
     // ========================================================================
     // Understand (input/media -> typed & validated object with 1 repair retry)
@@ -112,7 +112,7 @@ public static class Ai
             var modelOrSource = $"{scopeSource ?? ""}|{options?.Model ?? ""}|{systemPromptHash}|{options?.Temperature}";
             var cacheKey = AiCache.BuildKey(typeof(T), modelOrSource, input, effectiveInstruction);
             var sw = Stopwatch.StartNew();
-            var (hit, cached) = await AiCache.TryGetAsync<T>(cacheKey, ct).ConfigureAwait(false);
+            var (hit, cached) = await AiCache.TryGet<T>(cacheKey, ct).ConfigureAwait(false);
             if (hit && cached is not null)
             {
                 sw.Stop();
@@ -122,13 +122,13 @@ public static class Ai
                 return cached;
             }
 
-            var fresh = await ExecuteUnderstandWithRepairAsync<T>(BuildChatRequest(input, chatOptions), ct).ConfigureAwait(false);
-            await AiCache.SetAsync(cacheKey, fresh, cachePolicy, ct).ConfigureAwait(false);
+            var fresh = await ExecuteUnderstandWithRepair<T>(BuildChatRequest(input, chatOptions), ct).ConfigureAwait(false);
+            await AiCache.Set(cacheKey, fresh, cachePolicy, ct).ConfigureAwait(false);
             return fresh;
         }
 
         var request = BuildChatRequest(input, chatOptions);
-        return await ExecuteUnderstandWithRepairAsync<T>(request, ct).ConfigureAwait(false);
+        return await ExecuteUnderstandWithRepair<T>(request, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -199,7 +199,7 @@ public static class Ai
         }
 
         var request = BuildChatRequest(effectiveInstruction, chatOptions);
-        return ExecuteUnderstandWithRepairAsync<T>(request, ct);
+        return ExecuteUnderstandWithRepair<T>(request, ct);
     }
 
     /// <summary>
@@ -239,7 +239,7 @@ public static class Ai
         };
 
         var request = BuildChatRequest(effectiveInput, chatOptions);
-        return ExecuteUnderstandWithRepairAsync<T>(request, ct);
+        return ExecuteUnderstandWithRepair<T>(request, ct);
     }
 
     // ========================================================================
@@ -297,7 +297,7 @@ public static class Ai
                 Latency: sw.Elapsed));
 
             var verdict = ToJudgeVerdict(eval.Score, eval.Reason, eval.Model ?? model, passAbove, rejectBelow);
-            return await TryEscalateUncertainJudgeAsync(
+            return await TryEscalateUncertainJudge(
                 verdict,
                 evaluator,
                 candidate,
@@ -344,7 +344,7 @@ public static class Ai
                 Latency: sw.Elapsed));
 
             var verdict = ToJudgeVerdict(score, $"Rerank score: {score:F3}", rerank.Model ?? model, passAbove, rejectBelow);
-            return await TryEscalateUncertainJudgeAsync(
+            return await TryEscalateUncertainJudge(
                 verdict,
                 reranker,
                 candidate,
@@ -382,7 +382,7 @@ public static class Ai
     /// </summary>
     public static async Task<string> Chat(string message, CancellationToken ct = default)
     {
-        var response = await ExecutePromptAsync(BuildChatRequest(message, null), "Chat", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(message, null), "Chat", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -391,7 +391,7 @@ public static class Ai
     /// </summary>
     public static async Task<string> Chat(string message, ChatOptions options, CancellationToken ct = default)
     {
-        var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -411,7 +411,7 @@ public static class Ai
             Attachments = mergedAttachments
         };
 
-        var response = await ExecutePromptAsync(BuildChatRequest(message, chatOptions), "Chat", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(message, chatOptions), "Chat", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -421,7 +421,7 @@ public static class Ai
     public static async Task<ChatResult> ChatResult(string message, CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
-        var response = await ExecutePromptAsync(BuildChatRequest(message, null), "Chat", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(message, null), "Chat", ct).ConfigureAwait(false);
         sw.Stop();
 
         return new ChatResult
@@ -444,7 +444,7 @@ public static class Ai
     public static async Task<ChatResult> ChatResult(string message, ChatOptions options, CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
-        var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
         sw.Stop();
 
         return new ChatResult
@@ -473,7 +473,7 @@ public static class Ai
     {
         var message = prompt.Resolve(variables);
         var options = BuildOptionsFromPrompt(prompt);
-        var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -497,7 +497,7 @@ public static class Ai
             };
         }
 
-        var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
         var cleaned = AiShape.StripCodeFences(response.Text);
         return JsonSerializer.Deserialize<T>(cleaned, KoanJson.WireOptions)
             ?? throw new InvalidOperationException($"Failed to parse AI response as {typeof(T).Name}");
@@ -515,7 +515,7 @@ public static class Ai
             ResponseSchema = AiShape<T>.Schema,
             ResponseSchemaName = AiShape<T>.SchemaName
         };
-        var response = await ExecutePromptAsync(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
         var cleaned = AiShape.StripCodeFences(response.Text);
         return JsonSerializer.Deserialize<T>(cleaned, KoanJson.WireOptions)
             ?? throw new InvalidOperationException($"Failed to parse AI response as {typeof(T).Name}");
@@ -571,7 +571,7 @@ public static class Ai
     /// </summary>
     public static async Task<float[]> Embed(string text, CancellationToken ct = default)
     {
-        var response = await ExecuteEmbedAsync(new AiEmbeddingsRequest
+        var response = await ExecuteEmbed(new AiEmbeddingsRequest
         {
             Input = new() { text }
         }, ct).ConfigureAwait(false);
@@ -584,7 +584,7 @@ public static class Ai
     public static async Task<float[]> Embed(string text, EmbedOptions options, CancellationToken ct = default)
     {
         using var _source = options.Source is not null ? Scope(embed: options.Source) : null;
-        var response = await ExecuteEmbedAsync(new AiEmbeddingsRequest
+        var response = await ExecuteEmbed(new AiEmbeddingsRequest
         {
             Input = new() { text },
             Model = options.Model,
@@ -602,7 +602,7 @@ public static class Ai
         if (texts is null || texts.Length == 0)
             throw new ArgumentException("At least one text must be provided", nameof(texts));
 
-        var response = await ExecuteEmbedAsync(new AiEmbeddingsRequest
+        var response = await ExecuteEmbed(new AiEmbeddingsRequest
         {
             Input = texts.ToList()
         }, ct).ConfigureAwait(false);
@@ -615,7 +615,7 @@ public static class Ai
     /// </summary>
     public static async Task<EmbedResult> EmbedResult(string text, CancellationToken ct = default)
     {
-        var response = await ExecuteEmbedAsync(new AiEmbeddingsRequest
+        var response = await ExecuteEmbed(new AiEmbeddingsRequest
         {
             Input = new() { text }
         }, ct).ConfigureAwait(false);
@@ -633,7 +633,7 @@ public static class Ai
     /// Low-level embed access for pipeline/internal use.
     /// </summary>
     public static Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest req, CancellationToken ct = default)
-        => ExecuteEmbedAsync(req, ct);
+        => ExecuteEmbed(req, ct);
 
     // ========================================================================
     // OCR
@@ -664,7 +664,7 @@ public static class Ai
             Source = options.Source
         };
 
-        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Ocr", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Ocr", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -1125,7 +1125,7 @@ public static class Ai
         if (content is null || content.Length == 0)
             throw new ArgumentException("Content data is required", nameof(content));
 
-        var response = await ExecutePromptAsync(
+        var response = await ExecutePrompt(
             BuildChatRequest("Describe this image in detail.", new ChatOptions { Image = content }),
             "Describe",
             ct).ConfigureAwait(false);
@@ -1148,7 +1148,7 @@ public static class Ai
             Source = options.Source
         };
 
-        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Describe", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Describe", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -1229,7 +1229,7 @@ public static class Ai
             Model = options.Model,
             Source = options.Source
         };
-        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Classify", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Classify", ct).ConfigureAwait(false);
         var parsed = JsonSerializer.Deserialize<ClassifyMultiResponse>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
             ?? throw new InvalidOperationException("Failed to parse classification response");
         return parsed.Labels;
@@ -1254,7 +1254,7 @@ public static class Ai
             Model = options.Model,
             Source = options.Source
         };
-        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Classify", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Classify", ct).ConfigureAwait(false);
         sw.Stop();
 
         var parsed = JsonSerializer.Deserialize<ClassifyDetailedResponse>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
@@ -1467,7 +1467,7 @@ public static class Ai
 
         var prompt = $"Translate the following text to {targetLanguage}. " +
                      "Return only the translated text, nothing else.\n\n" + text;
-        var response = await ExecutePromptAsync(BuildChatRequest(prompt, null), "Translate", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(prompt, null), "Translate", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -1486,7 +1486,7 @@ public static class Ai
             Source = options.Source
         };
 
-        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Translate", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Translate", ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -1548,7 +1548,7 @@ public static class Ai
             Model = options.Model,
             Source = options.Source
         };
-        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Moderate", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Moderate", ct).ConfigureAwait(false);
         var result = JsonSerializer.Deserialize<ModerationVerdictInternal>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
             ?? throw new InvalidOperationException("Failed to parse moderation response");
 
@@ -1597,7 +1597,7 @@ public static class Ai
             Model = options.Model,
             Source = options.Source
         };
-        var response = await ExecutePromptAsync(BuildChatRequest(prompt, chatOptions), "Moderate", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Moderate", ct).ConfigureAwait(false);
         sw.Stop();
 
         var result = JsonSerializer.Deserialize<ModerateDetailedResponse>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
@@ -1950,7 +1950,7 @@ public static class Ai
         }
     }
 
-    private static async Task<AiChatResponse> ExecutePromptAsync(
+    private static async Task<AiChatResponse> ExecutePrompt(
         AiChatRequest request,
         string stepName,
         CancellationToken ct)
@@ -1980,7 +1980,7 @@ public static class Ai
         return response;
     }
 
-    private static async Task<AiEmbeddingsResponse> ExecuteEmbedAsync(
+    private static async Task<AiEmbeddingsResponse> ExecuteEmbed(
         AiEmbeddingsRequest request,
         CancellationToken ct)
     {
@@ -2011,11 +2011,11 @@ public static class Ai
         return response;
     }
 
-    private static async Task<T> ExecuteUnderstandWithRepairAsync<T>(
+    private static async Task<T> ExecuteUnderstandWithRepair<T>(
         AiChatRequest initialRequest,
         CancellationToken ct)
     {
-        var response = await ExecutePromptAsync(initialRequest, $"Understand<{typeof(T).Name}>", ct).ConfigureAwait(false);
+        var response = await ExecutePrompt(initialRequest, $"Understand<{typeof(T).Name}>", ct).ConfigureAwait(false);
 
         if (AiShape<T>.TryParse(response.Text, out var parsed, out var errors) && parsed is not null)
         {
@@ -2032,7 +2032,7 @@ public static class Ai
         };
 
         var repairRequest = initialRequest with { Messages = repairMessages };
-        var retryResponse = await ExecutePromptAsync(repairRequest, $"Understand<{typeof(T).Name}>.Repair", ct).ConfigureAwait(false);
+        var retryResponse = await ExecutePrompt(repairRequest, $"Understand<{typeof(T).Name}>.Repair", ct).ConfigureAwait(false);
 
         if (AiShape<T>.TryParse(retryResponse.Text, out var retryParsed, out var retryErrors) && retryParsed is not null)
         {
@@ -2307,7 +2307,7 @@ public static class Ai
     // Internal — Prompt Builders & Helpers
     // ========================================================================
 
-    private static async Task<JudgeVerdict> TryEscalateUncertainJudgeAsync(
+    private static async Task<JudgeVerdict> TryEscalateUncertainJudge(
         JudgeVerdict system1Verdict,
         IAiAdapter system1Adapter,
         string candidate,

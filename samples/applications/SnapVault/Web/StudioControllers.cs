@@ -126,7 +126,7 @@ public class UploadProgressController : ControllerBase
 {
     [HttpGet("progress/{batchId}")]
     public IActionResult Progress(string batchId)
-        => Sse.Stream(PhotoProcessingJob.StreamBatchProgressAsync(batchId, HttpContext.RequestAborted));
+        => Sse.Stream(PhotoProcessingJob.StreamBatchProgress(batchId, HttpContext.RequestAborted));
 }
 
 [Route("api/photos"), Pagination(Mode = PaginationMode.On, DefaultSize = 30, MaxSize = 200, DefaultSort = "-id"), OperatorOnly]

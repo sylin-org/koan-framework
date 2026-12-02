@@ -47,7 +47,7 @@ public sealed class McpAiWorkExecutor
         var caller = EntityRequestContextBuilder.NonHttpPrincipal(user);
 
         // Enforce any [Access] / [RequireScope] declared on the AI work type itself.
-        var workDenied = await CheckTypeAccessAsync(provider, tool.WorkType, tool.GateAction, caller, ct).ConfigureAwait(false);
+        var workDenied = await CheckTypeAccess(provider, tool.WorkType, tool.GateAction, caller, ct).ConfigureAwait(false);
         if (workDenied is not null)
         {
             return AccessDeniedResult(tool, workDenied, caller);
@@ -59,7 +59,7 @@ public sealed class McpAiWorkExecutor
         if (tool.InputEntityKeyType is not null)
         {
             // Enforce entity Read [Access] before key coercion or storage lookup.
-            var entityDenied = await CheckTypeAccessAsync(provider, tool.InputType, EntityAuthorizeActions.Read, caller, ct).ConfigureAwait(false);
+            var entityDenied = await CheckTypeAccess(provider, tool.InputType, EntityAuthorizeActions.Read, caller, ct).ConfigureAwait(false);
             if (entityDenied is not null)
             {
                 return AccessDeniedResult(tool, entityDenied, caller);
@@ -183,8 +183,8 @@ public sealed class McpAiWorkExecutor
             object? result = tool.Kind switch
             {
                 McpAiWorkKind.Agent => await AiAgent.Run(tool.WorkType, inputValue!, caller, ct).ConfigureAwait(false),
-                McpAiWorkKind.Playbook => await InvokePlaybookAsync(provider, tool, inputValue!, ct).ConfigureAwait(false),
-                McpAiWorkKind.Judge => await InvokeJudgeAsync(provider, tool, inputValue!, ct).ConfigureAwait(false),
+                McpAiWorkKind.Playbook => await InvokePlaybook(provider, tool, inputValue!, ct).ConfigureAwait(false),
+                McpAiWorkKind.Judge => await InvokeJudge(provider, tool, inputValue!, ct).ConfigureAwait(false),
                 _ => throw new InvalidOperationException($"Unsupported AI work kind '{tool.Kind}'.")
             };
 
@@ -237,10 +237,10 @@ public sealed class McpAiWorkExecutor
         public Task<(object? Entity, McpToolExecutionResult? Failure)> Visit<TEntity, TKey>()
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
-            => owner.LoadEntityAsync<TEntity, TKey>(provider, tool, (TKey)typedKey, partition, caller, ct);
+            => owner.LoadEntity<TEntity, TKey>(provider, tool, (TKey)typedKey, partition, caller, ct);
     }
 
-    private async Task<(object? Entity, McpToolExecutionResult? Failure)> LoadEntityAsync<TEntity, TKey>(
+    private async Task<(object? Entity, McpToolExecutionResult? Failure)> LoadEntity<TEntity, TKey>(
         IServiceProvider provider,
         McpAiWorkTool tool,
         TKey key,
@@ -302,14 +302,14 @@ public sealed class McpAiWorkExecutor
         return (entity, null);
     }
 
-    private static async Task<object?> InvokePlaybookAsync(
+    private static async Task<object?> InvokePlaybook(
         IServiceProvider provider,
         McpAiWorkTool tool,
         object inputValue,
         CancellationToken ct)
     {
         var executeMethod = tool.WorkType.GetMethod(
-            nameof(AiPlaybook<object, object>.ExecuteAsync),
+            nameof(AiPlaybook<object, object>.Execute),
             BindingFlags.Public | BindingFlags.Instance,
             binder: null,
             types: [tool.InputType, typeof(CancellationToken)],
@@ -359,15 +359,15 @@ public sealed class McpAiWorkExecutor
                 else
                 {
                     throw new NotSupportedException(
-                        $"{tool.WorkType.Name} does not override ExecuteAsync or declare a public static Run({tool.InputType.Name}, CancellationToken) method.");
+                        $"{tool.WorkType.Name} does not override Execute or declare a public static Run({tool.InputType.Name}, CancellationToken) method.");
                 }
             }
         }
 
-        return await UnwrapAwaitableAsync(invokedResult).ConfigureAwait(false);
+        return await UnwrapAwaitable(invokedResult).ConfigureAwait(false);
     }
 
-    private static async Task<object?> InvokeJudgeAsync(
+    private static async Task<object?> InvokeJudge(
         IServiceProvider provider,
         McpAiWorkTool tool,
         object inputValue,
@@ -377,19 +377,19 @@ public sealed class McpAiWorkExecutor
         if (tool.IsGenericJudge)
         {
             var evalMethod = tool.WorkType.GetMethod(
-                nameof(AiJudge<object>.EvaluateAsync),
+                nameof(AiJudge<object>.Evaluate),
                 BindingFlags.Public | BindingFlags.Instance,
                 binder: null,
                 types: [tool.InputType, typeof(CancellationToken)],
                 modifiers: null)
-                ?? throw new MissingMethodException(tool.WorkType.FullName, nameof(AiJudge<object>.EvaluateAsync));
+                ?? throw new MissingMethodException(tool.WorkType.FullName, nameof(AiJudge<object>.Evaluate));
 
             var raw = InvokeUnwrapping(evalMethod, instance, [inputValue, ct]);
-            return await UnwrapAwaitableAsync(raw).ConfigureAwait(false);
+            return await UnwrapAwaitable(raw).ConfigureAwait(false);
         }
 
         var (candidate, reference) = ((string Candidate, string? Reference))inputValue;
-        return await instance.EvaluateAsync(candidate, reference, ct).ConfigureAwait(false);
+        return await instance.Evaluate(candidate, reference, ct).ConfigureAwait(false);
     }
 
     private static object? InvokeUnwrapping(MethodInfo method, object? target, object?[] args)
@@ -405,7 +405,7 @@ public sealed class McpAiWorkExecutor
         }
     }
 
-    private static async Task<object?> UnwrapAwaitableAsync(object? result)
+    private static async Task<object?> UnwrapAwaitable(object? result)
     {
         switch (result)
         {
@@ -429,7 +429,7 @@ public sealed class McpAiWorkExecutor
         }
     }
 
-    private static async Task<AuthorizeDecision?> CheckTypeAccessAsync(
+    private static async Task<AuthorizeDecision?> CheckTypeAccess(
         IServiceProvider provider,
         Type targetType,
         string action,

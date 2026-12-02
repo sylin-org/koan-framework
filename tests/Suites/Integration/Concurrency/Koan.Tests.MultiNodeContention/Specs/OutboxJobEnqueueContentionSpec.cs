@@ -79,7 +79,7 @@ internal sealed class ShipmentLabelJobContributor : IJobTypeContributor
 /// job already ran.
 /// <para>
 /// Revert for the crash spec: in <c>src/Koan.Jobs/Outbox/JobsOutboxHandler.cs</c>, submit through
-/// <c>coordinator.SubmitAsync(job, payload.Action, after, ct)</c> instead of
+/// <c>coordinator.Submit(job, payload.Action, after, ct)</c> instead of
 /// <c>owned.SubmitFromOutbox(job, payload.Action, after, entry.Id, ct)</c>: the replay appends a second
 /// <see cref="JobRecord"/> beside the completed one and the label runs twice. Replacing the derived-id
 /// <c>AppendIfAbsent</c> in <c>JobCoordinator.Accept</c> with <c>AppendCoalescing</c> leaves the crash spec green (its
@@ -197,7 +197,7 @@ public sealed class OutboxJobEnqueueContentionSpec
             OutboxHandlerDecoration.Decorate(services, inner => inner.Kind == JobsEnqueueKind
                 ? (dying = new DiesBeforeSettleOutboxHandler(inner))
                 : inner);
-        }).StartAsync(Ct);
+        }).Start(Ct);
 
         var survivors = new List<IntegrationHost>();
         try
@@ -290,7 +290,7 @@ public sealed class OutboxJobEnqueueContentionSpec
                 options.BatchSize = SweepBatchSize;
             });
             OutboxHandlerDecoration.Decorate(services, inner => new ObservedOutboxHandler(inner, name, dispatches));
-        }).StartAsync(Ct);
+        }).Start(Ct);
 
     /// <summary>A survivor: no sweep timer, the shared fake clock as its time seam, and its real handlers.</summary>
     private static Task<IntegrationHost> StartRecoveringReplica(SharedSqliteStore store, string name, TimeProvider clock)
@@ -306,7 +306,7 @@ public sealed class OutboxJobEnqueueContentionSpec
             });
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(clock);
-        }).StartAsync(Ct);
+        }).Start(Ct);
 
     private static async Task WarmUp(IntegrationHost replica)
     {
@@ -332,7 +332,7 @@ public sealed class OutboxJobEnqueueContentionSpec
         {
             var replica = replicas[ordinal];
             using var scope = replica.Enter();
-            await JobsTestDriver.From(replica.Services).DrainAsync(Ct);
+            await JobsTestDriver.From(replica.Services).Drain(Ct);
             return ordinal;
         }, Ct);
 
@@ -343,7 +343,7 @@ public sealed class OutboxJobEnqueueContentionSpec
         {
             var replica = replicas[ordinal];
             using var scope = replica.Enter();
-            return await replica.Services.GetRequiredService<IKoanOutboxProcessor>().FlushPendingAsync(Ct);
+            return await replica.Services.GetRequiredService<IKoanOutboxProcessor>().FlushPending(Ct);
         }, Ct);
         return dispatched.Sum();
     }

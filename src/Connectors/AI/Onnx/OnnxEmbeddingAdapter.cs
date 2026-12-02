@@ -110,7 +110,7 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
             }
         });
 
-    public Task<AiSourceInspection> InspectAsync(AiSourceCandidate candidate, CancellationToken ct = default)
+    public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ct.ThrowIfCancellationRequested();

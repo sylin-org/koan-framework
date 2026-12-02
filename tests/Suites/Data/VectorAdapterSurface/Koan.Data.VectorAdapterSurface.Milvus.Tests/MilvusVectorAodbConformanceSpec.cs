@@ -21,11 +21,11 @@ public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
 {
     protected override bool? ExpectedBulkCapabilities => true;
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackendAsync() => fixture.Restart();
+    protected override Task RestartBackend() => fixture.Restart();
     protected override int WarmPathIterations => 8;
     protected override TimeSpan WarmPathBudget => TimeSpan.FromSeconds(30);
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHostAsync()
+    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
     {
         if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
         await fixture.Reset().ConfigureAwait(false);
@@ -63,14 +63,14 @@ public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
                 koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
                 koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
             }))
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
         return (host, null);
     }
 
-    protected override async Task ProveV01SpacePlanAsync()
+    protected override async Task ProveV01SpacePlan()
     {
-        await base.ProveV01SpacePlanAsync();
+        await base.ProveV01SpacePlan();
 
         var factory = Host!.Services.GetRequiredService<MilvusVectorAdapterFactory>();
         var logical = VectorAdapterNaming.GetOrCompute<MilvusWrongShapeDoc>(Host.Services, factory, "Default");
@@ -81,9 +81,9 @@ public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
         Assert.Contains("cannot realize space 'wrong'", shape.Message, StringComparison.Ordinal);
     }
 
-    protected override async Task ProveV06MetadataAsync()
+    protected override async Task ProveV06Metadata()
     {
-        await base.ProveV06MetadataAsync();
+        await base.ProveV06Metadata();
         await Vector<VectorConformancePartitionDoc>.Save("meta-suffix", Point(1), new Dictionary<string, object?>
         {
             ["user__koan"] = "preserved"
@@ -92,9 +92,9 @@ public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
         Assert.Equal("preserved", Value(metadata, "user__koan"));
     }
 
-    protected override async Task ProveV08SimilarityAsync()
+    protected override async Task ProveV08Similarity()
     {
-        await base.ProveV08SimilarityAsync();
+        await base.ProveV08Similarity();
 
         await Vector<MilvusEuclideanDoc>.Save("same", Point(0));
         await Vector<MilvusEuclideanDoc>.Save("five-away", Point(3, 4));
@@ -111,7 +111,7 @@ public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
         Assert.True(dot.Items[1].Similarity > dot.Items[2].Similarity);
     }
 
-    protected override async Task ProveV13FilterAsync()
+    protected override async Task ProveV13Filter()
     {
         var corpus = new (string Id, Dictionary<string, object?> Metadata)[]
         {
@@ -152,10 +152,10 @@ public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
         Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
-    protected override async Task ProveV20SourcePoliciesAsync()
+    protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicyAsync<MilvusReadOnlyDoc>();
-        await AssertExternalSourcePolicyAsync<MilvusExternalDoc>();
+        await AssertReadOnlySourcePolicy<MilvusReadOnlyDoc>();
+        await AssertExternalSourcePolicy<MilvusExternalDoc>();
     }
 }
 

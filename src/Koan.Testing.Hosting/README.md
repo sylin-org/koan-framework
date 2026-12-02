@@ -17,12 +17,12 @@ For standard `AddKoan()` integration tests that want ambient `AppHost.Current` f
 ```csharp
 using Koan.Testing.Integration;
 
-await using var host = await KoanTestHost.StartAsync();
+await using var host = await KoanTestHost.Start();
 var principal = KoanTestHost.CreatePrincipal("alice", roles: ["admin"], tenantId: "acme");
 var service = host.GetRequiredService<MyApplicationService>();
 ```
 
-`KoanTestHost.StartAsync` boots `KoanIntegrationHost` with `AddKoan()`, pushes `AppHost.PushScope(host.Services)` for the calling async flow, and releases it on `DisposeAsync()`.
+`KoanTestHost.Start` boots `KoanIntegrationHost` with `AddKoan()`, pushes `AppHost.PushScope(host.Services)` for the calling async flow, and releases it on `DisposeAsync()`.
 
 ## Start a custom host (`KoanIntegrationHost`)
 
@@ -34,7 +34,7 @@ using Microsoft.Extensions.DependencyInjection;
 await using var host = await KoanIntegrationHost.Configure()
     .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
     .ConfigureServices(services => services.AddKoan())
-    .StartAsync();
+    .Start();
 
 var service = host.Services.GetRequiredService<MyApplicationService>();
 ```
@@ -55,7 +55,7 @@ composition assertions exercise the same `AddKoan()` discovery path as the appli
 ## Ownership contract
 
 - `Build()` transfers an unstarted host to the caller, who must dispose it.
-- `StartAsync()` owns the built host until startup succeeds. If startup fails, it disposes the host
+- `Start()` owns the built host until startup succeeds. If startup fails, it disposes the host
   before rethrowing the original startup exception.
 - A successfully returned host belongs to the caller and should be used with `await using`.
 - Disposal asks hosted services to stop, always attempts the host's asynchronous disposal path, and

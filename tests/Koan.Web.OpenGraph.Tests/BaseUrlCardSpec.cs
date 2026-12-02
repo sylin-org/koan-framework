@@ -33,7 +33,7 @@ public sealed class BaseUrlCardSpec : IAsyncLifetime
             .WithSetting("Koan:Web:OpenGraph:SiteName", "Tangent")
             .WithSetting("Koan:Web:OpenGraph:DefaultImage", "/img/default.png")
             .ConfigureServices(s => s.AddKoan())
-            .StartAsync();
+            .Start();
     }
 
     public async ValueTask DisposeAsync()
@@ -48,7 +48,7 @@ public sealed class BaseUrlCardSpec : IAsyncLifetime
         var renderer = _host.Services.GetRequiredService<IOpenGraphCardRenderer>();
 
         // The request arrived at the proxy's internal host, under the path base: the card must not echo either.
-        var html = await renderer.RenderShellAsync(Navigation("/about", pathBase: "/tangent", host: "10.0.0.7:5080"));
+        var html = await renderer.RenderShell(Navigation("/about", pathBase: "/tangent", host: "10.0.0.7:5080"));
 
         html.Should().NotBeNull();
         html!.Should().Contain("<meta property=\"og:url\" content=\"https://www.example.com/tangent/about\" />");
@@ -90,7 +90,7 @@ public sealed class DerivedBaseUrlCardSpec : IAsyncLifetime
             .WithSetting("Koan:Web:OpenGraph:ShellPath", _shellPath)
             .WithSetting("Koan:Web:OpenGraph:SiteName", "Derived")
             .ConfigureServices(s => s.AddKoan())
-            .StartAsync();
+            .Start();
     }
 
     public async ValueTask DisposeAsync()
@@ -112,7 +112,7 @@ public sealed class DerivedBaseUrlCardSpec : IAsyncLifetime
         ctx.Request.Path = "/about";
         ctx.Request.Headers.Accept = "text/html";
 
-        var html = await renderer.RenderShellAsync(ctx.Request);
+        var html = await renderer.RenderShell(ctx.Request);
 
         html.Should().NotBeNull();
         html!.Should().Contain("<meta property=\"og:url\" content=\"https://example.org/app/about\" />");

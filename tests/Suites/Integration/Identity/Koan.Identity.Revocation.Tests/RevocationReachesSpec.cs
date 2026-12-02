@@ -41,7 +41,7 @@ public sealed class RevocationReachesSpec(RevocationFixture fixture) : IClassFix
     private async Task<IdentityLifecycleService.BulkResult> Suspend(string person)
     {
         using var scope = fixture.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<IdentityLifecycleService>().SuspendAsync([person], RevocationFixture.Ct);
+        return await scope.ServiceProvider.GetRequiredService<IdentityLifecycleService>().Suspend([person], RevocationFixture.Ct);
     }
 
     /// <summary>A browser the role does not open is sent to the access-denied page.</summary>

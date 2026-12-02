@@ -18,7 +18,7 @@ public sealed class JsonUnboundedReadIsVisibleSpec(JsonFixture fixture, ITestOut
     public async Task Unbounded_read_is_reported()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         await SortPushdownConvergence.Corpus.ToList().Save();
 
         PushdownGuard.Fallbacks(host.Services).Should().BeEmpty("nothing has been read yet");

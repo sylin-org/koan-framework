@@ -113,7 +113,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
             var turn = await unit.Enter(ct).ConfigureAwait(false);
             try
             {
-                await AdoCommands.ExecuteAsync(
+                await AdoCommands.Execute(
                     unit.Connection,
                     RepositoryDialect.SavepointSql(ReadOnlySavepoint),
                     parameters: null,
@@ -138,7 +138,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         var connection = (MySqlConnection)await OpenConnection(ct).ConfigureAwait(false);
         try
         {
-            await AdoCommands.ExecuteAsync(
+            await AdoCommands.Execute(
                 connection,
                 "SET TRANSACTION READ ONLY",
                 parameters: null,
@@ -166,7 +166,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         if (CurrentTransactionUnit() is { } unit)
         {
             using var turn = await unit.Enter(ct).ConfigureAwait(false);
-            await Schema.EnsureCreatedAsync(
+            await Schema.EnsureCreated(
                 plan.Mapping,
                 new MySqlDdlExecutor((MySqlConnection)unit.Connection, mysqlPlan.Dialect, (MySqlTransaction)unit.Transaction, plan.Mapping),
                 MySqlStoreFeatures.Instance,
@@ -176,7 +176,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         }
 
         await using var connection = await OpenOrCreate(ct).ConfigureAwait(false);
-        await Schema.EnsureCreatedAsync(
+        await Schema.EnsureCreated(
             plan.Mapping,
             new MySqlDdlExecutor(connection, mysqlPlan.Dialect, transaction: null, plan.Mapping),
             MySqlStoreFeatures.Instance,
@@ -192,7 +192,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         if (CurrentTransactionUnit() is { } unit)
         {
             using var turn = await unit.Enter(ct).ConfigureAwait(false);
-            return await Schema.ValidateAsync(
+            return await Schema.Validate(
                 plan.Mapping,
                 new MySqlDdlExecutor((MySqlConnection)unit.Connection, mysqlPlan.Dialect, (MySqlTransaction)unit.Transaction, plan.Mapping),
                 MySqlStoreFeatures.Instance,
@@ -201,7 +201,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         }
 
         await using var connection = (MySqlConnection)await OpenConnection(ct).ConfigureAwait(false);
-        return await Schema.ValidateAsync(
+        return await Schema.Validate(
             plan.Mapping,
             new MySqlDdlExecutor(connection, mysqlPlan.Dialect, transaction: null, plan.Mapping),
             MySqlStoreFeatures.Instance,
@@ -457,7 +457,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
     {
         try
         {
-            await AdoCommands.ExecuteAsync(
+            await AdoCommands.Execute(
                 unit.Connection,
                 RepositoryDialect.RollbackSavepointSql(ReadOnlySavepoint),
                 parameters: null,
@@ -465,7 +465,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
                 CancellationToken.None).ConfigureAwait(false);
             if (RepositoryDialect.ReleaseSavepointSql(ReadOnlySavepoint) is { } releaseSql)
             {
-                await AdoCommands.ExecuteAsync(
+                await AdoCommands.Execute(
                     unit.Connection,
                     releaseSql,
                     parameters: null,

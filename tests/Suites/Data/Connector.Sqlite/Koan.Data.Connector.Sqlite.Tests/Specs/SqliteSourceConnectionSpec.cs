@@ -56,7 +56,7 @@ public sealed class SqliteSourceConnectionSpec
             .WithSetting("Koan:Data:Sources:Preview:Adapter", "sqlite");
         if (previewConnection is not null)
             configure = configure.WithSetting("Koan:Data:Sources:Preview:ConnectionString", previewConnection);
-        var host = await configure.ConfigureServices(services => services.AddKoan()).StartAsync();
+        var host = await configure.ConfigureServices(services => services.AddKoan()).Start();
         return new SourceHost(host, primary);
     }
 

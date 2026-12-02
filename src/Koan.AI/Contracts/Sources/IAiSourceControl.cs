@@ -7,7 +7,7 @@ namespace Koan.AI.Contracts.Sources;
 public interface IAiSourceControl
 {
     /// <summary>Inspect a provider endpoint without registering it.</summary>
-    Task<AiSourceInspection> InspectAsync(
+    Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default);
 

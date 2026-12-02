@@ -30,7 +30,7 @@ internal sealed class ClassificationRuntimeFixture : IAsyncDisposable
     /// <summary>The SQLite file backing the default source — for raw at-rest inspection.</summary>
     public string DbPath { get; }
 
-    public static async Task<ClassificationRuntimeFixture> CreateAsync(
+    public static async Task<ClassificationRuntimeFixture> Create(
         IReadOnlyDictionary<string, string?>? extra = null,
         Action<IServiceCollection>? configureServices = null,
         Action<KoanApplicationBuilder>? configureKoan = null)
@@ -62,7 +62,7 @@ internal sealed class ClassificationRuntimeFixture : IAsyncDisposable
                 else
                     services.AddKoan();
             })
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
 
         AppHost.Current = host.Services;

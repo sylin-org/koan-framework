@@ -16,7 +16,7 @@ public abstract class CrossEngineCacheBehaviorSpecBase : CacheAdapterConformance
 
     protected virtual IEnumerable<(string Key, string Value)> ExtraSettings() => [];
 
-    protected override async Task<(IServiceProvider Services, IAsyncDisposable Lifetime)> StartHostAsync(
+    protected override async Task<(IServiceProvider Services, IAsyncDisposable Lifetime)> StartHost(
         CancellationToken cancellationToken)
     {
         var builder = KoanIntegrationHost.Configure()
@@ -25,7 +25,7 @@ public abstract class CrossEngineCacheBehaviorSpecBase : CacheAdapterConformance
 
         var host = await builder
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(cancellationToken)
+            .Start(cancellationToken)
             .ConfigureAwait(false);
         return (host.Services, host);
     }

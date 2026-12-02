@@ -18,7 +18,7 @@ public sealed class SqlServerMappedIndexSpec(SqlServerFixture fixture, ITestOutp
     public async Task Declared_indexes_are_built_and_usable()
     {
         RequireBackingStore();
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             await new IndexedProbe
             {
@@ -87,7 +87,7 @@ public sealed class SqlServerMappedIndexSpec(SqlServerFixture fixture, ITestOutp
     public async Task A_declared_index_over_text_does_not_break_long_values()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         // JSON_VALUE yields nvarchar(4000) and a nonclustered key tops out at 1700 bytes, so an index built
         // without thinking about it accepts short rows and rejects long ones - a failure that appears in
@@ -119,7 +119,7 @@ public sealed class SqlServerMappedIndexSpec(SqlServerFixture fixture, ITestOutp
     public async Task A_required_index_this_store_cannot_build_refuses()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         // Same shortfall as the probe above - this store cannot key free text. The difference is that this
         // entity said it depends on the index, so the shortfall stops being a health note (DATA-0119 rule 3).

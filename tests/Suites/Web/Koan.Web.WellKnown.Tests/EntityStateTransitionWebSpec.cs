@@ -144,7 +144,7 @@ public sealed class EntityStateTransitionWebSpec
 
 public sealed class TransitionTicketWebContext : IWebContextContributor
 {
-    public ValueTask ContributeAsync(WebContext context)
+    public ValueTask Contribute(WebContext context)
     {
         var path = context.HttpContext.Request.Path;
         if (!path.StartsWithSegments("/api/tickets") && !path.StartsWithSegments("/api/custom-tickets"))

@@ -17,7 +17,7 @@ public sealed class PostgresRawQueryBoundarySpec(PostgresFixture fixture, ITestO
     public async Task A_second_statement_is_refused_before_the_server_sees_it()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("raw-one-statement"));
         await RawBoundaryProbe.UpsertMany([new RawBoundaryProbe { Id = "a" }, new RawBoundaryProbe { Id = "b" }]);
         await using var side = await OpenSide();
@@ -52,7 +52,7 @@ public sealed class PostgresRawQueryBoundarySpec(PostgresFixture fixture, ITestO
     public async Task Raw_reads_run_in_a_read_only_transaction()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("raw-read-only"));
         await RawBoundaryProbe.UpsertMany([new RawBoundaryProbe { Id = "a" }, new RawBoundaryProbe { Id = "b" }]);
         var repository = Repository(host);
@@ -78,7 +78,7 @@ public sealed class PostgresRawQueryBoundarySpec(PostgresFixture fixture, ITestO
     public async Task A_predicate_with_a_write_side_effect_is_refused()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("raw-side-effect"));
         await RawBoundaryProbe.UpsertMany([new RawBoundaryProbe { Id = "a" }, new RawBoundaryProbe { Id = "b" }]);
         var repository = Repository(host);

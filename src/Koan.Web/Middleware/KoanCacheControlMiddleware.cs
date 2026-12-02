@@ -41,7 +41,7 @@ public sealed class KoanCacheControlMiddleware
         _logger = logger;
     }
 
-    public async Task InvokeAsync(HttpContext context)
+    public async Task Invoke(HttpContext context)
     {
         var behavior = ResolveBehavior(context);
         if (behavior is null)

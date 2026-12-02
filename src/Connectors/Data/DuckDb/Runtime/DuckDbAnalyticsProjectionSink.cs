@@ -40,7 +40,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         _connectionString = options.Value.MaterializationConnectionString;
     }
 
-    public async Task<ProjectionMaterializationState?> ReadStateAsync(string recipe, CancellationToken cancellationToken)
+    public async Task<ProjectionMaterializationState?> ReadState(string recipe, CancellationToken cancellationToken)
     {
         await using var connection = Open();
         try { await connection.OpenAsync(cancellationToken).ConfigureAwait(false); }
@@ -48,7 +48,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
 
         // A never-refreshed projection has no state table yet; the first read creates it and
         // answers null, which is the honest state: nothing materialized, nothing stale.
-        await EnsureBookkeepingAsync(connection, cancellationToken).ConfigureAwait(false);
+        await EnsureBookkeeping(connection, cancellationToken).ConfigureAwait(false);
 
         await using var command = connection.CreateCommand();
         command.CommandText = """
@@ -69,11 +69,11 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
     }
 
     /// <summary>The refresh-state and ledger tables, created once per sink instance on first touch.</summary>
-    private Task EnsureBookkeepingAsync(DuckDB.NET.Data.DuckDBConnection connection, CancellationToken cancellationToken)
-        => EnsureBookkeepingAsync(connection, ownGate: true, cancellationToken);
+    private Task EnsureBookkeeping(DuckDB.NET.Data.DuckDBConnection connection, CancellationToken cancellationToken)
+        => EnsureBookkeeping(connection, ownGate: true, cancellationToken);
 
     /// <summary>Callers already inside the ensure gate pass ownGate: false — the gate is not reentrant.</summary>
-    private async Task EnsureBookkeepingAsync(
+    private async Task EnsureBookkeeping(
         DuckDB.NET.Data.DuckDBConnection connection, bool ownGate, CancellationToken cancellationToken)
     {
         if (_bookkeepingEnsured) return;
@@ -108,13 +108,13 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         }
     }
 
-    public async Task EnsureAsync(string recipe, IReadOnlyList<AnalyticsProjectionColumn> columns, CancellationToken cancellationToken)
+    public async Task Ensure(string recipe, IReadOnlyList<AnalyticsProjectionColumn> columns, CancellationToken cancellationToken)
     {
         await _ensureGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (_ensuredRecipes.Contains(recipe)) return;
-            await EnsureCoreAsync(recipe, columns, cancellationToken).ConfigureAwait(false);
+            await EnsureCore(recipe, columns, cancellationToken).ConfigureAwait(false);
             _ensuredRecipes.Add(recipe);
         }
         finally
@@ -123,7 +123,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         }
     }
 
-    private async Task EnsureCoreAsync(string recipe, IReadOnlyList<AnalyticsProjectionColumn> columns, CancellationToken cancellationToken)
+    private async Task EnsureCore(string recipe, IReadOnlyList<AnalyticsProjectionColumn> columns, CancellationToken cancellationToken)
     {
         var table = ProjectionTable(recipe);
         var definitions = columns.Select(static column => $"{Quote(column.Name)} {StorageType(column.ClrType)}").ToList();
@@ -146,15 +146,15 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         await using var command = connection.CreateCommand();
         command.CommandText = $"CREATE TABLE IF NOT EXISTS {table} ({string.Join(", ", definitions)})";
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        await EnsureBookkeepingAsync(connection, ownGate: false, cancellationToken).ConfigureAwait(false);
-        await EnsureStampColumnAsync(connection, table, cancellationToken).ConfigureAwait(false);
+        await EnsureBookkeeping(connection, ownGate: false, cancellationToken).ConfigureAwait(false);
+        await EnsureStampColumn(connection, table, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Tables created before change tracking carried no stamp; back-fitting is additive, and the next
     /// refresh (which rewrites wholesale) stamps every row.
     /// </summary>
-    private static async Task EnsureStampColumnAsync(
+    private static async Task EnsureStampColumn(
         DuckDB.NET.Data.DuckDBConnection connection, string table, CancellationToken cancellationToken)
     {
         await using var check = connection.CreateCommand();
@@ -171,7 +171,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         await alter.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task WriteRowsAsync(
+    public async Task WriteRows(
         string recipe,
         IReadOnlyList<AnalyticsProjectionColumn> columns,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
@@ -192,7 +192,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         // back to the chunked INSERT; the live table is never touched by a half-written swap.
         var appendable = rows.Count > 0 && columns.All(static c => AppendTarget(c.ClrType) is not null);
         if (appendable)
-            await PrepareStagingAsync(connection, staging, columns, cancellationToken).ConfigureAwait(false);
+            await PrepareStaging(connection, staging, columns, cancellationToken).ConfigureAwait(false);
 
         await using var transaction = (DuckDB.NET.Data.DuckDBTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
@@ -299,7 +299,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
     }
 
     /// <summary>Creates the staging sibling (declared columns + stamp) for an appender-driven swap.</summary>
-    private static async Task PrepareStagingAsync(
+    private static async Task PrepareStaging(
         DuckDBConnection connection, string staging,
         IReadOnlyList<AnalyticsProjectionColumn> columns, CancellationToken cancellationToken)
     {
@@ -388,7 +388,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         throw new NotSupportedException($"No appender conversion for '{target.Name}'.");
     }
 
-    public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ReadRowsAsync(
+    public async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ReadRows(
         string recipe,
         int limit,
         int offset,
@@ -435,7 +435,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
     /// limit lets the caller state a cap instead of truncating silently. NULL buckets as a null value —
     /// a distribution that hides its nulls is not a distribution.
     /// </summary>
-    public async Task<AnalyticsFacetPage> ReadFacetsAsync(
+    public async Task<AnalyticsFacetPage> ReadFacets(
         string recipe, string column, int limit, CancellationToken cancellationToken)
     {
         var buckets = new List<AnalyticsFacetBucket>();
@@ -460,7 +460,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
     }
 
     /// <summary>The projection's recent refreshes, newest first — what the history door and explain read.</summary>
-    public async Task<IReadOnlyList<AnalyticsRefreshLedgerEntry>> ReadHistoryAsync(
+    public async Task<IReadOnlyList<AnalyticsRefreshLedgerEntry>> ReadHistory(
         string recipe, int take, CancellationToken cancellationToken)
     {
         var entries = new List<AnalyticsRefreshLedgerEntry>();
@@ -468,7 +468,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         // A projection that has never refreshed has no ledger rows; the first read creates the table
         // (autocommit — DDL never inside a data transaction) and answers empty.
-        await EnsureBookkeepingAsync(connection, cancellationToken).ConfigureAwait(false);
+        await EnsureBookkeeping(connection, cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT ran_utc, row_count, duration_ms, trigger
@@ -491,7 +491,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
     }
 
     /// <inheritdoc />
-    public async Task<AnalyticsDeltaPage> ReadDeltaAsync(
+    public async Task<AnalyticsDeltaPage> ReadDelta(
         string recipe, long sinceStamp, int limit, CancellationToken cancellationToken)
     {
         var table = ProjectionTable(recipe);
@@ -525,7 +525,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
     }
 
     /// <inheritdoc />
-    public async Task<AnalyticsMovementFacetPage> ReadFacetsChangedSinceAsync(
+    public async Task<AnalyticsMovementFacetPage> ReadFacetsChangedSince(
         string recipe, string column, long sinceStamp, int limit, CancellationToken cancellationToken)
     {
         var table = ProjectionTable(recipe);
@@ -669,7 +669,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
     /// Server-side Parquet export through the engine's own COPY — the engine writes the bytes, not the
     /// application, so the export runs at engine speed and column fidelity is the engine's own.
     /// </summary>
-    public async Task<byte[]> ExportParquetAsync(
+    public async Task<byte[]> ExportParquet(
         string recipe,
         IReadOnlyDictionary<string, object?>? equalityFilters,
         CancellationToken cancellationToken)

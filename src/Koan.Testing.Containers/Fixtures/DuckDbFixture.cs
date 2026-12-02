@@ -20,13 +20,13 @@ public sealed class DuckDbFixture : KoanContainerFixture
     /// <summary>The temp-file DuckDB database path (created on start, deleted on dispose).</summary>
     public string DatabasePath => _dbPath ?? throw new InvalidOperationException("Fixture not initialized.");
 
-    protected override Task<string> StartContainerAsync()
+    protected override Task<string> StartContainer()
     {
         _dbPath = Path.Combine(Path.GetTempPath(), $"koan-duckdb-{Guid.CreateVersion7():n}.duckdb");
         return Task.FromResult($"Data Source={_dbPath}");
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
     {
         if (_dbPath is not null)
         {

@@ -21,7 +21,7 @@ public sealed class SqliteVecVectorAodbConformanceSpec : VectorAodbConformanceSp
     protected override int WarmPathIterations => 32;
     protected override TimeSpan WarmPathBudget => TimeSpan.FromSeconds(10);
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHostAsync()
+    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
     {
         _root = Path.Combine(Path.GetTempPath(), "koan-sqlitevec-conformance", Guid.NewGuid().ToString("N"));
         _externalPath = Path.Combine(_root, "external-missing.db");
@@ -56,21 +56,21 @@ public sealed class SqliteVecVectorAodbConformanceSpec : VectorAodbConformanceSp
                 koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
                 koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
             }))
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
         return (host, null);
     }
 
-    protected override async ValueTask DisposeBackendAsync()
+    protected override async ValueTask DisposeBackend()
     {
         if (_root is not null && Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
         await ValueTask.CompletedTask;
     }
 
-    protected override async Task ProveV20SourcePoliciesAsync()
+    protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicyAsync<SqliteVecReadOnlyDoc>();
-        await AssertExternalSourcePolicyAsync<SqliteVecExternalDoc>();
+        await AssertReadOnlySourcePolicy<SqliteVecReadOnlyDoc>();
+        await AssertExternalSourcePolicy<SqliteVecExternalDoc>();
         Assert.False(File.Exists(_externalPath), "an External read or rejected ensure must not create its source");
     }
 }

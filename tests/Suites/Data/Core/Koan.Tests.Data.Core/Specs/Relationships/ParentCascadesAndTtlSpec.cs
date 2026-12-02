@@ -147,7 +147,7 @@ public sealed class ParentCascadesAndTtlSpec
     [Fact]
     public async Task Generic_Parent_supports_cross_TKey_navigation_and_batched_loading()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
 
         var org = await new GuidOrg { Id = Guid.CreateVersion7(), Name = "Koan Org" }.Save();
@@ -173,7 +173,7 @@ public sealed class ParentCascadesAndTtlSpec
     [Fact]
     public async Task OnDelete_Restrict_is_checked_first_then_Cascade_and_SetNull_across_delete_paths()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
 
         var folder = await new CascadeFolder { Name = "Root" }.Save();
@@ -181,7 +181,7 @@ public sealed class ParentCascadesAndTtlSpec
         var cascaded = await new CascadedNote { FolderId = folder.Id }.Save();
         var nullified = await new NullifiedAuditLog { FolderId = folder.Id, Message = "created" }.Save();
 
-        // Restrict blocks Delete, DeleteWithOutcome, DeleteMany, ConditionalDeleteAsync, Batch, and RemoveAll BEFORE Cascade/SetNull run.
+        // Restrict blocks Delete, DeleteWithOutcome, DeleteMany, ConditionalDelete, Batch, and RemoveAll BEFORE Cascade/SetNull run.
         var singleDelete = () => folder.Remove();
         var refusal = (await singleDelete.Should().ThrowAsync<Refusal>()).Which;
         refusal.Reason.Kind.Should().Be(ReasonKind.Conflict);
@@ -236,7 +236,7 @@ public sealed class ParentCascadesAndTtlSpec
         var fakeTime = new MutableTimeProvider(start);
         var tenantScopeActive = true;
 
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             configureServices: services =>
             {
@@ -287,7 +287,7 @@ public sealed class ParentCascadesAndTtlSpec
         // Background purge removes expired non-gated rows while skipping ambient-tenant-gated entities without scope
         tenantScopeActive = false;
         var purgeService = runtime.Services.GetRequiredService<TtlPurgeService>();
-        var purged = await purgeService.PurgeOnceAsync();
+        var purged = await purgeService.PurgeOnce();
         purged.Should().BeGreaterThanOrEqualTo(2);
 
         // Confirm tenant-gated row was NOT purged while scope was absent

@@ -26,7 +26,7 @@ public static class EntityAuthorization
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(entityType);
         if (authorize is null) return null;
-        var decision = await authorize.AuthorizeAsync(new AuthorizeRequest
+        var decision = await authorize.Authorize(new AuthorizeRequest
         {
             Subject = subject,
             Action = action,
@@ -57,7 +57,7 @@ public static class EntityAuthorization
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(verb);
         if (authorize is null) return AuthorizeDecision.Allowed();
-        return await authorize.AuthorizeAsync(new AuthorizeRequest
+        return await authorize.Authorize(new AuthorizeRequest
         {
             Subject = subject,
             Action = action,

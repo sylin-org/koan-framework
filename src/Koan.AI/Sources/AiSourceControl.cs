@@ -10,7 +10,7 @@ internal sealed class AiSourceControl(
     IAiAdapterRegistry adapters,
     AiProvenancePublisher provenance) : IAiSourceControl
 {
-    public Task<AiSourceInspection> InspectAsync(
+    public Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {
@@ -34,7 +34,7 @@ internal sealed class AiSourceControl(
                 "Use a provider connector that implements IAiSourceInspector or register a source explicitly.");
         }
 
-        return inspector.InspectAsync(candidate, ct);
+        return inspector.Inspect(candidate, ct);
     }
 
     public AiSourceDefinition Apply(AiSourceDefinition source)

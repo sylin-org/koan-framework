@@ -27,7 +27,7 @@ public class CompositionLockfileSpec
                 .WithSetting("Koan:Environment", "Test")
                 .WithSetting("Koan:Data:Json:DirectoryPath", root)
                 .ConfigureServices(s => s.AddKoan())
-                .StartAsync();
+                .Start();
 
             AppHost.Current = host.Services;
 
@@ -87,7 +87,7 @@ public class CompositionLockfileSpec
                 .WithSetting("Koan:Environment", "Test")
                 .WithSetting("Koan:Data:Sources:Default:Adapter", "not-referenced")
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
 
             await start.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("*not-referenced*Koan:Data:Sources:Default:Adapter*reference the connector package*")

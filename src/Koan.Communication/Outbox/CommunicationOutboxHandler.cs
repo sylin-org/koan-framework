@@ -18,7 +18,7 @@ internal static class CommunicationOutboxHandler
     public const string EventKind = "communication.event";
     public const string TransportKind = "communication.transport";
 
-    public static async Task DispatchAsync(CommunicationRouter router, KoanOutboxEntry entry, CancellationToken ct)
+    public static async Task Dispatch(CommunicationRouter router, KoanOutboxEntry entry, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(router);
         ArgumentNullException.ThrowIfNull(entry);
@@ -45,14 +45,14 @@ internal sealed class CommunicationEventOutboxHandler(CommunicationRouter router
 {
     public string Kind => CommunicationOutboxHandler.EventKind;
 
-    public Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
-        => CommunicationOutboxHandler.DispatchAsync(router, entry, ct);
+    public Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
+        => CommunicationOutboxHandler.Dispatch(router, entry, ct);
 }
 
 internal sealed class CommunicationTransportOutboxHandler(CommunicationRouter router) : IKoanOutboxHandler
 {
     public string Kind => CommunicationOutboxHandler.TransportKind;
 
-    public Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
-        => CommunicationOutboxHandler.DispatchAsync(router, entry, ct);
+    public Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
+        => CommunicationOutboxHandler.Dispatch(router, entry, ct);
 }

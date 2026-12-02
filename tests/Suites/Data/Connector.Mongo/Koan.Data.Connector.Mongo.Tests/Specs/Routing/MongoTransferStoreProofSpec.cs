@@ -19,7 +19,7 @@ public sealed class MongoTransferStoreProofSpec(MongoFixture fixture, ITestOutpu
     {
         RequireBackingStore();
         var other = $"koan_proof_{Guid.CreateVersion7():N}";
-        await using var host = await BootAsync(Settings(other));
+        await using var host = await Boot(Settings(other));
         using var lease = Lease(NewPartition("proof-same"));
         await Seed();
 
@@ -34,7 +34,7 @@ public sealed class MongoTransferStoreProofSpec(MongoFixture fixture, ITestOutpu
     {
         RequireBackingStore();
         var other = $"koan_proof_{Guid.CreateVersion7():N}";
-        await using var host = await BootAsync(Settings(other));
+        await using var host = await Boot(Settings(other));
         try
         {
             using var lease = Lease(NewPartition("proof-other"));

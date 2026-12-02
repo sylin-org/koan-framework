@@ -6,7 +6,7 @@ namespace Koan.Web.Forms.Filters;
 
 internal sealed class FormRefusalEnricher : IFormRefusalEnricher
 {
-    public async Task<Problem> EnrichAsync(HttpContext httpContext, Problem problem, CancellationToken ct)
+    public async Task<Problem> Enrich(HttpContext httpContext, Problem problem, CancellationToken ct)
     {
         if (!httpContext.Request.HasFormContentType) return problem;
         try

@@ -122,7 +122,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             try
             {
                 const string savepoint = "koan_raw_ro";
-                await AdoCommands.ExecuteAsync(
+                await AdoCommands.Execute(
                     unit.Connection,
                     RepositoryDialect.SavepointSql(savepoint),
                     parameters: null,
@@ -139,7 +139,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
                     {
                         try
                         {
-                            await AdoCommands.ExecuteAsync(
+                            await AdoCommands.Execute(
                                 unit.Connection,
                                 RepositoryDialect.RollbackSavepointSql(savepoint),
                                 parameters: null,
@@ -147,7 +147,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
                                 CancellationToken.None).ConfigureAwait(false);
                             if (RepositoryDialect.ReleaseSavepointSql(savepoint) is { } releaseSql)
                             {
-                                await AdoCommands.ExecuteAsync(
+                                await AdoCommands.Execute(
                                     unit.Connection,
                                     releaseSql,
                                     parameters: null,
@@ -173,7 +173,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         try
         {
             transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await AdoCommands.ExecuteAsync(
+            await AdoCommands.Execute(
                 connection,
                 "SET TRANSACTION READ ONLY",
                 parameters: null,
@@ -330,7 +330,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         if (CurrentTransactionUnit() is { } unit)
         {
             using var turn = await unit.Enter(ct).ConfigureAwait(false);
-            await Schema.EnsureCreatedAsync(
+            await Schema.EnsureCreated(
                 plan.Mapping,
                 Ddl((NpgsqlConnection)unit.Connection, (NpgsqlTransaction)unit.Transaction),
                 _features,
@@ -340,7 +340,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         }
 
         await using var connection = await OpenOrCreate(ct).ConfigureAwait(false);
-        await Schema.EnsureCreatedAsync(
+        await Schema.EnsureCreated(
             plan.Mapping,
             Ddl(connection, transaction: null),
             _features,
@@ -353,7 +353,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         CancellationToken ct)
     {
         await using var session = await OpenSession(ct).ConfigureAwait(false);
-        return await Schema.ValidateAsync(
+        return await Schema.Validate(
             plan.Mapping,
             Ddl((NpgsqlConnection)session.Connection, (NpgsqlTransaction?)session.Transaction),
             _features,

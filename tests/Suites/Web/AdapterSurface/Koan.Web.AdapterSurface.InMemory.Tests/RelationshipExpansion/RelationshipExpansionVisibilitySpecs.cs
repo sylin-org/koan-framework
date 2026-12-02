@@ -35,7 +35,7 @@ public sealed class RelationshipExpansionVisibilitySpecs : IClassFixture<InMemor
     {
         AggregateConfigs.Reset();
         _scope = AppHost.PushScope(_factory.Services);
-        await _factory.ResetAsync();
+        await _factory.Reset();
         await Maker.RemoveAll();
         await Work.RemoveAll();
         await Seed();

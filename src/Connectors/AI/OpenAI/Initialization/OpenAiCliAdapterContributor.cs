@@ -59,7 +59,7 @@ internal sealed class OpenAiCliAdapterContributor : IAiProviderActivator
 
         var probe = services.GetService<CliReadinessProbe>()
             ?? new CliReadinessProbe(services.GetService<ICliProcessRunner>());
-        var probeResult = await probe.ProbeAsync(
+        var probeResult = await probe.Probe(
             options.CliExecutable,
             authIndicatorPaths: ["~/.codex/auth.json"],
             authEnvVars: [Constants.EnvironmentVariables.ApiKey],

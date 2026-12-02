@@ -16,7 +16,7 @@ public sealed class EntityCacheCompositionSpec
     public async Task Insert_is_forwarded_and_conflict_preserves_the_cached_original()
     {
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var appScope = AppHost.PushScope(host.Services);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<InsertedCacheEntity, string>();
@@ -36,7 +36,7 @@ public sealed class EntityCacheCompositionSpec
     public async Task Cached_identity_does_not_bypass_unsupported_counterpart_query()
     {
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var appScope = AppHost.PushScope(host.Services);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var row = await new InsertedCacheEntity { Value = "cached" }.Save();
@@ -53,7 +53,7 @@ public sealed class EntityCacheCompositionSpec
         var ct = TestContext.Current.CancellationToken;
         await using var host = await KoanIntegrationHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(ct);
+            .Start(ct);
         using var appScope = AppHost.PushScope(host.Services);
 
         var facts = host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;

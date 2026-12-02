@@ -5,7 +5,7 @@ namespace Koan.Web.AdapterSurface.TestKit.Containers;
 
 public sealed class RedisContainerHelper : KoanWebContainerHelper<RedisFixture>
 {
-    public async Task ResetAsync()
+    public async Task Reset()
     {
         if (ConnectionString is null) return;
         var muxer = await ConnectionMultiplexer.ConnectAsync($"{ConnectionString},allowAdmin=true").ConfigureAwait(false);

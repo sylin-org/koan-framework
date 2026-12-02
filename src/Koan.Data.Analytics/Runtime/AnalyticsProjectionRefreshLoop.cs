@@ -52,7 +52,7 @@ internal sealed class AnalyticsProjectionRefreshLoop(
         foreach (var question in questions)
         {
             if (question.Projection?.Interval is not { } interval) continue;
-            var last = await LastRefreshAsync(question, ct).ConfigureAwait(false)
+            var last = await LastRefresh(question, ct).ConfigureAwait(false)
                        ?? DateTimeOffset.MinValue;
             if (DateTimeOffset.UtcNow - last < interval) continue;
             if (_lastSweep.TryGetValue(question.Name, out var claimed) && DateTimeOffset.UtcNow - claimed < interval) continue;
@@ -60,7 +60,7 @@ internal sealed class AnalyticsProjectionRefreshLoop(
             _lastSweep[question.Name] = DateTimeOffset.UtcNow;
             try
             {
-                var receipt = await question.RefreshAsync(services, ct, "loop").ConfigureAwait(false);
+                var receipt = await question.Refresh(services, ct, "loop").ConfigureAwait(false);
                 logger.LogInformation(
                     "analytics projection {Recipe} refreshed: {Rows} row(s) in {Duration}ms",
                     receipt.Recipe, receipt.RowCount,
@@ -74,11 +74,11 @@ internal sealed class AnalyticsProjectionRefreshLoop(
         }
     }
 
-    private async Task<DateTimeOffset?> LastRefreshAsync(AnalyticsQuestion question, CancellationToken ct)
+    private async Task<DateTimeOffset?> LastRefresh(AnalyticsQuestion question, CancellationToken ct)
     {
         var sink = services.GetService<IAnalyticsProjectionSink>();
         if (sink is null) return null;
-        var state = await sink.ReadStateAsync(question.Name, ct).ConfigureAwait(false);
+        var state = await sink.ReadState(question.Name, ct).ConfigureAwait(false);
         return state?.LastRefreshUtc;
     }
 }

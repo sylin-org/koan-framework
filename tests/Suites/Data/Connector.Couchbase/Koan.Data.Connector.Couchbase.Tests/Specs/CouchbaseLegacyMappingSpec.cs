@@ -38,7 +38,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.DisplayName).Name("DISPLAY_NM")
                     .Property(customer => customer.Profile).Object("PROFILE"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Legacy"))
         {
@@ -52,7 +52,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
                 .GetRepository<LegacyCustomer, long>()
                 .Should().BeAssignableTo<IConditionalWriteRepository<LegacyCustomer, long>>().Which;
             customer.DisplayName = "Ada, conditionally claimed";
-            (await conditional.ConditionalReplaceAsync(customer, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<LegacyCustomer>(item => item.DisplayName == "Ada Lovelace")))
+            (await conditional.ConditionalReplace(customer, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<LegacyCustomer>(item => item.DisplayName == "Ada Lovelace")))
                 .Should().BeTrue();
 
             customer.DisplayName = "Augusta Ada King";
@@ -105,7 +105,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
                         .Property(key => key.SiteNo).Name("SITE_NO"))
                     .Property(site => site.DisplayName).Name("DISPLAY_NM"));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Legacy"))
         {
@@ -142,7 +142,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
                     .Container(StorageAddress.From(scope, "customers"))
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.DisplayName).Name("DISPLAY_NM"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("ReadOnlyLegacy"))
         {
@@ -182,7 +182,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
                     .Key(item => item.Id).Name("ID").Generated()
                     .Property(item => item.DisplayName).Name("DISPLAY_NM"));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Mapped"))
         {
@@ -214,7 +214,7 @@ public sealed class CouchbaseLegacyMappingSpec(CouchbaseFixture fixture, ITestOu
                     .Container(StorageAddress.From(scope, "records"))
                     .Key(item => item.Id).Name("ID")
                     .Property(item => item.Name).Name("NAME"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("External"))
             await FluentActions.Invoking(() => ExternalMissing.Get(1))

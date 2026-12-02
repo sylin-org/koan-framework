@@ -34,11 +34,11 @@ public sealed class SnapVaultIngestSpec
     public SnapVaultIngestSpec(SnapVaultHostFixture fx) => _fx = fx;
 
     private Task Drain(CancellationToken ct = default)
-        => _fx.Host.Services.GetRequiredService<JobOrchestrator>().DrainAsync(ct);
+        => _fx.Host.Services.GetRequiredService<JobOrchestrator>().Drain(ct);
 
     private static string Stamp() => Guid.NewGuid().ToString("n").Substring(0, 8);
 
-    private static Task<byte[]> TinyJpegAsync()
+    private static Task<byte[]> TinyJpeg()
     {
         // 8x6 so width != height proves the dimensions are read, not guessed
         using var image = new SKBitmap(8, 6);
@@ -48,7 +48,7 @@ public sealed class SnapVaultIngestSpec
     }
 
     /// <summary>A JPEG whose Exif names a camera, an ISO and a capture date.</summary>
-    private static async Task<byte[]> JpegWithExifAsync()
+    private static async Task<byte[]> JpegWithExif()
     {
         var model = Encoding.ASCII.GetBytes("Koan Test Camera\0");
         var date = Encoding.ASCII.GetBytes("2026:03:14 09:26:53\0");
@@ -71,7 +71,7 @@ public sealed class SnapVaultIngestSpec
         w.Write(date);
 
         byte[] payload = [.. "Exif\0\0"u8.ToArray(), .. tiff.ToArray()];
-        var jpeg = await TinyJpegAsync();
+        var jpeg = await TinyJpeg();
         var length = payload.Length + 2;
         return [.. jpeg[..2], 0xFF, 0xE1, (byte)(length >> 8), (byte)length, .. payload, .. jpeg[2..]];
     }
@@ -80,7 +80,7 @@ public sealed class SnapVaultIngestSpec
     public async Task Ingest_reads_exif_from_the_upload()
     {
         var studio = "studio-" + Stamp();
-        var jpeg = await JpegWithExifAsync();
+        var jpeg = await JpegWithExif();
 
         PhotoProcessingJob job;
         using (Tenant.Use(studio))
@@ -119,7 +119,7 @@ public sealed class SnapVaultIngestSpec
     {
         var studio = "studio-" + Stamp();
         var batch = "batch-" + Stamp();
-        var jpeg = await TinyJpegAsync();
+        var jpeg = await TinyJpeg();
 
         PhotoProcessingJob job;
         using (Tenant.Use(studio))
@@ -167,7 +167,7 @@ public sealed class SnapVaultIngestSpec
         // The step-4 SSE projection sees the batch complete (closes the loop between ingest and progress).
         using (Tenant.Use(studio))
         {
-            var snap = await PhotoProcessingJob.GetBatchProgressAsync(batch);
+            var snap = await PhotoProcessingJob.GetBatchProgress(batch);
             snap.IsComplete.Should().BeTrue();
             snap.Completion!.SuccessCount.Should().Be(1);
             snap.Completion.FailureCount.Should().Be(0);

@@ -373,10 +373,10 @@ public sealed class SourcePolicySpec
             inner,
             sourcePlan: Plan(StorageLifecycle.External, DataSourceAccess.ReadOnly));
 
-        await facade.ExecuteAsync<int>(new Instruction(
+        await facade.Execute<int>(new Instruction(
             RelationalInstructions.SqlQuery,
             Effect: DataOperationEffect.Read));
-        var opaque = () => facade.ExecuteAsync<int>(new Instruction("provider.opaque"));
+        var opaque = () => facade.Execute<int>(new Instruction("provider.opaque"));
 
         await opaque.Should().ThrowAsync<DataSourcePolicyException>();
         inner.InstructionCalls.Should().Be(1);
@@ -650,7 +650,7 @@ public sealed class SourcePolicySpec
         }
         public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) =>
             Task.FromResult(CountResult.Exact(QueryItems.Count));
-        public Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+        public Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
         {
             InstructionCalls++;
             return Task.FromResult(default(TResult)!);

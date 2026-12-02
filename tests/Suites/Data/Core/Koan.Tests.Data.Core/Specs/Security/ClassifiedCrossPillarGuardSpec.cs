@@ -153,7 +153,7 @@ public sealed class ClassifiedCrossPillarGuardSpec
     [Fact]
     public async Task Query_over_classified_field_throws_NotSupportedException_and_never_downgrades_to_ClrFilter()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var partition = runtime.UsePartition();
 
         Func<Filter> compile = () => LinqFilterCompiler.Compile<GuardedEntity>(x => x.Secret == "x");

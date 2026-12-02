@@ -57,7 +57,7 @@ internal sealed class CouchDbClient : IDisposable
 
     // ---- server ----
 
-    public async Task<bool> PingAsync(CancellationToken ct)
+    public async Task<bool> Ping(CancellationToken ct)
     {
         using var response = await _http.GetAsync("_up", HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         return response.IsSuccessStatusCode;
@@ -65,40 +65,40 @@ internal sealed class CouchDbClient : IDisposable
 
     // ---- databases ----
 
-    public async Task<bool> DatabaseExistsAsync(string database, CancellationToken ct)
+    public async Task<bool> DatabaseExists(string database, CancellationToken ct)
     {
         using var response = await _http.GetAsync(Encode(database), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         return response.StatusCode == System.Net.HttpStatusCode.OK;
     }
 
-    public async Task CreateDatabaseAsync(string database, CancellationToken ct)
+    public async Task CreateDatabase(string database, CancellationToken ct)
     {
         using var response = await _http.PutAsync(Encode(database), content: null, ct).ConfigureAwait(false);
         if (response.StatusCode != System.Net.HttpStatusCode.Created && response.StatusCode != System.Net.HttpStatusCode.PreconditionFailed)
             throw await Error(response, $"creating database '{database}'", ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<string>> ListDatabasesAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<string>> ListDatabases(CancellationToken ct)
     {
         using var response = await _http.GetAsync("_all_dbs", HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        return await ReadAsync<string[]>(response, ct).ConfigureAwait(false) ?? [];
+        return await Read<string[]>(response, ct).ConfigureAwait(false) ?? [];
     }
 
     // ---- documents ----
 
-    public async Task<(bool Found, JsonObject? Document)> GetDocumentAsync(string database, string id, CancellationToken ct)
+    public async Task<(bool Found, JsonObject? Document)> GetDocument(string database, string id, CancellationToken ct)
     {
         using var response = await _http.GetAsync(
             $"{Encode(database)}/{Encode(id)}", HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return (false, null);
         if (!response.IsSuccessStatusCode)
             throw await Error(response, $"reading '{database}/{id}'", ct).ConfigureAwait(false);
-        return (true, await ReadAsync<JsonObject>(response, ct).ConfigureAwait(false));
+        return (true, await Read<JsonObject>(response, ct).ConfigureAwait(false));
     }
 
     /// <summary>PUT with a revision: an update race surfaces as 409, which the caller classifies.</summary>
-    public async Task<(string Id, string Rev)> PutDocumentAsync(
+    public async Task<(string Id, string Rev)> PutDocument(
         string database, string id, JsonObject document, string? rev, CancellationToken ct)
     {
         document[Constants.Storage.Identity] = id;
@@ -107,13 +107,13 @@ internal sealed class CouchDbClient : IDisposable
             $"{Encode(database)}/{Encode(id)}", Json(document), ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw await Error(response, $"writing '{database}/{id}'", ct).ConfigureAwait(false);
-        var payload = await ReadAsync<JsonObject>(response, ct).ConfigureAwait(false)
+        var payload = await Read<JsonObject>(response, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"CouchDB returned no body for the write of '{database}/{id}'.");
         return (payload["id"]?.GetValue<string>() ?? id, payload["rev"]?.GetValue<string>()
             ?? throw new InvalidOperationException($"CouchDB returned no revision for the write of '{database}/{id}'."));
     }
 
-    public async Task<bool> DeleteDocumentAsync(string database, string id, string rev, CancellationToken ct)
+    public async Task<bool> DeleteDocument(string database, string id, string rev, CancellationToken ct)
     {
         using var response = await _http.DeleteAsync($"{Encode(database)}/{Encode(id)}?rev={Uri.EscapeDataString(rev)}", ct).ConfigureAwait(false);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return false;
@@ -125,7 +125,7 @@ internal sealed class CouchDbClient : IDisposable
     /// <summary>
     /// The keyed batch read: rows come back in key order with a null document per missing key.
     /// </summary>
-    public async Task<(string Id, JsonObject? Doc, string? Rev)[]> GetDocumentsAsync(
+    public async Task<(string Id, JsonObject? Doc, string? Rev)[]> GetDocuments(
         string database, IReadOnlyList<string> keys, CancellationToken ct)
     {
         using var response = await _http.PostAsync(
@@ -133,7 +133,7 @@ internal sealed class CouchDbClient : IDisposable
             Json(new JsonObject { ["keys"] = new JsonArray(keys.Select(static k => (JsonNode?)JsonValue.Create(k)).ToArray()) }), ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw await Error(response, $"batch-reading '{database}'", ct).ConfigureAwait(false);
-        var payload = await ReadAsync<JsonObject>(response, ct).ConfigureAwait(false)
+        var payload = await Read<JsonObject>(response, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"CouchDB returned no body for the batch read of '{database}'.");
         return payload["rows"]?.AsArray().OfType<JsonObject>()
             .Select(row => (
@@ -143,13 +143,13 @@ internal sealed class CouchDbClient : IDisposable
             .ToArray() ?? [];
     }
 
-    public async Task<IReadOnlyList<(string Id, string Rev)>> AllRevisionsAsync(string database, CancellationToken ct)
+    public async Task<IReadOnlyList<(string Id, string Rev)>> AllRevisions(string database, CancellationToken ct)
     {
         using var response = await _http.GetAsync(
             $"{Encode(database)}/_all_docs", HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw await Error(response, $"listing '{database}'", ct).ConfigureAwait(false);
-        var payload = await ReadAsync<JsonObject>(response, ct).ConfigureAwait(false);
+        var payload = await Read<JsonObject>(response, ct).ConfigureAwait(false);
         return payload?["rows"]?.AsArray().OfType<JsonObject>()
             .Select(row => (
                 row["id"]?.GetValue<string>() ?? string.Empty,
@@ -158,7 +158,7 @@ internal sealed class CouchDbClient : IDisposable
     }
 
     /// <summary>Per-document writes; CouchDB commits each independently, so this is not an atomic batch.</summary>
-    public async Task<IReadOnlyList<JsonObject>> BulkDocsAsync(string database, IReadOnlyList<JsonObject> docs, CancellationToken ct)
+    public async Task<IReadOnlyList<JsonObject>> BulkDocs(string database, IReadOnlyList<JsonObject> docs, CancellationToken ct)
     {
         using var response = await _http.PostAsync(
             $"{Encode(database)}/_bulk_docs",
@@ -166,12 +166,12 @@ internal sealed class CouchDbClient : IDisposable
             ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw await Error(response, $"bulk-writing '{database}'", ct).ConfigureAwait(false);
-        var payload = await ReadAsync<JsonArray>(response, ct).ConfigureAwait(false);
+        var payload = await Read<JsonArray>(response, ct).ConfigureAwait(false);
         return payload?.OfType<JsonObject>().ToArray() ?? [];
     }
 
     /// <summary>Mango find; the caller applies limit and skip only when the page is provider-handled.</summary>
-    public async Task<IReadOnlyList<JsonObject>> FindAsync(
+    public async Task<IReadOnlyList<JsonObject>> Find(
         string database, JsonObject selector, IReadOnlyList<JsonObject>? sort, int? limit, int? skip, IReadOnlyList<string>? fields, CancellationToken ct)
     {
         var request = new JsonObject { ["selector"] = selector.Parent is null ? selector : selector.DeepClone() };
@@ -185,7 +185,7 @@ internal sealed class CouchDbClient : IDisposable
             $"{Encode(database)}/_find", Json(request), ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw await Error(response, $"finding in '{database}'", ct).ConfigureAwait(false);
-        var payload = await ReadAsync<JsonObject>(response, ct).ConfigureAwait(false);
+        var payload = await Read<JsonObject>(response, ct).ConfigureAwait(false);
         return payload?["docs"]?.AsArray().OfType<JsonObject>().ToArray() ?? [];
     }
 
@@ -196,7 +196,7 @@ internal sealed class CouchDbClient : IDisposable
 
     private static string Encode(string segment) => Uri.EscapeDataString(segment);
 
-    private static async Task<T?> ReadAsync<T>(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<T?> Read<T>(HttpResponseMessage response, CancellationToken ct)
     {
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions, ct).ConfigureAwait(false);

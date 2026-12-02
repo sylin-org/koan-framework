@@ -47,7 +47,7 @@ internal static class OAuthGrants
     /// Issue the grant behind one approval: a new refresh family's revocable unit. When <paramref name="remember"/>, the
     /// person consented on the consent page, and their consent is remembered for as long as this grant lives.
     /// </summary>
-    public static async Task<AgentGrant> IssueAsync(string subject, string clientId, IReadOnlyCollection<string> scopes,
+    public static async Task<AgentGrant> Issue(string subject, string clientId, IReadOnlyCollection<string> scopes,
         string resource, DateTimeOffset now, TimeSpan lifetime, bool remember, CancellationToken ct)
     {
         var client = await OAuthClient.Get(clientId, ct);
@@ -68,7 +68,7 @@ internal static class OAuthGrants
     }
 
     /// <summary>Whether the person's consent to this client, scope set and resource is remembered at <paramref name="now"/>.</summary>
-    public static async Task<bool> RemembersAsync(string subject, string clientId,
+    public static async Task<bool> Remembers(string subject, string clientId,
         IReadOnlyCollection<string> scopes, string resource, DateTimeOffset now, CancellationToken ct)
         => await RememberedConsent.Get(ConsentKey(subject, Capability(clientId, scopes), resource), ct) is { } consent
             && consent.IsLive(now);
@@ -96,19 +96,19 @@ internal static class OAuthGrants
     internal static string ConsentKey(string subject, string capability, string resource)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', subject, capability, resource)))).ToLowerInvariant();
 
-    public static async Task<bool> GrantLiveAsync(string grantId, DateTimeOffset now, CancellationToken ct)
+    public static async Task<bool> GrantLive(string grantId, DateTimeOffset now, CancellationToken ct)
     {
         var g = string.IsNullOrEmpty(grantId) ? null : await AgentGrant.Get(grantId, ct);
         return g is not null && g.IsActive(now);
     }
 
-    public static async Task RevokeGrantAsync(string grantId, CancellationToken ct)
+    public static async Task RevokeGrant(string grantId, CancellationToken ct)
     {
         var g = string.IsNullOrEmpty(grantId) ? null : await AgentGrant.Get(grantId, ct);
         if (g is not null) await g.Remove(ct);
     }
 
-    public static async Task RevokeFamilyAsync(string familyId, CancellationToken ct)
+    public static async Task RevokeFamily(string familyId, CancellationToken ct)
     {
         foreach (var t in await RefreshToken.Query(t => t.FamilyId == familyId, ct))
             await t.Remove(ct);

@@ -63,7 +63,7 @@ public sealed class DeprovisioningSpec : IdentityHostScopedSpec
         using var tenant = Tenant.Use("deactivated-tenant");
         await Approval(person, "client-a");
 
-        await _fx.Services.GetRequiredService<DeprovisioningService>().DeactivateAsync(person);
+        await _fx.Services.GetRequiredService<DeprovisioningService>().Deactivate(person);
 
         (await AgentGrant.Approvals(person, 10)).Should().BeEmpty();
     }
@@ -122,7 +122,7 @@ public sealed class DeprovisioningSpec : IdentityHostScopedSpec
         await new Membership { TenantId = "dp-a", IdentityId = "dp-user" }.Save();
         await new Membership { TenantId = "dp-b", IdentityId = "dp-user" }.Save();
 
-        var receipt = await Service.DeactivateAsync("dp-user");
+        var receipt = await Service.Deactivate("dp-user");
 
         (await Identity.Get("dp-user"))!.Status.Should().Be(IdentityStatus.Deactivated);
         receipt.Kind.Should().Be(DeprovisioningKind.Deactivation);
@@ -140,7 +140,7 @@ public sealed class DeprovisioningSpec : IdentityHostScopedSpec
         (await Membership.Query(m => m.IdentityId == "dp-user")).Should().BeEmpty();
 
         // The request-path proof: a deactivated person's principal is rejected at the next validation tick.
-        (await SessionGuard.ShouldRejectAsync(PrincipalFor("dp-user")))
+        (await SessionGuard.ShouldReject(PrincipalFor("dp-user")))
             .Should().BeTrue("deactivated = cannot act, enforced on the request path (not a write-only flag)");
     }
 
@@ -148,7 +148,7 @@ public sealed class DeprovisioningSpec : IdentityHostScopedSpec
     public async Task The_receipt_is_verifiable_and_detects_tampering()
     {
         await new Identity { Id = "dp-verify", DisplayName = "Verify" }.Save();
-        var receipt = await Service.DeactivateAsync("dp-verify");
+        var receipt = await Service.Deactivate("dp-verify");
 
         var roundTripped = await DeprovisioningReceipt.Get(receipt.Id);
         roundTripped!.HasValidHash().Should().BeTrue("a stored receipt recomputes to its content hash");
@@ -163,11 +163,11 @@ public sealed class DeprovisioningSpec : IdentityHostScopedSpec
         await new Identity { Id = "dp-idem", DisplayName = "Idem" }.Save();
         await new Session { IdentityId = "dp-idem" }.Save();
 
-        var first = await Service.DeactivateAsync("dp-idem");
+        var first = await Service.Deactivate("dp-idem");
         first.StatusSet.Should().Be("Deactivated");
         first.SessionsRevoked.Should().Be(1);
 
-        var second = await Service.DeactivateAsync("dp-idem");
+        var second = await Service.Deactivate("dp-idem");
         second.StatusSet.Should().BeNull("already deactivated — no status change on re-run");
         second.SessionsRevoked.Should().Be(0, "already revoked");
     }
@@ -178,7 +178,7 @@ public sealed class DeprovisioningSpec : IdentityHostScopedSpec
         await new Identity { Id = "dp-seat", DisplayName = "Seat" }.Save();
         await new Membership { TenantId = "dp-tenant", IdentityId = "dp-seat", Roles = { "koan:member" } }.Save();
 
-        var receipt = await Service.RemoveFromTenantAsync("dp-seat", "dp-tenant");
+        var receipt = await Service.RemoveFromTenant("dp-seat", "dp-tenant");
 
         receipt.Kind.Should().Be(DeprovisioningKind.SeatRemoval);
         receipt.MembershipsRemoved.Should().Be(1);
@@ -186,7 +186,7 @@ public sealed class DeprovisioningSpec : IdentityHostScopedSpec
         (await Membership.Query(m => m.IdentityId == "dp-seat" && m.TenantId == "dp-tenant")).Should().BeEmpty();
 
         // The request-path proof: the middleware's membership-authorization now fails, so the tenant can't be scoped in.
-        (await TenantResolutionContributor.IsMemberAsync("dp-seat", "dp-tenant", default))
+        (await TenantResolutionContributor.IsMember("dp-seat", "dp-tenant", default))
             .Should().BeFalse("seat removal seals the tenant on the request path (the fail-closed axis does the rest)");
     }
 
@@ -202,7 +202,7 @@ public sealed class DeprovisioningSpec : IdentityHostScopedSpec
         await Task.Delay(15);
 
         var reconciler = _fx.Services.GetRequiredService<IIdentityReconciler>();
-        await reconciler.ReconcileAsync(new IdentityClaims("rec-noop", DisplayName: "NoOp"));
+        await reconciler.Reconcile(new IdentityClaims("rec-noop", DisplayName: "NoOp"));
 
         (await Identity.Get("rec-noop"))!.UpdatedAt.Should().Be(before,
             "save-if-changed: a no-op reconcile must not full-row-replace the person (which is what could revert a concurrent Deactivation)");
@@ -216,7 +216,7 @@ public sealed class DeprovisioningSpec : IdentityHostScopedSpec
         await new Membership { TenantId = "dp-drop", IdentityId = "dp-multi", Roles = { "koan:member" } }.Save();
         await new Session { IdentityId = "dp-multi" }.Save();
 
-        await Service.RemoveFromTenantAsync("dp-multi", "dp-drop");
+        await Service.RemoveFromTenant("dp-multi", "dp-drop");
 
         (await Membership.Query(m => m.IdentityId == "dp-multi" && m.TenantId == "dp-keep")).Should().ContainSingle("the other seat is untouched");
         (await Session.Query(s => s.IdentityId == "dp-multi" && !s.Revoked)).Should().NotBeEmpty("seat removal does not revoke sessions");

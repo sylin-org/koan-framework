@@ -10,7 +10,7 @@ public sealed class JsonPartitionSpec(JsonFixture fixture, ITestOutputHelper out
     public async Task Partition_scopes_isolate_entities()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         var partitionRoot = NewPartition("partition");
         var partitionA = $"{partitionRoot}-a";

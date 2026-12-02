@@ -34,7 +34,7 @@ The `<Name>TestFactory.cs` is the only meaningful surface area. It declares:
 
 - **Lifecycle** (`InitializeAsync` / `DisposeAsync`) — start/stop the container or
   endpoint connection. Set `IsAvailable` based on success.
-- **Reset** (`ResetAsync`) — clear backing state. Must restore a clean slate per
+- **Reset** (`Reset`) — clear backing state. Must restore a clean slate per
   spec. Several adapters cache schema flags per-repo-instance, so cleanest pattern
   is to rebuild the `ServiceProvider` here (see `WeaviateTestFactory` for the canonical
   shape).

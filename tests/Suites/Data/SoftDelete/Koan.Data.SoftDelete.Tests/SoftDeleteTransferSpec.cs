@@ -24,7 +24,7 @@ public sealed class SoftDeleteTransferSpec(SqliteFixture fixture, ITestOutputHel
     public async Task Copy_inside_WithDeleted_keeps_soft_deleted_rows_hidden()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var origin = NewPartition("origin");
         var archive = NewPartition("archive");
 
@@ -51,7 +51,7 @@ public sealed class SoftDeleteTransferSpec(SqliteFixture fixture, ITestOutputHel
     public async Task Move_removes_what_it_moved_and_carries_tombstones_inside_WithDeleted()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var origin = NewPartition("origin");
         var archive = NewPartition("archive");
         var bin = NewPartition("bin");
@@ -89,7 +89,7 @@ public sealed class SoftDeleteTransferSpec(SqliteFixture fixture, ITestOutputHel
     public async Task Semantic_move_soft_deletes_the_origin_and_reports_it()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var origin = NewPartition("origin");
         var archive = NewPartition("archive");
 

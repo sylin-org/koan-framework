@@ -29,7 +29,7 @@ public sealed class InMemoryVectorAodbConformanceSpec : VectorAodbConformanceSpe
     protected override VectorSearchAccuracy ExpectedSearchAccuracy => VectorSearchAccuracy.Exact;
     protected override int? ExpectedCandidatesConsidered => 2;
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHostAsync()
+    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
     {
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -59,14 +59,14 @@ public sealed class InMemoryVectorAodbConformanceSpec : VectorAodbConformanceSpe
                 koan.Data.Source(SourceB)
                     .Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
             }))
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
         return (host, null);
     }
 
-    protected override async Task ProveV06MetadataAsync()
+    protected override async Task ProveV06Metadata()
     {
-        await base.ProveV06MetadataAsync();
+        await base.ProveV06Metadata();
         var metadata = Assert.IsType<DataObject>((await Vector<VectorConformancePartitionDoc>.Get("meta"))!.Metadata);
         var returnedBytes = Assert.IsType<byte[]>(Value(metadata, "Blob"));
         returnedBytes[0] = 7;
@@ -74,7 +74,7 @@ public sealed class InMemoryVectorAodbConformanceSpec : VectorAodbConformanceSpe
         Assert.Equal(1, Assert.IsType<byte[]>(Value(reread, "Blob"))[0]);
     }
 
-    protected override async Task ProveV13FilterAsync()
+    protected override async Task ProveV13Filter()
     {
         await Vector<VectorConformancePartitionDoc>.Save("near-excluded", Point(1), new { Group = "other" });
         await Vector<VectorConformancePartitionDoc>.Save("far-included", Point(0, 1), new { Group = "wanted" });
@@ -85,10 +85,10 @@ public sealed class InMemoryVectorAodbConformanceSpec : VectorAodbConformanceSpe
         Assert.Equal(1, result.Execution.CandidatesConsidered);
     }
 
-    protected override Task ProveV20SourcePoliciesAsync()
-        => AssertReadOnlySourcePolicyAsync<InMemoryReadOnlyVectorDoc>();
+    protected override Task ProveV20SourcePolicies()
+        => AssertReadOnlySourcePolicy<InMemoryReadOnlyVectorDoc>();
 
-    protected override async Task AssertDisposedRepositoryThrowsAsync()
+    protected override async Task AssertDisposedRepositoryThrows()
     {
         var factory = new InMemoryVectorAdapterFactory(Options.Create(new InMemoryVectorOptions()));
         var repository = factory.Create<VectorConformancePartitionDoc, string>(Host!.Services,
@@ -98,7 +98,7 @@ public sealed class InMemoryVectorAodbConformanceSpec : VectorAodbConformanceSpe
             repository.Save(new VectorPoint<string>("x", Point(1), null), VectorScope.Unscoped));
     }
 
-    protected override async Task ProveV24WarmPathAsync()
+    protected override async Task ProveV24WarmPath()
     {
         await Vector<VectorConformancePartitionDoc>.Save("warm", Point(1), new { Group = "warm" });
         _ = await Vector<VectorConformancePartitionDoc>.Get("warm");

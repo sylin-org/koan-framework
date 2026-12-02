@@ -52,7 +52,7 @@ public sealed class InviteAcceptanceService
 {
     private const int ClaimAttempts = 3;
 
-    public async Task<InviteAcceptResult> AcceptAsync(string rawToken, string identityId, CancellationToken ct = default)
+    public async Task<InviteAcceptResult> Accept(string rawToken, string identityId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rawToken);
         ArgumentException.ThrowIfNullOrWhiteSpace(identityId);
@@ -107,7 +107,7 @@ public sealed class InviteAcceptanceService
             claimed.ClaimedBy = identityId;
             claimed.ClaimedAt = DateTimeOffset.UtcNow;
             claimed.ClaimAttempts++;
-            if (await cas.ConditionalReplaceAsync(
+            if (await cas.ConditionalReplace(
                     claimed,
                     Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<TenantInvite>(r => r.Status == TenantInviteStatus.Pending
                          && r.ClaimedBy == null
@@ -149,7 +149,7 @@ public sealed class InviteAcceptanceService
             var accepted = invite.Clone();
             accepted.Status = TenantInviteStatus.Accepted;
             accepted.AcceptedAt = DateTimeOffset.UtcNow;
-            if (await cas.ConditionalReplaceAsync(
+            if (await cas.ConditionalReplace(
                     accepted,
                     Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<TenantInvite>(r => r.Status == TenantInviteStatus.Claimed
                          && r.ClaimedBy == identityId),

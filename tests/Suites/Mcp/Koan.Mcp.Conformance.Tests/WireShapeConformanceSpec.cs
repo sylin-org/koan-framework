@@ -23,7 +23,7 @@ public sealed class WireShapeConformanceSpec : IClassFixture<ConformanceFixture>
     public async Task Entity_tool_uses_spec_inputSchema_and_annotations()
     {
         var toolName = _fx.ResolveToolName("gadget", EntityEndpointOperationKind.GetById);
-        var tool = await _fx.GetWireToolAsync(toolName);
+        var tool = await _fx.GetWireTool(toolName);
 
         tool.Should().NotBeNull("the entity get-by-id tool is listed");
         AssertSpecShape(tool!);
@@ -32,7 +32,7 @@ public sealed class WireShapeConformanceSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Custom_verb_uses_spec_inputSchema_and_annotations()
     {
-        var tool = await _fx.GetWireToolAsync("gadget_ping");
+        var tool = await _fx.GetWireTool("gadget_ping");
 
         tool.Should().NotBeNull("the custom [McpTool] verb is listed");
         AssertSpecShape(tool!);
@@ -46,7 +46,7 @@ public sealed class WireShapeConformanceSpec : IClassFixture<ConformanceFixture>
         // AN1 leaves an outputSchema slot for AN-structured to fill; until then it must be omitted, never
         // emitted as null or under a non-spec name.
         var toolName = _fx.ResolveToolName("gadget", EntityEndpointOperationKind.GetById);
-        var tool = await _fx.GetWireToolAsync(toolName);
+        var tool = await _fx.GetWireTool(toolName);
 
         tool!.ContainsKey("output_schema").Should().BeFalse("the slot, if present, uses the spec name outputSchema");
         if (tool.TryGetPropertyValue("outputSchema", out var output))
@@ -59,7 +59,7 @@ public sealed class WireShapeConformanceSpec : IClassFixture<ConformanceFixture>
     public async Task Entity_results_use_the_application_camelCase_contract()
     {
         var toolName = _fx.ResolveToolName("gadget", EntityEndpointOperationKind.GetNew);
-        var call = await _fx.CallToolAsync(toolName, null);
+        var call = await _fx.CallTool(toolName, null);
         var payload = JsonNode.Parse(McpHarnessFixtureBase.ContentText(call) ?? "{}")!.AsObject();
 
         payload.ContainsKey("name").Should().BeTrue();
@@ -71,7 +71,7 @@ public sealed class WireShapeConformanceSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Custom_tool_inputs_and_results_share_the_application_contract()
     {
-        var call = await _fx.CallToolAsync("gadget_shape", new JsonObject
+        var call = await _fx.CallTool("gadget_shape", new JsonObject
         {
             ["request"] = new JsonObject
             {

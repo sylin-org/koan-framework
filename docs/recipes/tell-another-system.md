@@ -98,7 +98,7 @@ Depth: [communication reference](https://github.com/sylin-org/koan-framework/blo
 1. **Behavior** — raising reaches the subscriber; sending delivers the expected snapshot.
 2. **Composition** — assert whether the in-process floor or a broker actually carried it, and verify
    that a committed `KoanOutboxEntry` left pending by a simulated post-commit crash is recovered by
-   `await outboxProcessor.FlushPendingAsync(ct)` (while a rolled-back transaction emits nothing).
+   `await outboxProcessor.FlushPending(ct)` (while a rolled-back transaction emits nothing).
 3. **Correction** — assert duplicate delivery, cancellation, and a broker outage behave as promised.
    Distinguish accepted from settled in the assertion, not just in the prose.
 

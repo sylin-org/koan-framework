@@ -33,7 +33,7 @@ public sealed class SqliteHealthContributorSpec
                 services.AddKoan();
                 services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
             })
-            .StartAsync();
+            .Start();
 
         var contributor = SqliteHealth(host.Services);
         var report = await contributor.Check();
@@ -57,7 +57,7 @@ public sealed class SqliteHealthContributorSpec
                                  services.AddKoan();
                                  services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
                              })
-                             .StartAsync())
+                             .Start())
             {
                 var contributor = SqliteHealth(host.Services);
 
@@ -98,7 +98,7 @@ public sealed class SqliteHealthContributorSpec
                                  services.AddKoan();
                                  services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
                              })
-                             .StartAsync())
+                             .Start())
             {
                 var contributor = SqliteHealth(host.Services);
                 var direct = host.Services.GetRequiredService<IDataService>().Direct(adapter: "sqlite");
@@ -135,7 +135,7 @@ public sealed class SqliteHealthContributorSpec
                              .WithSetting("Koan:Data:Sources:Default:ConnectionString", Connection(databasePath))
                              .WithSetting("Koan:Data:Sqlite:ConnectionString", Connection(fallbackPath))
                              .ConfigureServices(services => services.AddKoan())
-                             .StartAsync())
+                             .Start())
             {
                 var contributor = SqliteHealth(host.Services);
                 var absent = await contributor.Check();
@@ -183,7 +183,7 @@ public sealed class SqliteHealthContributorSpec
                                  services.AddKoan();
                                  services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
                              })
-                             .StartAsync())
+                             .Start())
             {
                 var contributor = SqliteHealth(host.Services);
                 var available = await contributor.Check();
@@ -230,7 +230,7 @@ public sealed class SqliteHealthContributorSpec
                 .WithSetting("Koan:Data:Sources:Default:ConnectionString", Connection(databasePath))
                 .WithSetting("Koan:Data:Sqlite:DdlPolicy", "NoDdl")
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
             var contributor = SqliteHealth(host.Services);
 
             // A store where nothing may be made has nothing made at start, so what health does on its own shows here.
@@ -255,7 +255,7 @@ public sealed class SqliteHealthContributorSpec
                 .WithSetting("Koan:Environment", "Test")
                 .WithSetting("ConnectionStrings:Default", Connection(databasePath))
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
 
             var direct = host.Services.GetRequiredService<IDataService>().Direct()
                 .Effect(Koan.Data.Abstractions.Sources.DataOperationEffect.Read);
@@ -281,7 +281,7 @@ public sealed class SqliteHealthContributorSpec
                 .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
                 .WithSetting("Koan:Data:Sources:Default:ConnectionString", Connection(databasePath))
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
 
             var contributor = SqliteHealth(host.Services);
             var report = await contributor.Check();
@@ -313,7 +313,7 @@ public sealed class SqliteHealthContributorSpec
                 .WithSetting("Koan:Data:Sources:ZArchive:Adapter", "sqlite")
                 .WithSetting("Koan:Data:Sources:ZArchive:ConnectionString", Connection(brokenPath))
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
 
             using (EntityContext.Source("ZArchive"))
             {

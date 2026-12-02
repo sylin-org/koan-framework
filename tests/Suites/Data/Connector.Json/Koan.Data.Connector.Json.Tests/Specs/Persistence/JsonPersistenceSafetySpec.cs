@@ -93,7 +93,7 @@ public sealed class JsonPersistenceSafetySpec
                     ["Koan:Data:Sources:Inspected:json:DirectoryPath"] = inspectedRoot
                 })
                 .ConfigureServices(static services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
 
             using (EntityContext.Source("Inspected"))
                 host.Services.GetRequiredService<IDataService>()
@@ -181,7 +181,7 @@ public sealed class JsonPersistenceSafetySpec
             ["Koan:Data:Json:DirectoryPath"] = root
         })
         .ConfigureServices(static services => services.AddKoan())
-        .StartAsync(TestContext.Current.CancellationToken);
+        .Start(TestContext.Current.CancellationToken);
 
     private static string TempRoot(string purpose) =>
         Path.Combine(Path.GetTempPath(), $"koan-json-{purpose}-{Guid.CreateVersion7():N}");

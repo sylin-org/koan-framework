@@ -17,7 +17,7 @@ public sealed class TransactionBasicsSpec
     [Fact]
     public async Task Insert_only_rejects_deferred_coordination_without_tracking_or_persistence()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var model = new TodoEntity { Id = Guid.NewGuid().ToString("N"), Title = "Not inserted" };
         var repository = runtime.Services.GetRequiredService<IDataService>().GetRepository<TodoEntity, string>();
@@ -40,7 +40,7 @@ public sealed class TransactionBasicsSpec
     [Fact]
     public async Task Deferred_save_and_delete_restore_default_route_when_commit_has_another_partition_and_adapter()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         var saved = new TodoEntity { Title = "default route" };
         var deleted = new TodoEntity { Title = "delete from default route" };
         await deleted.Save();
@@ -63,7 +63,7 @@ public sealed class TransactionBasicsSpec
     [Fact]
     public async Task Transaction_defers_entity_saves_until_commit()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"data-core-transactions-{Guid.CreateVersion7():n}";
 
@@ -115,7 +115,7 @@ public sealed class TransactionBasicsSpec
     [Fact]
     public async Task Transaction_rollback_discards_pending_changes()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"data-core-transactions-{Guid.CreateVersion7():n}";
 
@@ -150,7 +150,7 @@ public sealed class TransactionBasicsSpec
     [Fact]
     public async Task Transaction_rolls_back_on_dispose_without_explicit_commit()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"data-core-transactions-{Guid.CreateVersion7():n}";
 
@@ -181,7 +181,7 @@ public sealed class TransactionBasicsSpec
     [Fact]
     public async Task Transaction_tracks_delete_operations()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"data-core-transactions-{Guid.CreateVersion7():n}";
 
@@ -225,7 +225,7 @@ public sealed class TransactionBasicsSpec
     [Fact]
     public async Task Nested_transactions_throw_exception()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         InvalidOperationException? exception = null;
 
@@ -254,7 +254,7 @@ public sealed class TransactionBasicsSpec
     [Fact]
     public async Task Transaction_context_is_accessible()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         // Outside transaction
         EntityContext.InTransaction.Should().BeFalse();

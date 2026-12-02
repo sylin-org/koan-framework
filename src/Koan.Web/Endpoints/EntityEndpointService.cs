@@ -361,7 +361,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         {
             if (GuardedDeletes(bound) is { } guarded)
             {
-                try { return await guarded.ConditionalDeleteAsync(id, bound!, ct); }
+                try { return await guarded.ConditionalDelete(id, bound!, ct); }
                 catch (NotSupportedException) { }
             }
             return await Data<TEntity, TKey>.Delete(id, ct);
@@ -863,7 +863,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 try
                 {
                     var targets = context.Options.IncludeRelationships ? null : context.Options.RelationshipTargets;
-                    enriched = await GovernedRelationshipExpander.ExpandAsync<TEntity, TKey>(model, key, context, targets: targets);
+                    enriched = await GovernedRelationshipExpander.Expand<TEntity, TKey>(model, key, context, targets: targets);
                 }
                 catch (RelationshipQueryRejectedException ex)
                 {
@@ -1550,7 +1550,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                     var allowedOnRow = false;
                     foreach (var accessExpr in matchingTransitions.Select(x => x.Transition.Access!).Distinct(StringComparer.Ordinal))
                     {
-                        var decision = await EvaluateTransitionAccessAsync(
+                        var decision = await EvaluateTransitionAccess(
                             accessExpr, request.Verb, original, accessor, context.User, grants, context.CancellationToken).ConfigureAwait(false);
                         if (decision is AuthorizeDecision.Allow)
                         {
@@ -1597,7 +1597,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
 
                 if (!allRulesGated && !string.IsNullOrWhiteSpace(rule.Access))
                 {
-                    var decision = await EvaluateTransitionAccessAsync(
+                    var decision = await EvaluateTransitionAccess(
                         rule.Access, rule.Verb, original, accessor, context.User, grants, context.CancellationToken).ConfigureAwait(false);
                     if (decision is not AuthorizeDecision.Allow)
                         return Ended(ModelDenied(context, decision));
@@ -1680,7 +1680,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             return answer ?? await Emitted(context, hookContext, saved!, request.Accept);
         }
 
-        private static async Task<AuthorizeDecision> EvaluateTransitionAccessAsync(
+        private static async Task<AuthorizeDecision> EvaluateTransitionAccess(
             string accessExpression,
             string verb,
             TEntity row,
@@ -2278,7 +2278,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             var roots = list.Select(item => (item, GetTypedId(item))).ToArray();
             var checks = new List<Func<bool>>();
             var targets = context.Options.IncludeRelationships ? null : context.Options.RelationshipTargets;
-            var enriched = await GovernedRelationshipExpander.ExpandManyAsync<TEntity, TKey>(roots, context, checks, targets);
+            var enriched = await GovernedRelationshipExpander.ExpandMany<TEntity, TKey>(roots, context, checks, targets);
             foreach (var check in checks)
                 retainedEvidence.Add(() =>
                 {

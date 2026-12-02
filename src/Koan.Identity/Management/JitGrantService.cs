@@ -12,7 +12,7 @@ namespace Koan.Identity.Management;
 /// </summary>
 public sealed class JitGrantService
 {
-    public async Task<AgentGrant> GrantAsync(string subject, string capability, string resource, TimeSpan ttl, CancellationToken ct = default)
+    public async Task<AgentGrant> Grant(string subject, string capability, string resource, TimeSpan ttl, CancellationToken ct = default)
     {
         var now = DateTimeOffset.UtcNow;
         var grant = new AgentGrant
@@ -32,11 +32,11 @@ public sealed class JitGrantService
     /// its <c>[Access]</c> / <c>EntityAccess&lt;T&gt;</c> rules; this method confers the capability, it does not by
     /// itself restrict the grantee to reads.
     /// </summary>
-    public Task<AgentGrant> GrantSupportAccessAsync(string supportSubject, string resource, TimeSpan ttl, CancellationToken ct = default)
-        => GrantAsync(supportSubject, "support:read", resource, ttl, ct);
+    public Task<AgentGrant> GrantSupportAccess(string supportSubject, string resource, TimeSpan ttl, CancellationToken ct = default)
+        => Grant(supportSubject, "support:read", resource, ttl, ct);
 
     /// <summary>Extend a grant before it expires (the one-click extend). Returns null if the grant is gone.</summary>
-    public async Task<AgentGrant?> ExtendAsync(string grantId, TimeSpan extension, CancellationToken ct = default)
+    public async Task<AgentGrant?> Extend(string grantId, TimeSpan extension, CancellationToken ct = default)
     {
         var grant = await AgentGrant.Get(grantId, ct).ConfigureAwait(false);
         if (grant is null) return null;
@@ -45,7 +45,7 @@ public sealed class JitGrantService
         return await grant.Save(ct).ConfigureAwait(false);
     }
 
-    public async Task<bool> RevokeAsync(string grantId, CancellationToken ct = default)
+    public async Task<bool> Revoke(string grantId, CancellationToken ct = default)
     {
         var grant = await AgentGrant.Get(grantId, ct).ConfigureAwait(false);
         if (grant is null) return false;

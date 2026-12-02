@@ -49,7 +49,7 @@ public sealed class StoragePillarBootstrapSpec : IDisposable
             .WithSetting("Koan:Storage:Profiles:local:Container", "files")
             .WithSetting("Koan:Storage:Providers:Local:BasePath", _tempRoot)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var storage = host.Services.GetRequiredService<IStorageService>();
         storage.Should().NotBeNull();

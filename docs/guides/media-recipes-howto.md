@@ -46,13 +46,13 @@ var result = await source.AsMedia()
     .AutoOrient()
     .Resize(width: 320)
     .EncodeAs("jpeg", Quality.Web)
-    .WriteToAsync(destination, ct);
+    .WriteTo(destination, ct);
 
 Console.WriteLine($"{result.Format} {result.Width}x{result.Height}");
 ```
 
 The chain is lazy until the terminal. The pipeline owns the source after materialization. Prefer
-`WriteToAsync`; `ToBytesAsync` is the buffered compatibility terminal.
+`WriteTo`; `ToBytes` is the buffered compatibility terminal.
 
 Useful intent verbs include:
 
@@ -234,7 +234,7 @@ property on any `Entity` is replaced or removed:
   their derived blobs) after commit.
 
 If upload latency or a first-request budget justifies explicit prewarming, call the pipeline or
-`MaterializeAsync` from your own durable job. That is application-owned work today, not an effect of the recipe
+`Materialize` from your own durable job. That is application-owned work today, not an effect of the recipe
 declaration.
 
 Other current limits:

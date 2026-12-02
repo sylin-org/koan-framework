@@ -40,7 +40,7 @@ public sealed class RepositoryInspectorVersionOwnershipTests
         using var repository = TestRepository.Create(rootVersion: "2.0", projectVersion: null);
         var inspector = new RepositoryInspector(repository.Root, new ProcessRunner());
 
-        var package = Assert.Single(await inspector.DiscoverPackagesAsync(CancellationToken.None));
+        var package = Assert.Single(await inspector.DiscoverPackages(CancellationToken.None));
 
         Assert.Equal(TestRepository.PackageId, package.PackageId);
     }
@@ -54,7 +54,7 @@ public sealed class RepositoryInspectorVersionOwnershipTests
         var inspector = new RepositoryInspector(repository.Root, new ProcessRunner());
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            inspector.DiscoverPackagesAsync(CancellationToken.None));
+            inspector.DiscoverPackages(CancellationToken.None));
 
         Assert.Contains("src/Example/version.json", error.Message, StringComparison.Ordinal);
         Assert.Contains("BUILD-0075", error.Message, StringComparison.OrdinalIgnoreCase);
@@ -68,7 +68,7 @@ public sealed class RepositoryInspectorVersionOwnershipTests
         var inspector = new RepositoryInspector(repository.Root, new ProcessRunner());
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            inspector.DiscoverPackagesAsync(CancellationToken.None));
+            inspector.DiscoverPackages(CancellationToken.None));
 
         Assert.Contains(TestRepository.PackageId, error.Message, StringComparison.Ordinal);
         Assert.Contains("repository root", error.Message, StringComparison.OrdinalIgnoreCase);

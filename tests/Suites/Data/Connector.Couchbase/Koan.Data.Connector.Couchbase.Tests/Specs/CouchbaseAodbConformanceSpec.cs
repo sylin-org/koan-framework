@@ -42,7 +42,7 @@ public sealed class CouchbaseAodbConformanceSpec(CouchbaseFixture fixture, ITest
     private string ProvisionBucket(string slot)
     {
         var name = "koan_aodb_" + slot + "_" + Guid.CreateVersion7().ToString("n")[..8];
-        Fixture.ProvisionBucketAsync(name).GetAwaiter().GetResult();
+        Fixture.ProvisionBucket(name).GetAwaiter().GetResult();
         return name;
     }
 }

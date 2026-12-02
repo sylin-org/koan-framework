@@ -74,7 +74,7 @@ public sealed class SqliteSchemaInvestigationSpec : IDisposable
                         AppliesTo: t => t == typeof(ScopedDocumentEntity),
                         RequiredCapability: DataCaps.Isolation.RowScoped));
                 })
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
 
             // 1. Columns report succeeds despite undecodable row ('X' in tier)

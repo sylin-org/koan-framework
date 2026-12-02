@@ -106,7 +106,7 @@ public static class FilterConvergence
     /// </summary>
     /// <param name="foldsCase">The store's default collation folds case: a string match in the wrong case finds what
     /// it would in the right one, and the three case-mismatch cases expect that.</param>
-    public static async Task AssertConvergesAsync(bool foldsCase = false)
+    public static async Task AssertConverges(bool foldsCase = false)
     {
         foreach (var existing in await Data<ConvergenceWidget, string>.Query("{}")) await existing.Remove();
         await ConvergenceWidget.UpsertMany(Corpus);
@@ -161,13 +161,13 @@ public static class FilterConvergence
         ["contains-case-mismatch"] = w => w.Name.Contains("LPH", StringComparison.OrdinalIgnoreCase),
     };
 
-    public static async Task AssertPushesDownAsync(IServiceProvider services, bool expectsHasContainsPushdown = true, bool foldsCase = false)
+    public static async Task AssertPushesDown(IServiceProvider services, bool expectsHasContainsPushdown = true, bool foldsCase = false)
     {
-        await PushdownGuard.NothingFallsBack(services, "the shared filter corpus", () => AssertConvergesAsync(foldsCase));
+        await PushdownGuard.NothingFallsBack(services, "the shared filter corpus", () => AssertConverges(foldsCase));
         // The $like battery rides every suite that proves pushdown, with the receipt each adapter earned:
         // store-executed where declared, residual-and-recorded where not. The expectation is pinned by
         // the calling suite so a silently dropped (or silently added) advertisement fails here.
-        await AssertHasContainsPostureAsync(services, expectsHasContainsPushdown);
+        await AssertHasContainsPosture(services, expectsHasContainsPushdown);
     }
 
     // --- the $like battery: same oracle, separate corpus, posture-aware receipts ---
@@ -196,7 +196,7 @@ public static class FilterConvergence
     };
 
     /// <summary>Clears + seeds the $like corpus, then asserts every case's adapter id-set equals the oracle.</summary>
-    public static async Task AssertHasContainsConvergesAsync()
+    public static async Task AssertHasContainsConverges()
     {
         foreach (var existing in await Data<HasContainsProbe, string>.Query("{}")) await existing.Remove();
         await HasContainsProbe.UpsertMany(HasContainsCorpus);
@@ -236,7 +236,7 @@ public static class FilterConvergence
     /// <paramref name="expectsPushdown"/> is the advertisement the suite promises on the adapter's
     /// behalf; the facts advertisement itself is asserted against it.
     /// </summary>
-    public static async Task AssertHasContainsPostureAsync(IServiceProvider services, bool expectsPushdown)
+    public static async Task AssertHasContainsPosture(IServiceProvider services, bool expectsPushdown)
     {
         var repo = services.GetRequiredService<IDataService>().GetRepository<HasContainsProbe, string>();
         var caps = DataCaps.Describe(repo, repo.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
@@ -247,12 +247,12 @@ public static class FilterConvergence
 
         if (declared)
         {
-            await PushdownGuard.NothingFallsBack(services, "the $like corpus (declared pushable)", AssertHasContainsConvergesAsync);
+            await PushdownGuard.NothingFallsBack(services, "the $like corpus (declared pushable)", AssertHasContainsConverges);
             return;
         }
 
         var before = PushdownGuard.Fallbacks(services);
-        await AssertHasContainsConvergesAsync();
+        await AssertHasContainsConverges();
         PushdownGuard.Fallbacks(services)
             .Where(fact => !before.Contains(fact))
             .Should().NotBeEmpty(

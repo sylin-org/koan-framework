@@ -58,5 +58,5 @@ public sealed class JsonPolymorphicColdLoadSpec
             ["Koan:Data:Json:DirectoryPath"] = root
         })
         .ConfigureServices(static services => services.AddKoan())
-        .StartAsync(TestContext.Current.CancellationToken);
+        .Start(TestContext.Current.CancellationToken);
 }

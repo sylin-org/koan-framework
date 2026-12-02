@@ -91,7 +91,7 @@ public sealed class ReaderCardSpec : IAsyncLifetime
                 });
                 s.AddScoped<EntityAccess<ConstrainedWork>, ConstrainedWorkAccess>();
             })
-            .StartAsync();
+            .Start();
 
         _previousAppHost = AppHost.Current;
         AppHost.Current = _host.Services;
@@ -105,7 +105,7 @@ public sealed class ReaderCardSpec : IAsyncLifetime
     }
 
     private Task<string?> Render(string path, ClaimsPrincipal? reader = null)
-        => _host.Services.GetRequiredService<IOpenGraphCardRenderer>().RenderShellAsync(Navigation(path, reader));
+        => _host.Services.GetRequiredService<IOpenGraphCardRenderer>().RenderShell(Navigation(path, reader));
 
     private HttpRequest Navigation(string path, ClaimsPrincipal? reader)
     {

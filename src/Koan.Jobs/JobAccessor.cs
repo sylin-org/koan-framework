@@ -22,19 +22,19 @@ namespace Koan.Jobs
 
         /// <summary>Enqueue an action on this work-item (empty action = a single-action job).</summary>
         public Task<JobHandle> Submit(string action = "", CancellationToken ct = default)
-            => JobAmbient.Coordinator.SubmitAsync(_model, action, null, ct);
+            => JobAmbient.Coordinator.Submit(_model, action, null, ct);
 
         /// <summary>Enqueue an action to become visible after a delay.</summary>
         public Task<JobHandle> Submit(string action, TimeSpan after, CancellationToken ct = default)
-            => JobAmbient.Coordinator.SubmitAsync(_model, action, after, ct);
+            => JobAmbient.Coordinator.Submit(_model, action, after, ct);
 
         /// <summary>Durably cancel this work-item's active job(s).</summary>
         public Task Cancel(CancellationToken ct = default)
-            => JobAmbient.Coordinator.CancelWorkAsync(typeof(T).FullName!, _model.Id, ct);
+            => JobAmbient.Coordinator.CancelWork(typeof(T).FullName!, _model.Id, ct);
 
         /// <summary>Latest job status for this work-item.</summary>
         public Task<JobStatus?> Status(CancellationToken ct = default)
-            => JobAmbient.Coordinator.StatusAsync(typeof(T).FullName!, _model.Id, ct);
+            => JobAmbient.Coordinator.Status(typeof(T).FullName!, _model.Id, ct);
     }
 
     /// <summary>Type-level job subsystem for a work-type: <c>MyModel.Jobs.Trigger(action)</c> /
@@ -44,25 +44,25 @@ namespace Koan.Jobs
         /// <summary>Trigger an action at the type level (no instance) — the on-demand twin of a scheduled tick. Runs
         /// against an auto-provisioned singleton; overlap coalesces when the type declares an idempotency key.</summary>
         public Task<JobHandle> Trigger(string action, CancellationToken ct = default)
-            => JobAmbient.Coordinator.TriggerAsync(typeof(T).FullName!, action, ct);
+            => JobAmbient.Coordinator.Trigger(typeof(T).FullName!, action, ct);
 
         /// <summary>Durably cancel a work-item's active job(s) by id.</summary>
         public Task Cancel(string workId, CancellationToken ct = default)
-            => JobAmbient.Coordinator.CancelWorkAsync(typeof(T).FullName!, workId, ct);
+            => JobAmbient.Coordinator.CancelWork(typeof(T).FullName!, workId, ct);
 
         /// <summary>Latest job status for a work-item by id.</summary>
         public Task<JobStatus?> Status(string workId, CancellationToken ct = default)
-            => JobAmbient.Coordinator.StatusAsync(typeof(T).FullName!, workId, ct);
+            => JobAmbient.Coordinator.Status(typeof(T).FullName!, workId, ct);
 
         /// <summary>Query this type's jobs (facade / dashboard), newest first: the <see cref="JobQuery.Page"/> of
         /// <see cref="JobQuery.Size"/> matches the query names (JOBS-0010).</summary>
         public Task<IReadOnlyList<JobRecord>> Query(JobQuery query, CancellationToken ct = default)
-            => JobAmbient.Coordinator.WhereAsync(query with { WorkType = typeof(T).FullName! }, ct);
+            => JobAmbient.Coordinator.Where(query with { WorkType = typeof(T).FullName! }, ct);
 
         /// <summary>Convenience: this type's newest jobs in a given status — the first page of
         /// <see cref="JobQuery.DefaultSize"/>. Page further with <see cref="Query"/>.</summary>
         public Task<IReadOnlyList<JobRecord>> WithStatus(JobStatus status, CancellationToken ct = default)
-            => JobAmbient.Coordinator.WhereAsync(new JobQuery(WorkType: typeof(T).FullName!, Status: status), ct);
+            => JobAmbient.Coordinator.Where(new JobQuery(WorkType: typeof(T).FullName!, Status: status), ct);
 
         /// <summary>Register a code-first schedule for one of this type's actions — the runtime twin of
         /// <c>[JobAction(Schedule = "…")]</c>. The expression grammar is the attribute's: a <c>TimeSpan</c> string
@@ -152,7 +152,7 @@ namespace Koan.Data.Core.Model
             /// summary. Source order and multiplicity are observed; declared idempotency may coalesce an item explicitly.
             /// </summary>
             public Task<JobSubmission> Submit(string action = "", CancellationToken ct = default)
-                => JobAmbient.Coordinator.SubmitSourceAsync(EntityCardinality.Many(models, ct), action, ct);
+                => JobAmbient.Coordinator.SubmitSource(EntityCardinality.Many(models, ct), action, ct);
         }
 
         extension<T>(IAsyncEnumerable<T> models) where T : Entity, IKoanJob<T>
@@ -163,7 +163,7 @@ namespace Koan.Data.Core.Model
             /// window as the job for very large sources.
             /// </summary>
             public Task<JobSubmission> Submit(string action = "", CancellationToken ct = default)
-                => JobAmbient.Coordinator.SubmitSourceAsync(EntityCardinality.Stream(models, ct), action, ct);
+                => JobAmbient.Coordinator.SubmitSource(EntityCardinality.Stream(models, ct), action, ct);
         }
     }
 }

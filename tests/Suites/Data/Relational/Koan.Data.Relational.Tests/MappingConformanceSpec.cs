@@ -381,10 +381,10 @@ public sealed class MappingConformanceSpec
             Matching = RelationalSchemaMatchingMode.Strict
         };
 
-        var validation = await orchestrator.ValidateAsync(mapping, ddl, features, external);
+        var validation = await orchestrator.Validate(mapping, ddl, features, external);
         validation.State.Should().Be("Unhealthy");
         validation.Corrective.Should().ContainSingle(finding => finding.Subject == "ID");
-        Func<Task> ensure = () => orchestrator.EnsureCreatedAsync(mapping, ddl, features, external);
+        Func<Task> ensure = () => orchestrator.EnsureCreated(mapping, ddl, features, external);
         await ensure.Should().ThrowAsync<InvalidOperationException>();
         ddl.Mutations.Should().Be(0);
     }
@@ -413,7 +413,7 @@ public sealed class MappingConformanceSpec
             ddl.Columns[column.Name] = new RelationalColumnState(
                 column.Name, !column.IsIdentity, column.IsGenerated, column.IsProjected, ClrType: column.ClrType);
         ddl.Identity.AddRange(schema.Table.Identity);
-        var validation = await orchestrator.EnsureCreatedAsync(mapping, ddl, features, policy);
+        var validation = await orchestrator.EnsureCreated(mapping, ddl, features, policy);
         validation.IsComplete.Should().BeTrue();
         ddl.Mutations.Should().Be(0, "unsupported TTL metadata must not become an ordinary index");
     }

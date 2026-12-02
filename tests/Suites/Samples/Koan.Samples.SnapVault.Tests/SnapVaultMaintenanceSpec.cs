@@ -35,7 +35,7 @@ public sealed class SnapVaultMaintenanceSpec
 
     private static string Stamp() => Guid.NewGuid().ToString("n").Substring(0, 8);
 
-    private static Task<byte[]> TinyJpegAsync()
+    private static Task<byte[]> TinyJpeg()
     {
         using var image = new SKBitmap(8, 6);
         image.Erase(SKColors.Black);
@@ -88,7 +88,7 @@ public sealed class SnapVaultMaintenanceSpec
             var ev = new Event { Name = "Shoot" }; await ev.Save();
             // A real uploaded photo (blob + record) so the wipe's blob-delete is actually exercised, not just the
             // record removal.
-            var uploaded = await PhotoAsset.Upload(new MemoryStream(await TinyJpegAsync()), "wipe-blob.jpg", "image/jpeg");
+            var uploaded = await PhotoAsset.Upload(new MemoryStream(await TinyJpeg()), "wipe-blob.jpg", "image/jpeg");
             uploaded.EventId = ev.Id; await uploaded.Save();
             var blobKey = uploaded.Key;
             (await PhotoAsset.Head(blobKey, CancellationToken.None)).Should().NotBeNull("the upload wrote a blob");

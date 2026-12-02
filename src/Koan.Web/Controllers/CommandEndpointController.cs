@@ -42,7 +42,7 @@ internal sealed class CommandEndpointController<TCommand, TResult> : ControllerB
         var jsonOptions = HttpContext.RequestServices.GetService<IOptions<JsonOptions>>()?.Value.JsonSerializerOptions
             ?? KoanJson.WireOptions;
 
-        var (payload, bodyFailure) = await ReadPayloadAsync(jsonOptions, ct).ConfigureAwait(false);
+        var (payload, bodyFailure) = await ReadPayload(jsonOptions, ct).ConfigureAwait(false);
         if (bodyFailure is not null)
         {
             return bodyFailure;
@@ -70,7 +70,7 @@ internal sealed class CommandEndpointController<TCommand, TResult> : ControllerB
             payloadHash = ComputePayloadHash(CommandAttr.HttpMethod, Request.Path.Value ?? CommandAttr.Route, payload!);
             ttl = TimeSpan.FromSeconds(Math.Max(1, CommandAttr.IdempotencyTtlSeconds));
 
-            var acquire = await store.TryAcquireAsync(storeKey, payloadHash, ttl, ct).ConfigureAwait(false);
+            var acquire = await store.TryAcquire(storeKey, payloadHash, ttl, ct).ConfigureAwait(false);
             switch (acquire.Status)
             {
                 case CommandIdempotencyAcquireStatus.InProgress:
@@ -154,13 +154,13 @@ internal sealed class CommandEndpointController<TCommand, TResult> : ControllerB
                 var statusCode = StatusOf(actionResult);
                 if (statusCode >= StatusCodes.Status500InternalServerError)
                 {
-                    await store.AbandonAsync(storeKey, payloadHash, CancellationToken.None).ConfigureAwait(false);
+                    await store.Abandon(storeKey, payloadHash, CancellationToken.None).ConfigureAwait(false);
                 }
                 else
                 {
-                    var snapshot = await SnapshotResponseAsync(actionResult, statusCode, jsonOptions, effectiveUser, ct)
+                    var snapshot = await SnapshotResponse(actionResult, statusCode, jsonOptions, effectiveUser, ct)
                         .ConfigureAwait(false);
-                    await store.CompleteAsync(storeKey, payloadHash, snapshot, ttl, CancellationToken.None).ConfigureAwait(false);
+                    await store.Complete(storeKey, payloadHash, snapshot, ttl, CancellationToken.None).ConfigureAwait(false);
                 }
             }
 
@@ -173,7 +173,7 @@ internal sealed class CommandEndpointController<TCommand, TResult> : ControllerB
         }
     }
 
-    private async Task<(JsonObject? Payload, IActionResult? Failure)> ReadPayloadAsync(
+    private async Task<(JsonObject? Payload, IActionResult? Failure)> ReadPayload(
         JsonSerializerOptions jsonOptions,
         CancellationToken ct)
     {
@@ -356,7 +356,7 @@ internal sealed class CommandEndpointController<TCommand, TResult> : ControllerB
         return new Problem(StatusCodes.Status400BadRequest, Errors: readonlyErrors).ToResult();
     }
 
-    private async Task<CommandIdempotencyResponse> SnapshotResponseAsync(
+    private async Task<CommandIdempotencyResponse> SnapshotResponse(
         IActionResult actionResult,
         int statusCode,
         JsonSerializerOptions jsonOptions,
@@ -409,7 +409,7 @@ internal sealed class CommandEndpointController<TCommand, TResult> : ControllerB
 
     private static Task AbandonIfAcquired(ICommandIdempotencyStore? store, string? storeKey, string? payloadHash)
         => store is not null && storeKey is not null && payloadHash is not null
-            ? store.AbandonAsync(storeKey, payloadHash, CancellationToken.None).AsTask()
+            ? store.Abandon(storeKey, payloadHash, CancellationToken.None).AsTask()
             : Task.CompletedTask;
 
     private static int StatusOf(IActionResult action) => action switch

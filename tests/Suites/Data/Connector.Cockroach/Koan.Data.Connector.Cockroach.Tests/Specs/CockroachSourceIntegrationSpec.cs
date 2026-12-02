@@ -35,7 +35,7 @@ public sealed class CockroachSourceIntegrationSpec(CockroachFixture fixture)
                     .Lane("Reports")
                     .Sql($"UPDATE \"{tableName}\" SET title = 'changed' WHERE id = 2 RETURNING id"));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var source = KoanData.Source(sourceName);
         (await source.Query("work.ready", new { minimum = 7 })).Project<WorkItem>()

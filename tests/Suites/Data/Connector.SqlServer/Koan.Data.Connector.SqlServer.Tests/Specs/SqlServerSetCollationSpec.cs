@@ -31,7 +31,7 @@ public sealed class SqlServerSetCollationSpec(SqlServerFixture fixture)
             })
             .ConfigureServices(services => services.AddKoan(koan => koan.Data.Source("CaseSensitive").Map<CaseSensitiveRow>(map => map
                 .Container("CS_ROWS").Key(row => row.Id).Name("ID").Property(row => row.Name).Name("NAME"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("CaseSensitive"))
         {

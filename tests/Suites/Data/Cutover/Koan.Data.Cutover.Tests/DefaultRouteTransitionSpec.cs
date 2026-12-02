@@ -338,7 +338,7 @@ public sealed class DefaultRouteTransitionSpec
             services.AddKoan();
             configure?.Invoke(services);
         })
-        .StartAsync(TestContext.Current.CancellationToken);
+        .Start(TestContext.Current.CancellationToken);
 
     private sealed record TestPaths(string Root, string Source, string Target, string State)
     {

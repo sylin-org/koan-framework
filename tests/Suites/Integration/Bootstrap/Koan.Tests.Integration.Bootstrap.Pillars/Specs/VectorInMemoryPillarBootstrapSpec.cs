@@ -36,7 +36,7 @@ public sealed class VectorInMemoryPillarBootstrapSpec
             // the adapter is DISCOVERED and ELECTED without AddKoanDataVector(), which still holds.
             .ConfigureServices(services => services.AddKoan(koan =>
                 koan.Data.Source("Default").Vector<VecBootDoc>(space => space.Name(VecBootSpace).Dimensions(3))))
-            .StartAsync();
+            .Start();
 
         // Reference = Intent: with Koan.Data.Vector + the InMemory vector connector referenced,
         // IVectorService resolves and elects the in-memory factory (it CanHandle the "inmemory" data

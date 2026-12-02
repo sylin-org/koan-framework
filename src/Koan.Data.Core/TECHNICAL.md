@@ -331,7 +331,7 @@ read-only posture on one source. `Resolve(Type, DataSourcePlan?)` is pure: it re
   (`KoanDataCoreModule.Start`). `Data<TEntity, TKey>.StoragePolicy` is the same call.
 - **Enforcement.** `DataService.CreateRepository` resolves the policy from the same decision, records the facts below,
   and hands it to `EntityInterceptorPipeline`. The pipeline refuses a write with `StorageReadOnlyException` right after
-  the source ceiling in `GuardAsync`, `IDataOperationGate.Demand` and `IDataOperationGate.Preflight`, so a refused
+  the source ceiling in `GuardCore`, `IDataOperationGate.Demand` and `IDataOperationGate.Preflight`, so a refused
   write assigns no id, stamps no field and applies no transform; deferred writes refuse at the call. Every delete
   member starts with `DemandDeleteAdmissible`: the source ceiling, the Entity's own read-only refusal, then every
   read-only Entity a Cascade or SetNull edge reaches, before the on-delete horizon is entered. TTL purge skips a
@@ -370,7 +370,7 @@ read-only posture on one source. `Resolve(Type, DataSourcePlan?)` is pure: it re
   store that deleted fewer rows than were dispatched cannot say which removes completed, so the batch throws
   `BatchReceiptRejectedException` and no `AfterRemove` runs, as `DeleteMany` does (NK-302).
 - A keyed delete under a scope carries the folded read scope to the store when the adapter declares
-  `Write.ConditionalDelete` (DATA-0156): `ConditionalDeleteAsync(id, scope)`, `ConditionalDeleteMany(ids, scope)`, and
+  `Write.ConditionalDelete` (DATA-0156): `ConditionalDelete(id, scope)`, `ConditionalDeleteMany(ids, scope)`, and
   `IConditionalBatchDelete.DeleteIf(id, scope)` inside a native batch, which then needs no visibility read. A row that
   leaves the scope after any check is not removed. Other adapters, and scopes holding a counterpart predicate, keep the
   check-then-delete; `IAxisScopeDiagnostics.ScopedDeletesAtStore` reports which path an entity takes.
@@ -378,7 +378,7 @@ read-only posture on one source. `Resolve(Type, DataSourcePlan?)` is pure: it re
   declared `FilterSupport.MaximumSetMembers` when it declares one, so the scope never turns a working key set into one
   past the store's parameter limit (DATA-0162). A store that binds a set as one value declares no bound and reads the
   set in one statement.
-- `ConditionalDeleteAsync` (and `Data<T,K>.DeleteIf`) under an active read scope ANDs that scope into the caller's
+- `ConditionalDelete` (and `Data<T,K>.DeleteIf`) under an active read scope ANDs that scope into the caller's
   guard instead of refusing (DATA-0157). A scope holding a counterpart predicate still refuses.
 - A transfer resolves each endpoint, under its applied context, to a `TransferPlace`: elected provider, the factory's
   `ResolveStoreIdentity` for the routed source (or the plan's connection identity when the adapter declares none) and

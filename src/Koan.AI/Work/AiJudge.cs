@@ -24,14 +24,14 @@ public sealed record JudgeVerdict(
 
 public abstract class AiJudge : IAiWork<(string Candidate, string? Reference), JudgeVerdict>
 {
-    public virtual async Task<JudgeVerdict> EvaluateAsync(
+    public virtual async Task<JudgeVerdict> Evaluate(
         string candidate,
         string? reference = null,
         CancellationToken ct = default)
     {
         if (this is AiJudge<string> stringJudge && reference is null)
         {
-            return await stringJudge.EvaluateAsync(candidate, ct).ConfigureAwait(false);
+            return await stringJudge.Evaluate(candidate, ct).ConfigureAwait(false);
         }
 
         var type = GetType();
@@ -42,7 +42,7 @@ public abstract class AiJudge : IAiWork<(string Candidate, string? Reference), J
             var modelOrSource = $"{source ?? ""}|{model ?? ""}|{passAbove}|{rejectBelow}|{escalateUncertain}";
             var cacheKey = AiCache.BuildKey(type, modelOrSource, $"{candidate}\0{reference ?? ""}", prompt);
             var sw = Stopwatch.StartNew();
-            var (hit, cached) = await AiCache.TryGetAsync<JudgeVerdict>(cacheKey, ct).ConfigureAwait(false);
+            var (hit, cached) = await AiCache.TryGet<JudgeVerdict>(cacheKey, ct).ConfigureAwait(false);
             if (hit && cached is not null)
             {
                 sw.Stop();
@@ -61,7 +61,7 @@ public abstract class AiJudge : IAiWork<(string Candidate, string? Reference), J
                 model: model,
                 escalateUncertain: escalateUncertain,
                 ct: ct).ConfigureAwait(false);
-            await AiCache.SetAsync(cacheKey, fresh, policy, ct).ConfigureAwait(false);
+            await AiCache.Set(cacheKey, fresh, policy, ct).ConfigureAwait(false);
             return fresh;
         }
 
@@ -110,7 +110,7 @@ public abstract class AiJudge : IAiWork<(string Candidate, string? Reference), J
 
 public abstract class AiJudge<TIn> : AiJudge, IAiWork<TIn, JudgeVerdict>
 {
-    public virtual async Task<JudgeVerdict> EvaluateAsync(TIn input, CancellationToken ct = default)
+    public virtual async Task<JudgeVerdict> Evaluate(TIn input, CancellationToken ct = default)
     {
         var type = GetType();
         var (promptTemplate, passAbove, rejectBelow, escalateUncertain, source, model) = ResolveWorkMetadata(type);
@@ -123,7 +123,7 @@ public abstract class AiJudge<TIn> : AiJudge, IAiWork<TIn, JudgeVerdict>
             var modelOrSource = $"{source ?? ""}|{model ?? ""}|{passAbove}|{rejectBelow}|{escalateUncertain}";
             var cacheKey = AiCache.BuildKey(type, modelOrSource, candidateText, instruction);
             var sw = Stopwatch.StartNew();
-            var (hit, cached) = await AiCache.TryGetAsync<JudgeVerdict>(cacheKey, ct).ConfigureAwait(false);
+            var (hit, cached) = await AiCache.TryGet<JudgeVerdict>(cacheKey, ct).ConfigureAwait(false);
             if (hit && cached is not null)
             {
                 sw.Stop();
@@ -142,7 +142,7 @@ public abstract class AiJudge<TIn> : AiJudge, IAiWork<TIn, JudgeVerdict>
                 model: model,
                 escalateUncertain: escalateUncertain,
                 ct: ct).ConfigureAwait(false);
-            await AiCache.SetAsync(cacheKey, fresh, policy, ct).ConfigureAwait(false);
+            await AiCache.Set(cacheKey, fresh, policy, ct).ConfigureAwait(false);
             return fresh;
         }
 
@@ -167,7 +167,7 @@ public static class AiJudgeExtensions
             string candidate,
             string? reference = null,
             CancellationToken ct = default)
-            => new TJudge().EvaluateAsync(candidate, reference, ct);
+            => new TJudge().Evaluate(candidate, reference, ct);
 
         public static Task<JudgeVerdict> Judge<TIn>(
             TIn input,
@@ -176,10 +176,10 @@ public static class AiJudgeExtensions
             var instance = new TJudge();
             if (instance is AiJudge<TIn> typed)
             {
-                return typed.EvaluateAsync(input, ct);
+                return typed.Evaluate(input, ct);
             }
 
-            return instance.EvaluateAsync(AiTemplateRenderer.FormatInput(input), null, ct);
+            return instance.Evaluate(AiTemplateRenderer.FormatInput(input), null, ct);
         }
     }
 

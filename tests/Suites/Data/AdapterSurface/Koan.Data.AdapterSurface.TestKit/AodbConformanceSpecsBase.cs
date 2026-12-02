@@ -90,7 +90,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
     public async Task Declares_all_three_isolation_modes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         // All three modes are Required (the fleet mandate) — the gate fails any under-claim.
         CapabilityConformanceGate.AssertRequiredDeclared(ResolveCaps(host.Services), Modules);
     }
@@ -101,7 +101,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
     public async Task Provider_bounded_streaming_realizes_or_fails_closed()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("provider-bounded-stream"));
 
         const int batchSize = 2;
@@ -140,7 +140,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
                 }
 
                 var expected = saved.OrderBy(static doc => doc.Id, StringComparer.Ordinal).ToList();
-                var streamed = await CollectAsync(ConformancePartitionDoc.AllStream(batchSize: batchSize));
+                var streamed = await Collect(ConformancePartitionDoc.AllStream(batchSize: batchSize));
 
                 streamed.Should().HaveCount(expected.Count);
                 streamed.Select(static doc => doc.Id).Should().Equal(expected.Select(static doc => doc.Id));
@@ -154,7 +154,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
                 await AssertPortableStreamOrder(saved, static doc => doc.Sequence, static doc => doc.Sequence, batchSize);
 
                 var expectedReady = expected.Where(static doc => doc.Title == readyTitle).ToList();
-                var filtered = await CollectAsync(ConformancePartitionDoc.QueryStream(
+                var filtered = await Collect(ConformancePartitionDoc.QueryStream(
                     static doc => doc.Title == readyTitle,
                     batchSize: batchSize,
                     ct: TestContext.Current.CancellationToken));
@@ -162,7 +162,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
 
                 // Compile and execute the natural (predicate, CancellationToken) overload independently of the
                 // explicit batch-size overload above; both must preserve the same provider-handled order and filter.
-                var naturalCancellation = await CollectAsync(ConformancePartitionDoc.QueryStream(
+                var naturalCancellation = await Collect(ConformancePartitionDoc.QueryStream(
                     static doc => doc.Title == readyTitle,
                     TestContext.Current.CancellationToken));
                 naturalCancellation.Select(static doc => doc.Id).Should().Equal(expectedReady.Select(static doc => doc.Id));
@@ -197,7 +197,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
         var familyTag = Guid.NewGuid().ToString("N");
         string animeId;
 
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         using (Lease(partition))
         {
             var root = await new PolyMedia
@@ -288,7 +288,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
             return;
         }
 
-        await using var coldHost = await BootAsync();
+        await using var coldHost = await Boot();
         using var coldLease = Lease(partition);
         var coldRootRead = await PolyMedia.Get(animeId, ct);
         var coldAnime = coldRootRead.Should().BeOfType<PolyAnime>().Which;
@@ -307,10 +307,10 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
     public async Task Shared_isolation_holds()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(ManagedFieldNoLeak.Declare);
+        await using var host = await Boot(ManagedFieldNoLeak.Declare);
         await CapabilityConformanceGate.RunCell(ResolveCaps(host.Services), Modules,
             DataCaps.Isolation.RowScoped,
-            realize: () => ManagedFieldNoLeak.AssertNoLeakAsync());
+            realize: () => ManagedFieldNoLeak.AssertNoLeak());
     }
 
     // ==================== Container (Particle → distinct physical container per partition) ====================
@@ -319,7 +319,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
     public async Task Container_isolation_holds()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         await CapabilityConformanceGate.RunCell(ResolveCaps(host.Services), Modules,
             DataCaps.Isolation.ContainerScoped,
             realize: async () =>
@@ -371,7 +371,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
     public async Task Database_isolation_holds()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(RoutedSourceSettings());
+        await using var host = await Boot(RoutedSourceSettings());
         using var partition = Lease(NewPartition("database"));
         await CapabilityConformanceGate.RunCell(ResolveCaps(host.Services), Modules,
             DataCaps.Isolation.DatabaseScoped,
@@ -404,7 +404,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
         });
     }
 
-    private static async Task<List<TEntity>> CollectAsync<TEntity>(IAsyncEnumerable<TEntity> stream)
+    private static async Task<List<TEntity>> Collect<TEntity>(IAsyncEnumerable<TEntity> stream)
     {
         var items = new List<TEntity>();
         await foreach (var item in stream)
@@ -423,7 +423,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
             .ThenBy(static doc => doc.Id, StringComparer.Ordinal)
             .Select(static doc => doc.Id)
             .ToList();
-        var actual = await CollectAsync(ConformancePartitionDoc.AllStream(
+        var actual = await Collect(ConformancePartitionDoc.AllStream(
             sort => sort.OrderBy(sortSelector),
             batchSize: batchSize,
             ct: TestContext.Current.CancellationToken));

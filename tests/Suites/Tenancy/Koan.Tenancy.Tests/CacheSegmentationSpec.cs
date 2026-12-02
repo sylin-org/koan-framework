@@ -16,7 +16,7 @@ public sealed class CacheSegmentationSpec
     [Fact]
     public async Task Generic_keys_singleflight_and_tags_are_tenant_local()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Closed());
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Closed());
         var cache = runtime.Services.GetRequiredService<ICacheClient>();
         var key = new CacheKey("orders:dashboard");
         var options = new CacheEntryOptions().WithTags("orders");
@@ -25,7 +25,7 @@ public sealed class CacheSegmentationSpec
 
         using (Tenant.Use("acme"))
         {
-            var value = await cache.GetOrAddAsync(
+            var value = await cache.GetOrAdd(
                 key,
                 _ =>
                 {
@@ -40,8 +40,8 @@ public sealed class CacheSegmentationSpec
 
         using (Tenant.Use("globex"))
         {
-            (await cache.GetAsync<string>(key, options, default)).Should().BeNull();
-            var value = await cache.GetOrAddAsync(
+            (await cache.Get<string>(key, options, default)).Should().BeNull();
+            var value = await cache.GetOrAdd(
                 key,
                 _ =>
                 {
@@ -60,17 +60,17 @@ public sealed class CacheSegmentationSpec
         using (Tenant.Use("acme"))
         {
             (await cache.FlushTags(["orders"], default)).Should().Be(1);
-            (await cache.GetAsync<string>(key, options, default)).Should().BeNull();
+            (await cache.Get<string>(key, options, default)).Should().BeNull();
         }
 
         using (Tenant.Use("globex"))
-            (await cache.GetAsync<string>(key, options, default)).Should().Be("globex-value");
+            (await cache.Get<string>(key, options, default)).Should().Be("globex-value");
     }
 
     [Fact]
     public async Task Generic_cache_refuses_a_missing_hard_segmentation_context()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Closed());
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Closed());
         var cache = runtime.Services.GetRequiredService<ICacheClient>();
 
         var act = async () => await cache.Exists(

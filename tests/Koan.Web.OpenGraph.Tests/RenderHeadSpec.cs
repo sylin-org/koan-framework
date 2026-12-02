@@ -27,7 +27,7 @@ public sealed class RenderHeadSpec
             .WithSetting("Koan:Web:OpenGraph:SiteName", "Configured Site")
             .ConfigureServices(s => s.AddKoan(cards ?? (() => { })));
         foreach (var (key, value) in settings) configure = configure.WithSetting(key, value);
-        return configure.StartAsync();
+        return configure.Start();
     }
 
     private static string Render(IntegrationHost host, SocialCard card, string path = "/t/the-workshop/hello")

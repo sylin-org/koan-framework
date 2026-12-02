@@ -21,7 +21,7 @@ public sealed class PostgresLegacyMappingSpec(PostgresFixture fixture)
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.DisplayName).Name("DISPLAY_NM")
                     .Property(customer => customer.Profile).Object("PROFILE_JSON"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Legacy"))
         {
@@ -39,7 +39,7 @@ public sealed class PostgresLegacyMappingSpec(PostgresFixture fixture)
             var conditional = repository.Should()
                 .BeAssignableTo<IConditionalWriteRepository<LegacyCustomer, long>>().Which;
             customer.DisplayName = "Ada, conditionally claimed";
-            (await conditional.ConditionalReplaceAsync(customer, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<LegacyCustomer>(item => item.DisplayName == "Ada Lovelace")))
+            (await conditional.ConditionalReplace(customer, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<LegacyCustomer>(item => item.DisplayName == "Ada Lovelace")))
                 .Should().BeTrue();
             customer.DisplayName = "Augusta Ada King";
             customer.Profile.Language = "fr";
@@ -73,7 +73,7 @@ public sealed class PostgresLegacyMappingSpec(PostgresFixture fixture)
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.DisplayName).Name("DISPLAY_NM")
                     .Property(customer => customer.Profile).Object("PROFILE_JSON"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Legacy"))
         {
@@ -106,7 +106,7 @@ public sealed class PostgresLegacyMappingSpec(PostgresFixture fixture)
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.Full).Path("NAME_DATA", "full")
                     .Property(customer => customer.First).Path("NAME_DATA", "first"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Legacy"))
         {
@@ -131,7 +131,7 @@ public sealed class PostgresLegacyMappingSpec(PostgresFixture fixture)
                     .Container("CUSTOMER")
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.DisplayName).Name("DISPLAY_NM"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Legacy"))
         {
@@ -171,7 +171,7 @@ public sealed class PostgresLegacyMappingSpec(PostgresFixture fixture)
                     .Key(item => item.Id).Name("ID").Generated()
                     .Property(item => item.DisplayName).Name("DISPLAY_NM"));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Mapped"))
         {
@@ -204,7 +204,7 @@ public sealed class PostgresLegacyMappingSpec(PostgresFixture fixture)
                     .Container("EXTERNAL_MISSING")
                     .Key(item => item.Id).Name("ID")
                     .Property(item => item.Name).Name("NAME"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("External"))
             await FluentActions.Invoking(() => ExternalMissing.Get(1))

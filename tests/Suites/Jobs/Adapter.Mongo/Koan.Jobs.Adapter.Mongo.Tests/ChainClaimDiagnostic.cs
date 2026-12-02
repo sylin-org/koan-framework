@@ -24,7 +24,7 @@ public sealed class ChainClaimDiagnostic : IClassFixture<MongoJobsFixture>
     [Fact]
     public async Task chain_successor_is_claimable_immediately_after_predecessor_settles()
     {
-        await using var h = await JobsHarness.StartWithSettingsAsync(_fx.Settings);
+        await using var h = await JobsHarness.StartWithSettings(_fx.Settings);
         var wt = typeof(GreetJob).FullName!;
         var now = h.Clock.GetUtcNow();
         var pagedScan = QueryDefinition.All
@@ -64,7 +64,7 @@ public sealed class ChainClaimDiagnostic : IClassFixture<MongoJobsFixture>
         var claimMissed = 0;
         for (var i = 0; i < 25; i++)
         {
-            await using var h = await JobsHarness.StartWithSettingsAsync(_fx.Settings);
+            await using var h = await JobsHarness.StartWithSettings(_fx.Settings);
             var now = h.Clock.GetUtcNow();
             var wid = $"w{i}";
             var pred = Rec($"pred{i}", wt, wid, JobStatus.Running, now); pred.Owner = "o"; await pred.Save();

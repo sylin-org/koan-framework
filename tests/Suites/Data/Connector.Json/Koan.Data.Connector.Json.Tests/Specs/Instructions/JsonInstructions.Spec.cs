@@ -12,7 +12,7 @@ public sealed class JsonInstructionsSpec(JsonFixture fixture, ITestOutputHelper 
     public async Task Instruction_ensure_created_is_idempotent_and_prepares_storage_directory()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
 
         var first = await data.Execute<InstructionProbe, string, bool>(new Instruction(DataInstructions.EnsureCreated));
@@ -27,7 +27,7 @@ public sealed class JsonInstructionsSpec(JsonFixture fixture, ITestOutputHelper 
     public async Task Instruction_clear_returns_deleted_count_and_truncates_store()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
         var partition = NewPartition("clear");
         using var lease = Lease(partition);

@@ -65,18 +65,18 @@ public sealed class CanonCompositionSpec
         public IReadOnlyCollection<CanonIndex> Indexes => _indexes.Values;
         public IReadOnlyCollection<object> Canonicals => _canonicals.Values;
 
-        public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
+        public Task<TModel?> GetCanonical<TModel>(string canonicalId, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
             => Task.FromResult(_canonicals.TryGetValue(canonicalId, out var entity) ? (TModel?)entity : null);
 
-        public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
+        public Task<TModel> PersistCanonical<TModel>(TModel entity, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
         {
             _canonicals[entity.Id] = entity;
             return Task.FromResult(entity);
         }
 
-        public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
+        public Task<CanonStage<TModel>> PersistStage<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
             => Task.FromResult(stage);
 

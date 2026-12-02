@@ -50,13 +50,13 @@ public sealed class OnnxEmbeddingsPillarBootstrapSpec
             .WithSetting("Koan:Communication:FrameworkBroadcastsProvider", "in-process")
             .WithSetting("Koan:Ai:Onnx:ModelPath", modelPath!)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var registry = host.Services.GetRequiredService<IAiAdapterRegistry>();
         var onnx = registry.All.OfType<IEmbedAdapter>().FirstOrDefault(a => a.Type == "onnx");
         onnx.Should().NotBeNull("the ONNX connector must register an embed adapter when a model is configured");
         onnx!.Capabilities.Should().Contain(AiCapability.Embed);
-        var inspection = await ((IAiSourceInspector)onnx).InspectAsync(new AiSourceCandidate
+        var inspection = await ((IAiSourceInspector)onnx).Inspect(new AiSourceCandidate
         {
             Provider = onnx.Type,
             Endpoint = "inproc://onnx"
@@ -93,7 +93,7 @@ public sealed class OnnxEmbeddingsPillarBootstrapSpec
             .WithSetting("Koan:Communication:FrameworkBroadcastsProvider", "in-process")
             .WithSetting("Koan:Ai:Onnx:ModelPath", modelPath!)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         // The contributor must publish the adapter as an AI *source* — not just an adapter — so the router
         // can elect it for the Embedding capability and resolve its adapter via Get(source.Provider). The
@@ -156,7 +156,7 @@ public sealed class OnnxEmbeddingsPillarBootstrapSpec
             .WithSetting("Koan:Ai:Onnx:ModelPath", "does-not-exist.onnx")
             .ConfigureServices(services => services.AddKoan());
 
-        var start = async () => await builder.StartAsync();
+        var start = async () => await builder.Start();
 
         await start.Should().ThrowAsync<FileNotFoundException>()
             .WithMessage("*ONNX embedding model not found*Koan:Ai:Onnx:ModelPath*");

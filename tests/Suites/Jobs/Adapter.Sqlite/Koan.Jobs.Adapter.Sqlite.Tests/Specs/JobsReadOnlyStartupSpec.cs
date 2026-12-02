@@ -21,12 +21,12 @@ public sealed class JobsReadOnlyStartupSpec
         try
         {
             // The store exists and holds the ledger tables, as a reporting host's database would.
-            await using (await Configure(dbPath, "ReadWrite", enableWorker: false).StartAsync(TestContext.Current.CancellationToken)) { }
+            await using (await Configure(dbPath, "ReadWrite", enableWorker: false).Start(TestContext.Current.CancellationToken)) { }
 
             var start = async () =>
             {
                 await using var host = await Configure(dbPath, "ReadOnly", enableWorker: true)
-                    .StartAsync(TestContext.Current.CancellationToken);
+                    .Start(TestContext.Current.CancellationToken);
             };
 
             await start.Should().ThrowAsync<InvalidOperationException>()
@@ -45,10 +45,10 @@ public sealed class JobsReadOnlyStartupSpec
         var dbPath = Path.Combine(Path.GetTempPath(), $"koan-jobs-readonly-noworker-{Guid.NewGuid():n}.db");
         try
         {
-            await using (await Configure(dbPath, "ReadWrite", enableWorker: false).StartAsync(TestContext.Current.CancellationToken)) { }
+            await using (await Configure(dbPath, "ReadWrite", enableWorker: false).Start(TestContext.Current.CancellationToken)) { }
 
             await using var host = await Configure(dbPath, "ReadOnly", enableWorker: false)
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
 
             host.Services.GetRequiredService<IJobLedger>().GetType().Name.Should().Be("RoutingJobLedger");
         }
@@ -65,7 +65,7 @@ public sealed class JobsReadOnlyStartupSpec
         try
         {
             await using var host = await Configure(dbPath, "ReadWrite", enableWorker: false)
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
 
             host.Services.GetRequiredService<IJobLedger>().GetType().Name.Should().Be("RoutingJobLedger",
                 "SQLite elects the durable ledger, so the startup check ran and admitted the source");

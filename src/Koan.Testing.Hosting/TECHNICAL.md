@@ -19,11 +19,11 @@ fixtures.
 |---|---|---|
 | `Configure()` | Mutable builder with environment `Test` | caller |
 | `Build()` | Unstarted `IntegrationHost` | caller |
-| `StartAsync()` succeeds | Started `IntegrationHost` | caller after return |
-| `StartAsync()` fails | Original exception after owned host cleanup | builder until cleanup completes |
+| `Start()` succeeds | Started `IntegrationHost` | caller after return |
+| `Start()` fails | Original exception after owned host cleanup | builder until cleanup completes |
 | `DisposeAsync()` | Fail-loud stop followed by guaranteed host disposal | wrapper |
 
-`Builder.StartAsync` creates exactly one `IntegrationHost` wrapper and uses it as the ownership
+`Builder.Start` creates exactly one `IntegrationHost` wrapper and uses it as the ownership
 boundary. Ownership transfers only after hosted-service startup succeeds. Before that point, failure
 cleanup disposes the incomplete host without asking it to stop, then rethrows the original startup
 exception. A generic host whose startup never completed has no valid stop sequence; attempting one can

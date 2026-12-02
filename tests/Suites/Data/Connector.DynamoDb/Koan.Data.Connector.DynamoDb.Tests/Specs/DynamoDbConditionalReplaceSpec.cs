@@ -20,7 +20,7 @@ public sealed class DynamoDbConditionalReplaceSpec(AwsEmulatorFixture fixture, I
     public async Task A_met_guard_replaces_and_an_unmet_guard_leaves_the_row_untouched()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("cas"));
         var row = await new Revisioned { Revision = "first", Text = "original" }.Save();
 
@@ -40,7 +40,7 @@ public sealed class DynamoDbConditionalReplaceSpec(AwsEmulatorFixture fixture, I
     public async Task A_missing_row_is_refused_and_not_created()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("cas-missing"));
         var id = Guid.CreateVersion7().ToString("n");
 

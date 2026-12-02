@@ -7,7 +7,7 @@ public sealed class MongoBatchSpec(MongoFixture fixture, ITestOutputHelper outpu
     public async Task Batch_operations_apply_atomically()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("batch");
         using var lease = Lease(partition);
 

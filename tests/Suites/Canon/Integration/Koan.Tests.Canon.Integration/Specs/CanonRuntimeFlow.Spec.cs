@@ -227,7 +227,7 @@ public sealed class CanonRuntimeFlowSpec
             }
         }
 
-        public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
+        public Task<TModel?> GetCanonical<TModel>(string canonicalId, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
         {
             lock (_gate)
@@ -250,7 +250,7 @@ public sealed class CanonRuntimeFlowSpec
             }
         }
 
-        public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
+        public Task<TModel> PersistCanonical<TModel>(TModel entity, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
         {
             if (entity is ContactCanon contact)
@@ -264,7 +264,7 @@ public sealed class CanonRuntimeFlowSpec
             return Task.FromResult(entity);
         }
 
-        public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
+        public Task<CanonStage<TModel>> PersistStage<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
         {
             if (string.IsNullOrWhiteSpace(stage.Id))

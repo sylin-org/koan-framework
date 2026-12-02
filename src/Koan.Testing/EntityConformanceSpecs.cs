@@ -76,7 +76,7 @@ public abstract class EntityConformanceSpecs<TEntity, TKey> : IAsyncLifetime
             _host = await KoanIntegrationHost.Configure()
                 .WithSettings(settings)
                 .ConfigureServices(s => s.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken)
+                .Start(TestContext.Current.CancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception startupFailure)

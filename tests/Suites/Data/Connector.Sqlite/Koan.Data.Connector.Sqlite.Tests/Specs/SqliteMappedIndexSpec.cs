@@ -14,7 +14,7 @@ public sealed class SqliteMappedIndexSpec(SqliteFixture fixture, ITestOutputHelp
         {
             Pooling = false
         }.ToString();
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             await new IndexedProbe
             {
@@ -35,7 +35,7 @@ public sealed class SqliteMappedIndexSpec(SqliteFixture fixture, ITestOutputHelp
             await corrupt.ExecuteNonQueryAsync();
         }
 
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
             _ = await IndexedProbe.Get("probe-1");
 
         await using var verify = new SqliteConnection(directConnectionString);

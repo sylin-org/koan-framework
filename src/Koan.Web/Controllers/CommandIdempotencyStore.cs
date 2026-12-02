@@ -27,20 +27,20 @@ public sealed record CommandIdempotencyAcquireResult(
 /// </summary>
 public interface ICommandIdempotencyStore
 {
-    ValueTask<CommandIdempotencyAcquireResult> TryAcquireAsync(
+    ValueTask<CommandIdempotencyAcquireResult> TryAcquire(
         string key,
         string payloadHash,
         TimeSpan ttl,
         CancellationToken ct = default);
 
-    ValueTask CompleteAsync(
+    ValueTask Complete(
         string key,
         string payloadHash,
         CommandIdempotencyResponse response,
         TimeSpan ttl,
         CancellationToken ct = default);
 
-    ValueTask AbandonAsync(
+    ValueTask Abandon(
         string key,
         string payloadHash,
         CancellationToken ct = default);
@@ -73,7 +73,7 @@ internal sealed class DefaultCommandIdempotencyStore : ICommandIdempotencyStore
         _maxEntries = Math.Max(16, maxEntries);
     }
 
-    public async ValueTask<CommandIdempotencyAcquireResult> TryAcquireAsync(
+    public async ValueTask<CommandIdempotencyAcquireResult> TryAcquire(
         string key,
         string payloadHash,
         TimeSpan ttl,
@@ -115,7 +115,7 @@ internal sealed class DefaultCommandIdempotencyStore : ICommandIdempotencyStore
         {
             try
             {
-                var cached = await _cache.GetAsync<CachedIdempotencyRecord>(
+                var cached = await _cache.Get<CachedIdempotencyRecord>(
                     CacheKeyFor(key),
                     new CacheEntryOptions { AbsoluteTtl = effectiveTtl },
                     ct).ConfigureAwait(false);
@@ -147,7 +147,7 @@ internal sealed class DefaultCommandIdempotencyStore : ICommandIdempotencyStore
             }
             catch
             {
-                await AbandonAsync(key, payloadHash, CancellationToken.None).ConfigureAwait(false);
+                await Abandon(key, payloadHash, CancellationToken.None).ConfigureAwait(false);
                 throw;
             }
         }
@@ -155,7 +155,7 @@ internal sealed class DefaultCommandIdempotencyStore : ICommandIdempotencyStore
         return new CommandIdempotencyAcquireResult(CommandIdempotencyAcquireStatus.Acquired);
     }
 
-    public async ValueTask CompleteAsync(
+    public async ValueTask Complete(
         string key,
         string payloadHash,
         CommandIdempotencyResponse response,
@@ -190,7 +190,7 @@ internal sealed class DefaultCommandIdempotencyStore : ICommandIdempotencyStore
                 Convert.ToBase64String(response.Body),
                 expiresAt);
 
-            await _cache.SetAsync(
+            await _cache.Set(
                 CacheKeyFor(key),
                 record,
                 new CacheEntryOptions { AbsoluteTtl = effectiveTtl },
@@ -198,7 +198,7 @@ internal sealed class DefaultCommandIdempotencyStore : ICommandIdempotencyStore
         }
     }
 
-    public ValueTask AbandonAsync(string key, string payloadHash, CancellationToken ct = default)
+    public ValueTask Abandon(string key, string payloadHash, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(key))
         {

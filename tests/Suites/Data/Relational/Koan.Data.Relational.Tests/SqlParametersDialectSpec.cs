@@ -80,13 +80,13 @@ public sealed class SqlParametersDialectSpec
     }
 
     [Fact]
-    public async Task AdoCommands_supports_custom_parameter_prefix_and_QueryEntitiesAsync()
+    public async Task AdoCommands_supports_custom_parameter_prefix_and_QueryEntities()
     {
         await using var conn = new FakeDbConnection(rows: [[1, "Alpha"], [2, "Beta"]]);
         await conn.OpenAsync();
         var parameters = new SqlParameters().Add("min", 1);
 
-        var entities = await AdoCommands.QueryEntitiesAsync(
+        var entities = await AdoCommands.QueryEntities(
             conn,
             "SELECT Id, Name FROM Items WHERE Id >= $min",
             parameters,

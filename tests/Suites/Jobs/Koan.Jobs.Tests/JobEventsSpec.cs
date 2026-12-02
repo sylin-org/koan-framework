@@ -16,7 +16,7 @@ public sealed class JobEventsSpec
         JobEvent<GreetJob>? seen = null;
         GreetJob.Jobs.OnCompleted(e => seen = e);
 
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var g = new GreetJob { Name = "observed" };
         var id = g.Id;
         await g.Job.Submit("");
@@ -39,7 +39,7 @@ public sealed class JobEventsSpec
         JobEvent<FlakyJob>? seen = null;
         FlakyJob.Jobs.OnFailed(e => seen = e);
 
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var f = new FlakyJob();
         var id = f.Id;
         await f.Job.Submit("");
@@ -64,7 +64,7 @@ public sealed class JobEventsSpec
         JobEvent<GreetJob>? stalled = null;
         GreetJob.Jobs.OnStalled(e => stalled = e);
 
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var g = new GreetJob { Name = "lapsed" };
         var id = g.Id;
         await GreetJob.Upsert(g);
@@ -96,7 +96,7 @@ public sealed class JobEventsSpec
         GreetJob.Jobs.ResetEvents();
         GreetJob.Jobs.OnCompleted(_ => throw new InvalidOperationException("observer bomb"));
 
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var g = new GreetJob { Name = "resilient" };
         var id = g.Id;
         await g.Job.Submit("");
@@ -114,7 +114,7 @@ public sealed class JobEventsSpec
         GreetJob.Jobs.OnCompleted(_ => fired++);
         GreetJob.Jobs.ResetEvents();
 
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var g = new GreetJob { Name = "quiet" };
         await g.Job.Submit("");
         await host.Drain();
@@ -146,7 +146,7 @@ public sealed class JobEventsSpec
         FlakyJob.Jobs.OnAbandoned(_ => flakyAbandoned++);
         FlakyJob.Jobs.OnRescheduled(_ => flakyRescheduled++);
 
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var f = new FlakyJob();
         var id = f.Id;
         await f.Job.Submit("");

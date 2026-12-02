@@ -94,7 +94,7 @@ public sealed partial class DuckDbAnalyticsProjectionSinkSpec
                 .WithSetting("Koan:Data:Sources:Default:ConnectionString", $"Data Source={dbPath}")
                 .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={matPath}")
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
 
             var sink = host.Services.GetRequiredService<IAnalyticsProjectionSink>();
             var cols = new[]
@@ -117,8 +117,8 @@ public sealed partial class DuckDbAnalyticsProjectionSinkSpec
             for (var i = 0; i < recipes.Length; i++)
             {
                 var recipe = recipes[i];
-                await sink.EnsureAsync(recipe, cols, TestContext.Current.CancellationToken);
-                await sink.WriteRowsAsync(
+                await sink.Ensure(recipe, cols, TestContext.Current.CancellationToken);
+                await sink.WriteRows(
                     recipe,
                     cols,
                     [new Dictionary<string, object?>(StringComparer.Ordinal) { ["label"] = recipe, ["count"] = (long)(i + 1) }],
@@ -129,7 +129,7 @@ public sealed partial class DuckDbAnalyticsProjectionSinkSpec
             }
 
             // Re-writing "foo" drops StagingTable("foo") and must not disturb "foo_staging" or any separator/case sibling.
-            await sink.WriteRowsAsync(
+            await sink.WriteRows(
                 "foo",
                 cols,
                 [new Dictionary<string, object?>(StringComparer.Ordinal) { ["label"] = "foo-updated", ["count"] = 99L }],
@@ -141,7 +141,7 @@ public sealed partial class DuckDbAnalyticsProjectionSinkSpec
             for (var i = 0; i < recipes.Length; i++)
             {
                 var recipe = recipes[i];
-                var rows = await sink.ReadRowsAsync(recipe, 10, 0, null, TestContext.Current.CancellationToken);
+                var rows = await sink.ReadRows(recipe, 10, 0, null, TestContext.Current.CancellationToken);
                 rows.Should().ContainSingle();
                 rows[0]["label"].Should().Be(recipe == "foo" ? "foo-updated" : recipe);
                 Convert.ToInt64(rows[0]["count"]).Should().Be(recipe == "foo" ? 99L : i + 1L);

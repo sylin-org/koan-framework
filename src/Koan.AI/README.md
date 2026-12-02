@@ -86,7 +86,7 @@ its provider protocol before applying it, then enable, disable, or remove the lo
 host:
 
 ```csharp
-var inspection = await sourceControl.InspectAsync(new AiSourceCandidate
+var inspection = await sourceControl.Inspect(new AiSourceCandidate
 {
     Provider = "ollama",
     Endpoint = "http://model-host:11434"

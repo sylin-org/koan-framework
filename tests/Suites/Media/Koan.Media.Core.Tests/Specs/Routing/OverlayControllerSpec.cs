@@ -14,9 +14,9 @@ public sealed class OverlayControllerSpec
     [Fact]
     public async Task Ad_hoc_url_with_overlay_composites_the_layer()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("host", Fixtures.SolidPng(200, 200, new Rgba(0, 0, 0, 255)));
-        await server.Source.AddAsync("logo", Fixtures.SolidPng(40, 40, new Rgba(255, 0, 0, 255)));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("host", Fixtures.SolidPng(200, 200, new Rgba(0, 0, 0, 255)));
+        await server.Source.Add("logo", Fixtures.SolidPng(40, 40, new Rgba(255, 0, 0, 255)));
 
         // overlay=logo (bare form), overlay.position=br, format=png
         var resp = await server.Client.GetAsync(
@@ -32,10 +32,10 @@ public sealed class OverlayControllerSpec
     [Fact]
     public async Task Indexed_multi_layer_overlays_route_correctly()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("host", Fixtures.SolidPng(200, 200, new Rgba(0, 0, 0, 255)));
-        await server.Source.AddAsync("red", Fixtures.SolidPng(30, 30, new Rgba(255, 0, 0, 255)));
-        await server.Source.AddAsync("green", Fixtures.SolidPng(30, 30, new Rgba(0, 255, 0, 255)));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("host", Fixtures.SolidPng(200, 200, new Rgba(0, 0, 0, 255)));
+        await server.Source.Add("red", Fixtures.SolidPng(30, 30, new Rgba(255, 0, 0, 255)));
+        await server.Source.Add("green", Fixtures.SolidPng(30, 30, new Rgba(0, 255, 0, 255)));
 
         var resp = await server.Client.GetAsync(
             "/media/host/png" +
@@ -52,8 +52,8 @@ public sealed class OverlayControllerSpec
     [Fact]
     public async Task Overlay_with_unknown_id_does_not_fail_the_request()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("host", Fixtures.SolidPng(100, 100, new Rgba(50, 50, 50, 255)));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("host", Fixtures.SolidPng(100, 100, new Rgba(50, 50, 50, 255)));
 
         var resp = await server.Client.GetAsync("/media/host/png?overlay=missing");
         resp.StatusCode.Should().Be(HttpStatusCode.OK,
@@ -68,7 +68,7 @@ public sealed class OverlayControllerSpec
     [Fact]
     public async Task Recipe_seed_without_overlay_mutator_rejects_overlay_params()
     {
-        await using var server = await MediaTestServer.StartAsync(configureServices: services =>
+        await using var server = await MediaTestServer.Start(configureServices: services =>
         {
             services.PostConfigure<RecipesOptions>(opts =>
             {
@@ -83,11 +83,11 @@ public sealed class OverlayControllerSpec
                 };
             });
         });
-        await server.Source.AddAsync("host", Fixtures.SolidPng(100, 100, new Rgba(0, 0, 0, 255)));
-        await server.Source.AddAsync("logo", Fixtures.SolidPng(40, 40, new Rgba(255, 0, 0, 255)));
+        await server.Source.Add("host", Fixtures.SolidPng(100, 100, new Rgba(0, 0, 0, 255)));
+        await server.Source.Add("logo", Fixtures.SolidPng(40, 40, new Rgba(255, 0, 0, 255)));
 
         // Strict mode would 400; relaxed (default) ignores the params silently.
-        await using var strict = await MediaTestServer.StartAsync(
+        await using var strict = await MediaTestServer.Start(
             settings: new() { [$"{Koan.Media.Web.Options.MediaWebOptions.SectionPath}:StrictUnknownParams"] = "true" },
             configureServices: services =>
             {
@@ -100,8 +100,8 @@ public sealed class OverlayControllerSpec
                     };
                 });
             });
-        await strict.Source.AddAsync("host", Fixtures.SolidPng(100, 100, new Rgba(0, 0, 0, 255)));
-        await strict.Source.AddAsync("logo", Fixtures.SolidPng(40, 40, new Rgba(255, 0, 0, 255)));
+        await strict.Source.Add("host", Fixtures.SolidPng(100, 100, new Rgba(0, 0, 0, 255)));
+        await strict.Source.Add("logo", Fixtures.SolidPng(40, 40, new Rgba(255, 0, 0, 255)));
 
         var resp = await strict.Client.GetAsync("/media/host/pinned?overlay=logo");
         resp.StatusCode.Should().Be(HttpStatusCode.BadRequest,
@@ -111,7 +111,7 @@ public sealed class OverlayControllerSpec
     [Fact]
     public async Task Recipe_with_overlay_mutator_accepts_overlay_overrides()
     {
-        await using var server = await MediaTestServer.StartAsync(configureServices: services =>
+        await using var server = await MediaTestServer.Start(configureServices: services =>
         {
             services.PostConfigure<RecipesOptions>(opts =>
             {
@@ -126,8 +126,8 @@ public sealed class OverlayControllerSpec
                 };
             });
         });
-        await server.Source.AddAsync("host", Fixtures.SolidPng(150, 150, new Rgba(0, 0, 0, 255)));
-        await server.Source.AddAsync("logo", Fixtures.SolidPng(30, 30, new Rgba(0, 0, 255, 255)));
+        await server.Source.Add("host", Fixtures.SolidPng(150, 150, new Rgba(0, 0, 0, 255)));
+        await server.Source.Add("logo", Fixtures.SolidPng(30, 30, new Rgba(0, 0, 255, 255)));
 
         var resp = await server.Client.GetAsync(
             "/media/host/open-overlay?overlay=logo&overlay.position=tl");
@@ -141,9 +141,9 @@ public sealed class OverlayControllerSpec
     [Fact]
     public async Task Overlay_diagnostic_recipe_hash_reflects_layer_change()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("host", Fixtures.SolidPng(100, 100, new Rgba(0, 0, 0, 255)));
-        await server.Source.AddAsync("logo", Fixtures.SolidPng(20, 20, new Rgba(255, 0, 0, 255)));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("host", Fixtures.SolidPng(100, 100, new Rgba(0, 0, 0, 255)));
+        await server.Source.Add("logo", Fixtures.SolidPng(20, 20, new Rgba(255, 0, 0, 255)));
 
         var noOverlay = await server.Client.GetAsync("/media/host/png");
         var withOverlay = await server.Client.GetAsync("/media/host/png?overlay=logo");

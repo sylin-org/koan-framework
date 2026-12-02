@@ -18,7 +18,7 @@ namespace Koan.Web.Auth.Server.IntegrationTests;
 /// SEC-0006 addendum (WEB-0072 P3) — the Development dev-client auto-seed. The MCP Explorer's device-flow
 /// exerciser needs a pre-registered public client to play RFC 8628, and DCR is loopback-only (a same-origin
 /// browser can't self-register). The AS seeds <c>koan-dev-explorer</c> on boot in Development; this proves it
-/// exists, is usable, and lets the device grant run <b>without</b> the manual <c>RegisterClientAsync</c> the other
+/// exists, is usable, and lets the device grant run <b>without</b> the manual <c>RegisterClient</c> the other
 /// device specs need — that removal is the whole point of the seed.
 /// </summary>
 [Collection(AuthServerHostCollection.Name)]
@@ -46,9 +46,9 @@ public sealed class DevExplorerClientSeedSpec : IClassFixture<OAuthFlowFixture>
     public async Task Polling_the_seeded_client_before_approval_is_pending()
     {
         using var device = _fx.NewClient();
-        var (deviceCode, _) = await RequestDeviceAsync(device);
+        var (deviceCode, _) = await RequestDevice(device);
 
-        var res = await PollAsync(device, deviceCode);
+        var res = await Poll(device, deviceCode);
 
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync(Ct)).Should().Contain("authorization_pending");
@@ -57,14 +57,14 @@ public sealed class DevExplorerClientSeedSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Device_flow_issues_a_token_after_approval_without_manual_registration()
     {
-        // NOTE: no RegisterClientAsync here — the boot seed is what makes `koan-dev-explorer` resolvable.
+        // NOTE: no RegisterClient here — the boot seed is what makes `koan-dev-explorer` resolvable.
         using var device = _fx.NewClient();
-        var (deviceCode, userCode) = await RequestDeviceAsync(device);
+        var (deviceCode, userCode) = await RequestDevice(device);
 
-        await UserApprovesAsync(userCode);
+        await UserApproves(userCode);
 
         // First poll after approval (no prior poll → no slow_down) → the token, exactly as the exerciser drives it.
-        var granted = await PollAsync(device, deviceCode);
+        var granted = await Poll(device, deviceCode);
         granted.StatusCode.Should().Be(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await granted.Content.ReadAsStringAsync(Ct));
         var accessToken = doc.RootElement.GetProperty("access_token").GetString()!;
@@ -73,7 +73,7 @@ public sealed class DevExplorerClientSeedSpec : IClassFixture<OAuthFlowFixture>
         jwt.Subject.Should().Be("alice");          // the user who approved in their browser session
     }
 
-    private async Task<(string deviceCode, string userCode)> RequestDeviceAsync(HttpClient device)
+    private async Task<(string deviceCode, string userCode)> RequestDevice(HttpClient device)
     {
         var res = await device.PostAsync("/oauth/device", new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -86,7 +86,7 @@ public sealed class DevExplorerClientSeedSpec : IClassFixture<OAuthFlowFixture>
         return (doc.RootElement.GetProperty("device_code").GetString()!, doc.RootElement.GetProperty("user_code").GetString()!);
     }
 
-    private Task<HttpResponseMessage> PollAsync(HttpClient device, string deviceCode)
+    private Task<HttpResponseMessage> Poll(HttpClient device, string deviceCode)
         => device.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code",
@@ -94,7 +94,7 @@ public sealed class DevExplorerClientSeedSpec : IClassFixture<OAuthFlowFixture>
             ["client_id"] = AuthServerModule.DevExplorerClientId,
         }), Ct);
 
-    private async Task UserApprovesAsync(string userCode)
+    private async Task UserApproves(string userCode)
     {
         using var user = _fx.NewClient();
         (await user.GetAsync("/test/signin", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);

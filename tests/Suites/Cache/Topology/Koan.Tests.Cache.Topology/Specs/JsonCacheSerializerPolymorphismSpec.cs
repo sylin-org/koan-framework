@@ -19,7 +19,7 @@ public sealed class JsonCacheSerializerPolymorphismSpec
         };
         var serializer = new JsonCacheSerializer();
 
-        var cached = await serializer.SerializeAsync<CacheMedia>(
+        var cached = await serializer.Serialize<CacheMedia>(
             source,
             new CacheEntryOptions(),
             CancellationToken.None);
@@ -31,7 +31,7 @@ public sealed class JsonCacheSerializerPolymorphismSpec
         payload.First(p => string.Equals(p.Key, nameof(CacheAnime.Episodes), StringComparison.OrdinalIgnoreCase)).Value!
             .GetValue<int>().Should().Be(26);
 
-        var restored = await serializer.DeserializeAsync<CacheMedia>(
+        var restored = await serializer.Deserialize<CacheMedia>(
             cached,
             CancellationToken.None);
 

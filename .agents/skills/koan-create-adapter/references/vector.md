@@ -18,7 +18,7 @@ AOT, staging discipline) apply unchanged; this file covers only the vector seam.
   throw `NotSupportedException`. Container + Database are **Required** for every vector adapter —
   they are the name-fold floor, realized by naming, not by provider features.
 - The **annex**: 24 framework cells V-01..V-24 registered as proof seams. The base's
-  `ProveVectorAnnexCellAsync` skips loudly. Your spec overrides it with a switch that maps each
+  `ProveVectorAnnexCell` skips loudly. Your spec overrides it with a switch that maps each
   acceptance id to a real provider proof — or **declines** an earned-but-unclaimed cell with a
   reason (Qdrant declines V-12 Eventual, V-14 Hybrid, V-15 named spaces, V-16 continuation,
   V-18 atomic batch, V-19 export; declining with reasons is conformant, silent skips are not).
@@ -36,7 +36,7 @@ AOT, staging discipline) apply unchanged; this file covers only the vector seam.
   do not re-declare them; reference the TestKit project only from the test project.
 - `[assembly: CollectionBehavior(DisableTestParallelization = true)]` and
   `[assembly: Xunit.AssemblyFixture(typeof(<Your>TestFactory))]` — one container per assembly.
-- A `SettleAsync` hook exists for async-index stores (Weaviate). Chroma/Qdrant are
+- A `Settle` hook exists for async-index stores (Weaviate). Chroma/Qdrant are
   synchronous-after-write (`?wait=true`, sync server-side); leave the default no-op only if a real
   run proves read-your-writes — never assume it.
 
@@ -92,7 +92,7 @@ AOT, staging discipline) apply unchanged; this file covers only the vector seam.
   re-validate after create. A collection that exists with the wrong shape is a hard
   `InvalidOperationException` (provision it correctly or route elsewhere) — never silently reuse.
 - Read-your-writes: make every awaited mutation synchronous at the wire (`?wait=true` or a
-  synchronous endpoint). If the store can't, you must implement `SettleAsync`-style visibility
+  synchronous endpoint). If the store can't, you must implement `Settle`-style visibility
   proofs or decline Session with a reason — silent eventual reads are the failure the oracle hunts.
 
 ## Filter pushdown truth (V-13)

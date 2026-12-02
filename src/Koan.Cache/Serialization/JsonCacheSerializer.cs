@@ -26,18 +26,18 @@ public sealed class JsonCacheSerializer : ICacheSerializer
     public bool CanHandle(Type type)
         => true;
 
-    public ValueTask<CacheValue> SerializeAsync<T>(T value, CacheEntryOptions options, CancellationToken ct)
+    public ValueTask<CacheValue> Serialize<T>(T value, CacheEntryOptions options, CancellationToken ct)
         => SerializeInternal(value, typeof(T), ct);
 
     public ValueTask<CacheValue> Serialize(object value, Type runtimeType, CacheEntryOptions options, CancellationToken ct)
         => SerializeInternal(value, runtimeType, ct);
 
-    public ValueTask<T?> DeserializeAsync<T>(CacheValue value, CancellationToken ct)
-        => DeserializeInternalAsync<T>(value, typeof(T), ct);
+    public ValueTask<T?> Deserialize<T>(CacheValue value, CancellationToken ct)
+        => DeserializeInternal<T>(value, typeof(T), ct);
 
     public async ValueTask<object?> Deserialize(CacheValue value, Type returnType, CancellationToken ct)
     {
-        var result = await DeserializeInternalAsync<object?>(value, returnType, ct);
+        var result = await DeserializeInternal<object?>(value, returnType, ct);
         return result;
     }
 
@@ -54,7 +54,7 @@ public sealed class JsonCacheSerializer : ICacheSerializer
         return ValueTask.FromResult(CacheValue.FromJson(json, runtimeType));
     }
 
-    private static ValueTask<T?> DeserializeInternalAsync<T>(CacheValue value, Type runtimeType, CancellationToken ct)
+    private static ValueTask<T?> DeserializeInternal<T>(CacheValue value, Type runtimeType, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (value.IsEmpty)

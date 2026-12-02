@@ -118,7 +118,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     // --- instructions ---
 
-    public async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public async Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
         var effect = instruction.EffectiveEffect();
@@ -169,7 +169,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         // (soft delete, data axes, request row filters), exactly as QueryRaw does (NK-046).
         if (carriesRows) GuardRawAgainstActiveScope(operationScope.Scope);
         if (_inner is IInstructionExecutor<TEntity> exec)
-            return await exec.ExecuteAsync<TResult>(instruction, ct);
+            return await exec.Execute<TResult>(instruction, ct);
         throw new NotSupportedException($"Repository for {typeof(TEntity).Name} does not support instruction '{instruction.Name}'.");
     }
 
@@ -241,7 +241,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         var instruction = question.GroupMember is null
             ? InstructionSql.Scalar(text, DataOperationEffect.Read, sql.Parameters)
             : InstructionSql.Query(text, DataOperationEffect.Read, sql.Parameters);
-        return await executor.ExecuteAsync<object?>(instruction, ct);
+        return await executor.Execute<object?>(instruction, ct);
     }
 
     async Task<IAsyncDisposable?> IAnalyticsQueryExecutor<TEntity>.TryEnterProjection(

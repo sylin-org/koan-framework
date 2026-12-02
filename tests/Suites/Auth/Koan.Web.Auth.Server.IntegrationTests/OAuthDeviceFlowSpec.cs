@@ -30,7 +30,7 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
     private static CancellationToken Ct => new CancellationTokenSource(TimeSpan.FromSeconds(15)).Token;
     private string Resource => $"{_fx.BaseUrl}/mcp";
 
-    private static async Task RegisterClientAsync(string clientId)
+    private static async Task RegisterClient(string clientId)
     {
         var client = new OAuthClient
         {
@@ -42,7 +42,7 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
         await client.Save(Ct);
     }
 
-    private async Task<(string deviceCode, string userCode)> RequestDeviceAsync(HttpClient device, string clientId)
+    private async Task<(string deviceCode, string userCode)> RequestDevice(HttpClient device, string clientId)
     {
         var res = await device.PostAsync("/oauth/device", new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -57,7 +57,7 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
         return (doc.RootElement.GetProperty("device_code").GetString()!, doc.RootElement.GetProperty("user_code").GetString()!);
     }
 
-    private Task<HttpResponseMessage> PollAsync(HttpClient device, string clientId, string deviceCode)
+    private Task<HttpResponseMessage> Poll(HttpClient device, string clientId, string deviceCode)
         => device.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code",
@@ -65,7 +65,7 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
             ["client_id"] = clientId,
         }), Ct);
 
-    private async Task UserApprovesAsync(string userCode, string verb = "approve")
+    private async Task UserApproves(string userCode, string verb = "approve")
     {
         using var user = _fx.NewClient();
         (await user.GetAsync("/test/signin", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -79,14 +79,14 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Full_device_flow_issues_a_token_after_approval()
     {
-        await RegisterClientAsync("device-happy");
+        await RegisterClient("device-happy");
         using var device = _fx.NewClient();
-        var (deviceCode, userCode) = await RequestDeviceAsync(device, "device-happy");
+        var (deviceCode, userCode) = await RequestDevice(device, "device-happy");
 
-        await UserApprovesAsync(userCode);
+        await UserApproves(userCode);
 
         // First poll after approval (no prior poll → no slow_down) → the token.
-        var granted = await PollAsync(device, "device-happy", deviceCode);
+        var granted = await Poll(device, "device-happy", deviceCode);
         granted.StatusCode.Should().Be(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await granted.Content.ReadAsStringAsync(Ct));
         var accessToken = doc.RootElement.GetProperty("access_token").GetString()!;
@@ -95,7 +95,7 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
         jwt.Subject.Should().Be("alice");
 
         // Single-use: a second redemption of the device_code fails (the Consumed check fires before slow_down).
-        var replay = await PollAsync(device, "device-happy", deviceCode);
+        var replay = await Poll(device, "device-happy", deviceCode);
         replay.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await replay.Content.ReadAsStringAsync(Ct)).Should().Contain("invalid_grant");
     }
@@ -103,11 +103,11 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Polling_before_approval_returns_authorization_pending()
     {
-        await RegisterClientAsync("device-pending");
+        await RegisterClient("device-pending");
         using var device = _fx.NewClient();
-        var (deviceCode, _) = await RequestDeviceAsync(device, "device-pending");
+        var (deviceCode, _) = await RequestDevice(device, "device-pending");
 
-        var res = await PollAsync(device, "device-pending", deviceCode);
+        var res = await Poll(device, "device-pending", deviceCode);
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync(Ct)).Should().Contain("authorization_pending");
     }
@@ -115,9 +115,9 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task An_unknown_device_code_is_rejected()
     {
-        await RegisterClientAsync("device-unknown");
+        await RegisterClient("device-unknown");
         using var device = _fx.NewClient();
-        var res = await PollAsync(device, "device-unknown", "not-a-real-device-code");
+        var res = await Poll(device, "device-unknown", "not-a-real-device-code");
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync(Ct)).Should().Contain("invalid_grant");
     }
@@ -125,13 +125,13 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task A_denied_device_request_returns_access_denied()
     {
-        await RegisterClientAsync("device-deny");
+        await RegisterClient("device-deny");
         using var device = _fx.NewClient();
-        var (deviceCode, userCode) = await RequestDeviceAsync(device, "device-deny");
+        var (deviceCode, userCode) = await RequestDevice(device, "device-deny");
 
-        await UserApprovesAsync(userCode, verb: "deny");
+        await UserApproves(userCode, verb: "deny");
 
-        var res = await PollAsync(device, "device-deny", deviceCode);
+        var res = await Poll(device, "device-deny", deviceCode);
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync(Ct)).Should().Contain("access_denied");
     }
@@ -139,12 +139,12 @@ public sealed class OAuthDeviceFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Polling_too_fast_is_throttled_with_slow_down()
     {
-        await RegisterClientAsync("device-slow");
+        await RegisterClient("device-slow");
         using var device = _fx.NewClient();
-        var (deviceCode, _) = await RequestDeviceAsync(device, "device-slow");
+        var (deviceCode, _) = await RequestDevice(device, "device-slow");
 
-        (await PollAsync(device, "device-slow", deviceCode)).StatusCode.Should().Be(HttpStatusCode.BadRequest); // pending, stamps last-poll
-        var second = await PollAsync(device, "device-slow", deviceCode); // immediately again, within the interval
+        (await Poll(device, "device-slow", deviceCode)).StatusCode.Should().Be(HttpStatusCode.BadRequest); // pending, stamps last-poll
+        var second = await Poll(device, "device-slow", deviceCode); // immediately again, within the interval
         second.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await second.Content.ReadAsStringAsync(Ct)).Should().Contain("slow_down");
     }

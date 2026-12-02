@@ -43,7 +43,7 @@ public sealed class MySqlColumnsBrownfieldSpec(MySqlFixture fixture, ITestOutput
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:MySqlCols:Adapter"] = "mysql",
             ["Koan:Data:Sources:MySqlCols:ConnectionString"] = Fixture.ConnectionString,
@@ -106,7 +106,7 @@ public sealed class MySqlColumnsBrownfieldSpec(MySqlFixture fixture, ITestOutput
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         var thrown = (await FluentActions.Invoking(() => ProjectionValueGuardProbe.Get("p1"))
             .Should().ThrowAsync<SchemaMismatchException>()).Which;

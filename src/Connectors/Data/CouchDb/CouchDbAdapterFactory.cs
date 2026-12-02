@@ -50,13 +50,13 @@ public sealed class CouchDbAdapterFactory : IDataAdapterFactory, IDataAdapterSet
             parsed.HttpEndpoint.ToString().TrimEnd('/'),
             candidate.Get(nameof(CouchDbOptions.UserId)) ?? parsed.UserId,
             candidate.Get(nameof(CouchDbOptions.Password)) ?? parsed.Password);
-        if (!await client.PingAsync(ct).ConfigureAwait(false))
+        if (!await client.Ping(ct).ConfigureAwait(false))
             return new DataProviderProbeResult(
                 DataProviderProbeStatus.Unavailable,
                 "The CouchDB endpoint did not report ready.",
                 "Check the endpoint, credentials, and CouchDB readiness.");
         var database = candidate.Get(nameof(CouchDbOptions.Database));
-        if (database is not null && await client.DatabaseExistsAsync(database, ct).ConfigureAwait(false))
+        if (database is not null && await client.DatabaseExists(database, ct).ConfigureAwait(false))
             return DataProviderProbeResult.Ready("The CouchDB endpoint and database are ready.");
         return DataProviderProbeResult.Reachable(
             "The CouchDB endpoint is ready; the database will be provisioned during managed activation.");

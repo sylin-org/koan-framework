@@ -52,11 +52,11 @@ public sealed class TtlPurgeService(
             }
 
             if (!options.Value.Enabled) continue;
-            await PurgeOnceAsync(stoppingToken).ConfigureAwait(false);
+            await PurgeOnce(stoppingToken).ConfigureAwait(false);
         }
     }
 
-    public async Task<long> PurgeOnceAsync(CancellationToken ct = default)
+    public async Task<long> PurgeOnce(CancellationToken ct = default)
     {
         var entities = _ttlEntities.Value;
         if (entities.Length == 0) return 0;
@@ -78,7 +78,7 @@ public sealed class TtlPurgeService(
             // closed over the key at run time (ARCH-0150).
             total += await PurgeEntity(entityType, async token =>
                 EntityShape.For(entityType).GetRepositoryUntyped(dataService) is ITtlPurgeableRepository purgeable
-                    ? await purgeable.PurgeExpiredAsync(now, batchSize, token).ConfigureAwait(false)
+                    ? await purgeable.PurgeExpired(now, batchSize, token).ConfigureAwait(false)
                     : 0, ct).ConfigureAwait(false);
         }
 

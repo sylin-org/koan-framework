@@ -490,9 +490,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         string operation,
         CancellationToken ct,
         bool ensureReadiness = true)
-        => new(GuardAsync(effect, operation, ct, ensureReadiness));
+        => new(GuardCore(effect, operation, ct, ensureReadiness));
 
-    private async Task<GuardedOperation> GuardAsync(
+    private async Task<GuardedOperation> GuardCore(
         DataOperationEffect effect,
         string operation,
         CancellationToken ct,

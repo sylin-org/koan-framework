@@ -18,7 +18,7 @@ internal sealed class TenantResolutionContributor(
 
     public int Order => 100;
 
-    public async ValueTask ContributeAsync(WebContext webContext)
+    public async ValueTask Contribute(WebContext webContext)
     {
         var context = webContext.HttpContext;
         var subject = webContext.SubjectId;
@@ -70,7 +70,7 @@ internal sealed class TenantResolutionContributor(
             string? named = null;
             foreach (var resolver in _ranks[rank])
             {
-                var candidate = await resolver.ResolveAsync(request, ct).ConfigureAwait(false);
+                var candidate = await resolver.Resolve(request, ct).ConfigureAwait(false);
                 if (string.IsNullOrEmpty(candidate)) continue;
                 if (named is not null && !StringComparer.Ordinal.Equals(named, candidate)) return (null, true);
                 named = candidate;
@@ -101,7 +101,7 @@ internal sealed class TenantResolutionContributor(
     }
 
     /// <summary>True when a subject holds a Membership in the given tenant. Anonymous is never a member.</summary>
-    internal static async Task<bool> IsMemberAsync(string? subject, string tenantId, CancellationToken ct)
+    internal static async Task<bool> IsMember(string? subject, string tenantId, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(subject)) return false;
         var memberships = await Membership.Query(

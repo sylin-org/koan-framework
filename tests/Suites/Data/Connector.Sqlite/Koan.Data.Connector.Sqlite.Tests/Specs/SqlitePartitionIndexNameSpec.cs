@@ -65,7 +65,7 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
     public async Task A_partition_copy_of_an_entity_with_a_declared_index_saves()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         await new Note { Id = "a", Topic = "t" }.Save();
         await Data<Note, string>.Upsert(new Note { Id = "a#v1", Topic = "t" }, Audit);
@@ -79,7 +79,7 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
     public async Task A_partition_copy_with_several_named_indexes_commits_atomically_with_the_change_it_records()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var article = await new Article
         {
             Id = "article-1", Topics = "lanterns", Author = "ines", State = "open", At = DateTimeOffset.UtcNow, Title = "first"
@@ -108,7 +108,7 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
         RequireBackingStore();
         const string root = "KOAN_PARTITION_INDEX_ARTICLE";
         const string archive = "archive";
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             await new Article { Id = "names-1", Topics = "kettles", Author = "omar", State = "open", Title = "root" }.Save();
             await Data<Article, string>.Upsert(new Article { Id = "names-1#r1", Topics = "kettles", Title = "audit" }, Audit);
@@ -169,7 +169,7 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
     {
         RequireBackingStore();
         var logs = new WarningLog();
-        await using var host = await BootAsync(services => services.AddSingleton<ILoggerProvider>(logs));
+        await using var host = await Boot(services => services.AddSingleton<ILoggerProvider>(logs));
         // The boot settles it in one order and says so, whichever the host goes on to use.
         logs.Warnings.Should().Contain(warning => warning.Contains("SecondOwner: Index 'ix_partition_shared_code'", StringComparison.Ordinal));
         await new FirstOwner { Id = "first", Code = "c-1" }.Save();
@@ -188,7 +188,7 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
         RequireBackingStore();
         const string root = "KOAN_PARTITION_INDEX_LEGACY";
         var direct = new SqliteConnectionStringBuilder(Fixture.ConnectionString) { Pooling = false }.ToString();
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
             await Data<Legacy, string>.Upsert(new Legacy { Id = "legacy-1", Code = "c-1" }, Audit);
 
         // A database whose partition table took the declared name for itself, as one provisioned before each partition
@@ -202,7 +202,7 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
             await claim.ExecuteNonQueryAsync();
         }
 
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             var save = () => new Legacy { Id = "legacy-2", Code = "c-2" }.Save();
             Messages((await save.Should().ThrowAsync<Exception>()).Which).Should().Contain(message =>
@@ -218,7 +218,7 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
             await drop.ExecuteNonQueryAsync();
         }
 
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             await new Legacy { Id = "legacy-2", Code = "c-2" }.Save();
             (await Legacy.Get("legacy-2"))!.Code.Should().Be("c-2");
@@ -236,7 +236,7 @@ public sealed class SqlitePartitionIndexNameSpec(SqliteFixture fixture, ITestOut
     public async Task A_partition_of_an_entity_with_a_lexical_index_and_a_named_index_searches_its_own_rows()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var kept = await new Memo { Id = "memo-1", Topic = "root", Title = "copper lantern" }.Save();
         await Data<Memo, string>.Upsert(new Memo { Id = "memo-1#v1", Topic = "root", Title = "copper kettle" }, Audit);
 

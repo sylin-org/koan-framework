@@ -124,21 +124,21 @@ public static class KoanIntegrationHost
         /// <summary>
         /// Build the host AND start hosted services. The returned <see cref="IntegrationHost"/>
         /// is ready to use; dispose via <c>await using</c> or call
-        /// <see cref="IntegrationHost.StopAsync"/> explicitly.
+        /// <see cref="IntegrationHost.Stop"/> explicitly.
         /// </summary>
-        public async Task<IntegrationHost> StartAsync(CancellationToken ct = default)
+        public async Task<IntegrationHost> Start(CancellationToken ct = default)
         {
             var host = Build();
             try
             {
-                await host.StartAsync(ct).ConfigureAwait(false);
+                await host.Start(ct).ConfigureAwait(false);
                 return host;
             }
             catch (Exception startFailure)
             {
                 try
                 {
-                    await host.DisposeAfterFailedStartAsync().ConfigureAwait(false);
+                    await host.DisposeAfterFailedStart().ConfigureAwait(false);
                 }
                 catch (Exception cleanupFailure)
                 {
@@ -179,17 +179,17 @@ public sealed class IntegrationHost : IAsyncDisposable
     /// </summary>
     public IDisposable Enter() => AppHost.PushScope(Services);
 
-    /// <summary>Start the host's hosted services. Most tests should use <c>StartAsync</c> on the builder instead.</summary>
-    public Task StartAsync(CancellationToken ct = default) => _host.StartAsync(ct);
+    /// <summary>Start the host's hosted services. Most tests should use <c>Start</c> on the builder instead.</summary>
+    public Task Start(CancellationToken ct = default) => _host.StartAsync(ct);
 
     /// <summary>Stop the host's hosted services gracefully.</summary>
-    public Task StopAsync(CancellationToken ct = default) => _host.StopAsync(ct);
+    public Task Stop(CancellationToken ct = default) => _host.StopAsync(ct);
 
-    internal ValueTask DisposeAfterFailedStartAsync() => DisposeCoreAsync(stopHost: false);
+    internal ValueTask DisposeAfterFailedStart() => DisposeCore(stopHost: false);
 
-    public ValueTask DisposeAsync() => DisposeCoreAsync(stopHost: true);
+    public ValueTask DisposeAsync() => DisposeCore(stopHost: true);
 
-    private async ValueTask DisposeCoreAsync(bool stopHost)
+    private async ValueTask DisposeCore(bool stopHost)
     {
         if (_disposed) return;
         _disposed = true;

@@ -124,7 +124,7 @@ internal sealed class EventCoordinator(
                                 $"{occurrenceId:N}",
                                 Convert.ToBase64String(publication.Span)),
                             KoanJson.WireOptions);
-                        await outboxWriter.EnqueueAsync(scope, CommunicationOutboxHandler.EventKind, outboxPayload, ct).ConfigureAwait(false);
+                        await outboxWriter.Enqueue(scope, CommunicationOutboxHandler.EventKind, outboxPayload, ct).ConfigureAwait(false);
                     }
 
                     return new EventAcceptance(operation.Snapshot());

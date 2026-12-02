@@ -21,7 +21,7 @@ internal sealed class TenancyConsoleExposureMiddleware
 
     public TenancyConsoleExposureMiddleware(RequestDelegate next) => _next = next;
 
-    public async Task InvokeAsync(HttpContext context, IOptions<TenancyConsoleOptions> options)
+    public async Task Invoke(HttpContext context, IOptions<TenancyConsoleOptions> options)
     {
         var path = context.Request.Path;
         var isConsole = path.StartsWithSegments(TenancyConsolePaths.UiPath, StringComparison.OrdinalIgnoreCase)

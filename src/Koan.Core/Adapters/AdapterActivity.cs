@@ -13,7 +13,7 @@ namespace Koan.Core.Adapters;
 /// </summary>
 public static class AdapterActivity
 {
-    public static async Task<T> TraceAsync<T>(ActivitySource source, string name, Action<Activity> tag, Func<Task<T>> op)
+    public static async Task<T> Trace<T>(ActivitySource source, string name, Action<Activity> tag, Func<Task<T>> op)
     {
         using var activity = source.StartActivity(name);
         if (activity is not null) tag(activity);

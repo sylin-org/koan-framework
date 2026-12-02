@@ -21,7 +21,7 @@ public sealed class CouchbaseMappedIndexSpec(CouchbaseFixture fixture, ITestOutp
     public async Task Declared_indexes_are_built_and_usable()
     {
         RequireBackingStore();
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             await new IndexedProbe { Id = "probe-1", Status = 1, DueAt = DateTimeOffset.UtcNow }.Save();
 

@@ -33,7 +33,7 @@ public sealed class FencedOutboxSettleSpec
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public async Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
+        public async Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
         {
             Entered.TrySetResult();
             await Release.Task.ConfigureAwait(false);
@@ -47,7 +47,7 @@ public sealed class FencedOutboxSettleSpec
         public Action? OnDispatch { get; init; }
         public ConcurrentQueue<string> Dispatched { get; } = new();
 
-        public Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
+        public Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
         {
             Dispatched.Enqueue(entry.Id);
             OnDispatch?.Invoke();
@@ -68,12 +68,12 @@ public sealed class FencedOutboxSettleSpec
         var replicaB = Replica(runtime, clock, healthy);
 
         // Replica A claims the entry and stalls inside dispatch.
-        var stalledFlush = Task.Run(() => replicaA.FlushPendingAsync());
+        var stalledFlush = Task.Run(() => replicaA.FlushPending());
         await stalled.Entered.Task.WaitAsync(Patience);
 
         // A's lease expires; replica B reclaims, dispatches, and settles the entry.
         clock.Advance(Lease + TimeSpan.FromSeconds(1));
-        (await replicaB.FlushPendingAsync()).Should().Be(1, "replica B reclaims the entry once A's lease expired");
+        (await replicaB.FlushPending()).Should().Be(1, "replica B reclaims the entry once A's lease expired");
         healthy.Dispatched.Should().ContainSingle().Which.Should().Be(entry.Id);
         (await Data<KoanOutboxEntry, string>.Get(entry.Id)).Should().BeNull("replica B settled the dispatched entry");
 
@@ -85,7 +85,7 @@ public sealed class FencedOutboxSettleSpec
             "a stale replica's dispatch failure must not resurrect an entry another replica already settled");
 
         clock.Advance(TimeSpan.FromMinutes(10));
-        (await replicaB.FlushPendingAsync()).Should().Be(0);
+        (await replicaB.FlushPending()).Should().Be(0);
         healthy.Dispatched.Should().ContainSingle("the settled entry is never dispatched again");
     }
 
@@ -103,7 +103,7 @@ public sealed class FencedOutboxSettleSpec
 
         try
         {
-            await replica.FlushPendingAsync(stopping.Token);
+            await replica.FlushPending(stopping.Token);
         }
         catch (OperationCanceledException)
         {
@@ -117,7 +117,7 @@ public sealed class FencedOutboxSettleSpec
     }
 
     private static Task<DataCoreRuntimeFixture> CreateRuntime(ManualTimeProvider clock)
-        => DataCoreRuntimeFixture.CreateAsync(
+        => DataCoreRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?>
             {
                 ["Koan:Data:Sources:Default:Adapter"] = "inmemory",

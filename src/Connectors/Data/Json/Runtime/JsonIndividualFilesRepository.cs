@@ -52,7 +52,7 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey> : KeyValueSto
         }
     }
 
-    protected override async Task<KvRecord<TEntity>?> ReadAsync(TKey id, CancellationToken ct)
+    protected override async Task<KvRecord<TEntity>?> Read(TKey id, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         DemandReadableRoot();
@@ -70,10 +70,10 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey> : KeyValueSto
         }
     }
 
-    protected override Task<IReadOnlyList<KvRecord<TEntity>>> ScanAsync(CancellationToken ct) =>
+    protected override Task<IReadOnlyList<KvRecord<TEntity>>> Scan(CancellationToken ct) =>
         ScanCore(int.MaxValue, ct);
 
-    protected override Task<IReadOnlyList<KvRecord<TEntity>>> ScanBoundedAsync(
+    protected override Task<IReadOnlyList<KvRecord<TEntity>>> ScanBounded(
         int maxCandidates,
         CancellationToken ct)
     {
@@ -81,7 +81,7 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey> : KeyValueSto
         return ScanCore(maxCandidates, ct);
     }
 
-    protected override async Task WriteAsync(TKey id, KvRecord<TEntity> record, CancellationToken ct)
+    protected override async Task Write(TKey id, KvRecord<TEntity> record, CancellationToken ct)
     {
         _route.Policy.Demand(DataOperationEffect.Write, "persist an individual JSON entity file");
         ct.ThrowIfCancellationRequested();
@@ -109,7 +109,7 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey> : KeyValueSto
         }
     }
 
-    protected override async Task<bool> RemoveAsync(TKey id, CancellationToken ct)
+    protected override async Task<bool> Remove(TKey id, CancellationToken ct)
     {
         _route.Policy.Demand(DataOperationEffect.Write, "remove an individual JSON entity file");
         ct.ThrowIfCancellationRequested();
@@ -136,7 +136,7 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey> : KeyValueSto
         }
     }
 
-    protected override async Task<int> ClearAsync(CancellationToken ct)
+    protected override async Task<int> Clear(CancellationToken ct)
     {
         _route.Policy.Demand(DataOperationEffect.Write, "clear individual JSON entity files");
         ct.ThrowIfCancellationRequested();
@@ -184,12 +184,12 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey> : KeyValueSto
     protected override void DescribeBackend(ICapabilities capabilities) =>
         JsonFeatures.DescribeIndividualFilesBackend(capabilities);
 
-    public override async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public override async Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
         ct.ThrowIfCancellationRequested();
         if (instruction.Name != DataInstructions.EnsureCreated)
-            return await base.ExecuteAsync<TResult>(instruction, ct).ConfigureAwait(false);
+            return await base.Execute<TResult>(instruction, ct).ConfigureAwait(false);
 
         if (_route.Policy.StorageLifecycle != StorageLifecycle.Managed ||
             _route.Policy.Access != DataSourceAccess.ReadWrite)

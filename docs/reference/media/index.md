@@ -153,17 +153,17 @@ an invalid reload throws from the change callback rather than partially replacin
 await using var destination = File.Create("card.jpg");
 var output = await source.AsMedia()
     .Apply(PhotoRecipes.Card())
-    .WriteToAsync(destination, ct);
+    .WriteTo(destination, ct);
 ```
 
 The pipeline is lazy until a terminal:
 
 | Terminal | Meaning |
 |---|---|
-| `ProbeAsync` | inspect format, dimensions, frames, alpha, and metadata posture |
-| `WriteToAsync` | write one output to a destination stream; preferred terminal |
-| `ToBytesAsync` | buffered compatibility terminal |
-| `MaterializeAsync` | decode once and produce a configured bundle |
+| `Probe` | inspect format, dimensions, frames, alpha, and metadata posture |
+| `WriteTo` | write one output to a destination stream; preferred terminal |
+| `ToBytes` | buffered compatibility terminal |
+| `Materialize` | decode once and produce a configured bundle |
 
 Canonical stages are orient, frame/sample, rotate, shape, size, overlay, metadata, and encode. Stage order is
 stable regardless of declaration order. Limits apply from the source's header, before any pixel is allocated,

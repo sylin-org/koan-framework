@@ -18,7 +18,7 @@ public sealed class PostgresInsertOnlySpec(PostgresFixture fixture, ITestOutputH
     public async Task Duplicate_is_a_conflict_that_leaves_the_row_and_ordinary_save_still_updates()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<PgInsertProbe, string>();
         DataCaps.Describe(repository, "postgres").Has(DataCaps.Write.InsertOnly).Should().BeTrue();
         var insert = (IInsertOnlyRepository<PgInsertProbe, string>)repository;
@@ -40,7 +40,7 @@ public sealed class PostgresInsertOnlySpec(PostgresFixture fixture, ITestOutputH
     public async Task Concurrent_insertions_commit_exactly_one_identity()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var insert = (IInsertOnlyRepository<PgInsertProbe, string>)host.Services
             .GetRequiredService<IDataService>().GetRepository<PgInsertProbe, string>();
         var id = Guid.NewGuid().ToString("N");
@@ -61,7 +61,7 @@ public sealed class PostgresInsertOnlySpec(PostgresFixture fixture, ITestOutputH
     public async Task A_unique_violation_on_another_index_is_a_failure_not_a_conflict()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var insert = (IInsertOnlyRepository<PgUniqueProbe, string>)host.Services
             .GetRequiredService<IDataService>().GetRepository<PgUniqueProbe, string>();
         var email = $"{Guid.NewGuid():N}@example.test";
@@ -74,15 +74,15 @@ public sealed class PostgresInsertOnlySpec(PostgresFixture fixture, ITestOutputH
     public async Task Conditional_delete_removes_only_a_matching_row()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<PgInsertProbe, string>();
         DataCaps.Describe(repository, "postgres").Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
         var delete = (IConditionalDeleteRepository<PgInsertProbe, string>)repository;
         var row = await new PgInsertProbe { Id = Guid.NewGuid().ToString("N"), Value = "kept" }.Save();
 
-        (await delete.ConditionalDeleteAsync(row.Id, Filter.Eq(nameof(PgInsertProbe.Value), "other"))).Should().BeFalse();
+        (await delete.ConditionalDelete(row.Id, Filter.Eq(nameof(PgInsertProbe.Value), "other"))).Should().BeFalse();
         (await PgInsertProbe.Get(row.Id)).Should().NotBeNull();
-        (await delete.ConditionalDeleteAsync(row.Id, Filter.Eq(nameof(PgInsertProbe.Value), "kept"))).Should().BeTrue();
+        (await delete.ConditionalDelete(row.Id, Filter.Eq(nameof(PgInsertProbe.Value), "kept"))).Should().BeTrue();
         (await PgInsertProbe.Get(row.Id)).Should().BeNull();
     }
 

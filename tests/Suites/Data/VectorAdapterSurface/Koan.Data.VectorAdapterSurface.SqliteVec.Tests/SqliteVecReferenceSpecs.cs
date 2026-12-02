@@ -16,7 +16,7 @@ public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsy
 
     public async ValueTask InitializeAsync()
     {
-        await factory.ResetAsync();
+        await factory.Reset();
         _scope = AppHost.PushScope(factory.Services);
     }
 
@@ -99,7 +99,7 @@ public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsy
         _scope?.Dispose();
         _scope = null;
 
-        await factory.RestartPreservingStoreAsync();
+        await factory.RestartPreservingStore();
         _scope = AppHost.PushScope(factory.Services);
 
         var point = await Vector<SqliteVecDurableDoc>.Get("durable");

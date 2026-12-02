@@ -25,7 +25,7 @@ public sealed class PackageTrainBaselinePolicyTests
     [Fact]
     public async Task AssemblyPackagesDoNotValidateAgainstABaselineBeforeAnnouncement()
     {
-        var properties = await EvaluateAsync("2.0.1");
+        var properties = await Evaluate("2.0.1");
 
         Assert.Equal("2.0.0", properties.GetProperty("KoanTrainBaselineVersion").GetString());
         Assert.Equal("", properties.GetProperty("PackageValidationBaselineVersion").GetString());
@@ -35,17 +35,17 @@ public sealed class PackageTrainBaselinePolicyTests
     [Fact]
     public async Task ContentOnlyPackagesDoNotReceiveAnAssemblyBaseline()
     {
-        var properties = await EvaluateAsync("2.0.1", "templates/Sylin.Koan.Templates.csproj");
+        var properties = await Evaluate("2.0.1", "templates/Sylin.Koan.Templates.csproj");
 
         Assert.Equal("2.0.0", properties.GetProperty("KoanTrainBaselineVersion").GetString());
         Assert.Equal("", properties.GetProperty("PackageValidationBaselineVersion").GetString());
     }
 
-    private static async Task<JsonElement> EvaluateAsync(
+    private static async Task<JsonElement> Evaluate(
         string packageVersion,
         string projectPath = AssemblyProject)
     {
-        var output = await new ProcessRunner().RequireAsync(
+        var output = await new ProcessRunner().Require(
             "dotnet",
             Arguments(packageVersion, readProperties: true, projectPath: projectPath),
             FindKoanRoot(),

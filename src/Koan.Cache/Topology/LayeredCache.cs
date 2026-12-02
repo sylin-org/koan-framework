@@ -163,10 +163,10 @@ internal sealed class LayeredCache
         var source = _topology.Remote ?? _topology.Local;
         return source is not null
             ? source.EnumerateByTag(tag, ct)
-            : EmptyAsync<TaggedCacheKey>();
+            : Empty<TaggedCacheKey>();
     }
 
-    private static async IAsyncEnumerable<T> EmptyAsync<T>()
+    private static async IAsyncEnumerable<T> Empty<T>()
     {
         await Task.CompletedTask;
         yield break;

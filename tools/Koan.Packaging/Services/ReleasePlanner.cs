@@ -12,7 +12,7 @@ namespace Koan.Packaging.Services;
 
 internal interface INuGetFeedClient
 {
-    Task<PublishedPackageInfo?> GetLatestOnTrainAsync(
+    Task<PublishedPackageInfo?> GetLatestOnTrain(
         string packageId,
         ReleaseTrain train,
         CancellationToken cancellationToken);
@@ -20,14 +20,14 @@ internal interface INuGetFeedClient
 
 internal interface IGitProvenanceReader
 {
-    Task<string> ResolveHeadAsync(CancellationToken cancellationToken);
+    Task<string> ResolveHead(CancellationToken cancellationToken);
 
-    Task<GitDiffResult> GetChangedFilesSinceAsync(
+    Task<GitDiffResult> GetChangedFilesSince(
         string publishedCommit,
         string headCommit,
         CancellationToken cancellationToken);
 
-    Task<bool> IsStrictAncestorAsync(
+    Task<bool> IsStrictAncestor(
         string candidateAncestor,
         string descendant,
         CancellationToken cancellationToken);
@@ -52,7 +52,7 @@ internal sealed partial class HttpNuGetFeedClient : INuGetFeedClient, IDisposabl
         this.httpClient = httpClient ?? new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
     }
 
-    public async Task<PublishedPackageInfo?> GetLatestOnTrainAsync(
+    public async Task<PublishedPackageInfo?> GetLatestOnTrain(
         string packageId,
         ReleaseTrain train,
         CancellationToken cancellationToken)
@@ -138,10 +138,10 @@ internal sealed partial class HttpNuGetFeedClient : INuGetFeedClient, IDisposabl
 
 internal sealed class GitProvenanceReader(string repositoryRoot, ProcessRunner processRunner) : IGitProvenanceReader
 {
-    public Task<string> ResolveHeadAsync(CancellationToken cancellationToken) =>
-        processRunner.RequireAsync("git", ["rev-parse", "HEAD"], repositoryRoot, cancellationToken);
+    public Task<string> ResolveHead(CancellationToken cancellationToken) =>
+        processRunner.Require("git", ["rev-parse", "HEAD"], repositoryRoot, cancellationToken);
 
-    public async Task<GitDiffResult> GetChangedFilesSinceAsync(
+    public async Task<GitDiffResult> GetChangedFilesSince(
         string publishedCommit,
         string headCommit,
         CancellationToken cancellationToken)
@@ -151,7 +151,7 @@ internal sealed class GitProvenanceReader(string repositoryRoot, ProcessRunner p
             return GitDiffResult.Changed([]);
         }
 
-        var ancestorCheck = await processRunner.RunAsync(
+        var ancestorCheck = await processRunner.Run(
             "git",
             ["merge-base", "--is-ancestor", publishedCommit, headCommit],
             repositoryRoot,
@@ -161,7 +161,7 @@ internal sealed class GitProvenanceReader(string repositoryRoot, ProcessRunner p
             return GitDiffResult.InvalidLineage();
         }
 
-        var output = await processRunner.RequireAsync(
+        var output = await processRunner.Require(
             "git",
             ["diff", "--name-only", $"{publishedCommit}..{headCommit}"],
             repositoryRoot,
@@ -173,7 +173,7 @@ internal sealed class GitProvenanceReader(string repositoryRoot, ProcessRunner p
         return GitDiffResult.Changed(files);
     }
 
-    public async Task<bool> IsStrictAncestorAsync(
+    public async Task<bool> IsStrictAncestor(
         string candidateAncestor,
         string descendant,
         CancellationToken cancellationToken)
@@ -183,7 +183,7 @@ internal sealed class GitProvenanceReader(string repositoryRoot, ProcessRunner p
             return false;
         }
 
-        var result = await processRunner.RunAsync(
+        var result = await processRunner.Run(
             "git",
             ["merge-base", "--is-ancestor", candidateAncestor, descendant],
             repositoryRoot,
@@ -213,7 +213,7 @@ internal sealed class ReleasePlanner(
         "version.json"
     };
 
-    public async Task<ReleasePlan> PlanAsync(
+    public async Task<ReleasePlan> Plan(
         IReadOnlyCollection<PackageProject> projects,
         bool offline = false,
         string? headShaOverride = null,
@@ -223,7 +223,7 @@ internal sealed class ReleasePlanner(
         var graph = new PackageGraph(projects);
         var order = graph.TopologicalOrder(graph.Projects.Select(project => project.PackageId));
         var headCommit = string.IsNullOrWhiteSpace(headShaOverride)
-            ? await gitReader.ResolveHeadAsync(cancellationToken)
+            ? await gitReader.ResolveHead(cancellationToken)
             : headShaOverride.Trim();
 
         var published = new ConcurrentDictionary<string, PublishedPackageInfo?>(StringComparer.OrdinalIgnoreCase);
@@ -242,7 +242,7 @@ internal sealed class ReleasePlanner(
                     await gate.WaitAsync(ct);
                     try
                     {
-                        published[project.PackageId] = await nugetClient.GetLatestOnTrainAsync(project.PackageId, train, ct);
+                        published[project.PackageId] = await nugetClient.GetLatestOnTrain(project.PackageId, train, ct);
                     }
                     finally
                     {
@@ -259,7 +259,7 @@ internal sealed class ReleasePlanner(
             .ToArray();
         foreach (var commit in uniqueCommits)
         {
-            diffCache[commit] = await gitReader.GetChangedFilesSinceAsync(commit, headCommit, cancellationToken);
+            diffCache[commit] = await gitReader.GetChangedFilesSince(commit, headCommit, cancellationToken);
         }
 
         var ancestorCache = new Dictionary<(string Ancestor, string Descendant), bool>();
@@ -312,7 +312,7 @@ internal sealed class ReleasePlanner(
                             var pair = (publishedInfo.CommitSha, depPlan.PublishedCommit);
                             if (!ancestorCache.TryGetValue(pair, out var isAhead))
                             {
-                                isAhead = await gitReader.IsStrictAncestorAsync(
+                                isAhead = await gitReader.IsStrictAncestor(
                                     publishedInfo.CommitSha,
                                     depPlan.PublishedCommit,
                                     cancellationToken);

@@ -155,18 +155,18 @@ public sealed class CanonIntakeSpec
     {
         public object? LastCanonical { get; private set; }
 
-        public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
+        public Task<TModel?> GetCanonical<TModel>(string canonicalId, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
             => Task.FromResult<TModel?>(null);
 
-        public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
+        public Task<TModel> PersistCanonical<TModel>(TModel entity, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
         {
             LastCanonical = entity;
             return Task.FromResult(entity);
         }
 
-        public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
+        public Task<CanonStage<TModel>> PersistStage<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
             => Task.FromResult(stage);
 

@@ -18,7 +18,7 @@ public sealed class EntityPatchNullPolicySpec
     [Fact]
     public async Task Partial_json_null_policies_are_honoured()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.Partition($"patch-partial-{Guid.CreateVersion7():n}");
 
         var ignored = await Seed();
@@ -40,7 +40,7 @@ public sealed class EntityPatchNullPolicySpec
     [Fact]
     public async Task Merge_patch_null_policies_are_honoured_on_value_types()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.Partition($"patch-merge-{Guid.CreateVersion7():n}");
 
         var defaulted = await Seed();

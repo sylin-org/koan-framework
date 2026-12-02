@@ -40,7 +40,7 @@ public sealed class SqliteAdapterFactory : AdapterTestFactoryBase, IAdapterCapab
         services.AddScoped<IModelHook<ArchivedLedger>, ArchivedLedgerHook>();
     }
 
-    protected override ValueTask StopBackingStoreAsync()
+    protected override ValueTask StopBackingStore()
     {
         if (File.Exists(_dbPath)) File.Delete(_dbPath);
         if (File.Exists(_archivePath)) File.Delete(_archivePath);
@@ -58,7 +58,7 @@ public sealed class SqliteAdapterFactory : AdapterTestFactoryBase, IAdapterCapab
     /// <c>DataSourceReadinessCoordinator.InvalidateShape</c>, the sanctioned way to declare an
     /// authorized shape change.</para>
     /// </summary>
-    public override async Task ResetAsync()
+    public override async Task Reset()
     {
         await using var conn = new SqliteConnection(ConnectionString);
         await conn.OpenAsync().ConfigureAwait(false);

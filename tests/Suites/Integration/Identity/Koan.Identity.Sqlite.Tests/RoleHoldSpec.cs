@@ -561,7 +561,7 @@ public sealed class RoleHoldSpec
             {
                 if (context.Current.PersonId == "person:stops:here") stop.Cancel();
                 return context.Proceed();
-            }))).StartAsync();
+            }))).Start();
             using var app = AppHost.PushScope(host.Services);
             var roles = host.Services.GetRequiredService<RoleCollection>();
             await roles.Define("role:stops", "Stops", ["global:stops"]);

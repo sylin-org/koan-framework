@@ -431,7 +431,7 @@ var repo = Data<Order, string>.As<IConditionalWriteRepository<Order, string>>();
 if (repo is not null && Data<Order, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace))
 {
     order.Status = OrderStatus.Shipped;
-    bool applied = await repo.ConditionalReplaceAsync(order, o => o.Status == OrderStatus.Paid);
+    bool applied = await repo.ConditionalReplace(order, o => o.Status == OrderStatus.Paid);
     // applied == false → someone changed it first (lost the race); re-read and retry.
 }
 ```

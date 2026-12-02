@@ -11,5 +11,5 @@ namespace Koan.Identity;
 public interface IIdentityReconciler
 {
     /// <summary>Upsert the person + email factor for <paramref name="claims"/> and return the durable <see cref="Identity"/>.</summary>
-    Task<Identity> ReconcileAsync(IdentityClaims claims, CancellationToken ct = default);
+    Task<Identity> Reconcile(IdentityClaims claims, CancellationToken ct = default);
 }

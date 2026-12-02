@@ -18,7 +18,7 @@ public sealed class MongoAcronymFieldSpec(MongoFixture fixture, ITestOutputHelpe
     public async Task Filters_and_sorts_on_acronym_members_address_the_stored_field()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("acronym"));
         await Book.UpsertMany(Corpus);
 

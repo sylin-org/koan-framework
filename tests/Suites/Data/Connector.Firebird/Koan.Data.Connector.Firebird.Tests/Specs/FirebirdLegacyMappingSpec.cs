@@ -38,7 +38,7 @@ public sealed class FirebirdLegacyMappingSpec(FirebirdFixture fixture, ITestOutp
                 .GetRepository<LegacyCustomer, long>().Should()
                 .BeAssignableTo<IConditionalWriteRepository<LegacyCustomer, long>>().Which;
             customer.DisplayName = "Ada, conditionally claimed";
-            (await conditional.ConditionalReplaceAsync(
+            (await conditional.ConditionalReplace(
                 customer,
                 Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<LegacyCustomer>(item => item.DisplayName == "Ada Lovelace")))
                 .Should().BeTrue();
@@ -172,7 +172,7 @@ public sealed class FirebirdLegacyMappingSpec(FirebirdFixture fixture, ITestOutp
                 [$"Koan:Data:Sources:{source}:Access"] = access.ToString()
             })
             .ConfigureServices(services => services.AddKoan(configure))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     private async Task SeedCustomer()
     {

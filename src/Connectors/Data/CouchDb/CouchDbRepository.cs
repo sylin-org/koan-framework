@@ -66,7 +66,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
     {
         var container = await ReadyContainer(ct).ConfigureAwait(false);
         var client = _clients.Get(_route);
-        var (found, document) = await client.GetDocumentAsync(container, _entity.IdentityId(id), ct).ConfigureAwait(false);
+        var (found, document) = await client.GetDocument(container, _entity.IdentityId(id), ct).ConfigureAwait(false);
         return found && document is not null ? _entity.Read(document) : null;
     }
 
@@ -78,7 +78,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         var container = await ReadyContainer(ct).ConfigureAwait(false);
         var client = _clients.Get(_route);
         var keys = requested.Select(_entity.IdentityId).ToArray();
-        var rows = await client.GetDocumentsAsync(container, keys, ct).ConfigureAwait(false);
+        var rows = await client.GetDocuments(container, keys, ct).ConfigureAwait(false);
         var found = new Dictionary<string, TEntity>(StringComparer.Ordinal);
         foreach (var (_, document, _) in rows)
             if (document is not null)
@@ -119,12 +119,12 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         var container = await ReadyContainer(ct).ConfigureAwait(false);
         var client = _clients.Get(_route);
         var key = _entity.IdentityId(id);
-        var (found, document) = await client.GetDocumentAsync(container, key, ct).ConfigureAwait(false);
+        var (found, document) = await client.GetDocument(container, key, ct).ConfigureAwait(false);
         if (!found || document is null) return false;
         DemandScope(document, key);
         var rev = document[Constants.Storage.Rev]?.GetValue<string>()
             ?? throw new InvalidOperationException($"CouchDB document '{container}/{key}' carries no revision to delete.");
-        return await client.DeleteDocumentAsync(container, key, rev, ct).ConfigureAwait(false);
+        return await client.DeleteDocument(container, key, rev, ct).ConfigureAwait(false);
     }
 
     public async Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default)
@@ -136,7 +136,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         var container = await ReadyContainer(ct).ConfigureAwait(false);
         var client = _clients.Get(_route);
         var keys = values.Select(_entity.IdentityId).ToArray();
-        var rows = await client.GetDocumentsAsync(container, keys, ct).ConfigureAwait(false);
+        var rows = await client.GetDocuments(container, keys, ct).ConfigureAwait(false);
         var docs = new List<JsonObject>(rows.Length);
         foreach (var (id, document, rev) in rows)
         {
@@ -150,7 +150,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             });
         }
         if (docs.Count == 0) return 0;
-        var results = await client.BulkDocsAsync(container, docs, ct).ConfigureAwait(false);
+        var results = await client.BulkDocs(container, docs, ct).ConfigureAwait(false);
         return results.Count(IsRowOk);
     }
 
@@ -159,7 +159,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         await DemandWrite("delete all", ct).ConfigureAwait(false);
         var container = await ReadyContainer(ct).ConfigureAwait(false);
         var client = _clients.Get(_route);
-        var rows = await client.AllRevisionsAsync(container, ct).ConfigureAwait(false);
+        var rows = await client.AllRevisions(container, ct).ConfigureAwait(false);
         if (rows.Count == 0) return 0;
         var docs = rows.Select(row => new JsonObject
         {
@@ -167,7 +167,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             [Constants.Storage.Rev] = row.Item2,
             ["_deleted"] = true
         }).ToArray();
-        var results = await client.BulkDocsAsync(container, docs, ct).ConfigureAwait(false);
+        var results = await client.BulkDocs(container, docs, ct).ConfigureAwait(false);
         return results.Count(IsRowOk);
     }
 
@@ -198,7 +198,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         if (query.CountStrategy is { })
             total = await CountExact(client, container, selector, ct).ConfigureAwait(false);
 
-        var documents = await client.FindAsync(
+        var documents = await client.Find(
             container,
             selector,
             sort,
@@ -229,9 +229,9 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
 
     /// <summary>Mango has no count endpoint; empty-field rows are materialized and counted — exact, honest.</summary>
     private static async Task<long> CountExact(CouchDbClient client, string container, JsonObject selector, CancellationToken ct) =>
-        (await client.FindAsync(container, selector, sort: null, limit: null, skip: null, fields: [], ct).ConfigureAwait(false)).Count;
+        (await client.Find(container, selector, sort: null, limit: null, skip: null, fields: [], ct).ConfigureAwait(false)).Count;
 
-    public async Task<bool> ConditionalReplaceAsync(
+    public async Task<bool> ConditionalReplace(
         TEntity model,
         Filter guard,
         CancellationToken ct = default)
@@ -246,7 +246,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            var (found, document) = await client.GetDocumentAsync(container, key, ct).ConfigureAwait(false);
+            var (found, document) = await client.GetDocument(container, key, ct).ConfigureAwait(false);
             if (!found || document is null) return false;
             DemandScope(document, key);
             var current = _entity.Read(document);
@@ -267,7 +267,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
 
     public IBatchSet<TEntity, TKey> CreateBatch() => new Batch(this);
 
-    public async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public async Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
         switch (instruction.Name)
@@ -293,7 +293,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         var rev = knownRev;
         if (rev is null)
         {
-            var (found, stored) = await client.GetDocumentAsync(container, key, ct).ConfigureAwait(false);
+            var (found, stored) = await client.GetDocument(container, key, ct).ConfigureAwait(false);
             if (found && stored is not null)
             {
                 DemandScope(stored, key);
@@ -303,7 +303,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         var body = _entity.Write(model);
         try
         {
-            await client.PutDocumentAsync(container, key, body, rev, ct).ConfigureAwait(false);
+            await client.PutDocument(container, key, body, rev, ct).ConfigureAwait(false);
         }
         catch (CouchDbException error) when (IsConflict(error) && rev is null)
         {
@@ -319,7 +319,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
     {
         var client = _clients.Get(_route);
         var keys = models.Select(_entity.IdentityId).Distinct(StringComparer.Ordinal).ToArray();
-        var rows = await client.GetDocumentsAsync(container, keys, ct).ConfigureAwait(false);
+        var rows = await client.GetDocuments(container, keys, ct).ConfigureAwait(false);
         var storedById = new Dictionary<string, (JsonObject? Doc, string? Rev)>(StringComparer.Ordinal);
         foreach (var row in rows)
             storedById[row.Id] = (row.Doc, row.Rev);
@@ -339,7 +339,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             }
             docs.Add(body);
         }
-        var results = await client.BulkDocsAsync(container, docs, ct).ConfigureAwait(false);
+        var results = await client.BulkDocs(container, docs, ct).ConfigureAwait(false);
         for (var index = 0; index < results.Count; index++)
         {
             var row = results[index];
@@ -406,8 +406,8 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
     private async Task Provision(string container, CancellationToken ct)
     {
         var client = _clients.Get(_route);
-        if (!await client.DatabaseExistsAsync(container, ct).ConfigureAwait(false))
-            await client.CreateDatabaseAsync(container, ct).ConfigureAwait(false);
+        if (!await client.DatabaseExists(container, ct).ConfigureAwait(false))
+            await client.CreateDatabase(container, ct).ConfigureAwait(false);
     }
 
     private Task Validate(string container, CancellationToken ct)
@@ -541,7 +541,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             {
                 var mutationKeys = _mutations.Select(mutation => repository._entity.IdentityId(mutation.Id)).ToArray();
                 var distinctMutationKeys = mutationKeys.Distinct(StringComparer.Ordinal).ToArray();
-                var mutationRows = await client.GetDocumentsAsync(container, distinctMutationKeys, ct).ConfigureAwait(false);
+                var mutationRows = await client.GetDocuments(container, distinctMutationKeys, ct).ConfigureAwait(false);
                 var mutationDocs = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
                 foreach (var row in mutationRows)
                     if (row.Doc is not null)
@@ -569,7 +569,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             {
                 var writeKeys = writes.Select(repository._entity.IdentityId).ToArray();
                 var distinctWriteKeys = writeKeys.Distinct(StringComparer.Ordinal).ToArray();
-                var rows = await client.GetDocumentsAsync(container, distinctWriteKeys, ct).ConfigureAwait(false);
+                var rows = await client.GetDocuments(container, distinctWriteKeys, ct).ConfigureAwait(false);
                 var storedById = new Dictionary<string, (JsonObject? Doc, string? Rev)>(StringComparer.Ordinal);
                 foreach (var row in rows)
                     storedById[row.Id] = (row.Doc, row.Rev);
@@ -590,7 +590,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
                     docs.Add(body);
                 }
 
-                var results = await client.BulkDocsAsync(container, docs, ct).ConfigureAwait(false);
+                var results = await client.BulkDocs(container, docs, ct).ConfigureAwait(false);
                 if (results.Count != writes.Length)
                     throw new InvalidOperationException(
                         $"CouchDB returned {results.Count} bulk write outcomes for {writes.Length} queued documents in '{container}'.");
@@ -613,7 +613,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             {
                 var deleteKeys = _deletes.Select(repository._entity.IdentityId).ToArray();
                 var distinctDeleteKeys = deleteKeys.Distinct(StringComparer.Ordinal).ToArray();
-                var rows = await client.GetDocumentsAsync(container, distinctDeleteKeys, ct).ConfigureAwait(false);
+                var rows = await client.GetDocuments(container, distinctDeleteKeys, ct).ConfigureAwait(false);
                 var foundRevs = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var row in rows)
                 {
@@ -645,7 +645,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
                 }
 
                 IReadOnlyList<JsonObject> results = docs.Count > 0
-                    ? await client.BulkDocsAsync(container, docs, ct).ConfigureAwait(false)
+                    ? await client.BulkDocs(container, docs, ct).ConfigureAwait(false)
                     : [];
                 if (results.Count != docs.Count)
                     throw new InvalidOperationException(

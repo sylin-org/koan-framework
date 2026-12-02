@@ -21,7 +21,7 @@ public sealed class ChannelRoutingSpec
                 services.AddSingleton(eventState);
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
         using var scope = AppHost.PushScope(host.Services);
 
         var transport = await new IsolationOrder().Transport.Send(ct, channel: "priority");

@@ -52,17 +52,17 @@ public sealed class IdentityAdminController : ControllerBase
     public async Task<ActionResult<IdentityLifecycleService.BulkResult>> Suspend([FromBody] BulkRequest req, CancellationToken ct)
     {
         if (ImpersonationGuard.IsBlocked(User, "identity.suspend")) return StatusCode(403, new { error = "suspending identities is blocked while impersonating" });
-        return Ok(await _lifecycle.SuspendAsync(req.IdentityIds ?? new(), ct));
+        return Ok(await _lifecycle.Suspend(req.IdentityIds ?? new(), ct));
     }
 
     [HttpPost("identities/reactivate")]
     public async Task<ActionResult<IdentityLifecycleService.BulkResult>> Reactivate([FromBody] BulkRequest req, CancellationToken ct)
-        => Ok(await _lifecycle.ReactivateAsync(req.IdentityIds ?? new(), ct));
+        => Ok(await _lifecycle.Reactivate(req.IdentityIds ?? new(), ct));
 
     [HttpDelete("identities/{id}")]
     public async Task<ActionResult<IdentityLifecycleService.DeleteReport>> Delete([FromRoute] string id, CancellationToken ct)
     {
         if (ImpersonationGuard.IsBlocked(User, "identity.delete")) return StatusCode(403, new { error = "deleting identities is blocked while impersonating" });
-        return Ok(await _lifecycle.DeleteWithDependentsAsync(id, ct));
+        return Ok(await _lifecycle.DeleteWithDependents(id, ct));
     }
 }

@@ -17,12 +17,12 @@ namespace Koan.Tests.Integration.Bootstrap.Pillars.Specs;
 /// </summary>
 public sealed class CanonStageEngineSpec
 {
-    private static Task<IntegrationHost> StartHostAsync()
+    private static Task<IntegrationHost> StartHost()
         => PillarHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
-    private static async Task<bool> WaitUntilAsync(Func<Task<bool>> condition, TimeSpan timeout)
+    private static async Task<bool> WaitUntil(Func<Task<bool>> condition, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
@@ -38,7 +38,7 @@ public sealed class CanonStageEngineSpec
     public async Task deferred_arrival_rides_the_engine_to_completed()
     {
         Poke.Canon.Reset();
-        await using var host = await StartHostAsync();
+        await using var host = await StartHost();
 
         // PROBE
         var plan = host.Services.GetRequiredService<CanonCompositionPlan>();
@@ -64,7 +64,7 @@ public sealed class CanonStageEngineSpec
         var staged = await CanonStage<Poke>.Query(s => s.Status == CanonStageStatus.Pending);
         var stage = staged.Should().ContainSingle().Subject;
 
-        var completed = await WaitUntilAsync(
+        var completed = await WaitUntil(
             async () => (await CanonStage<Poke>.Get(stage.Id))?.Status == CanonStageStatus.Completed,
             TimeSpan.FromSeconds(30));
         completed.Should().BeTrue($"PROBE seeded=[{seeded}] models=[{probeModels}] bindings=[{probeBindings}]");
@@ -75,13 +75,13 @@ public sealed class CanonStageEngineSpec
     {
         Poke.Canon.Reset();
         Poke.Canon.OnRule(_ => "user not found in CRM");
-        await using var host = await StartHostAsync();
+        await using var host = await StartHost();
 
         await new Poke { Name = "vetoed", Key = "k2" }
             .Canonize(configure: o => o.WithStageBehavior(CanonStageBehavior.StageOnly));
 
         CanonStage<Poke>? held = null;
-        var parked = await WaitUntilAsync(async () =>
+        var parked = await WaitUntil(async () =>
         {
             var matches = await CanonStage<Poke>.Query(
                 s => s.Status == CanonStageStatus.Parked && s.Reason == HoldReason.Refused);
@@ -106,11 +106,11 @@ public sealed class CanonStageEngineSpec
     {
         Poke.Canon.Reset();
         Poke.Canon.OnRule(_ => "user not found in CRM");
-        await using var host = await StartHostAsync();
+        await using var host = await StartHost();
 
         await new Poke { Name = "stuck", Key = "k3" }
             .Canonize(configure: o => o.WithStageBehavior(CanonStageBehavior.StageOnly));
-        await WaitUntilAsync(async () =>
+        await WaitUntil(async () =>
             (await CanonStage<Poke>.Query(s => s.Status == CanonStageStatus.Parked)) is [var s] && s.Reason == HoldReason.Refused,
             TimeSpan.FromSeconds(30));
         var held = (await CanonStage<Poke>.Query(s => s.Status == CanonStageStatus.Parked)).Single();
@@ -124,7 +124,7 @@ public sealed class CanonStageEngineSpec
         summary.Attempted.Should().Be(1);
         summary.Recovered.Should().Be(1);
 
-        var reParked = await WaitUntilAsync(async () =>
+        var reParked = await WaitUntil(async () =>
             (await CanonStage<Poke>.Get(held.Id))?.Status == CanonStageStatus.Parked,
             TimeSpan.FromSeconds(30));
         reParked.Should().BeTrue("the rule still refuses the record; recovery re-parks it with its reason");
@@ -136,11 +136,11 @@ public sealed class CanonStageEngineSpec
     {
         Poke.Canon.Reset();
         Poke.Canon.OnRule(c => c.Name == "bad" ? "blocked while bad" : null);
-        await using var host = await StartHostAsync();
+        await using var host = await StartHost();
 
         await new Poke { Name = "bad", Key = "k4" }
             .Canonize(configure: o => o.WithStageBehavior(CanonStageBehavior.StageOnly));
-        await WaitUntilAsync(async () =>
+        await WaitUntil(async () =>
             (await CanonStage<Poke>.Query(s => s.Status == CanonStageStatus.Parked)) is [var s] && s.Reason == HoldReason.Refused,
             TimeSpan.FromSeconds(30));
         var held = (await CanonStage<Poke>.Query(s => s.Status == CanonStageStatus.Parked)).Single();
@@ -152,7 +152,7 @@ public sealed class CanonStageEngineSpec
         });
         outcome.Status.Should().Be(CanonStageStatus.Pending);
 
-        var completed = await WaitUntilAsync(
+        var completed = await WaitUntil(
             async () => (await CanonStage<Poke>.Get(held.Id))?.Status == CanonStageStatus.Completed,
             TimeSpan.FromSeconds(30));
         completed.Should().BeTrue("the repaired record passes the rule and canonizes");

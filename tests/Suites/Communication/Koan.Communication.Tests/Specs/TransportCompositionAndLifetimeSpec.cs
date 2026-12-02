@@ -55,7 +55,7 @@ public sealed class TransportCompositionAndLifetimeSpec
 
         var acceptance = await new DrainOrder().Transport.Send(ct);
         await state.DrainStarted.Task.WaitAsync(ct);
-        var stop = host.StopAsync(ct);
+        var stop = host.Stop(ct);
         var early = await Task.WhenAny(stop, Task.Delay(TimeSpan.FromMilliseconds(100), ct));
         early.Should().NotBe(stop);
 

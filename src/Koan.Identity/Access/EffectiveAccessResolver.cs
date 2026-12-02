@@ -11,11 +11,11 @@ public sealed class EffectiveAccessResolver
 
     public EffectiveAccessResolver(IEnumerable<IEffectiveAccessContributor> contributors) => _contributors = contributors;
 
-    public async Task<EffectiveAccess> ResolveAsync(string identityId, CancellationToken ct = default)
+    public async Task<EffectiveAccess> Resolve(string identityId, CancellationToken ct = default)
     {
         var facts = new List<AccessFact>();
         foreach (var contributor in _contributors)
-            facts.AddRange(await contributor.ContributeAsync(identityId, ct).ConfigureAwait(false));
+            facts.AddRange(await contributor.Contribute(identityId, ct).ConfigureAwait(false));
 
         var overlaps = facts
             .Where(f => f.Kind == AccessFactKind.Role)

@@ -11,7 +11,7 @@ public sealed class StudioClientSdkSnippetSpec
     [Fact]
     public async Task Typed_client_panel_serves_copyable_types_download_vite_proxy_and_watch_snippets()
     {
-        await using var host = await AdminWebHost.StartAsync();
+        await using var host = await AdminWebHost.Start();
         Authenticate(host.Client);
 
         var htmlResp = await host.Client.GetAsync("/_koan", Ct);

@@ -53,7 +53,7 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
                     AsyncMediaDoc.Lifecycle.AfterUpsert(_ => Interlocked.Increment(ref _asyncUpsertCount));
                 });
             })
-            .StartAsync();
+            .Start();
 
         var caps = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
         {

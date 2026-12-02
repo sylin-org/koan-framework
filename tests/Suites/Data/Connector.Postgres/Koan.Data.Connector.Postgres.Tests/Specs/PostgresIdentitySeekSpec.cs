@@ -15,31 +15,31 @@ public sealed class PostgresIdentitySeekSpec(PostgresFixture fixture, ITestOutpu
     public async Task Keyed_streams_follow_the_store_order()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await IdentitySeekConvergence.AssertKeyedStreamsFollowStoreOrderAsync();
+        await using var host = await Boot();
+        await IdentitySeekConvergence.AssertKeyedStreamsFollowStoreOrder();
     }
 
     [Fact(DisplayName = "Postgres: deletes during a stream skip no row")]
     public async Task Deletes_during_a_stream_skip_nothing()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await IdentitySeekConvergence.AssertDeletesDuringReadSkipNothingAsync();
+        await using var host = await Boot();
+        await IdentitySeekConvergence.AssertDeletesDuringReadSkipNothing();
     }
 
     [Fact(DisplayName = "Postgres: inserts during a stream repeat no row")]
     public async Task Inserts_during_a_stream_repeat_nothing()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await IdentitySeekConvergence.AssertInsertsDuringReadRepeatNothingAsync();
+        await using var host = await Boot();
+        await IdentitySeekConvergence.AssertInsertsDuringReadRepeatNothing();
     }
 
     [Fact(DisplayName = "Postgres: removing each streamed row visits every row")]
     public async Task Stream_and_remove_visits_every_row()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await IdentitySeekConvergence.AssertStreamAndRemoveVisitsEveryRowAsync();
+        await using var host = await Boot();
+        await IdentitySeekConvergence.AssertStreamAndRemoveVisitsEveryRow();
     }
 }

@@ -21,7 +21,7 @@ public sealed class RedisTtlSpec(RedisFixture fixture, ITestOutputHelper output)
     public async Task Ttl_index_declares_capability_and_sets_native_key_expiry()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
         var partition = NewPartition("ttl");
         using var lease = Lease(partition);
@@ -61,7 +61,7 @@ public sealed class RedisTtlSpec(RedisFixture fixture, ITestOutputHelper output)
     public async Task Ttl_index_applies_per_key_expiry_on_batch_upsert()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
         var partition = NewPartition("ttl-batch");
         using var lease = Lease(partition);

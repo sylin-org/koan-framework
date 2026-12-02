@@ -17,7 +17,7 @@ public sealed class InMemoryComparableEncodingSpec(InMemoryFixture fixture, ITes
     public async Task Composite_scalars_converge_with_oracle()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await TemporalConvergence.AssertConvergesAsync();
+        await using var host = await Boot();
+        await TemporalConvergence.AssertConverges();
     }
 }

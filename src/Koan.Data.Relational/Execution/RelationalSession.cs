@@ -118,7 +118,7 @@ public sealed class RelationalOperationTransaction : IAsyncDisposable
         {
             if (_dialect.ReleaseSavepointSql(_savepoint) is { } releaseSql)
             {
-                await AdoCommands.ExecuteAsync(
+                await AdoCommands.Execute(
                     _connection,
                     releaseSql,
                     parameters: null,
@@ -144,7 +144,7 @@ public sealed class RelationalOperationTransaction : IAsyncDisposable
         if (_savepoint is null || _released) return;
         try
         {
-            await AdoCommands.ExecuteAsync(
+            await AdoCommands.Execute(
                 _connection,
                 _dialect.RollbackSavepointSql(_savepoint),
                 parameters: null,
@@ -156,7 +156,7 @@ public sealed class RelationalOperationTransaction : IAsyncDisposable
 
             if (_dialect.ReleaseSavepointSql(_savepoint) is { } releaseSql)
             {
-                await AdoCommands.ExecuteAsync(
+                await AdoCommands.Execute(
                     _connection,
                     releaseSql,
                     parameters: null,

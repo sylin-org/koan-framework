@@ -75,7 +75,7 @@ public abstract class CliAdapterBase : IChatAdapter, IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        return await RunGatedAsync(async token =>
+        return await RunGated(async token =>
         {
             var attachments = AiAttachmentNormalizer.FromChatRequest(request);
             using var sandbox = new CliAttachmentSandbox(attachments);
@@ -84,7 +84,7 @@ public abstract class CliAdapterBase : IChatAdapter, IDisposable
         }, ct).ConfigureAwait(false);
     }
 
-    protected async Task<T> RunGatedAsync<T>(
+    protected async Task<T> RunGated<T>(
         Func<CancellationToken, Task<T>> action,
         CancellationToken ct = default)
     {

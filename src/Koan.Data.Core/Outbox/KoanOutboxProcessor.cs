@@ -56,7 +56,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
     internal void RememberRoute(string? source, string? adapter)
         => _knownRoutes.TryAdd(OutboxStoreRoute.Normalize(source, adapter), 0);
 
-    internal async Task FlushCommittedAsync(IReadOnlyList<CommittedOutboxItem> items, CancellationToken ct)
+    internal async Task FlushCommitted(IReadOnlyList<CommittedOutboxItem> items, CancellationToken ct)
     {
         if (items.Count == 0) return;
 
@@ -70,7 +70,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
             bool claimed;
             try
             {
-                claimed = await ClaimEntryAsync(item.Entry, now, ct).ConfigureAwait(false);
+                claimed = await ClaimEntry(item.Entry, now, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -89,7 +89,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
 
             try
             {
-                await DispatchAndSettleAsync(item.Entry, ct).ConfigureAwait(false);
+                await DispatchAndSettle(item.Entry, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -98,7 +98,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
         }
     }
 
-    public async Task<int> FlushPendingAsync(CancellationToken ct = default)
+    public async Task<int> FlushPending(CancellationToken ct = default)
     {
         if (_options.Value.Mode == OutboxMode.Disabled) return 0;
 
@@ -128,10 +128,10 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
             {
                 ct.ThrowIfCancellationRequested();
                 var claimNow = _clock.GetUtcNow();
-                if (!await ClaimEntryAsync(candidate, claimNow, ct).ConfigureAwait(false))
+                if (!await ClaimEntry(candidate, claimNow, ct).ConfigureAwait(false))
                     continue;
 
-                if (await DispatchAndSettleAsync(candidate, ct).ConfigureAwait(false))
+                if (await DispatchAndSettle(candidate, ct).ConfigureAwait(false))
                     dispatched++;
             }
         }
@@ -200,7 +200,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
             preserveTransaction: false,
             clearCacheBehavior: true);
 
-    private async Task<bool> ClaimEntryAsync(KoanOutboxEntry entry, DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> ClaimEntry(KoanOutboxEntry entry, DateTimeOffset now, CancellationToken ct)
     {
         var readRevision = entry.Revision;
         var lease = _options.Value.LeaseDuration;
@@ -219,7 +219,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
                 var guard = Filter.All(
                     Filter.Eq(nameof(KoanOutboxEntry.Status), OutboxStatus.Pending),
                     Filter.Eq(nameof(KoanOutboxEntry.Revision), readRevision));
-                claimed = await cas.ConditionalReplaceAsync(entry, guard, ct).ConfigureAwait(false);
+                claimed = await cas.ConditionalReplace(entry, guard, ct).ConfigureAwait(false);
             }
             else
             {
@@ -256,7 +256,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
     /// fenced on this replica's claim (<see cref="KoanOutboxEntry.Owner"/> + <see cref="KoanOutboxEntry.Revision"/>):
     /// a stalled replica whose lease expired can neither delete nor resurrect a row another replica now owns.
     /// </summary>
-    private async Task<bool> DispatchAndSettleAsync(KoanOutboxEntry entry, CancellationToken ct)
+    private async Task<bool> DispatchAndSettle(KoanOutboxEntry entry, CancellationToken ct)
     {
         var claimedOwner = entry.Owner;
         var claimedRevision = entry.Revision;
@@ -278,7 +278,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
                     preserveTransaction: false,
                     clearCacheBehavior: true);
 
-                await handler.DispatchAsync(entry, ct).ConfigureAwait(false);
+                await handler.Dispatch(entry, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -323,7 +323,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
                     Filter.Eq(nameof(KoanOutboxEntry.Id), id),
                     Filter.Eq(nameof(KoanOutboxEntry.Owner), claimedOwner),
                     Filter.Eq(nameof(KoanOutboxEntry.Revision), claimedRevision));
-                var settled = await conditional.ConditionalDeleteAsync(id, guard, CancellationToken.None).ConfigureAwait(false);
+                var settled = await conditional.ConditionalDelete(id, guard, CancellationToken.None).ConfigureAwait(false);
                 if (!settled)
                 {
                     _logger?.LogDebug(
@@ -392,7 +392,7 @@ public sealed class KoanOutboxProcessor : IKoanOutboxProcessor
                 var guard = Filter.All(
                     Filter.Eq(nameof(KoanOutboxEntry.Owner), claimedOwner),
                     Filter.Eq(nameof(KoanOutboxEntry.Revision), claimedRevision));
-                recorded = await cas.ConditionalReplaceAsync(entry, guard, CancellationToken.None).ConfigureAwait(false);
+                recorded = await cas.ConditionalReplace(entry, guard, CancellationToken.None).ConfigureAwait(false);
             }
             else
             {

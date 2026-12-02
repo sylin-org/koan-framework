@@ -28,7 +28,7 @@ public static class EmbedJobExtensions
 
         foreach (var job in failedJobs)
         {
-            await ResetAndEnqueueAsync(job, ct);
+            await ResetAndEnqueue(job, ct);
         }
 
         return failedJobs.Count;
@@ -197,11 +197,11 @@ public static class EmbedJobExtensions
         if (job == null)
             return false;
 
-        await ResetAndEnqueueAsync(job, ct);
+        await ResetAndEnqueue(job, ct);
         return true;
     }
 
-    private static async Task ResetAndEnqueueAsync<TEntity>(EmbedJob<TEntity> job, CancellationToken ct)
+    private static async Task ResetAndEnqueue<TEntity>(EmbedJob<TEntity> job, CancellationToken ct)
         where TEntity : class, IEntity<string>
     {
         var workerOptions = AppHost.Current?.GetService(typeof(IOptions<EmbeddingWorkerOptions>)) as IOptions<EmbeddingWorkerOptions>;
@@ -223,7 +223,7 @@ public static class EmbedJobExtensions
 
         if (coordinator is not null)
         {
-            await coordinator.SubmitAsync(job, "", null, ct);
+            await coordinator.Submit(job, "", null, ct);
         }
     }
 }

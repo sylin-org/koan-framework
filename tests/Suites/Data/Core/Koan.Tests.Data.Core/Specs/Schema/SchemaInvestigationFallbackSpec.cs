@@ -22,7 +22,7 @@ public sealed class SchemaInvestigationFallbackSpec
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         using var scope = host.Enter();
         var ct = TestContext.Current.CancellationToken;
 

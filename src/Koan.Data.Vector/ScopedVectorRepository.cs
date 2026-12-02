@@ -338,11 +338,11 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         if (_canFilter || _canScope) caps.Add(DataCaps.Isolation.RowScoped);
     }
 
-    public Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         RejectUnscoped("vector instruction");
         return _inner is IInstructionExecutor<TEntity> exec
-            ? exec.ExecuteAsync<TResult>(instruction, ct)
+            ? exec.Execute<TResult>(instruction, ct)
             : throw new NotSupportedException($"Vector adapter '{_inner.GetType().Name}' does not support instructions.");
     }
 

@@ -265,7 +265,7 @@ runs resume from completed steps):
 [Mcp("Prepare a harvest listing, grounding check, and poster")]
 public class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
 {
-    public override Task<HarvestPackage> ExecuteAsync(Produce produce, CancellationToken ct = default)
+    public override Task<HarvestPackage> Execute(Produce produce, CancellationToken ct = default)
         => Run(produce, ct);
 
     public static async Task<HarvestPackage> Run(Produce produce, CancellationToken ct = default)
@@ -418,7 +418,7 @@ When an application manages runtime endpoint catalogs directly, resolve `IAiSour
 inspect before applying:
 
 ```csharp
-var inspection = await sourceControl.InspectAsync(new AiSourceCandidate
+var inspection = await sourceControl.Inspect(new AiSourceCandidate
 {
     Provider = "lmstudio",
     Endpoint = candidateEndpoint

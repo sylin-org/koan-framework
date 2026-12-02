@@ -225,12 +225,12 @@ public sealed class PermissionOverwriteSpec : IdentityHostScopedSpec
             nameof(PermissionOverwrite), PermissionOverwrite.KeyFor(resource, OverwriteSubjectKind.Role, guests), null, guests));
         (await explainer.Explain(person, resource, View)).Allowed.Should().BeTrue();
 
-        (await explainer.RevokeAsync(new AccessFactRef(fact.RowType, fact.RowId, fact.Subject))).Should().BeFalse(
+        (await explainer.Revoke(new AccessFactRef(fact.RowType, fact.RowId, fact.Subject))).Should().BeFalse(
             "a handle that does not name the permission revokes nothing");
-        (await explainer.RevokeAsync(fact.Ref)).Should().BeTrue();
+        (await explainer.Revoke(fact.Ref)).Should().BeTrue();
         (await Roles.Overwrites(resource)).Items.Should().BeEmpty("the overwrite named nothing else, so revoking its one deny removed it");
         (await explainer.Explain(person, resource, P)).Allowed.Should().BeTrue();
-        (await explainer.RevokeAsync(fact.Ref)).Should().BeFalse("nothing is left to revoke");
+        (await explainer.Revoke(fact.Ref)).Should().BeFalse("nothing is left to revoke");
     }
 
     [Fact]
@@ -251,7 +251,7 @@ public sealed class PermissionOverwriteSpec : IdentityHostScopedSpec
         var allowPin = (await explainer.Explain(person, board, pin)).ContributingFacts.Single();
         allowPin.Kind.Should().Be(AccessFactKind.Permission);
 
-        (await explainer.RevokeAsync(allowPin.Ref)).Should().BeTrue();
+        (await explainer.Revoke(allowPin.Ref)).Should().BeTrue();
         (await explainer.Explain(person, board, P)).Allowed.Should().BeFalse("revoking the allow of global:pin must not lift the row's denies");
         (await explainer.Explain(person, board, topic)).Allowed.Should().BeFalse();
         (await explainer.Explain(person, board, pin)).Allowed.Should().BeFalse("the revoked allow is gone");
@@ -260,19 +260,19 @@ public sealed class PermissionOverwriteSpec : IdentityHostScopedSpec
         row.Deny.Should().Equal(P, topic);
 
         var denyPost = (await explainer.Explain(person, board, P)).ContributingFacts.Single();
-        (await explainer.RevokeAsync(denyPost.Ref)).Should().BeTrue();
+        (await explainer.Revoke(denyPost.Ref)).Should().BeTrue();
         (await explainer.Explain(person, board, P)).Allowed.Should().BeTrue("the revoked deny is lifted");
         (await explainer.Explain(person, board, topic)).Allowed.Should().BeFalse("only that deny was removed");
         (await Roles.Overwrites(board)).Items.Single().Deny.Should().Equal(topic);
 
         var notPermission = new AccessFactRef(nameof(PermissionOverwrite), denyPost.RowId, null, AccessFactKind.Deny, "topic");
-        (await explainer.RevokeAsync(notPermission)).Should().BeFalse("a value that is not a permission revokes nothing");
-        (await explainer.RevokeAsync(new AccessFactRef(nameof(PermissionOverwrite), new string('x', 300), null, AccessFactKind.Deny, topic)))
+        (await explainer.Revoke(notPermission)).Should().BeFalse("a value that is not a permission revokes nothing");
+        (await explainer.Revoke(new AccessFactRef(nameof(PermissionOverwrite), new string('x', 300), null, AccessFactKind.Deny, topic)))
             .Should().BeFalse("an id that cannot name a row revokes nothing");
         (await Roles.Overwrites(board)).Items.Single().Deny.Should().Equal([topic], "the row is unchanged");
 
         var denyTopic = (await explainer.Explain(person, board, topic)).ContributingFacts.Single();
-        (await explainer.RevokeAsync(denyTopic.Ref)).Should().BeTrue();
+        (await explainer.Revoke(denyTopic.Ref)).Should().BeTrue();
         (await Roles.Overwrites(board)).Items.Should().BeEmpty("the row is removed once both lists are empty");
     }
 
@@ -313,11 +313,11 @@ public sealed class PermissionOverwriteSpec : IdentityHostScopedSpec
 
         using var scope = _fixture.Services.CreateScope();
         var explainer = scope.ServiceProvider.GetRequiredService<AccessExplainer>();
-        (await explainer.WhyAsync(person, $"board:1:{suffix}")).Should().NotContain(f => f.Source == nameof(PermissionOverwrite));
+        (await explainer.Why(person, $"board:1:{suffix}")).Should().NotContain(f => f.Source == nameof(PermissionOverwrite));
         (await explainer.Explain(person, $"board:1:{suffix}", View)).Allowed.Should().BeTrue();
-        (await explainer.WhyAsync(person, $"Board:1:{suffix}")).Should().Contain(f =>
+        (await explainer.Why(person, $"Board:1:{suffix}")).Should().Contain(f =>
             f.Source == nameof(PermissionOverwrite) && f.Kind == AccessFactKind.Deny && f.Value == View);
-        (await explainer.WhyAsync(person, $"  Board:1:{suffix} ")).Should().Contain(f =>
+        (await explainer.Why(person, $"  Board:1:{suffix} ")).Should().Contain(f =>
             f.Source == nameof(PermissionOverwrite) && f.Kind == AccessFactKind.Deny && f.Value == View,
             "a padded resource id is trimmed at entry, as Explain trims it");
         (await explainer.Explain(person, $"  Board:1:{suffix} ", View)).Allowed.Should().BeFalse();
@@ -342,20 +342,20 @@ public sealed class PermissionOverwriteSpec : IdentityHostScopedSpec
 
         using var scope = _fixture.Services.CreateScope();
         var explainer = scope.ServiceProvider.GetRequiredService<AccessExplainer>();
-        OverwriteFacts(await explainer.WhyAsync(person, $"resource:a:{suffix}")).Should().BeEquivalentTo(new[]
+        OverwriteFacts(await explainer.Why(person, $"resource:a:{suffix}")).Should().BeEquivalentTo(new[]
         {
             new { Kind = AccessFactKind.Permission, Value = P, Resource = $"resource:a:{suffix}", Subject = member },
             new { Kind = AccessFactKind.Deny, Value = View, Resource = $"resource:a:{suffix}", Subject = member },
         });
-        OverwriteFacts(await explainer.WhyAsync(person, $"resource:b:{suffix}")).Should().BeEquivalentTo(new[]
+        OverwriteFacts(await explainer.Why(person, $"resource:b:{suffix}")).Should().BeEquivalentTo(new[]
         {
             new { Kind = AccessFactKind.Permission, Value = "global:pin", Resource = $"resource:b:{suffix}", Subject = person },
         });
-        OverwriteFacts(await explainer.WhyAsync(person, $"resource:c:{suffix}")).Should().BeEmpty("the person does not hold that role");
-        OverwriteFacts(await explainer.WhyAsync(person, $"resource:d:{suffix}")).Should().BeEmpty("the overwrite expired");
-        OverwriteFacts(await explainer.WhyAsync(person, $"resource:a:{suffix}")).Should().OnlyContain(f => f.RowType == nameof(PermissionOverwrite));
+        OverwriteFacts(await explainer.Why(person, $"resource:c:{suffix}")).Should().BeEmpty("the person does not hold that role");
+        OverwriteFacts(await explainer.Why(person, $"resource:d:{suffix}")).Should().BeEmpty("the overwrite expired");
+        OverwriteFacts(await explainer.Why(person, $"resource:a:{suffix}")).Should().OnlyContain(f => f.RowType == nameof(PermissionOverwrite));
 
-        var access = await scope.ServiceProvider.GetRequiredService<EffectiveAccessResolver>().ResolveAsync(person);
+        var access = await scope.ServiceProvider.GetRequiredService<EffectiveAccessResolver>().Resolve(person);
         access.Facts.Should().NotContain(f => f.Source == nameof(PermissionOverwrite),
             "an overwrite holds on one resource, so it is asked of that resource, never listed for every resource");
         access.Capabilities.Should().Contain(View).And.NotContain("global:pin");

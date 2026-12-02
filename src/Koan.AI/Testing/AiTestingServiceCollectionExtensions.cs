@@ -29,7 +29,7 @@ public static class AiTestingServiceCollectionExtensions
         services.TryAddSingleton(sp => new InMemoryAiAdapter(sp.GetRequiredService<InMemoryAiBuilder>()));
         services.TryAddSingleton<InMemoryAiProviderActivator>();
 
-        // If AddKoan() / AiModule.Register already froze AiProviderPlan (e.g. KoanTestHost.StartAsync),
+        // If AddKoan() / AiModule.Register already froze AiProviderPlan (e.g. KoanTestHost.Start),
         // append "inmemory-ai" cleanly before AiProviderPlanInitializer compiles the registry.
         var existingPlanDescriptor = services.FirstOrDefault(static d => d.ServiceType == typeof(AiProviderPlan));
         if (existingPlanDescriptor?.ImplementationInstance is AiProviderPlan existingPlan &&

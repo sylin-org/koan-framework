@@ -12,7 +12,7 @@ public sealed class InMemoryInstructionsSpec(InMemoryFixture fixture, ITestOutpu
     public async Task Instruction_clear_returns_deleted_count()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("instructions");
         using var lease = Lease(partition);
 
@@ -37,7 +37,7 @@ public sealed class InMemoryInstructionsSpec(InMemoryFixture fixture, ITestOutpu
     public async Task Instruction_ensure_created_is_idempotent()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         var data = host.Services.GetRequiredService<IDataService>();
 

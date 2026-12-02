@@ -116,7 +116,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Storage election | profiles + `Provider`/`Mode`/priority | compile-once plan; replicated = Local+Remote; facts project `StorageCaps` | assessed |
 | Media entity ingest | `Photo.Upload(stream,...)` · `Photo.Store(bytes,...)` | SHA-256 dedup; tenancy/access inherited | verified (upload→derivative) |
 | **Media recipe pipelines** | `MediaRecipe.New().AutoOrient().Resize(320).Name("s").Primary().EncodeAs("jpeg",q).Build()` under `[MediaRecipe("card")]` | staged grammar (orient→frame→rotate→shape→size→overlay→metadata→encode); startup validation; versioned fingerprints rotate derivatives; **config replaces code on name collision**; `GET /media/recipes[/{name}?as=appsettings]` inspection | verified |
-| Direct pipeline | `source.AsMedia().Apply(recipe).WriteToAsync(dest)` | lazy until terminal; `ProbeAsync`/`ToBytesAsync`/`MaterializeAsync` | verified (dual terminals identical) |
+| Direct pipeline | `source.AsMedia().Apply(recipe).WriteTo(dest)` | lazy until terminal; `Probe`/`ToBytes`/`Materialize` | verified (dual terminals identical) |
 | Multi-source serving + diagnostics | `GET /media/{id}/{seed}`, `/media/source/{source}/{id}/{seed}`, `/media/ref/{key}/{seed}` | accumulating `AddMediaSource<T>()`; ETag/cache headers; `X-Koan-Media-*` (`STOR-0012`) | verified |
 | Derivative persistence | framework-owned `MediaDerivation` records | auto-GC on replace/remove via `MediaDerivationGcContributor` | assessed |
 
@@ -128,7 +128,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Declarative AI work | `Ai.Understand<T>` · `AiJudge` / `.Verify(against:)` · `AiImage<T>` / `AiSpeech<T>` · `AiAgent` + `[Tools<...>]` · `AiPlaybook<TIn, TOut>` · `[AiCache]` | compiled JSON Schema + repair retry; System-1 ONNX -> System-2 escalation; `.InSession(...)`; `Ai.Traced` / `StreamAiTrace` | demonstrated |
 | Pipeline middleware & reasoning options | `services.AddAiMiddleware<T>()` (`IAiMiddleware`) · `new ChatOptions { Effort = AiReasoningEffort.High, ThinkingBudgetTokens = 2048 }` | first registered runs outermost around `Chat` / `Stream` / `Embed` only; effort and budget map per provider (`AI-0048`) | assessed |
 | Verb-gated & Cloud/CLI providers | `openai`/`openai-cli` (`codex`), `anthropic`/`anthropic-cli` (`claude`), `gemini`/`gemini-cli` (`gemini`/`agy`), `comfyui`, `onnx`, `ollama` | sandboxed `AiAttachment` (`Vision`/`PdfIn`); unsupported verb fails correctively; `onnx` also serves `Rerank` on CPU (`AI-0049`) | demonstrated |
-| Runtime source control | `IAiSourceControl.InspectAsync(candidate)` → `Apply/Enable/Disable` | inspect-before-apply; health reset semantics | assessed |
+| Runtime source control | `IAiSourceControl.Inspect(candidate)` → `Apply/Enable/Disable` | inspect-before-apply; health reset semantics | assessed |
 | AI HTTP & SSE projection | `Sylin.Koan.AI.Web` → `/ai/chat[/stream]`, `/ai/embeddings`, `/ai/sources[/select]`, `StreamAiTrace` | no auth/quotas added by design | not assessed |
 | Vector spaces on sources | `koan.Data.Source("Semantic").Vector<Media>(s => s.Dimensions(1536).Metric(Cosine))` | immutable plans; `Top/Where/AtLeast/Text/SemanticWeight`; execution diagnostics | blind-run (search); clauses per-adapter |
 | Vector stores | SqliteVec · Qdrant · Weaviate ✅ · PgVector/Redis/Atlas/Mongo ⚠️ | no silent fallback ever | partial |
@@ -180,7 +180,7 @@ baseline; re-verify any pattern against the stable feed before teaching it.
 
 Idiomatic highlights worth teaching: seven pinned hero-ladder recipes with version fingerprints;
 recipe promotion from ad-hoc `?w=&h=` mutators; SPA consuming strictly named derivatives via typed
-recipe unions; ingest-side fluent pipeline (`AsMedia(limits).ResizeFit.PreserveFormat.WriteToAsync`);
+recipe unions; ingest-side fluent pipeline (`AsMedia(limits).ResizeFit.PreserveFormat.WriteTo`);
 brand mascot recipe pinned to a stable slug id for LCP preload.
 
 Friction signals → shaping candidates (ranked):

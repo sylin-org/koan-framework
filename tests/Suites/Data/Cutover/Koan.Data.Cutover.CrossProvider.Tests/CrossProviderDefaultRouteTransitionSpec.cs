@@ -150,7 +150,7 @@ public sealed class CrossProviderDefaultRouteTransitionSpec(CrossDatabaseFixture
             ["Koan:Data:Cutover:PageSize"] = "2"
         })
         .ConfigureServices(static services => services.AddKoan())
-        .StartAsync(TestContext.Current.CancellationToken);
+        .Start(TestContext.Current.CancellationToken);
 
     private static IReadOnlyList<CrossProviderRecord> SeedRecords() =>
     [

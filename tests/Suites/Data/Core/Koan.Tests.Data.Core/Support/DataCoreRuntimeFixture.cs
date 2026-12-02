@@ -27,7 +27,7 @@ internal sealed class DataCoreRuntimeFixture : IAsyncDisposable
 
     public string? SqlitePath => _sqlitePath;
 
-    public static async Task<DataCoreRuntimeFixture> CreateAsync(bool includeSqlite = false, IReadOnlyDictionary<string, string?>? extraSettings = null, Action<IServiceCollection>? configureServices = null)
+    public static async Task<DataCoreRuntimeFixture> Create(bool includeSqlite = false, IReadOnlyDictionary<string, string?>? extraSettings = null, Action<IServiceCollection>? configureServices = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "Koan-DataCore", Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
@@ -64,7 +64,7 @@ internal sealed class DataCoreRuntimeFixture : IAsyncDisposable
                 // Spec hooks run inside AddKoan's host composition so they can declare both DI contributors and
                 // Entity lifecycle behavior without process-static test resets.
             })
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
 
         AppHost.Current = host.Services;

@@ -407,21 +407,21 @@ public sealed class DataAiModule : KoanModule
 
     private static void RegisterEmbeddingHook<TEntity>()
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
-        => Koan.Data.Core.Model.EntityShape<TEntity>.Current.Lifecycle.AfterUpsert(EmbeddingHookAsync<TEntity>);
+        => Koan.Data.Core.Model.EntityShape<TEntity>.Current.Lifecycle.AfterUpsert(EmbeddingHook<TEntity>);
 
     private static void RegisterMediaAnalysisHook<TEntity>()
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
     {
         var lifecycle = Koan.Data.Core.Model.EntityShape<TEntity>.Current.Lifecycle;
-        lifecycle.BeforeUpsert(MediaAnalysisBeforeUpsertAsync<TEntity>);
-        lifecycle.AfterUpsert(MediaAnalysisAfterUpsertAsync<TEntity>);
+        lifecycle.BeforeUpsert(MediaAnalysisBeforeUpsert<TEntity>);
+        lifecycle.AfterUpsert(MediaAnalysisAfterUpsert<TEntity>);
     }
 
     /// <summary>
     /// Runs synchronous <c>[MediaAnalysis(Async = false)]</c> before persistence so analyzed properties
     /// are mutated on <c>ctx.Current</c> ahead of the single entity write (never re-saving in <c>AfterUpsert</c>).
     /// </summary>
-    private static async ValueTask<Koan.Data.Core.Lifecycle.EntityLifecycleResult> MediaAnalysisBeforeUpsertAsync<TEntity>(
+    private static async ValueTask<Koan.Data.Core.Lifecycle.EntityLifecycleResult> MediaAnalysisBeforeUpsert<TEntity>(
         Koan.Data.Core.Lifecycle.EntityLifecycleContext<TEntity> ctx)
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
     {
@@ -442,7 +442,7 @@ public sealed class DataAiModule : KoanModule
                 return ctx.Proceed();
         }
 
-        var bytes = await EntityAi.ExtractBytesAsync(entity, ctx.CancellationToken).ConfigureAwait(false);
+        var bytes = await EntityAi.ExtractBytes(entity, ctx.CancellationToken).ConfigureAwait(false);
         if ((bytes is null || bytes.Length == 0) && metadata.UnderstandTargets.Count == 0)
             return ctx.Proceed();
 
@@ -456,7 +456,7 @@ public sealed class DataAiModule : KoanModule
     /// Persists <see cref="MediaAnalysisState{TEntity}"/> after upsert for synchronous analysis, or queues
     /// a <see cref="MediaAnalysisJob{TEntity}"/> through <c>Koan.Jobs</c> for asynchronous analysis.
     /// </summary>
-    private static async ValueTask MediaAnalysisAfterUpsertAsync<TEntity>(
+    private static async ValueTask MediaAnalysisAfterUpsert<TEntity>(
         Koan.Data.Core.Lifecycle.EntityLifecycleContext<TEntity> ctx)
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
     {
@@ -509,10 +509,10 @@ public sealed class DataAiModule : KoanModule
         };
         await queuedState.Save(ctx.CancellationToken);
 
-        await QueueMediaAnalysisJobAsync(entity, metadata.Version, ctx.CancellationToken);
+        await QueueMediaAnalysisJob(entity, metadata.Version, ctx.CancellationToken);
     }
 
-    private static async ValueTask QueueMediaAnalysisJobAsync<TEntity>(
+    private static async ValueTask QueueMediaAnalysisJob<TEntity>(
         TEntity entity,
         int targetVersion,
         CancellationToken ct)
@@ -555,7 +555,7 @@ public sealed class DataAiModule : KoanModule
 
         if (AppHost.Current?.GetService(typeof(IJobCoordinator)) is IJobCoordinator coordinator)
         {
-            await coordinator.SubmitAsync(job, "", null, ct);
+            await coordinator.Submit(job, "", null, ct);
         }
         else if (existingJob is null)
         {
@@ -566,7 +566,7 @@ public sealed class DataAiModule : KoanModule
     /// <summary>
     /// Entity lifecycle hook that generates and stores embeddings after upsert.
     /// </summary>
-    private static async ValueTask EmbeddingHookAsync<TEntity>(Koan.Data.Core.Lifecycle.EntityLifecycleContext<TEntity> ctx)
+    private static async ValueTask EmbeddingHook<TEntity>(Koan.Data.Core.Lifecycle.EntityLifecycleContext<TEntity> ctx)
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
     {
         var entity = ctx.Current;
@@ -587,7 +587,7 @@ public sealed class DataAiModule : KoanModule
         if (metadata.Async)
         {
             // Queue for background processing (Phase 3)
-            await QueueEmbeddingJobAsync(entity, content.Signature, ctx.CancellationToken);
+            await QueueEmbeddingJob(entity, content.Signature, ctx.CancellationToken);
             return;
         }
 
@@ -605,7 +605,7 @@ public sealed class DataAiModule : KoanModule
             ct: ctx.CancellationToken).ConfigureAwait(false);
     }
 
-    private static async ValueTask QueueEmbeddingJobAsync<TEntity>(
+    private static async ValueTask QueueEmbeddingJob<TEntity>(
         TEntity entity,
         string signature,
         CancellationToken ct)
@@ -653,7 +653,7 @@ public sealed class DataAiModule : KoanModule
                 await existingJob.Save(ct);
                 if (coordinator is not null)
                 {
-                    await coordinator.SubmitAsync(existingJob, "", null, ct);
+                    await coordinator.Submit(existingJob, "", null, ct);
                 }
             }
             // If signature unchanged and job is pending/processing, do nothing
@@ -674,7 +674,7 @@ public sealed class DataAiModule : KoanModule
 
         if (coordinator is not null)
         {
-            await coordinator.SubmitAsync(job, "", null, ct);
+            await coordinator.Submit(job, "", null, ct);
         }
         else
         {

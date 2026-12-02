@@ -45,7 +45,7 @@ internal static class IdentityAuditHooks
         EntityShape<TEntity>.Current.Lifecycle.AfterUpsert(async ctx =>
         {
             var before = ctx.Items.TryGetValue(BeforeKey, out var b) ? b as TEntity : null;
-            await EmitAsync(before is null ? $"{verb}.created" : $"{verb}.updated",
+            await Emit(before is null ? $"{verb}.created" : $"{verb}.updated",
                 entityName, ctx.Current.Id, subjectOf(ctx.Current), actorOf?.Invoke(ctx.Current), before, ctx.Current,
                 ctx.CancellationToken).ConfigureAwait(false);
         });
@@ -53,13 +53,13 @@ internal static class IdentityAuditHooks
         EntityShape<TEntity>.Current.Lifecycle.AfterRemove(async ctx =>
         {
             var before = ctx.Prior;
-            await EmitAsync($"{verb}.deleted",
+            await Emit($"{verb}.deleted",
                 entityName, ctx.Current.Id, subjectOf(ctx.Current), actorOf?.Invoke(ctx.Current), before ?? ctx.Current, null,
                 ctx.CancellationToken).ConfigureAwait(false);
         });
     }
 
-    private static async Task EmitAsync(
+    private static async Task Emit(
         string action, string entityName, string id, string subject, string? actor,
         object? before, object? after, CancellationToken ct)
     {
@@ -80,7 +80,7 @@ internal static class IdentityAuditHooks
             // Tamper-evidence (Layer 3, opt-in): chain-stamp + write atomically (head advances only on success).
             if (options?.HashChainAudit == true
                 && AppHost.Current?.GetService<AuditChain>() is { } chain)
-                await chain.AppendAsync(e, ev => ev.Save(ct), ct).ConfigureAwait(false);
+                await chain.Append(e, ev => ev.Save(ct), ct).ConfigureAwait(false);
             else
                 await e.Save(ct).ConfigureAwait(false);
         }

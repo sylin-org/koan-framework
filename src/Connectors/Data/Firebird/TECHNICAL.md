@@ -69,8 +69,8 @@ with the quoted column. Consequences:
   polymorphic roots), full filter-convergence corpus, scalar pushdown guard, residual-fact honesty,
   scalar ordering convergence, paged windows, no-fallback scalar pages, capability truth, boot
   provenance.
-- Reasoned non-hosted cells: `FilterConvergence.AssertPushesDownAsync` and
-  `SortPushdownConvergence.AssertConvergesAsync/AssertStreamsAsync/AssertNothingFallsBackAsync`
+- Reasoned non-hosted cells: `FilterConvergence.AssertPushesDown` and
+  `SortPushdownConvergence.AssertConverges/AssertStreams/AssertNothingFallsBack`
   (collection lowering and streaming are declared limits — the hosted specs prove the declaration and
   the fail-closed path instead).
 - Packaging: `dotnet pack` with the release-train version; package id `Sylin.Koan.Data.Connector.Firebird`.

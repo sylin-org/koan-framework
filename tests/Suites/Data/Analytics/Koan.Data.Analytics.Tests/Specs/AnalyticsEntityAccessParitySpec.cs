@@ -47,7 +47,7 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
     {
         public int Order => 10;
 
-        public Task<AuthorizeDecision?> EvaluateAsync(AuthorizeRequest request, CancellationToken ct = default)
+        public Task<AuthorizeDecision?> Evaluate(AuthorizeRequest request, CancellationToken ct = default)
         {
             if (request.Resource is Type entityType && entityType == typeof(ScopedAnalyticsRow))
             {
@@ -100,22 +100,22 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         AppHost.Current = host.Services;
 
         await new ScopedAnalyticsRow { Owner = "alice", Tag = tag, Amount = 10m }.Save();
         await new ScopedAnalyticsRow { Owner = "alice", Tag = tag, Amount = 20m }.Save();
         await new ScopedAnalyticsRow { Owner = "bob", Tag = tag, Amount = 100m }.Save();
 
-        await question.RefreshAsync(host.Services, CancellationToken.None);
+        await question.Refresh(host.Services, CancellationToken.None);
 
         // Unscoped ask serves from materialization with both owners.
-        var unscoped = await question.ExecuteAsync(host.Services, 100, null, null, CancellationToken.None);
+        var unscoped = await question.Execute(host.Services, 100, null, null, CancellationToken.None);
         unscoped.ServedFrom.Should().Be("materialization");
         unscoped.Rows.Should().HaveCount(2);
 
         // Scoped ask bypasses materialization and computes live only over alice's rows.
-        var scoped = await question.ExecuteAsync(
+        var scoped = await question.Execute(
             host.Services,
             100,
             null,
@@ -151,12 +151,12 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
                 services.AddScoped<EntityAccess<ScopedAnalyticsRow>, ScopedAnalyticsRowAccess>();
                 services.AddSingleton<IAuthorizationProvider, RoleGateAuthorizeProvider>();
             })
-            .StartAsync();
+            .Start();
         AppHost.Current = host.Services;
 
         await new ScopedAnalyticsRow { Owner = "alice", Tag = tag, Amount = 15m }.Save();
         await new ScopedAnalyticsRow { Owner = "bob", Tag = tag, Amount = 85m }.Save();
-        await question.RefreshAsync(host.Services, CancellationToken.None);
+        await question.Refresh(host.Services, CancellationToken.None);
 
         using var scope = host.Services.CreateScope();
         var sp = scope.ServiceProvider;

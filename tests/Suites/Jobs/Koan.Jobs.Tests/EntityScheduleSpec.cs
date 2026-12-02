@@ -39,7 +39,7 @@ public sealed class EntityScheduleSpec
             },
             batchSize: 2);
 
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
 
         try
         {
@@ -96,7 +96,7 @@ public sealed class EntityScheduleSpec
             return Task.CompletedTask;
         });
 
-        await using var host = await JobsHarness.StartInMemoryAsync(configureServices: services =>
+        await using var host = await JobsHarness.StartInMemory(configureServices: services =>
         {
             services.AddSingleton(tracker);
         });

@@ -351,7 +351,7 @@ public sealed class EntityCacheEvictionSpec
 
         public int MaxConcurrent { get; private set; }
 
-        public ValueTask SetAsync<T>(CacheKey key, T value, CacheEntryOptions options, CancellationToken ct)
+        public ValueTask Set<T>(CacheKey key, T value, CacheEntryOptions options, CancellationToken ct)
             => throw new NotSupportedException();
 
         public async ValueTask<bool> Remove(CacheKey key, CancellationToken ct)

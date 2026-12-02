@@ -30,7 +30,7 @@ public sealed class PagingFixture : McpHarnessFixtureBase
         if (_seeded) return;
         _seeded = true;
         var models = new JsonArray(Enumerable.Range(1, Rows).Select(i => (JsonNode)new JsonObject { ["name"] = $"n{i:00}" }).ToArray());
-        var seeded = await CallToolAsync(ResolveToolName("leaf", EntityEndpointOperationKind.UpsertMany), new JsonObject { ["models"] = models });
+        var seeded = await CallTool(ResolveToolName("leaf", EntityEndpointOperationKind.UpsertMany), new JsonObject { ["models"] = models });
         if (IsError(seeded)) throw new System.InvalidOperationException(seeded.ToJsonString());
     }
 }
@@ -50,7 +50,7 @@ public sealed class McpPagingSpec : IClassFixture<PagingFixture>
     private async Task<JsonNode> Call(string tool, JsonObject args)
     {
         await _fx.EnsureSeeded();
-        return await _fx.CallToolAsync(tool, args);
+        return await _fx.CallTool(tool, args);
     }
 
     private static string[] Names(JsonNode call)

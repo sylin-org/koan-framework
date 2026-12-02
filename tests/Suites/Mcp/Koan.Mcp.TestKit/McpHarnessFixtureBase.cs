@@ -29,7 +29,7 @@ namespace Koan.Mcp.TestKit;
 /// Reusable MCP capability harness. Boots a real Koan + MCP + Web pipeline through <c>AddKoan()</c>
 /// reflective discovery (ARCH-0079) on an in-memory ASP.NET Core TestServer, and exposes the surfaces
 /// an agent-native capability test needs: drive MCP tools through the real RPC handler
-/// (<see cref="CallToolAsync"/>), read a tool's input schema (<see cref="GetToolInputSchema"/>), resolve
+/// (<see cref="CallTool"/>), read a tool's input schema (<see cref="GetToolInputSchema"/>), resolve
 /// a tool's name from the registry by entity + operation (<see cref="ResolveToolName"/>), and a plain
 /// REST client for out-of-band seeding (<see cref="CreateClient"/>).
 ///
@@ -125,7 +125,7 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
     public HttpClient CreateClient() => _client ?? throw new InvalidOperationException("MCP harness not initialized.");
 
     /// <summary>Lists tools through the real RPC handler (the `tools/list` wire shape) as a JsonArray.</summary>
-    public async Task<JsonArray> ListToolsAsync(CancellationToken ct = default)
+    public async Task<JsonArray> ListTools(CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
@@ -136,15 +136,15 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
     }
 
     /// <summary>The `tools/list` tool object whose <c>name</c> matches, as serialized over the wire.</summary>
-    public async Task<JsonObject?> GetWireToolAsync(string toolName, CancellationToken ct = default)
+    public async Task<JsonObject?> GetWireTool(string toolName, CancellationToken ct = default)
     {
-        var tools = await ListToolsAsync(ct);
+        var tools = await ListTools(ct);
         return tools.OfType<JsonObject>().FirstOrDefault(t =>
             string.Equals(t["name"]?.GetValue<string>(), toolName, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Lists MCP resources through the real RPC handler (the `resources/list` wire shape).</summary>
-    public async Task<JsonArray> ListResourcesAsync(CancellationToken ct = default)
+    public async Task<JsonArray> ListResources(CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
@@ -155,7 +155,7 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
     }
 
     /// <summary>Reads an MCP resource by uri through the real RPC handler; returns the first contents block.</summary>
-    public async Task<JsonObject?> ReadResourceAsync(string uri, CancellationToken ct = default)
+    public async Task<JsonObject?> ReadResource(string uri, CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
@@ -167,7 +167,7 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
 
     /// <summary>Invokes an MCP tool through the real RPC handler and returns the serialized CallToolResult.
     /// Anonymous — the raw-handler path (STDIO-equivalent), the SEC-0004 STDIO local-trust default.</summary>
-    public async Task<JsonNode> CallToolAsync(string toolName, JsonObject? arguments, CancellationToken ct = default)
+    public async Task<JsonNode> CallTool(string toolName, JsonObject? arguments, CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
@@ -179,7 +179,7 @@ public abstract class McpHarnessFixtureBase : IAsyncLifetime
 
     /// <summary>SEC-0004 §3.3 — invokes an MCP tool AS <paramref name="user"/> (the HTTP/SSE-with-identity path,
     /// via <c>CallToolFor</c>), so the data-layer gate / constrain / projection evaluate against this caller.</summary>
-    public async Task<JsonNode> CallToolAsAsync(string toolName, JsonObject? arguments, ClaimsPrincipal user, CancellationToken ct = default)
+    public async Task<JsonNode> CallToolAs(string toolName, JsonObject? arguments, ClaimsPrincipal user, CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();

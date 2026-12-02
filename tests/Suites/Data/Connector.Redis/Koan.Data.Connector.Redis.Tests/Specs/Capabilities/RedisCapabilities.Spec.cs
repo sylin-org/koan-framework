@@ -11,7 +11,7 @@ public sealed class RedisCapabilitiesSpec(RedisFixture fixture, ITestOutputHelpe
     public async Task Repository_reports_linq_and_fast_remove_capabilities()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
 
         var repository = data.GetRepository<CapabilityProbe, string>();

@@ -15,7 +15,7 @@ namespace Koan.Data.Relational.Ado;
 public static class AdoCommands
 {
     /// <summary>Reads the canonical entity rows: <c>SELECT Id, Json …</c>.</summary>
-    public static async Task<List<(string Id, string Json)>> QueryIdJsonAsync(
+    public static async Task<List<(string Id, string Json)>> QueryIdJson(
         IDbConnection conn, string sql, SqlParameters? parameters, IDbTransaction? tx, CancellationToken ct)
     {
         using var cmd = CreateCommand(conn, sql, parameters, tx, "@", stripParameterSigil: false, normalizeValue: null);
@@ -31,7 +31,7 @@ public static class AdoCommands
     }
 
     /// <summary>Executes a non-query (INSERT/UPDATE/DELETE/DDL) and returns the affected row count.</summary>
-    public static async Task<int> ExecuteAsync(
+    public static async Task<int> Execute(
         IDbConnection conn,
         string sql,
         SqlParameters? parameters,
@@ -46,7 +46,7 @@ public static class AdoCommands
     }
 
     /// <summary>Executes a scalar query; <see cref="DBNull"/> is normalised to <c>null</c>.</summary>
-    public static async Task<object?> ExecuteScalarAsync(
+    public static async Task<object?> ExecuteScalar(
         IDbConnection conn,
         string sql,
         SqlParameters? parameters,
@@ -62,7 +62,7 @@ public static class AdoCommands
     }
 
     /// <summary>Executes a scalar query and coerces the result to <see cref="long"/> (0 when null).</summary>
-    public static async Task<long> ExecuteScalarInt64Async(
+    public static async Task<long> ExecuteScalarInt64(
         IDbConnection conn,
         string sql,
         SqlParameters? parameters,
@@ -72,7 +72,7 @@ public static class AdoCommands
         bool stripParameterSigil = false,
         Func<object?, object?>? normalizeValue = null)
     {
-        var value = await ExecuteScalarAsync(
+        var value = await ExecuteScalar(
             conn, sql, parameters, tx, ct, parameterPrefix, stripParameterSigil, normalizeValue).ConfigureAwait(false);
         return value is null ? 0L : Convert.ToInt64(value, CultureInfo.InvariantCulture);
     }
@@ -84,7 +84,7 @@ public static class AdoCommands
     /// so a driver that drains on close (Npgsql, SqlClient) does not read the rest; otherwise the reader drains to the end
     /// and every statement the command holds completes (DATA-0162, <see cref="Koan.Data.Core.Direct.BoundedReads"/>).
     /// </summary>
-    public static Task<List<IReadOnlyDictionary<string, object?>>> QueryRowsAsync(
+    public static Task<List<IReadOnlyDictionary<string, object?>>> QueryRows(
         IDbConnection conn,
         string sql,
         SqlParameters? parameters,
@@ -95,7 +95,7 @@ public static class AdoCommands
         string parameterPrefix = "@",
         bool stripParameterSigil = false,
         Func<object?, object?>? normalizeValue = null)
-        => QueryEntitiesAsync(
+        => QueryEntities(
             conn,
             sql,
             parameters,
@@ -111,7 +111,7 @@ public static class AdoCommands
     /// <summary>
     /// Reads entities through <paramref name="hydrate"/> using the shared bounded-read and parameter-binding pipeline.
     /// </summary>
-    public static async Task<List<TEntity>> QueryEntitiesAsync<TEntity>(
+    public static async Task<List<TEntity>> QueryEntities<TEntity>(
         IDbConnection conn,
         string sql,
         SqlParameters? parameters,

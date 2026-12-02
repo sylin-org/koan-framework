@@ -36,7 +36,7 @@ public sealed class MongoSourceIntegrationSpec(MongoFixture fixture, ITestOutput
                 koan.Data.Source("Default").Scalar<long>("work.count", query => query
                     .Pipeline(collectionName, """{ "$count": "total" }"""));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var source = KoanData.Source("Default");
         var ready = await source.Query("work.ready", new { minimum = 7 });

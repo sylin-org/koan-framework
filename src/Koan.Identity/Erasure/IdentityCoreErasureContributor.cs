@@ -15,9 +15,9 @@ internal sealed class IdentityCoreErasureContributor(RoleCollection roles, IOpti
     public string Owner => IdentityErasureConstants.CoreOwner;
     public int Order => 100;
 
-    public async Task<IdentityErasureOwnerPlan> PreviewAsync(string identityId, CancellationToken ct = default)
+    public async Task<IdentityErasureOwnerPlan> Preview(string identityId, CancellationToken ct = default)
     {
-        var owned = await LoadAsync(identityId, ct).ConfigureAwait(false);
+        var owned = await Load(identityId, ct).ConfigureAwait(false);
         var memberships = await RoleMember.Count.Where(member => member.PersonId == identityId, CountStrategy.Exact, ct).ConfigureAwait(false);
         var overwrites = await PermissionOverwrite.Count.Where(
             row => row.SubjectKind == OverwriteSubjectKind.Person && row.SubjectId == identityId, CountStrategy.Exact, ct).ConfigureAwait(false);
@@ -31,9 +31,9 @@ internal sealed class IdentityCoreErasureContributor(RoleCollection roles, IOpti
             Summary: "Deactivate the person, close cookie access, remove their client grants, and remove core identity dependents.");
     }
 
-    public async Task<IdentityErasureOwnerResult> EraseAsync(string identityId, CancellationToken ct = default)
+    public async Task<IdentityErasureOwnerResult> Erase(string identityId, CancellationToken ct = default)
     {
-        var owned = await LoadAsync(identityId, ct).ConfigureAwait(false);
+        var owned = await Load(identityId, ct).ConfigureAwait(false);
 
         // Fail closed before cleanup. If a later owner fails, ordinary Koan cookie validation already rejects this
         // person. Repeating the operation is safe when the row has already advanced or disappeared.
@@ -96,7 +96,7 @@ internal sealed class IdentityCoreErasureContributor(RoleCollection roles, IOpti
         };
     }
 
-    private async Task<OwnedRows> LoadAsync(string identityId, CancellationToken ct)
+    private async Task<OwnedRows> Load(string identityId, CancellationToken ct)
     {
         var person = await Identity.Get(identityId, ct).ConfigureAwait(false);
         var emails = await IdentityEmail.Query(email => email.IdentityId == identityId, ct).ConfigureAwait(false);

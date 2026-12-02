@@ -134,5 +134,5 @@ public sealed class RepeatedHostLifecycleSpecs
                 services.AddLogging();
                 services.AddKoan();
             })
-            .StartAsync();
+            .Start();
 }

@@ -37,7 +37,7 @@ public sealed class ReleasePlannerTests : IDisposable
             new FakeNuGetFeedClient(),
             new FakeGitProvenanceReader(HeadSha));
 
-        var plan = await planner.PlanAsync(projects, cancellationToken: CancellationToken.None);
+        var plan = await planner.Plan(projects, cancellationToken: CancellationToken.None);
 
         Assert.Equal("2.0", plan.Train);
         Assert.Equal(HeadSha, plan.HeadCommit);
@@ -69,7 +69,7 @@ public sealed class ReleasePlannerTests : IDisposable
             Diffs = { [ParentSha] = GitDiffResult.Changed(["src/Connectors/AI/ComfyUi/ComfyUiAdapter.cs"]) }
         };
 
-        var plan = await new ReleasePlanner(root, feed, git).PlanAsync(projects, cancellationToken: CancellationToken.None);
+        var plan = await new ReleasePlanner(root, feed, git).Plan(projects, cancellationToken: CancellationToken.None);
 
         var comfy = plan.Packages.Single(pkg => pkg.PackageId == "Sylin.Koan.AI.Connector.ComfyUi");
         Assert.True(comfy.Publish);
@@ -102,7 +102,7 @@ public sealed class ReleasePlannerTests : IDisposable
             Diffs = { [ParentSha] = GitDiffResult.Changed(["src/Koan.Core/KoanEnv.cs"]) }
         };
 
-        var plan = await new ReleasePlanner(root, feed, git).PlanAsync(projects, cancellationToken: CancellationToken.None);
+        var plan = await new ReleasePlanner(root, feed, git).Plan(projects, cancellationToken: CancellationToken.None);
 
         var core = plan.Packages.Single(pkg => pkg.PackageId == "Sylin.Koan.Core");
         var web = plan.Packages.Single(pkg => pkg.PackageId == "Sylin.Koan.Web");
@@ -152,7 +152,7 @@ public sealed class ReleasePlannerTests : IDisposable
             StrictAncestors = { (ParentSha, HeadSha) }
         };
 
-        var plan = await new ReleasePlanner(root, feed, git).PlanAsync(projects, cancellationToken: CancellationToken.None);
+        var plan = await new ReleasePlanner(root, feed, git).Plan(projects, cancellationToken: CancellationToken.None);
 
         var core = plan.Packages.Single(pkg => pkg.PackageId == "Sylin.Koan.Core");
         var web = plan.Packages.Single(pkg => pkg.PackageId == "Sylin.Koan.Web");
@@ -192,7 +192,7 @@ public sealed class ReleasePlannerTests : IDisposable
             Diffs = { [ParentSha] = GitDiffResult.Changed(["docs/reference/outcomes.json"]) }
         };
 
-        var plan = await new ReleasePlanner(root, feed, git).PlanAsync(projects, cancellationToken: CancellationToken.None);
+        var plan = await new ReleasePlanner(root, feed, git).Plan(projects, cancellationToken: CancellationToken.None);
 
         var admin = plan.Packages.Single(pkg => pkg.PackageId == "Sylin.Koan.Web.Admin");
         Assert.True(admin.Publish);
@@ -223,7 +223,7 @@ public sealed class ReleasePlannerTests : IDisposable
             Diffs = { [ParentSha] = GitDiffResult.Changed(["src\\Koan.Core\\KoanEnv.cs"]) }
         };
 
-        var plan = await new ReleasePlanner(root, feed, git).PlanAsync(projects, cancellationToken: CancellationToken.None);
+        var plan = await new ReleasePlanner(root, feed, git).Plan(projects, cancellationToken: CancellationToken.None);
 
         var core = plan.Packages.Single(pkg => pkg.PackageId == "Sylin.Koan.Core");
         Assert.True(core.Publish);
@@ -289,7 +289,7 @@ public sealed class ReleasePlannerTests : IDisposable
             File.WriteAllText(propsPath, ReleasePlanner.ToProps(syntheticPlan) + Environment.NewLine);
 
             var runner = new ProcessRunner();
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 [
                     "build", betaProject,
@@ -302,7 +302,7 @@ public sealed class ReleasePlannerTests : IDisposable
                 koanRoot,
                 CancellationToken.None);
 
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 [
                     "pack", betaProject,
@@ -403,7 +403,7 @@ public sealed class ReleasePlannerTests : IDisposable
     {
         public FakeNuGetFeedClient() : base(StringComparer.OrdinalIgnoreCase) { }
 
-        public Task<PublishedPackageInfo?> GetLatestOnTrainAsync(
+        public Task<PublishedPackageInfo?> GetLatestOnTrain(
             string packageId,
             ReleaseTrain train,
             CancellationToken cancellationToken) =>
@@ -415,15 +415,15 @@ public sealed class ReleasePlannerTests : IDisposable
         public Dictionary<string, GitDiffResult> Diffs { get; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<(string Ancestor, string Descendant)> StrictAncestors { get; } = [];
 
-        public Task<string> ResolveHeadAsync(CancellationToken cancellationToken) => Task.FromResult(headSha);
+        public Task<string> ResolveHead(CancellationToken cancellationToken) => Task.FromResult(headSha);
 
-        public Task<GitDiffResult> GetChangedFilesSinceAsync(
+        public Task<GitDiffResult> GetChangedFilesSince(
             string publishedCommit,
             string headCommit,
             CancellationToken cancellationToken) =>
             Task.FromResult(Diffs.TryGetValue(publishedCommit, out var diff) ? diff : GitDiffResult.Changed([]));
 
-        public Task<bool> IsStrictAncestorAsync(
+        public Task<bool> IsStrictAncestor(
             string candidateAncestor,
             string descendant,
             CancellationToken cancellationToken) =>

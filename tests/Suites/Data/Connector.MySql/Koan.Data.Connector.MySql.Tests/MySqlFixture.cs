@@ -15,7 +15,7 @@ public sealed class MySqlFixture : KoanContainerFixture
     public override string Engine => "mysql";
     protected override string Adapter => "mysql";
 
-    protected override async Task<string> StartContainerAsync()
+    protected override async Task<string> StartContainer()
     {
         _container = new MySqlBuilder(Image)
             .WithDatabase(Database)
@@ -28,7 +28,7 @@ public sealed class MySqlFixture : KoanContainerFixture
         return _container.GetConnectionString();
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
         => _container is null ? ValueTask.CompletedTask : _container.DisposeAsync();
 
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) =>

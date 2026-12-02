@@ -35,7 +35,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
     }
 
     [Fact]
-    public async Task MediaController_304_HEAD_and_cached_derivation_never_call_OpenAsync()
+    public async Task MediaController_304_HEAD_and_cached_derivation_never_call_Open()
     {
         var sourceBytes = new byte[] { 10, 20, 30, 40, 50 };
         var derivedBytes = new byte[] { 1, 2, 3 };
@@ -52,7 +52,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
         var rawEtag = $"\"{source.HashPrefix}-raw\"";
         var derivedEtag = $"\"{source.HashPrefix}-{fingerprint}\"";
 
-        // 1. Raw HEAD -> 200 OK with Content-Length, 0 OpenAsync calls.
+        // 1. Raw HEAD -> 200 OK with Content-Length, 0 Open calls.
         var rawHeadHttp = new DefaultHttpContext();
         rawHeadHttp.Request.Method = HttpMethods.Head;
         var rawHeadResult = await CreateController(source, rawHeadHttp).HeadOriginal("photo", CancellationToken.None);
@@ -61,7 +61,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
         rawHeadHttp.Response.Headers[HttpHeaderNames.ETag].ToString().Should().Be(rawEtag);
         source.OpenCount.Should().Be(0);
 
-        // 2. Raw GET with If-None-Match -> 304 NotModified, 0 OpenAsync calls.
+        // 2. Raw GET with If-None-Match -> 304 NotModified, 0 Open calls.
         var raw304Http = new DefaultHttpContext();
         raw304Http.Request.Method = HttpMethods.Get;
         raw304Http.Request.Headers[HttpHeaderNames.IfNoneMatch] = rawEtag;
@@ -69,7 +69,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
         raw304Result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
         source.OpenCount.Should().Be(0);
 
-        // 3. Cached recipe GET with If-None-Match -> 304 NotModified, 0 OpenAsync and 0 OpenDerivationAsync calls.
+        // 3. Cached recipe GET with If-None-Match -> 304 NotModified, 0 Open and 0 OpenDerivation calls.
         var recipe304Http = new DefaultHttpContext();
         recipe304Http.Request.Method = HttpMethods.Get;
         recipe304Http.Request.QueryString = new QueryString("?w=32");
@@ -79,7 +79,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
         source.OpenCount.Should().Be(0);
         source.OpenDerivationCount.Should().Be(0);
 
-        // 4. Cached recipe HEAD -> 200 OK from HeadDerivationAsync, 0 OpenAsync and 0 OpenDerivationAsync calls.
+        // 4. Cached recipe HEAD -> 200 OK from HeadDerivation, 0 Open and 0 OpenDerivation calls.
         var recipeHeadHttp = new DefaultHttpContext();
         recipeHeadHttp.Request.Method = HttpMethods.Head;
         recipeHeadHttp.Request.QueryString = new QueryString("?w=32");
@@ -90,7 +90,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
         source.OpenCount.Should().Be(0);
         source.OpenDerivationCount.Should().Be(0);
 
-        // 5. Cached recipe GET -> FileStreamResult from OpenDerivationAsync, still 0 OpenAsync calls.
+        // 5. Cached recipe GET -> FileStreamResult from OpenDerivation, still 0 Open calls.
         var recipeGetHttp = new DefaultHttpContext();
         recipeGetHttp.Request.Method = HttpMethods.Get;
         recipeGetHttp.Request.QueryString = new QueryString("?w=32");
@@ -121,7 +121,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
         persisted!.Tags.Should().ContainKey("album").WhoseValue.Should().Be("vacation");
 
         var source = new MediaEntitySource<ScopedMedia>();
-        var head = await source.HeadAsync(uploaded.Id, CancellationToken.None);
+        var head = await source.Head(uploaded.Id, CancellationToken.None);
         head.Should().NotBeNull();
         head!.ContentLength.Should().Be(payload.Length);
         head.ContentType.Should().Be("application/octet-stream");
@@ -186,7 +186,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
         public void SeedDerivation(string sourceId, string fingerprint, byte[] bytes, string contentType)
             => _derivations[$"{sourceId}:{fingerprint}"] = (bytes, contentType);
 
-        public Task<MediaSourceHead?> HeadAsync(string id, CancellationToken ct = default)
+        public Task<MediaSourceHead?> Head(string id, CancellationToken ct = default)
         {
             if (!string.Equals(id, _id, StringComparison.Ordinal))
                 return Task.FromResult<MediaSourceHead?>(null);
@@ -195,7 +195,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
                 id, _hashHex, _lastModified, _contentType, _bytes.Length));
         }
 
-        public Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
+        public Task<MediaSourceHandle?> Open(string id, CancellationToken ct = default)
         {
             Interlocked.Increment(ref OpenCount);
             if (!string.Equals(id, _id, StringComparison.Ordinal))
@@ -205,7 +205,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
                 id, new MemoryStream(_bytes, writable: false), _hashHex, _lastModified, _contentType));
         }
 
-        public Task<MediaDerivationHead?> HeadDerivationAsync(string sourceId, string recipeFingerprint, CancellationToken ct = default)
+        public Task<MediaDerivationHead?> HeadDerivation(string sourceId, string recipeFingerprint, CancellationToken ct = default)
         {
             if (!_derivations.TryGetValue($"{sourceId}:{recipeFingerprint}", out var entry))
                 return Task.FromResult<MediaDerivationHead?>(null);
@@ -213,7 +213,7 @@ public sealed class StreamFreeServingSpec(MediaWebHostFixture fixture)
             return Task.FromResult<MediaDerivationHead?>(new MediaDerivationHead(entry.Bytes.Length, entry.ContentType));
         }
 
-        public Task<MediaDerivationHandle?> OpenDerivationAsync(string sourceId, string recipeFingerprint, CancellationToken ct = default)
+        public Task<MediaDerivationHandle?> OpenDerivation(string sourceId, string recipeFingerprint, CancellationToken ct = default)
         {
             Interlocked.Increment(ref OpenDerivationCount);
             if (!_derivations.TryGetValue($"{sourceId}:{recipeFingerprint}", out var entry))

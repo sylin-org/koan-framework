@@ -34,7 +34,7 @@ public sealed class MediaTestServer : IAsyncDisposable
         Client = client;
     }
 
-    public static async Task<MediaTestServer> StartAsync(
+    public static async Task<MediaTestServer> Start(
         Action<IServiceCollection>? configureServices = null,
         Dictionary<string, string?>? settings = null,
         Assembly[]? scanAssemblies = null)

@@ -328,7 +328,7 @@ builder.Services.AddKoan(() =>
 });
 ```
 
-**Commit-safe lifecycle enqueue and transactional Outbox (`Lifecycle...Enqueue<TJob>`).** Trigger a background job directly from an entity write or `Lifecycle.States` transition. Inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`), Koan enlists a `KoanOutboxEntry` in the same transaction (`OutboxOptions` at `Koan:Data:Outbox`, recoverable via `IKoanOutboxProcessor.FlushPendingAsync`); on non-durable stores it defers via `AfterCommitWithContext` ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
+**Commit-safe lifecycle enqueue and transactional Outbox (`Lifecycle...Enqueue<TJob>`).** Trigger a background job directly from an entity write or `Lifecycle.States` transition. Inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`), Koan enlists a `KoanOutboxEntry` in the same transaction (`OutboxOptions` at `Koan:Data:Outbox`, recoverable via `IKoanOutboxProcessor.FlushPending`); on non-durable stores it defers via `AfterCommitWithContext` ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)):
 
 ```csharp
 Ticket.Lifecycle.States(t => t.Status, s => s
@@ -613,7 +613,7 @@ For schedules, timeouts, and deferrals, inject a `TimeProvider` (Koan uses the s
 `System.TimeProvider`) and a fake clock to **advance time** instead of waiting. In Web integration tests,
 `KoanWebTestHost.Start(...)` wires a controllable `FakeTimeProvider` into DI, `EntityContext.Clock`, and
 `JobScheduler` automatically — call `host.AdvanceTime(TimeSpan.FromMinutes(10))` (or inspect `host.Time`)
-before calling `driver.TriggerDueAsync()`.
+before calling `driver.TriggerDue()`.
 
 **When to use it.** Always—assert your handler's logic and chain decisions in milliseconds.
 
@@ -631,11 +631,11 @@ services.Configure<JobsOptions>(options =>
 var driver = JobsTestDriver.From(host.Services);
 ```
 
-`DrainAsync` runs all currently-ready work. Advance the test's fake clock, then call `TriggerDueAsync`,
-`ReapAsync`, or `DrainAsync` explicitly. No sleep or second host is involved.
+`Drain` runs all currently-ready work. Advance the test's fake clock, then call `TriggerDue`,
+`Reap`, or `Drain` explicitly. No sleep or second host is involved.
 
 To assert one stage without running its successor, call
-`driver.RunStageAsync(workItem, action)`. It returns:
+`driver.RunStage(workItem, action)`. It returns:
 
 | Field | What it holds |
 |---|---|
@@ -650,7 +650,7 @@ To assert one stage without running its successor, call
 ```csharp
 var pipeline = new Pipeline();
 
-var result = await driver.RunStageAsync(pipeline, Stage.Fetch);
+var result = await driver.RunStage(pipeline, Stage.Fetch);
 
 // Assert the control signal
 result.Run.Signal.Should().Be(JobSignal.None);   // default chain advance
@@ -690,15 +690,15 @@ result.Successor.Should().BeNull();
 The driver uses whichever Data adapter and settings the host composed, including a real external provider. It
 contains no storage substitute or assertion framework.
 
-**Driving multiple stages sequentially.** Call `RunStageAsync` once per stage and assert intermediate state after each:
+**Driving multiple stages sequentially.** Call `RunStage` once per stage and assert intermediate state after each:
 
 ```csharp
-var stage1 = await driver.RunStageAsync(pipeline, Stage.Fetch);
+var stage1 = await driver.RunStage(pipeline, Stage.Fetch);
 stage1.Successor!.Action.Should().Be(Stage.Parse);
 
 // Reload the mutated entity and run the next stage
 var fetchedPipeline = await Pipeline.Get(pipeline.Id);
-var stage2 = await driver.RunStageAsync(fetchedPipeline!, Stage.Parse);
+var stage2 = await driver.RunStage(fetchedPipeline!, Stage.Parse);
 stage2.Settled.Status.Should().Be(JobStatus.Completed);
 ```
 

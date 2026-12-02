@@ -19,7 +19,7 @@ public sealed class StripMetadataSpec
         await using var src = Fixtures.JpegWithExifOrientation(orientation: 1, description: Planted);
         Latin1(await Fixtures.Snapshot(src)).Should().Contain(Planted, "the source carries it");
 
-        var output = await src.AsMedia().AutoOrient(keep: true).ToBytesAsync();
+        var output = await src.AsMedia().AutoOrient(keep: true).ToBytes();
 
         Latin1(output.Bytes).Should().NotContain(Planted);
         Latin1(output.Bytes).Should().NotContain("Exif\0\0");
@@ -32,7 +32,7 @@ public sealed class StripMetadataSpec
         await using var src = Fixtures.JpegWithSegment(jpeg, 0xED, Encoding.Latin1.GetBytes("Photoshop 3.0\0" + Planted));
         Latin1(await Fixtures.Snapshot(src)).Should().Contain(Planted, "the source carries it");
 
-        var output = await src.AsMedia().PreserveFormat().ToBytesAsync();
+        var output = await src.AsMedia().PreserveFormat().ToBytes();
 
         Latin1(output.Bytes).Should().NotContain(Planted);
     }
@@ -43,7 +43,7 @@ public sealed class StripMetadataSpec
         await using var jpeg = Fixtures.WideJpeg(width: 8, height: 8);
         await using var src = Fixtures.JpegWithSegment(jpeg, 0xE1, Encoding.Latin1.GetBytes("http://ns.adobe.com/xap/1.0/\0" + Planted));
 
-        var output = await src.AsMedia().EncodeAs("webp").ToBytesAsync();
+        var output = await src.AsMedia().EncodeAs("webp").ToBytes();
 
         Latin1(output.Bytes).Should().NotContain(Planted);
     }
@@ -55,7 +55,7 @@ public sealed class StripMetadataSpec
         await using var src = Fixtures.PngWithChunk(png, "tEXt", Encoding.Latin1.GetBytes("Author\0" + Planted));
         Latin1(await Fixtures.Snapshot(src)).Should().Contain(Planted, "the source carries it");
 
-        var output = await src.AsMedia().PreserveFormat().ToBytesAsync();
+        var output = await src.AsMedia().PreserveFormat().ToBytes();
 
         Latin1(output.Bytes).Should().NotContain(Planted);
     }
@@ -69,7 +69,7 @@ public sealed class StripMetadataSpec
         await using var src = Fixtures.DisplayP3Png(16, 16, new Rgba(200, 40, 40));
         (await Probe(src)).HasIccProfile.Should().BeTrue("the source carries it");
 
-        var output = await src.AsMedia().EncodeAs(format, 95).ToBytesAsync();
+        var output = await src.AsMedia().EncodeAs(format, 95).ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.HasIccProfile.Should().BeTrue();
@@ -80,7 +80,7 @@ public sealed class StripMetadataSpec
     {
         await using var src = Fixtures.DisplayP3Png(16, 16, new Rgba(200, 40, 40));
 
-        var output = await src.AsMedia().Strip(MetadataKinds.None).PreserveFormat().ToBytesAsync();
+        var output = await src.AsMedia().Strip(MetadataKinds.None).PreserveFormat().ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.HasIccProfile.Should().BeTrue();
@@ -91,7 +91,7 @@ public sealed class StripMetadataSpec
     {
         await using var src = Fixtures.DisplayP3Png(16, 16, new Rgba(200, 40, 40));
 
-        var output = await src.AsMedia().Strip().PreserveFormat().ToBytesAsync();
+        var output = await src.AsMedia().Strip().PreserveFormat().ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.HasIccProfile.Should().BeFalse();
@@ -105,7 +105,7 @@ public sealed class StripMetadataSpec
     {
         await using var src = Fixtures.WideJpeg(width: 16, height: 16);
 
-        var output = await src.AsMedia().EncodeAs("jpeg", 90).ToBytesAsync();
+        var output = await src.AsMedia().EncodeAs("jpeg", 90).ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.HasIccProfile.Should().BeFalse();
@@ -114,7 +114,7 @@ public sealed class StripMetadataSpec
 
     private static async Task<MediaInfo> Probe(Stream source)
     {
-        var info = await MediaPipeline.From(source, disposeSource: false).ProbeAsync();
+        var info = await MediaPipeline.From(source, disposeSource: false).Probe();
         source.Position = 0;
         return info;
     }

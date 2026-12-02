@@ -89,7 +89,7 @@ internal sealed class EntityHybridSearchProvider : IEntityHybridSearchProvider
             : EntityContext.With(partition: partition);
 
         var metadata = EmbeddingMetadata.Resolve<TEntity>();
-        var queryEmbedding = await EmbedQueryAsync(query, metadata, ct).ConfigureAwait(false);
+        var queryEmbedding = await EmbedQuery(query, metadata, ct).ConfigureAwait(false);
 
         var filterSupport = Vector<TEntity>.GetCapabilities().Detail<FilterSupport>(VectorCaps.Filters) ?? FilterSupport.None;
         var split = scope is null
@@ -159,7 +159,7 @@ internal sealed class EntityHybridSearchProvider : IEntityHybridSearchProvider
             .ToArray();
     }
 
-    private static async Task<float[]> EmbedQueryAsync(
+    private static async Task<float[]> EmbedQuery(
         string text,
         EmbeddingMetadata metadata,
         CancellationToken ct)

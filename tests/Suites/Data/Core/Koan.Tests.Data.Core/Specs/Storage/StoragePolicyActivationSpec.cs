@@ -25,7 +25,7 @@ public sealed class StoragePolicyActivationSpec
             .WithSetting($"Koan:Data:Sources:{OtherSource}:Adapter", "inmemory")
             .WithSetting($"Koan:Data:Sources:{OtherSource}:ReadOnly", "true")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         using var scope = host.Enter();
         var diagnostics = host.Services.GetRequiredService<IDataDiagnostics>();
         var entity = typeof(Unused).FullName!;

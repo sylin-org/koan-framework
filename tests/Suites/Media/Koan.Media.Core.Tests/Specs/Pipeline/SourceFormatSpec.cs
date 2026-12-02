@@ -14,7 +14,7 @@ public sealed class SourceFormatSpec
     public async Task Animated_gif_preserves_as_animated_webp()
     {
         await using var src = Fixtures.AnimatedGif(frames: 3, width: 100, height: 80);
-        var output = await src.AsMedia().ResizeFit(50, 40).ToBytesAsync();
+        var output = await src.AsMedia().ResizeFit(50, 40).ToBytes();
 
         output.Format.Should().Be("webp");
         output.SourceFormat.Should().Be("gif");
@@ -27,7 +27,7 @@ public sealed class SourceFormatSpec
     public async Task Gif_frames_decode_to_their_own_pixels_and_durations()
     {
         await using var src = Fixtures.AnimatedGif(frames: 3, width: 20, height: 20);
-        var output = await src.AsMedia().Sample(new FrameSelector.Index(2)).EncodeAs("png").ToBytesAsync();
+        var output = await src.AsMedia().Sample(new FrameSelector.Index(2)).EncodeAs("png").ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img[10, 10].B.Should().Be(255, "the third frame is the third palette color");
@@ -38,7 +38,7 @@ public sealed class SourceFormatSpec
     public async Task Gif_trim_reads_the_declared_durations()
     {
         await using var src = Fixtures.AnimatedGif(frames: 5, width: 20, height: 20);
-        var output = await src.AsMedia().Trim(seconds: 0.2).ToBytesAsync();
+        var output = await src.AsMedia().Trim(seconds: 0.2).ToBytes();
         output.FrameCount.Should().Be(2);
     }
 
@@ -46,7 +46,7 @@ public sealed class SourceFormatSpec
     public async Task Bmp_preserves_as_png()
     {
         await using var src = Fixtures.Bmp(20, 10, new Rgba(10, 20, 30));
-        var output = await src.AsMedia().ToBytesAsync();
+        var output = await src.AsMedia().ToBytes();
 
         output.Format.Should().Be("png");
         output.SourceFormat.Should().Be("bmp");
@@ -58,7 +58,7 @@ public sealed class SourceFormatSpec
     public async Task Ico_preserves_as_png()
     {
         await using var src = Fixtures.Ico(16, new Rgba(10, 20, 30));
-        var output = await src.AsMedia().ToBytesAsync();
+        var output = await src.AsMedia().ToBytes();
 
         output.Format.Should().Be("png");
         output.SourceFormat.Should().Be("ico");
@@ -68,7 +68,7 @@ public sealed class SourceFormatSpec
     public async Task Wbmp_preserves_as_png()
     {
         await using var src = Fixtures.Wbmp(16, 8);
-        var output = await src.AsMedia().ToBytesAsync();
+        var output = await src.AsMedia().ToBytes();
 
         output.Format.Should().Be("png");
         output.SourceFormat.Should().Be("wbmp");
@@ -78,7 +78,7 @@ public sealed class SourceFormatSpec
     public async Task Tiff_is_refused_as_unreadable()
     {
         await using var src = Fixtures.Tiff();
-        var act = async () => await src.AsMedia().ToBytesAsync();
+        var act = async () => await src.AsMedia().ToBytes();
         await act.Should().ThrowAsync<MediaDecodeException>();
     }
 
@@ -88,7 +88,7 @@ public sealed class SourceFormatSpec
         // TGA has no signature; an uncompressed 1x1 header and pixel.
         byte[] tga = [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, 1, 2, 3];
         await using var src = new MemoryStream(tga);
-        var act = async () => await src.AsMedia().ToBytesAsync();
+        var act = async () => await src.AsMedia().ToBytes();
         await act.Should().ThrowAsync<MediaDecodeException>();
     }
 
@@ -96,7 +96,7 @@ public sealed class SourceFormatSpec
     public async Task Animated_png_reads_as_its_first_frame()
     {
         await using var src = Fixtures.ApngDeclaring(frames: 3, new Rgba(10, 20, 30));
-        var info = await MediaPipeline.From(src, disposeSource: false).ProbeAsync();
+        var info = await MediaPipeline.From(src, disposeSource: false).Probe();
 
         info.Format.Should().Be("png");
         info.FrameCount.Should().Be(1);
@@ -108,8 +108,8 @@ public sealed class SourceFormatSpec
     [InlineData("tiff")]
     public async Task A_shortcut_seed_for_an_unwritable_format_is_not_found(string format)
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 40, height: 40));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 40, height: 40));
 
         var response = await server.Client.GetAsync($"/media/photo/{format}");
 
@@ -119,8 +119,8 @@ public sealed class SourceFormatSpec
     [Fact]
     public async Task A_format_key_for_an_unwritable_format_is_ignored_and_says_so()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 40, height: 40));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 40, height: 40));
 
         var response = await server.Client.GetAsync("/media/photo?w=20&format=gif");
 
@@ -132,9 +132,9 @@ public sealed class SourceFormatSpec
     [Fact]
     public async Task A_format_key_for_an_unwritable_format_is_a_400_in_strict_mode()
     {
-        await using var server = await MediaTestServer.StartAsync(
+        await using var server = await MediaTestServer.Start(
             settings: new() { [$"{Koan.Media.Web.Options.MediaWebOptions.SectionPath}:StrictUnknownParams"] = "true" });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 40, height: 40));
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 40, height: 40));
 
         var response = await server.Client.GetAsync("/media/photo?w=20&format=gif");
 
@@ -144,8 +144,8 @@ public sealed class SourceFormatSpec
     [Fact]
     public async Task A_strip_key_naming_what_never_survives_is_ignored_and_says_so()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 40, height: 40));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 40, height: 40));
 
         var response = await server.Client.GetAsync("/media/photo?w=20&strip=exif");
 

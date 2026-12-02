@@ -17,8 +17,8 @@ public sealed class MongoComparableEncodingSpec(MongoFixture fixture, ITestOutpu
     public async Task Composite_scalars_converge_with_oracle()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await TemporalConvergence.AssertConvergesAsync();
-        await TemporalConvergence.AssertRoundTripAndOffsetStrippedAsync();
+        await using var host = await Boot();
+        await TemporalConvergence.AssertConverges();
+        await TemporalConvergence.AssertRoundTripAndOffsetStripped();
     }
 }

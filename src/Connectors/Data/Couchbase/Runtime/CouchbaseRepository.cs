@@ -198,7 +198,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
         return await DeleteMany(values.Items.Select(static item => item.Id), ct).ConfigureAwait(false);
     }
 
-    public async Task<bool> ConditionalReplaceAsync(
+    public async Task<bool> ConditionalReplace(
         TEntity model,
         Filter guard,
         CancellationToken ct = default)
@@ -228,7 +228,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
 
     public IBatchSet<TEntity, TKey> CreateBatch() => new CouchbaseBatch(this);
 
-    public async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public async Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
         object value = instruction.Name switch

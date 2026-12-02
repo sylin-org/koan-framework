@@ -52,7 +52,7 @@ public sealed class ClassifiedMcpGuardSpec(ClassifiedMcpGuardFixture fixture) : 
     public async Task Filter_over_classified_field_returns_InvalidPayload_and_leaks_nothing(EntityEndpointOperationKind operation)
     {
         var tool = fixture.ResolveToolName("classified-guard-record", operation);
-        var call = await fixture.CallToolAsync(tool, new JsonObject
+        var call = await fixture.CallTool(tool, new JsonObject
         {
             ["filter"] = new JsonObject { ["Secret"] = "top-secret" }.ToJsonString()
         });
@@ -70,7 +70,7 @@ public sealed class ClassifiedMcpGuardSpec(ClassifiedMcpGuardFixture fixture) : 
     public async Task Sort_over_classified_or_unpersisted_field_returns_InvalidPayload(EntityEndpointOperationKind operation, string sort)
     {
         var tool = fixture.ResolveToolName("classified-guard-record", operation);
-        var call = await fixture.CallToolAsync(tool, new JsonObject { ["sort"] = sort });
+        var call = await fixture.CallTool(tool, new JsonObject { ["sort"] = sort });
 
         McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
         call["_meta"]!["errorCode"]!.GetValue<string>().Should().Be(McpErrorCodes.InvalidPayload);

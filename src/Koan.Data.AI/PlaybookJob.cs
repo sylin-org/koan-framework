@@ -118,7 +118,7 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
         CancellationToken ct)
         where TPlaybook : AiPlaybook<TIn, TOut>, new()
         where TLoadEntity : class, IEntity<string>, TIn
-        => ExecuteCoreAsync<TIn, TOut, TLoadEntity>(
+        => ExecuteCore<TIn, TOut, TLoadEntity>(
             job,
             ctx,
             typeof(TPlaybook),
@@ -131,14 +131,14 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
         JobContext ctx,
         CancellationToken ct)
         where TEntity : class, IEntity<string>
-        => ExecuteCoreAsync<TEntity, TOut, TEntity>(
+        => ExecuteCore<TEntity, TOut, TEntity>(
             job,
             ctx,
             playbookType,
             () => (AiPlaybook<TEntity, TOut>)Activator.CreateInstance(playbookType)!,
             ct);
 
-    private static async Task ExecuteCoreAsync<TIn, TOut, TLoadEntity>(
+    private static async Task ExecuteCore<TIn, TOut, TLoadEntity>(
         PlaybookJob job,
         JobContext ctx,
         Type playbookType,
@@ -188,7 +188,7 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
         CancellationToken ct)
     {
         var executeMethod = playbookType.GetMethod(
-            nameof(AiPlaybook<TIn, TOut>.ExecuteAsync),
+            nameof(AiPlaybook<TIn, TOut>.Execute),
             BindingFlags.Public | BindingFlags.Instance,
             binder: null,
             [typeof(TIn), typeof(CancellationToken)],
@@ -196,7 +196,7 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
 
         if (executeMethod is not null && executeMethod.DeclaringType != typeof(AiPlaybook<TIn, TOut>))
         {
-            return () => createPlaybook().ExecuteAsync(input, ct);
+            return () => createPlaybook().Execute(input, ct);
         }
 
         var staticRunWithCt = playbookType.GetMethod(
@@ -221,7 +221,7 @@ public sealed class PlaybookJob : Entity, IKoanJob<PlaybookJob>
             return () => InvokeStaticRun<TOut>(staticRun, [input]);
         }
 
-        return () => createPlaybook().ExecuteAsync(input, ct);
+        return () => createPlaybook().Execute(input, ct);
     }
 
     private static Task<TOut> InvokeStaticRun<TOut>(MethodInfo method, object?[] args)
@@ -400,7 +400,7 @@ public static class PlaybookJobExtensions
             CreatedAt = DateTimeOffset.UtcNow
         };
 
-        return coordinator.SubmitAsync(job, "", null, ct);
+        return coordinator.Submit(job, "", null, ct);
     }
 
     private static (Type InputType, Type OutputType) ResolvePlaybookSignature(Type playbookType, Type entityType)

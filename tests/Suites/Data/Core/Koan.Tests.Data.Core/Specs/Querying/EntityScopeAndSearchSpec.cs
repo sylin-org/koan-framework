@@ -135,7 +135,7 @@ public sealed class EntityScopeAndSearchSpec
     [Fact]
     public async Task EntityScope_supports_await_first_count_paging_stream_partition_and_selective_relatives()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
 
         await new ScopedTask { Title = "Alpha", Notes = "first", Done = false, Priority = 2 }.Save();
@@ -201,7 +201,7 @@ public sealed class EntityScopeAndSearchSpec
     [Fact]
     public async Task Bounded_Remove_works_for_Guid_and_int_keys_and_handles_CLR_residuals()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
 
         // Guid key on SQLite (provider-bounded paging)
@@ -229,7 +229,7 @@ public sealed class EntityScopeAndSearchSpec
     [Fact]
     public async Task Search_implements_all_three_tiers_and_records_search_mode_facts()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             configureServices: services =>
             {
@@ -294,7 +294,7 @@ public sealed class EntityScopeAndSearchSpec
         viaProvider.Should().HaveCount(2);
 
         // Tier 1: hybrid provider
-        await using var hybridRuntime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var hybridRuntime = await DataCoreRuntimeFixture.Create(
             configureServices: services => services.AddSingleton<IEntityHybridSearchProvider, FakeHybridSearchProvider>());
         var hybridFacts = hybridRuntime.Services.GetRequiredService<IKoanRuntimeFacts>();
         var hybridResults = await PortableDoc.Search("tomato");

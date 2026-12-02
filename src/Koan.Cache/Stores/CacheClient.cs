@@ -118,10 +118,10 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         return result;
     }
 
-    public ValueTask<T?> GetAsync<T>(CacheKey key, CacheEntryOptions options, CancellationToken ct)
-        => GetAsync<T>(key, options, subject: null, ct);
+    public ValueTask<T?> Get<T>(CacheKey key, CacheEntryOptions options, CancellationToken ct)
+        => Get<T>(key, options, subject: null, ct);
 
-    internal async ValueTask<T?> GetAsync<T>(
+    internal async ValueTask<T?> Get<T>(
         CacheKey key,
         CacheEntryOptions options,
         Type? subject,
@@ -129,14 +129,14 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
     {
         var normalized = ApplyScope(options);
         var physical = _identity.Bind(key, normalized.Tags, subject, "cache read");
-        var (found, value) = await TryGetPhysicalValueAsync<T>(physical.Key, normalized, ct).ConfigureAwait(false);
+        var (found, value) = await TryGetPhysicalValue<T>(physical.Key, normalized, ct).ConfigureAwait(false);
         return found ? value : default;
     }
 
-    public ValueTask<T?> GetOrAddAsync<T>(CacheKey key, Func<CancellationToken, ValueTask<T?>> valueFactory, CacheEntryOptions options, CancellationToken ct)
-        => GetOrAddAsync(key, valueFactory, options, subject: null, ct);
+    public ValueTask<T?> GetOrAdd<T>(CacheKey key, Func<CancellationToken, ValueTask<T?>> valueFactory, CacheEntryOptions options, CancellationToken ct)
+        => GetOrAdd(key, valueFactory, options, subject: null, ct);
 
-    internal ValueTask<T?> GetOrAddAsync<T>(
+    internal ValueTask<T?> GetOrAdd<T>(
         CacheKey key,
         Func<CancellationToken, ValueTask<T?>> valueFactory,
         CacheEntryOptions options,
@@ -144,7 +144,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         CancellationToken ct)
     {
         if (valueFactory is null) throw new ArgumentNullException(nameof(valueFactory));
-        return ExecuteGetOrAddAsync(key, valueFactory, options, subject, ct);
+        return ExecuteGetOrAdd(key, valueFactory, options, subject, ct);
     }
 
     public ValueTask<bool> Exists(CacheKey key, CacheEntryOptions options, CancellationToken ct)
@@ -161,10 +161,10 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         return _layered.Exists(physical.Key, normalized.Tier, ct);
     }
 
-    public ValueTask SetAsync<T>(CacheKey key, T value, CacheEntryOptions options, CancellationToken ct)
-        => SetAsync(key, value, options, subject: null, ct);
+    public ValueTask Set<T>(CacheKey key, T value, CacheEntryOptions options, CancellationToken ct)
+        => Set(key, value, options, subject: null, ct);
 
-    internal async ValueTask SetAsync<T>(
+    internal async ValueTask Set<T>(
         CacheKey key,
         T value,
         CacheEntryOptions options,
@@ -180,10 +180,10 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         var normalized = ApplyScope(options);
         var physical = _identity.Bind(key, normalized.Tags, subject, "cache write");
         normalized = WithTags(normalized, physical.Tags);
-        await SetPhysicalAsync(physical.Key, value, normalized, ct).ConfigureAwait(false);
+        await SetPhysical(physical.Key, value, normalized, ct).ConfigureAwait(false);
     }
 
-    private async ValueTask SetPhysicalAsync<T>(
+    private async ValueTask SetPhysical<T>(
         CacheKey key,
         T value,
         CacheEntryOptions normalized,
@@ -213,7 +213,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
     private async ValueTask<bool> RemovePhysical(CacheKey key, CancellationToken ct)
     {
         var timeout = _options.CurrentValue.DefaultSingleflightTimeout;
-        return await _singleflight.RunAsync(key.Value, timeout, async innerCt =>
+        return await _singleflight.Run(key.Value, timeout, async innerCt =>
         {
             var success = await _layered.Evict(key, innerCt).ConfigureAwait(false);
             _instrumentation.RecordRemove(key.Value, LayeredProviderTag, success);
@@ -336,7 +336,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         return keys.Count;
     }
 
-    private async ValueTask<(bool Found, T? Value)> TryGetPhysicalValueAsync<T>(
+    private async ValueTask<(bool Found, T? Value)> TryGetPhysicalValue<T>(
         CacheKey key,
         CacheEntryOptions normalized,
         CancellationToken ct)
@@ -348,7 +348,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
             return (false, default);
 
         var serializer = ResolveSerializer(typeof(T), result.Value.ContentKind);
-        var value = await serializer.DeserializeAsync<T>(result.Value, ct).ConfigureAwait(false);
+        var value = await serializer.Deserialize<T>(result.Value, ct).ConfigureAwait(false);
         return (true, value);
     }
 
@@ -397,7 +397,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         }, _serializers);
     }
 
-    private async ValueTask<T?> ExecuteGetOrAddAsync<T>(
+    private async ValueTask<T?> ExecuteGetOrAdd<T>(
         CacheKey key,
         Func<CancellationToken, ValueTask<T?>> valueFactory,
         CacheEntryOptions options,
@@ -409,15 +409,15 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         normalized = WithTags(normalized, physical.Tags);
 
         var timeout = normalized.SingleflightTimeout ?? _options.CurrentValue.DefaultSingleflightTimeout;
-        return await _singleflight.RunAsync<T?>(physical.Key.Value, timeout, async innerCt =>
+        return await _singleflight.Run<T?>(physical.Key.Value, timeout, async innerCt =>
         {
-            var (found, existing) = await TryGetPhysicalValueAsync<T>(physical.Key, normalized, innerCt).ConfigureAwait(false);
+            var (found, existing) = await TryGetPhysicalValue<T>(physical.Key, normalized, innerCt).ConfigureAwait(false);
             if (found) return existing;
 
             var created = await valueFactory(innerCt).ConfigureAwait(false);
             if (created is null) return default;
 
-            await SetPhysicalAsync(physical.Key, created, normalized, innerCt).ConfigureAwait(false);
+            await SetPhysical(physical.Key, created, normalized, innerCt).ConfigureAwait(false);
             return created;
         }, ct).ConfigureAwait(false);
     }

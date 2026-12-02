@@ -31,9 +31,9 @@ internal sealed class ObservedOutboxHandler(IKoanOutboxHandler inner, string rep
 {
     public string Kind => inner.Kind;
 
-    public async Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
+    public async Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
     {
-        await inner.DispatchAsync(entry, ct).ConfigureAwait(false);
+        await inner.Dispatch(entry, ct).ConfigureAwait(false);
         recorder.Record(entry.Id, replica);
     }
 }
@@ -66,10 +66,10 @@ internal sealed class DiesBeforeSettleOutboxHandler(IKoanOutboxHandler inner) : 
 
     private const string ReplicaDiedMessage = "The replica died between dispatch and settle.";
 
-    public async Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
+    public async Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
     {
         Interlocked.Increment(ref _dispatches);
-        await inner.DispatchAsync(entry, ct).ConfigureAwait(false);
+        await inner.Dispatch(entry, ct).ConfigureAwait(false);
         _dispatched.TrySetResult(entry);
         await _never.Task.WaitAsync(ct).ConfigureAwait(false);
     }

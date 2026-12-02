@@ -23,7 +23,7 @@ public sealed class InMemoryPolicyAndMappingSpec(InMemoryFixture fixture, ITestO
                     .Container("LEGACY_ITEMS")
                     .Key(item => item.Id).Name("ITEM_NO")
                     .Property(item => item.Name).Name("DISPLAY_NM"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Mapped"))
             await FluentActions.Invoking(() => MappedItem.Get("one"))
@@ -35,7 +35,7 @@ public sealed class InMemoryPolicyAndMappingSpec(InMemoryFixture fixture, ITestO
     public async Task External_lifecycle_rejects_before_creating_an_ephemeral_store()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(new Dictionary<string, string?>
+        await using var host = await Boot(new Dictionary<string, string?>
         {
             ["Koan:Data:Sources:ExternalMemory:Adapter"] = "inmemory",
             ["Koan:Data:Sources:ExternalMemory:StorageLifecycle"] = StorageLifecycle.External.ToString()

@@ -13,7 +13,7 @@ public sealed class JsonScopedDeleteGapSpec(JsonFixture fixture, ITestOutputHelp
     public async Task Scoped_delete_gap_is_declared()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(ScopedDeleteRace.Declare, ScopedDeleteRace.Configure);
+        await using var host = await Boot(ScopedDeleteRace.Declare, ScopedDeleteRace.Configure);
         ScopedDeleteRace.AssertDeclared(host.Services, atStore: false);
     }
 }

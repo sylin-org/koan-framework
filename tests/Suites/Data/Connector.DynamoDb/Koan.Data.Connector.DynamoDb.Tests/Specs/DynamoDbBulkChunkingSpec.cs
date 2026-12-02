@@ -20,7 +20,7 @@ public sealed class DynamoDbBulkChunkingSpec(AwsEmulatorFixture fixture, ITestOu
     public async Task Bulk_upsert_read_and_delete_cross_every_chunk_boundary()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("bulk"));
         var ct = TestContext.Current.CancellationToken;
         var rows = Enumerable.Range(0, Rows).Select(ordinal => new BulkRow

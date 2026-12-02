@@ -28,7 +28,7 @@ public sealed class RequestOptionsHookPredicateSpecs : IClassFixture<InMemoryAda
     {
         AggregateConfigs.Reset();
         _scope = AppHost.PushScope(_factory.Services);
-        await _factory.ResetAsync();
+        await _factory.Reset();
         await VisibilityWidget.RemoveAll();
     }
 

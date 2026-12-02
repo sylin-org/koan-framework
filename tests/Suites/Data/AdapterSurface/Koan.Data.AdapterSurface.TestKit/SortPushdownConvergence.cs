@@ -101,7 +101,7 @@ public static class SortPushdownConvergence
     /// being pushed down. Filters answer for themselves inside <see cref="FilterConvergence"/>, which owns that
     /// corpus.</para>
     /// </summary>
-    public static async Task AssertNothingFallsBackAsync(IServiceProvider services)
+    public static async Task AssertNothingFallsBack(IServiceProvider services)
     {
         await Seed();
 
@@ -125,7 +125,7 @@ public static class SortPushdownConvergence
     /// page on that key: a caller reading page after page from the provider gets the sequence the CLR defines,
     /// not the one a particular backend happens to produce.
     /// </summary>
-    public static async Task AssertScalarOrderingConvergesAsync(IServiceProvider services)
+    public static async Task AssertScalarOrderingConverges(IServiceProvider services)
     {
         await Seed();
         var repository = (IQueryRepository<SortedWidget, string>)services
@@ -158,7 +158,7 @@ public static class SortPushdownConvergence
     private static SortedSighting S(int year, int month, int index) =>
         new() { LastChangedAt = At(year, month), Index = index };
 
-    public static async Task AssertConvergesAsync(IServiceProvider services)
+    public static async Task AssertConverges(IServiceProvider services)
     {
         await Seed();
 
@@ -192,7 +192,7 @@ public static class SortPushdownConvergence
     /// the set. Both kinds of key are streamed — a plain column and an aggregate over a nested collection — and
     /// the sequence must be the one the framework's own sorter defines, across several provider pages.
     /// </summary>
-    public static async Task AssertStreamsAsync()
+    public static async Task AssertStreams()
     {
         await Seed();
 
@@ -227,7 +227,7 @@ public static class SortPushdownConvergence
     }
 
     /// <summary>Paging is only meaningful over an order the store applied; this proves the window is real.</summary>
-    public static async Task AssertPagesAsync()
+    public static async Task AssertPages()
     {
         await Seed();
 

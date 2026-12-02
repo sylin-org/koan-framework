@@ -100,7 +100,7 @@ public sealed class AiAgentMcpToolsSpec(AiAgentMcpToolsFixture fixture) : IClass
     {
         var provider = fixture.Services.GetRequiredService<IAiToolProvider>();
 
-        var catalogTools = await provider.GetToolsAsync([typeof(AgentCatalogItem)], principal: null);
+        var catalogTools = await provider.GetTools([typeof(AgentCatalogItem)], principal: null);
         catalogTools.Should().NotBeEmpty();
         catalogTools.Select(t => t.Name).Should().NotContain(n =>
             n.Contains("upsert", StringComparison.OrdinalIgnoreCase)
@@ -108,7 +108,7 @@ public sealed class AiAgentMcpToolsSpec(AiAgentMcpToolsFixture fixture) : IClass
             || n.Contains("delete", StringComparison.OrdinalIgnoreCase),
             "EntityReadController<T> must not expose write tools");
 
-        var anonOrderTools = await provider.GetToolsAsync([typeof(AgentCustomerOrder)], principal: null);
+        var anonOrderTools = await provider.GetTools([typeof(AgentCustomerOrder)], principal: null);
         anonOrderTools.Select(t => t.Name).Should().NotContain(n =>
             n.Contains("upsert", StringComparison.OrdinalIgnoreCase)
             || n.Contains("patch", StringComparison.OrdinalIgnoreCase)
@@ -116,7 +116,7 @@ public sealed class AiAgentMcpToolsSpec(AiAgentMcpToolsFixture fixture) : IClass
             "anonymous caller cannot see [Access(write: \"is:admin\")] tools");
 
         var admin = McpHarnessFixtureBase.Principal("admin-1", "admin");
-        var adminOrderTools = await provider.GetToolsAsync([typeof(AgentCustomerOrder)], admin);
+        var adminOrderTools = await provider.GetTools([typeof(AgentCustomerOrder)], admin);
         var upsertTool = adminOrderTools.Should().ContainSingle(t => t.Name.EndsWith("_upsert", StringComparison.OrdinalIgnoreCase)).Which;
 
         var schema = JsonNode.Parse(upsertTool.ParametersSchema!)!.AsObject();

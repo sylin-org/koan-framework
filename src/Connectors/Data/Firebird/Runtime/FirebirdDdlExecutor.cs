@@ -78,7 +78,7 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         IdentifierComposer.Compose(index.Name, [], IndexNamePolicy);
 
     /// <summary>Opens a connection for a schema operation, refusing to create a missing database file.</summary>
-    private async Task<FbConnection> OpenAsync(CancellationToken ct)
+    private async Task<FbConnection> Open(CancellationToken ct)
     {
         var connection = new FbConnection(_connectionString);
         try
@@ -103,17 +103,17 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
     /// Provisioning consent reached the executor. Creates the database file when absent — a managed
     /// lifecycle action the source policy has already authorized — then returns an open connection.
     /// </summary>
-    private async Task<FbConnection> OpenOrCreateAsync(CancellationToken ct)
+    private async Task<FbConnection> OpenOrCreate(CancellationToken ct)
     {
         try
         {
-            return await OpenAsync(ct).ConfigureAwait(false);
+            return await Open(ct).ConfigureAwait(false);
         }
         catch (FbException error) when (IsDatabaseAbsent(error))
         {
             FbConnection.CreateDatabase(_connectionString, pageSize: 16384, forcedWrites: true, overwrite: false);
             DatabaseUnreachable = false;
-            return await OpenAsync(ct).ConfigureAwait(false);
+            return await Open(ct).ConfigureAwait(false);
         }
     }
 
@@ -124,11 +124,11 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         {
             try
             {
-                owned = await OpenAsync(ct).ConfigureAwait(false);
+                owned = await Open(ct).ConfigureAwait(false);
             }
             catch (FbException)
             {
-                // OpenAsync marked DatabaseUnreachable when the file was absent; any other open failure
+                // Open marked DatabaseUnreachable when the file was absent; any other open failure
                 // also means nothing was described, and the caller reads the flag to say why.
                 return null;
             }
@@ -181,7 +181,7 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
     /// <summary>
     /// The table as the catalog holds it, for binding a table Koan did not create (DATA-0183): reads
     /// <c>RDB$RELATION_FIELDS</c> joined with <c>RDB$FIELDS</c> for type, family, nullability, default, identity and
-    /// computed source. Opens only through the non-creating <see cref="OpenAsync"/>; an absent database file returns
+    /// computed source. Opens only through the non-creating <see cref="Open"/>; an absent database file returns
     /// null and creates nothing.
     /// </summary>
     public async Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
@@ -191,7 +191,7 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         {
             try
             {
-                owned = await OpenAsync(ct).ConfigureAwait(false);
+                owned = await Open(ct).ConfigureAwait(false);
             }
             catch (FbException)
             {
@@ -336,7 +336,7 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         await DdlGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var connection = await OpenOrCreateAsync(ct).ConfigureAwait(false);
+            await using var connection = await OpenOrCreate(ct).ConfigureAwait(false);
             await Execute(connection, transaction: null, sql, ct).ConfigureAwait(false);
         }
         finally
@@ -360,7 +360,7 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         await DdlGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var connection = await OpenAsync(ct).ConfigureAwait(false);
+            await using var connection = await Open(ct).ConfigureAwait(false);
             await Execute(connection, transaction: null, sql, ct).ConfigureAwait(false);
         }
         finally
@@ -393,7 +393,7 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         await DdlGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var connection = await OpenOrCreateAsync(ct).ConfigureAwait(false);
+            await using var connection = await OpenOrCreate(ct).ConfigureAwait(false);
             await CreateIndexCore(connection, transaction: null, table, index, name, parts, ct).ConfigureAwait(false);
         }
         finally
@@ -413,7 +413,7 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         {
             try
             {
-                owned = await OpenAsync(ct).ConfigureAwait(false);
+                owned = await Open(ct).ConfigureAwait(false);
             }
             catch (FbException)
             {

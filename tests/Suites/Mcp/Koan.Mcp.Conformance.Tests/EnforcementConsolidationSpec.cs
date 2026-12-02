@@ -28,41 +28,41 @@ public sealed class EnforcementConsolidationSpec : IClassFixture<ConformanceFixt
     [Fact]
     public async Task A_custom_verb_answers_to_the_gate_on_a_call_and_in_a_list()
     {
-        var allowed = await _fx.CallToolAsAsync("gadget_admin", new JsonObject(), User("gadget:admin"));
+        var allowed = await _fx.CallToolAs("gadget_admin", new JsonObject(), User("gadget:admin"));
         McpHarnessFixtureBase.IsError(allowed).Should().BeFalse(allowed.ToJsonString());
 
         foreach (var caller in new[] { User("other"), Anon() })
         {
-            var denied = await _fx.CallToolAsAsync("gadget_admin", new JsonObject(), caller);
+            var denied = await _fx.CallToolAs("gadget_admin", new JsonObject(), caller);
             McpHarnessFixtureBase.IsError(denied).Should().BeTrue(denied.ToJsonString());
             denied["_meta"]!["errorCode"]!.GetValue<string>().Should().Be("gated");
         }
 
-        (await _fx.CallToolAsync("gadget_admin", new JsonObject()))["isError"]!.GetValue<bool>().Should().BeTrue("STDIO asks as anyone does");
-        (await _fx.ListToolsAsync()).OfType<JsonObject>().Select(t => t["name"]?.GetValue<string>()).Should().NotContain("gadget_admin")
+        (await _fx.CallTool("gadget_admin", new JsonObject()))["isError"]!.GetValue<bool>().Should().BeTrue("STDIO asks as anyone does");
+        (await _fx.ListTools()).OfType<JsonObject>().Select(t => t["name"]?.GetValue<string>()).Should().NotContain("gadget_admin")
             .And.Contain("gadget_ping");
     }
 
     [Fact]
     public async Task A_value_that_cannot_bind_to_a_custom_verb_is_refused_with_its_name()
     {
-        var unreadable = await _fx.CallToolAsync("gadget_count", new JsonObject { ["count"] = "many" });
+        var unreadable = await _fx.CallTool("gadget_count", new JsonObject { ["count"] = "many" });
         McpHarnessFixtureBase.IsError(unreadable).Should().BeTrue(unreadable.ToJsonString());
         McpHarnessFixtureBase.ContentText(unreadable).Should().StartWith("count:");
         unreadable["_meta"]!["errorCode"]!.GetValue<string>().Should().Be("invalid");
 
-        var missing = await _fx.CallToolAsync("gadget_count", new JsonObject { ["step"] = 2 });
+        var missing = await _fx.CallTool("gadget_count", new JsonObject { ["step"] = 2 });
         McpHarnessFixtureBase.IsError(missing).Should().BeTrue(missing.ToJsonString());
         McpHarnessFixtureBase.ContentText(missing).Should().StartWith("count:");
 
-        var good = await _fx.CallToolAsync("gadget_count", new JsonObject { ["count"] = 3 });
+        var good = await _fx.CallTool("gadget_count", new JsonObject { ["count"] = 3 });
         McpHarnessFixtureBase.ContentText(good).Should().Be("4", "an optional argument left out takes its default");
     }
 
     [Fact]
     public async Task A_refusal_a_custom_verb_throws_keeps_its_kind_and_absence_says_one_thing()
     {
-        var absent = await _fx.CallToolAsync("gadget_missing", new JsonObject());
+        var absent = await _fx.CallTool("gadget_missing", new JsonObject());
         McpHarnessFixtureBase.IsError(absent).Should().BeTrue(absent.ToJsonString());
         absent["_meta"]!["errorCode"]!.GetValue<string>().Should().Be("absent");
         McpHarnessFixtureBase.ContentText(absent).Should().Be(Koan.Web.Controllers.Answers.Nothing);

@@ -27,13 +27,13 @@ public sealed class DistributedSpec
     public async Task competing_consumers_never_double_claim()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var nodeB = SecondNode(host);
 
         var jobs = Enumerable.Range(0, 50).Select(i => new GreetJob { Name = $"n{i}" }).ToList();
         await jobs.Submit();
 
-        await Task.WhenAll(host.Drain(), nodeB.DrainAsync());   // both nodes pull from the one ledger
+        await Task.WhenAll(host.Drain(), nodeB.Drain());   // both nodes pull from the one ledger
 
         GreetJob.Executions.Should().Be(50, "each job is claimed and run exactly once across the two nodes");
     }
@@ -43,7 +43,7 @@ public sealed class DistributedSpec
     {
         GatedJob.Reset();
         GatedJob.Trip429 = true;
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var nodeB = SecondNode(host);
 
         var a = new GatedJob { Host = "api" };
@@ -53,11 +53,11 @@ public sealed class DistributedSpec
 
         var b = new GatedJob { Host = "api" };
         await b.Job.Submit();
-        await nodeB.DrainAsync();            // node B honors the cross-node gate → b deferred, not run
+        await nodeB.Drain();            // node B honors the cross-node gate → b deferred, not run
         GatedJob.Executions.Should().Be(1, "the other node must not hammer a host node A was 429'd on");
 
         host.Advance(TimeSpan.FromMinutes(5));
-        await nodeB.DrainAsync();            // gate released → b runs on node B
+        await nodeB.Drain();            // gate released → b runs on node B
         (await host.StatusOf<GatedJob>(b.Id)).Should().Be(JobStatus.Completed);
     }
 }

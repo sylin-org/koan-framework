@@ -29,7 +29,7 @@ public sealed class DataCorePillarBootstrapSpec
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
             .WithSetting("Koan:Environment", "Test")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         // Reference = Intent: with Koan.Data.Core + the InMemory connector referenced,
         // IDataService resolves without an explicit AddKoanDataCore() call.

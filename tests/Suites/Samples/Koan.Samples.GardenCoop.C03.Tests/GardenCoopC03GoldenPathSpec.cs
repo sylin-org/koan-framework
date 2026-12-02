@@ -35,7 +35,7 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         anonPlots.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         // 2. Riverside steward sees only Riverside plots, produce, and reminders (preserving C01 + C02).
-        using var riversideClient = await fixture.CreateAuthenticatedClientAsync("riley", GardenSeeder.RiversideTenantId);
+        using var riversideClient = await fixture.CreateAuthenticatedClient("riley", GardenSeeder.RiversideTenantId);
         var riversidePlots = await riversideClient.GetFromJsonAsync<Plot[]>("/api/garden/plots", Json);
         riversidePlots!.Select(p => p.Name).Should().BeEquivalentTo(["Bed 1", "Bed 2", "Bed 3"]);
 
@@ -50,7 +50,7 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         riversideHits![0].Item.Id.Should().Be("heirloom-tomatoes");
 
         // 3. Hilltop steward sees only Hilltop plots and produce; Riverside rows are strictly invisible.
-        using var hilltopClient = await fixture.CreateAuthenticatedClientAsync("devon", GardenSeeder.HilltopTenantId);
+        using var hilltopClient = await fixture.CreateAuthenticatedClient("devon", GardenSeeder.HilltopTenantId);
         var hilltopPlots = await hilltopClient.GetFromJsonAsync<Plot[]>("/api/garden/plots", Json);
         hilltopPlots!.Select(p => p.Name).Should().BeEquivalentTo(["Terrace A", "Terrace B"]);
         hilltopPlots!.Select(p => p.Name).Should().NotContain("Bed 1");
@@ -68,11 +68,11 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         await DataAxis.AssertNoLeak<Produce, string>(Tenant.Use, GardenSeeder.RiversideTenantId, GardenSeeder.HilltopTenantId);
 
         // MCP tools/call respects active tenant boundaries on produce_semantic_search.
-        var riversideMcpSearch = await CallMcpToolAsync(riversideClient, "produce_semantic_search", new { query = "ripe red tomato", topK = 3 });
+        var riversideMcpSearch = await CallMcpTool(riversideClient, "produce_semantic_search", new { query = "ripe red tomato", topK = 3 });
         riversideMcpSearch.Should().Contain("Heirloom Tomatoes");
         riversideMcpSearch.Should().NotContain("Hilltop Sweet Corn");
 
-        var hilltopMcpSearch = await CallMcpToolAsync(hilltopClient, "produce_semantic_search", new { query = "golden sweet corn", topK = 3 });
+        var hilltopMcpSearch = await CallMcpTool(hilltopClient, "produce_semantic_search", new { query = "golden sweet corn", topK = 3 });
         hilltopMcpSearch.Should().Contain("Hilltop Sweet Corn");
         hilltopMcpSearch.Should().NotContain("Heirloom Tomatoes");
 
@@ -89,11 +89,11 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
             GardenSeeder.RiversideTenantId,
             GardenSeeder.HilltopTenantId);
 
-        var riversideMcpMembers = await CallMcpToolAsync(riversideClient, "member_collection", new { });
+        var riversideMcpMembers = await CallMcpTool(riversideClient, "member_collection", new { });
         riversideMcpMembers.Should().Contain("Riley");
         riversideMcpMembers.Should().NotContain("Devon");
 
-        var hilltopMcpMembers = await CallMcpToolAsync(hilltopClient, "member_collection", new { });
+        var hilltopMcpMembers = await CallMcpTool(hilltopClient, "member_collection", new { });
         hilltopMcpMembers.Should().Contain("Devon");
         hilltopMcpMembers.Should().NotContain("Riley");
 
@@ -103,7 +103,7 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         riversideLexical.Should().ContainSingle(h => h.Item.Id == "heirloom-tomatoes");
 
         // 5. Role-based [Access] checks: Mara (member) cannot create plots; Riley (steward) can create but cannot delete (is:admin); admin can delete.
-        using var maraClient = await fixture.CreateAuthenticatedClientAsync("mara", GardenSeeder.RiversideTenantId);
+        using var maraClient = await fixture.CreateAuthenticatedClient("mara", GardenSeeder.RiversideTenantId);
         var maraCreate = await maraClient.PostAsJsonAsync("/api/garden/plots", new Plot { Name = "Unauthorized Bed" });
         maraCreate.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
@@ -114,7 +114,7 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         var rileyDelete = await riversideClient.DeleteAsync($"/api/garden/plots/{tempPlot!.Id}");
         rileyDelete.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        using var adminClient = await fixture.CreateAuthenticatedClientAsync("admin", GardenSeeder.RiversideTenantId);
+        using var adminClient = await fixture.CreateAuthenticatedClient("admin", GardenSeeder.RiversideTenantId);
         var adminDelete = await adminClient.DeleteAsync($"/api/garden/plots/{tempPlot.Id}");
         adminDelete.IsSuccessStatusCode.Should().BeTrue();
 
@@ -131,7 +131,7 @@ public sealed class GardenCoopC03GoldenPathSpec(GardenCoopC03Fixture fixture)
         facts.Facts.Should().NotContain(fact => fact.State == KoanFactState.CollectionFailed);
     }
 
-    private static async Task<string> CallMcpToolAsync(HttpClient client, string name, object arguments)
+    private static async Task<string> CallMcpTool(HttpClient client, string name, object arguments)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {

@@ -15,5 +15,5 @@ internal static class CommunicationTestHost
                 services.AddKoan();
                 configure?.Invoke(services);
             })
-            .StartAsync(ct);
+            .Start(ct);
 }

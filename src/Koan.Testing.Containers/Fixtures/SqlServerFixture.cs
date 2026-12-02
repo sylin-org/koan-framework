@@ -18,14 +18,14 @@ public sealed class SqlServerFixture : KoanContainerFixture
     public override string Engine => "sqlserver";
     protected override string Adapter => "sqlserver";
 
-    protected override async Task<string> StartContainerAsync()
+    protected override async Task<string> StartContainer()
     {
         _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-CU6-GDR1-ubuntu-24.04").Build();
         await _container.StartAsync().ConfigureAwait(false);
         return _container.GetConnectionString();
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
         => _container is null ? ValueTask.CompletedTask : _container.DisposeAsync();
 
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) => new[]

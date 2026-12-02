@@ -14,7 +14,7 @@ public sealed class GatewayScheduleSpec
         var gateway = GreetJob.Jobs;
         gateway.ResetSchedules();
         gateway.Schedule("", TimeSpan.FromSeconds(2));
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
 
         await host.TriggerDue();                       // interval: first fire is immediate
         await host.Drain();
@@ -44,7 +44,7 @@ public sealed class GatewayScheduleSpec
         var gateway = GreetJob.Jobs;
         gateway.ResetSchedules();
         gateway.Schedule("", "@boot");
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
 
         await host.Boot();
         await host.Drain();

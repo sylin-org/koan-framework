@@ -24,7 +24,7 @@ internal sealed class WebContextPipelineContributor : IKoanWebPipelineContributo
 
                 foreach (var contributor in contributors)
                 {
-                    await contributor.ContributeAsync(context).ConfigureAwait(false);
+                    await contributor.Contribute(context).ConfigureAwait(false);
                     if (context.IsRejected)
                     {
                         context.DiscardPending();

@@ -134,7 +134,7 @@ public static class EntityAi
     public static async Task<string> Ocr<TEntity>(TEntity entity, CancellationToken ct = default)
         where TEntity : class
     {
-        var bytes = await ExtractBytesAsync(entity, ct);
+        var bytes = await ExtractBytes(entity, ct);
         if (bytes is null || bytes.Length == 0)
         {
             ResolveLogger()?.LogWarning(
@@ -154,7 +154,7 @@ public static class EntityAi
         TEntity entity, OcrOptions options, CancellationToken ct = default)
         where TEntity : class
     {
-        var bytes = await ExtractBytesAsync(entity, ct);
+        var bytes = await ExtractBytes(entity, ct);
         if (bytes is null || bytes.Length == 0)
         {
             ResolveLogger()?.LogWarning(
@@ -173,7 +173,7 @@ public static class EntityAi
         TEntity entity, CancellationToken ct = default)
         where TEntity : class
     {
-        var bytes = await ExtractBytesAsync(entity, ct);
+        var bytes = await ExtractBytes(entity, ct);
         if (bytes is null || bytes.Length == 0)
         {
             ResolveLogger()?.LogWarning(
@@ -245,7 +245,7 @@ public static class EntityAi
     private static readonly string[] BytePropertyConventions =
         ["Data", "Content", "ImageData", "Bytes", "FileData", "RawBytes", "Binary"];
 
-    internal static async ValueTask<byte[]?> ExtractBytesAsync<TEntity>(TEntity entity, CancellationToken ct = default)
+    internal static async ValueTask<byte[]?> ExtractBytes<TEntity>(TEntity entity, CancellationToken ct = default)
         where TEntity : class
     {
         if (entity is StorageEntity storageEntity && !string.IsNullOrWhiteSpace(storageEntity.Key))

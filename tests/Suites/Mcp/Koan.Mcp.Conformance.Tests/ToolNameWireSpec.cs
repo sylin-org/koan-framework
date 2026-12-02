@@ -23,7 +23,7 @@ public sealed partial class ToolNameWireSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Every_listed_tool_has_a_name_Claude_accepts_and_the_one_rule()
     {
-        var names = (await _fx.ListToolsAsync()).Select(tool => tool!["name"]!.GetValue<string>()).ToArray();
+        var names = (await _fx.ListTools()).Select(tool => tool!["name"]!.GetValue<string>()).ToArray();
 
         names.Should().NotBeEmpty();
         names.Should().AllSatisfy(name =>
@@ -35,7 +35,7 @@ public sealed partial class ToolNameWireSpec : IClassFixture<ConformanceFixture>
 
     [Fact]
     public async Task An_entity_tool_is_its_entity_and_its_operation_in_words()
-        => (await _fx.GetWireToolAsync("gadget_get_by_id")).Should().NotBeNull();
+        => (await _fx.GetWireTool("gadget_get_by_id")).Should().NotBeNull();
 
     [Fact]
     public async Task A_list_says_no_next_page_by_leaving_the_field_out()
@@ -51,7 +51,7 @@ public sealed partial class ToolNameWireSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task A_results_metadata_is_the_specifications_field()
     {
-        var call = await _fx.CallToolAsync("gadget_new", new JsonObject());
+        var call = await _fx.CallTool("gadget_new", new JsonObject());
 
         call["_meta"].Should().NotBeNull();
         call["meta"].Should().BeNull("the specification has no such field");

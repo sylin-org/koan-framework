@@ -53,7 +53,7 @@ flowchart LR
     H --> D
 ```
 
-The Core gate is `AdapterReadinessExtensions.WithReadinessAsync`. Data composes
+The Core gate is `AdapterReadinessExtensions.WithReadiness`. Data composes
 `DataAdapterReadinessExtensions.WithDataReadinessAsync<T,TEntity>` around it. A provider does not
 replace the shared readiness policy, and Core does not know what a schema is.
 

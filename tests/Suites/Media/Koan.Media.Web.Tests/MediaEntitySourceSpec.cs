@@ -54,7 +54,7 @@ public sealed class MediaEntitySourceSpec
         return context.EnterPending()!;
     }
 
-    [Fact(DisplayName = "serving inherits request read context: OpenAsync resolves through the entity gate, not raw storage")]
+    [Fact(DisplayName = "serving inherits request read context: Open resolves through the entity gate, not raw storage")]
     public async Task Serving_is_access_scoped_and_fail_closed()
     {
         var source = new MediaEntitySource<ScopedMedia>();
@@ -70,23 +70,23 @@ public sealed class MediaEntitySourceSpec
         theirs.OwnerId = bob; await theirs.Save();
 
         // Outside a Web request there is no invented access policy; the source remains an ordinary Entity projection.
-        (await source.OpenAsync(mine.Id)).Should().NotBeNull();
+        (await source.Open(mine.Id)).Should().NotBeNull();
 
         // Wrong request scope → null (can't serve another owner's bytes by id — the IDOR is closed).
         using (ReadScope<ScopedMedia>(media => media.OwnerId == bob))
-            (await source.OpenAsync(mine.Id)).Should().BeNull();
+            (await source.Open(mine.Id)).Should().BeNull();
 
         // Matching request scope → serves the stored bytes.
         using (ReadScope<ScopedMedia>(media => media.OwnerId == alice))
         {
-            var handle = await source.OpenAsync(mine.Id);
+            var handle = await source.Open(mine.Id);
             handle.Should().NotBeNull();
             handle!.ContentType.Should().Be("image/jpeg");
             (await ReadAll(handle.Bytes)).Should().Equal(new byte[] { 1, 2, 3 });
         }
 
-        (await source.OpenAsync(theirs.Id)).Should().NotBeNull();
-        (await source.OpenAsync("no-such-id-" + stamp)).Should().BeNull();
+        (await source.Open(theirs.Id)).Should().NotBeNull();
+        (await source.Open("no-such-id-" + stamp)).Should().BeNull();
     }
 
     [Fact(DisplayName = "derivation cache round-trips: TryStore then OpenDerivation serves the render; miss before store; idempotent")]
@@ -99,20 +99,20 @@ public sealed class MediaEntitySourceSpec
         var rendered = new byte[] { 7, 7, 9, 9, 7 };
         var output = new MediaOutput(rendered, "image/jpeg", "jpeg", "jpeg", 1, 1, 1, "out-" + stamp);
 
-        (await source.OpenDerivationAsync(sourceId, fingerprint)).Should().BeNull();          // miss before store
+        (await source.OpenDerivation(sourceId, fingerprint)).Should().BeNull();          // miss before store
 
-        await source.TryStoreDerivationAsync(sourceId, fingerprint, output, "gallery", "1");
-        var hit = await source.OpenDerivationAsync(sourceId, fingerprint);
+        await source.TryStoreDerivation(sourceId, fingerprint, output, "gallery", "1");
+        var hit = await source.OpenDerivation(sourceId, fingerprint);
         hit.Should().NotBeNull();
         hit!.ContentType.Should().Be("image/jpeg");
         (await ReadAll(hit.Bytes)).Should().Equal(rendered);
 
         // A distinct fingerprint is a distinct cache entry.
-        (await source.OpenDerivationAsync(sourceId, "other-" + stamp)).Should().BeNull();
+        (await source.OpenDerivation(sourceId, "other-" + stamp)).Should().BeNull();
 
         // Idempotent: a second store for the same (source, fingerprint) is a no-op, still serves one render.
-        await source.TryStoreDerivationAsync(sourceId, fingerprint, output, "gallery", "1");
-        (await source.OpenDerivationAsync(sourceId, fingerprint)).Should().NotBeNull();
+        await source.TryStoreDerivation(sourceId, fingerprint, output, "gallery", "1");
+        (await source.OpenDerivation(sourceId, fingerprint)).Should().NotBeNull();
     }
 }
 
@@ -159,7 +159,7 @@ public sealed class MediaWebHostFixture : IAsyncLifetime
             .WithSettings(settings)
             // One concrete MediaEntity is the complete common path; Media Web selects it automatically.
             .ConfigureServices(s => s.AddKoan())
-            .StartAsync();
+            .Start();
 
         _prevAppHost = AppHost.Current;
         AppHost.Current = Host.Services;

@@ -95,7 +95,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         var client = GetClient();
         var bucket = ResolveBucket(container);
 
-        return OpenPipeStreamAsync(
+        return OpenPipeStream(
             client,
             container,
             key,
@@ -175,7 +175,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         }
     }
 
-    private static async Task<Stream> OpenPipeStreamAsync(
+    private static async Task<Stream> OpenPipeStream(
         IMinioClient client,
         string container,
         string key,
@@ -203,7 +203,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
             }
         });
 
-        var producerTask = PumpAsync(client, args, container, key, pipe.Writer, ready, producerCts.Token);
+        var producerTask = Pump(client, args, container, key, pipe.Writer, ready, producerCts.Token);
 
         try
         {
@@ -221,7 +221,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         return new S3PipeReadStream(pipe.Reader, producerTask, producerCts);
     }
 
-    private static async Task PumpAsync(
+    private static async Task Pump(
         IMinioClient client,
         GetObjectArgs args,
         string container,

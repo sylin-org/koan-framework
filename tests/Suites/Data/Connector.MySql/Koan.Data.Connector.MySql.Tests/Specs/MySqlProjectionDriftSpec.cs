@@ -21,7 +21,7 @@ public sealed class MySqlProjectionDriftSpec(MySqlFixture fixture, ITestOutputHe
     public async Task A_current_projection_validates_clean()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         await new DriftProbe { Id = "fresh", Rank = 1 }.Save();
 
         var report = await Report(host);
@@ -34,7 +34,7 @@ public sealed class MySqlProjectionDriftSpec(MySqlFixture fixture, ITestOutputHe
     {
         RequireBackingStore();
         string table;
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             await new DriftProbe { Id = "seed", Rank = 1 }.Save();
             table = (string)(await Report(host))["Table"]!;
@@ -56,7 +56,7 @@ public sealed class MySqlProjectionDriftSpec(MySqlFixture fixture, ITestOutputHe
 
         // A second host so the readiness cache is not answering for the shape as it was. Booting provisions,
         // and provisioning is where a projection that drifted is rebuilt.
-        await using var upgraded = await BootAsync();
+        await using var upgraded = await Boot();
         var report = await Report(upgraded);
 
         Output.WriteLine(string.Join(" | ", (string[])report["Findings"]!));

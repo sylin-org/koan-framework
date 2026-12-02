@@ -330,7 +330,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 {
                     foreach (var entry in casUpdates)
                     {
-                        await _outer.ExecuteVersionedConditionalReplaceAsync(
+                        await _outer.ExecuteVersionedConditionalReplace(
                             entry.Entity, entry.Token, entry.Expected, entry.Next, scope, ct).ConfigureAwait(false);
                         casUpdated++;
                     }

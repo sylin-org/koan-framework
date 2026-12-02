@@ -91,7 +91,7 @@ public sealed class FailLoudBootSpec
 
         await using var host = await KoanIntegrationHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         host.Services.Should().NotBeNull();
         ThrowingBootModule.WasInvoked.Should().BeFalse();

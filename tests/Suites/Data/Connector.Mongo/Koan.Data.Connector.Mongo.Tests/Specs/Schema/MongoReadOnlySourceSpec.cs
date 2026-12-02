@@ -17,7 +17,7 @@ public sealed class MongoReadOnlySourceSpec(MongoFixture fixture, ITestOutputHel
     {
         RequireBackingStore();
         var database = $"koan_ro_{Guid.CreateVersion7():N}";
-        await using var host = await BootAsync(Settings(database));
+        await using var host = await Boot(Settings(database));
         try
         {
             using (EntityContext.Source("Reporting"))
@@ -38,7 +38,7 @@ public sealed class MongoReadOnlySourceSpec(MongoFixture fixture, ITestOutputHel
     {
         RequireBackingStore();
         var database = $"koan_ro_{Guid.CreateVersion7():N}";
-        await using var host = await BootAsync(Settings(database));
+        await using var host = await Boot(Settings(database));
         try
         {
             string name;

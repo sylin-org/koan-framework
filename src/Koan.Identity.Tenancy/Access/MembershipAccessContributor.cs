@@ -13,7 +13,7 @@ namespace Koan.Identity.Tenancy.Access;
 /// </summary>
 internal sealed class MembershipAccessContributor : IEffectiveAccessContributor
 {
-    public async Task<IReadOnlyList<AccessFact>> ContributeAsync(string identityId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AccessFact>> Contribute(string identityId, CancellationToken ct = default)
     {
         // Membership roles are scoped to the ambient tenant; with no tenant in scope (the global effective-access /
         // operator view) there is no membership plane to read — degrade to empty (the global-role + grant

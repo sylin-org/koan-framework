@@ -66,14 +66,14 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync(HttpContext, question.EntityType, cancellationToken);
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeRead(HttpContext, question.EntityType, cancellationToken);
         if (denied is not null) return denied;
 
         var (error, bound) = BindParameters(parametersJson);
         if (error is not null)
             return BadRequest(new { Error = "invalid-parameters", Message = error });
 
-        var answer = await question.ExecuteAsync(
+        var answer = await question.Execute(
             HttpContext.RequestServices,
             rowCap ?? question.RowCap,
             bound ?? new Dictionary<string, object?>(StringComparer.Ordinal),
@@ -98,12 +98,12 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync(HttpContext, question.EntityType, cancellationToken);
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeRead(HttpContext, question.EntityType, cancellationToken);
         if (denied is not null) return denied;
 
         try
         {
-            return Ok(await AnalyticsExecution.ReadFacetsAsync(name, by, since, limit, cancellationToken, scopeFilter));
+            return Ok(await AnalyticsExecution.ReadFacets(name, by, since, limit, cancellationToken, scopeFilter));
         }
         catch (NotSupportedException refusal)
         {
@@ -126,12 +126,12 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync(HttpContext, question.EntityType, cancellationToken);
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeRead(HttpContext, question.EntityType, cancellationToken);
         if (denied is not null) return denied;
 
         try
         {
-            return Ok(await AnalyticsExecution.ReadDeltaAsync(name, since, limit, cancellationToken, scopeFilter));
+            return Ok(await AnalyticsExecution.ReadDelta(name, since, limit, cancellationToken, scopeFilter));
         }
         catch (NotSupportedException refusal)
         {
@@ -153,14 +153,14 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync(HttpContext, question.EntityType, cancellationToken);
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeRead(HttpContext, question.EntityType, cancellationToken);
         if (denied is not null) return denied;
 
         var (error, values) = BindParameters(parametersJson);
         if (error is not null)
             return BadRequest(new { Error = "invalid-parameters", Message = error });
 
-        return Ok(await question.ExplainAsync(HttpContext.RequestServices, values, scopeFilter, cancellationToken));
+        return Ok(await question.Explain(HttpContext.RequestServices, values, scopeFilter, cancellationToken));
     }
 
     [HttpGet("history/{name}")]
@@ -177,7 +177,7 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeReadAsync(HttpContext, question.EntityType, cancellationToken);
+        var (denied, scopeFilter) = await AnalyticsAccessGuard.AuthorizeAndScopeRead(HttpContext, question.EntityType, cancellationToken);
         if (denied is not null) return denied;
 
         if (question.Projection is null)
@@ -185,7 +185,7 @@ public sealed class AnalyticsCatalogController : ControllerBase
 
         try
         {
-            return Ok(await AnalyticsExecution.ReadHistoryAsync(name, take, cancellationToken, scopeFilter));
+            return Ok(await AnalyticsExecution.ReadHistory(name, take, cancellationToken, scopeFilter));
         }
         catch (NotSupportedException refusal)
         {
@@ -204,7 +204,7 @@ public sealed class AnalyticsCatalogController : ControllerBase
             return NotFound(UnknownQuestion(name));
         }
 
-        if (AnalyticsAccessGuard.AuthorizeActionAsync(HttpContext, question.EntityType, EntityAuthorizeActions.Read, CancellationToken.None)
+        if (AnalyticsAccessGuard.AuthorizeAction(HttpContext, question.EntityType, EntityAuthorizeActions.Read, CancellationToken.None)
             .GetAwaiter().GetResult() is { } denied)
             return denied;
 

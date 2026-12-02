@@ -86,7 +86,7 @@ so this is configuration, not construction.
   domain verbs, Analytics, pre-Top-K Vector search, and SSE deletes.
 - Observability exports traces and meters over OTLP; health endpoints describe external topology.
 - Schema renames and backfill are reconciled: `[RenamedFrom]` aliases are declared, `await Entity.Schema.Backfill()` has drained legacy rows, and `koan.data.schema.drift` facts in `/.well-known/Koan/facts` are clean.
-- Transactional outbox settings (`OutboxOptions` under `Koan:Data:Outbox`) are configured for production sweep intervals, leases, and retry backoff alongside `IKoanOutboxProcessor.FlushPendingAsync`.
+- Transactional outbox settings (`OutboxOptions` under `Koan:Data:Outbox`) are configured for production sweep intervals, leases, and retry backoff alongside `IKoanOutboxProcessor.FlushPending`.
 - Non-Development exposure gates are verified: confirm `Koan:Admin:StudioEnabled` (`GET /_koan`), `Koan:Web:ExposeTypedClient` (`/_koan/client.mjs`), and `Koan:OpenApi:RequireAuthenticationOutsideDevelopment` (kept `true` if `/swagger` is enabled) match your production posture.
 
 ## Publish shape

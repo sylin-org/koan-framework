@@ -26,7 +26,7 @@ public sealed class CanonPillarBootstrapSpec
     {
         await using var host = await PillarHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var runtime = host.Services.GetRequiredService<ICanonRuntime>();
         runtime.Should().NotBeNull();

@@ -13,7 +13,7 @@ public sealed class SqliteSetMembershipConvergenceSpec(SqliteFixture fixture, IT
     public async Task Set_filters_converge()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(SetMembershipConvergence.Declare);
-        await SetMembershipConvergence.AssertConvergesAsync(host.Services);
+        await using var host = await Boot(SetMembershipConvergence.Declare);
+        await SetMembershipConvergence.AssertConverges(host.Services);
     }
 }

@@ -20,9 +20,9 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task GetOriginal_returns_source_bytes_format_preserved()
     {
-        await using var server = await MediaTestServer.StartAsync();
+        await using var server = await MediaTestServer.Start();
         await using var src = Fixtures.AnimatedWebp(frames: 3);
-        await server.Source.AddAsync("anim", src);
+        await server.Source.Add("anim", src);
 
         var response = await server.Client.GetAsync("/media/anim");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -36,9 +36,9 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task GetWithFormatShortcut_reencodes_as_requested_format()
     {
-        await using var server = await MediaTestServer.StartAsync();
+        await using var server = await MediaTestServer.Start();
         await using var src = Fixtures.WideJpeg(width: 400, height: 300);
-        await server.Source.AddAsync("photo", src);
+        await server.Source.Add("photo", src);
 
         var response = await server.Client.GetAsync("/media/photo/png");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -61,7 +61,7 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task GetOriginal_streams_raw_bytes_with_stored_ContentType_for_non_image_source()
     {
-        await using var server = await MediaTestServer.StartAsync();
+        await using var server = await MediaTestServer.Start();
         // Synthesize "video bytes" - an MP4 magic header is enough to
         // make the decoder reject them as not-an-image. The body is
         // arbitrary; we only need round-trip fidelity, not playable
@@ -72,7 +72,7 @@ public sealed class MediaControllerSpec
             0xDE, 0xAD, 0xBE, 0xEF,
         };
         await using var src = new MemoryStream(fakeMp4);
-        await server.Source.AddAsync("clip", src, contentType: "video/mp4");
+        await server.Source.Add("clip", src, contentType: "video/mp4");
 
         var response = await server.Client.GetAsync("/media/clip");
         response.StatusCode.Should().Be(HttpStatusCode.OK,
@@ -86,9 +86,9 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task GetOriginal_honors_satisfiable_and_unsatisfiable_byte_ranges()
     {
-        await using var server = await MediaTestServer.StartAsync();
+        await using var server = await MediaTestServer.Start();
         var sourceBytes = Enumerable.Range(0, 32).Select(value => (byte)value).ToArray();
-        await server.Source.AddAsync("range", new MemoryStream(sourceBytes), "application/octet-stream");
+        await server.Source.Add("range", new MemoryStream(sourceBytes), "application/octet-stream");
 
         using var rangeRequest = new HttpRequestMessage(HttpMethod.Get, "/media/range");
         rangeRequest.Headers.TryAddWithoutValidation(HttpHeaderNames.Range, "bytes=4-11");
@@ -110,8 +110,8 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task Head_and_get_agree_for_original_and_recipe_representations()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 320, height: 240));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 320, height: 240));
 
         foreach (var path in new[] { "/media/photo", "/media/photo/png?w=100" })
         {
@@ -130,8 +130,8 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task Recipe_result_honors_byte_ranges_without_changing_render_or_cache_semantics()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 320, height: 240));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 320, height: 240));
         const string path = "/media/photo/png?w=100";
 
         using var full = await server.Client.GetAsync(path);
@@ -151,7 +151,7 @@ public sealed class MediaControllerSpec
     public async Task Non_seekable_source_rejects_range_correctively_instead_of_returning_the_full_body()
     {
         var source = new StaticMediaSource(Enumerable.Range(0, 32).Select(value => (byte)value).ToArray(), seekable: false);
-        await using var server = await MediaTestServer.StartAsync(services =>
+        await using var server = await MediaTestServer.Start(services =>
             services.Replace(ServiceDescriptor.Singleton<IMediaSource>(source)));
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/media/nonseekable");
@@ -172,13 +172,13 @@ public sealed class MediaControllerSpec
         // and surfaces a typed 422. This is the contract: modifiers
         // mean "transform", and the framework should not silently
         // hand back raw bytes when a transform was requested.
-        await using var server = await MediaTestServer.StartAsync();
+        await using var server = await MediaTestServer.Start();
         var fakeMp4 = new byte[] {
             0x00, 0x00, 0x00, 0x20, (byte)'f', (byte)'t', (byte)'y', (byte)'p',
             (byte)'i', (byte)'s', (byte)'o', (byte)'m',
         };
         await using var src = new MemoryStream(fakeMp4);
-        await server.Source.AddAsync("clip", src, contentType: "video/mp4");
+        await server.Source.Add("clip", src, contentType: "video/mp4");
 
         var response = await server.Client.GetAsync("/media/clip?w=200");
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
@@ -187,8 +187,8 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task GetWithUnknownSeed_returns_404()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg());
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg());
 
         var response = await server.Client.GetAsync("/media/photo/nonexistent-recipe");
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -197,7 +197,7 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task GetWithUnknownMediaId_returns_404()
     {
-        await using var server = await MediaTestServer.StartAsync();
+        await using var server = await MediaTestServer.Start();
         var response = await server.Client.GetAsync("/media/missing-id");
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
@@ -205,8 +205,8 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task AdHoc_resize_applies()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 800, height: 600));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 800, height: 600));
 
         var response = await server.Client.GetAsync("/media/photo?w=400");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -219,8 +219,8 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task AdHoc_format_shortcut_with_resize_applies_both()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 800, height: 600));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 800, height: 600));
 
         var response = await server.Client.GetAsync("/media/photo/png?w=200");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -233,8 +233,8 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task UrlParam_order_is_irrelevant()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 800, height: 600));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 800, height: 600));
 
         var a = await (await server.Client.GetAsync("/media/photo?w=200&format=png")).Content.ReadAsByteArrayAsync();
         var b = await (await server.Client.GetAsync("/media/photo?format=png&w=200")).Content.ReadAsByteArrayAsync();
@@ -245,8 +245,8 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task DiagnosticHeaders_are_present_on_render()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg());
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg());
 
         var response = await server.Client.GetAsync("/media/photo/png?w=100");
         response.Headers.Contains(HttpHeaderNames.XKoanMediaRecipe).Should().BeTrue();
@@ -257,8 +257,8 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task ETag_supports_conditional_GET()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg());
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg());
 
         var first = await server.Client.GetAsync("/media/photo/png?w=100");
         first.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -274,12 +274,12 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task MaxSourceMegapixels_limit_returns_400_with_diagnostic()
     {
-        await using var server = await MediaTestServer.StartAsync(settings: new()
+        await using var server = await MediaTestServer.Start(settings: new()
         {
             [$"{Koan.Media.Web.Options.MediaWebOptions.SectionPath}:MaxSourceMegapixels"] = "1",
         });
         // 2000x2000 = 4MP, exceeds 1MP cap
-        await server.Source.AddAsync("huge", Fixtures.WideJpeg(width: 2000, height: 2000));
+        await server.Source.Add("huge", Fixtures.WideJpeg(width: 2000, height: 2000));
 
         // Use ?w=500 to push the request through the pipeline; the
         // no-transform fast path doesn't run the decoder so source limits
@@ -294,11 +294,11 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task MaxFrameCount_limit_returns_400_with_diagnostic()
     {
-        await using var server = await MediaTestServer.StartAsync(settings: new()
+        await using var server = await MediaTestServer.Start(settings: new()
         {
             [$"{Koan.Media.Web.Options.MediaWebOptions.SectionPath}:MaxFrameCount"] = "2",
         });
-        await server.Source.AddAsync("manyframes", Fixtures.AnimatedWebp(frames: 5));
+        await server.Source.Add("manyframes", Fixtures.AnimatedWebp(frames: 5));
 
         // Modifier forces the pipeline path so the frame-count guard fires.
         var response = await server.Client.GetAsync("/media/manyframes?w=50");
@@ -317,11 +317,11 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task Bare_URL_skips_source_limits_because_no_decode_happens()
     {
-        await using var server = await MediaTestServer.StartAsync(settings: new()
+        await using var server = await MediaTestServer.Start(settings: new()
         {
             [$"{Koan.Media.Web.Options.MediaWebOptions.SectionPath}:MaxSourceMegapixels"] = "1",
         });
-        await server.Source.AddAsync("huge", Fixtures.WideJpeg(width: 2000, height: 2000));
+        await server.Source.Add("huge", Fixtures.WideJpeg(width: 2000, height: 2000));
 
         var response = await server.Client.GetAsync("/media/huge");
         response.StatusCode.Should().Be(HttpStatusCode.OK,
@@ -331,11 +331,11 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task OutputDimension_limit_returns_400()
     {
-        await using var server = await MediaTestServer.StartAsync(settings: new()
+        await using var server = await MediaTestServer.Start(settings: new()
         {
             [$"{Koan.Media.Web.Options.MediaWebOptions.SectionPath}:MaxOutputEdge"] = "1000",
         });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg());
+        await server.Source.Add("photo", Fixtures.WideJpeg());
 
         var response = await server.Client.GetAsync("/media/photo?w=5000");
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -345,18 +345,18 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task AdHoc_disabled_in_production_rejects_param_requests()
     {
-        await using var server = await MediaTestServer.StartAsync(settings: new()
+        await using var server = await MediaTestServer.Start(settings: new()
         {
             [$"{Koan.Media.Web.Options.MediaWebOptions.SectionPath}:AllowAdHoc"] = "false",
             [$"{Koan.Media.Web.Options.MediaWebOptions.SectionPath}:StrictUnknownParams"] = "true",
         });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg());
+        await server.Source.Add("photo", Fixtures.WideJpeg());
 
         var response = await server.Client.GetAsync("/media/photo?w=400");
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
-    private static Task<MediaTestServer> ServerWithoutAdHoc() => MediaTestServer.StartAsync(
+    private static Task<MediaTestServer> ServerWithoutAdHoc() => MediaTestServer.Start(
         settings: new() { [$"{Koan.Media.Web.Options.MediaWebOptions.SectionPath}:AllowAdHoc"] = "false" },
         configureServices: services => services.PostConfigure<RecipesOptions>(opts =>
         {
@@ -380,7 +380,7 @@ public sealed class MediaControllerSpec
     public async Task AdHoc_disabled_refuses_a_format_shortcut(string url)
     {
         await using var server = await ServerWithoutAdHoc();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         var response = await server.Client.GetAsync(url);
 
@@ -391,7 +391,7 @@ public sealed class MediaControllerSpec
     public async Task AdHoc_disabled_keeps_the_original_and_what_the_host_named()
     {
         await using var server = await ServerWithoutAdHoc();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         var original = await server.Client.GetAsync("/media/photo");
         original.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -410,7 +410,7 @@ public sealed class MediaControllerSpec
     public async Task AdHoc_disabled_a_named_recipe_with_no_mutators_makes_one_output_whatever_the_query()
     {
         await using var server = await ServerWithoutAdHoc();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         var plain = await server.Client.GetAsync("/media/photo/pinned");
         var asked = await server.Client.GetAsync("/media/photo/pinned?w=33");
@@ -433,8 +433,8 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task AdHoc_decode_failure_returns_422()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("broken", Fixtures.NotAnImage(byteCount: 32));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("broken", Fixtures.NotAnImage(byteCount: 32));
 
         var response = await server.Client.GetAsync("/media/broken/png");
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
@@ -443,7 +443,7 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task Recipes_endpoint_returns_format_shortcuts_and_aliases()
     {
-        await using var server = await MediaTestServer.StartAsync();
+        await using var server = await MediaTestServer.Start();
         var response = await server.Client.GetAsync("/media/recipes");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
@@ -456,7 +456,7 @@ public sealed class MediaControllerSpec
     [Fact]
     public async Task SingleRecipe_endpoint_returns_404_for_unknown()
     {
-        await using var server = await MediaTestServer.StartAsync();
+        await using var server = await MediaTestServer.Start();
         var response = await server.Client.GetAsync("/media/recipes/nope");
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
@@ -465,7 +465,7 @@ public sealed class MediaControllerSpec
     public async Task SingleRecipe_endpoint_returns_full_recipe_with_canonical_shape()
     {
         // Per-test config recipe — no global [MediaRecipe] scan pollution.
-        await using var server = await MediaTestServer.StartAsync(configureServices: services =>
+        await using var server = await MediaTestServer.Start(configureServices: services =>
         {
             services.PostConfigure<RecipesOptions>(opts =>
             {
@@ -495,7 +495,7 @@ public sealed class MediaControllerSpec
     {
         // Register a config-equivalent recipe via direct DI override so the
         // test doesn't depend on InMemoryCollection nested-step binding.
-        await using var server = await MediaTestServer.StartAsync(configureServices: services =>
+        await using var server = await MediaTestServer.Start(configureServices: services =>
         {
             services.PostConfigure<RecipesOptions>(opts =>
             {
@@ -525,8 +525,8 @@ public sealed class MediaControllerSpec
     {
         // End-to-end through the controller: URL-level bg= flows through
         // the parser, mutator allowlist, and pipeline into the bytes.
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 1200, height: 600));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 1200, height: 600));
 
         var response = await server.Client.GetAsync(
             "/media/photo?crop=800x600&fit=contain&bg=00ff00&w=600&h=600&format=png");
@@ -546,8 +546,8 @@ public sealed class MediaControllerSpec
     {
         // bg=blur with no radius — composer picks a default. Smoke test
         // through the controller URL grammar.
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 1200, height: 600));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 1200, height: 600));
 
         var response = await server.Client.GetAsync(
             "/media/photo?crop=800x600&fit=contain&bg=blur&w=600&h=600&format=png");
@@ -564,11 +564,11 @@ public sealed class MediaControllerSpec
     {
         // bg without crop has nothing to fill — the parser rejects it as
         // a typo guard rather than silently no-op'ing.
-        await using var server = await MediaTestServer.StartAsync(settings: new()
+        await using var server = await MediaTestServer.Start(settings: new()
         {
             [$"{Koan.Media.Web.Options.MediaWebOptions.SectionPath}:StrictUnknownParams"] = "true",
         });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg());
+        await server.Source.Add("photo", Fixtures.WideJpeg());
 
         var response = await server.Client.GetAsync("/media/photo?bg=red");
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -576,7 +576,7 @@ public sealed class MediaControllerSpec
 
     private sealed class StaticMediaSource(byte[] bytes, bool seekable) : IMediaSource
     {
-        public Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
+        public Task<MediaSourceHandle?> Open(string id, CancellationToken ct = default)
         {
             Stream stream = seekable
                 ? new MemoryStream(bytes, writable: false)

@@ -12,9 +12,9 @@ public sealed class RedisAdapterFactory : AdapterTestFactoryBase, IAdapterCapabi
     bool IAdapterCapabilities.SupportsCrossPartitionTransfer => false;
     protected override string HostEnvironment => "Test";
 
-    protected override async ValueTask StartBackingStoreAsync() => await _redis.InitializeAsync();
-    protected override async ValueTask StopBackingStoreAsync() => await _redis.DisposeAsync();
-    public override Task ResetAsync() => _redis.ResetAsync();
+    protected override async ValueTask StartBackingStore() => await _redis.Initialize();
+    protected override async ValueTask StopBackingStore() => await _redis.DisposeAsync();
+    public override Task Reset() => _redis.Reset();
 
     protected override IEnumerable<KeyValuePair<string, string?>> AdapterConfiguration() => new Dictionary<string, string?>
     {

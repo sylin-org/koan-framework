@@ -92,7 +92,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
             var turn = await unit.Enter(ct).ConfigureAwait(false);
             try
             {
-                await AdoCommands.ExecuteAsync(
+                await AdoCommands.Execute(
                     unit.Connection,
                     RepositoryDialect.SavepointSql(ReadOnlySavepoint),
                     parameters: null,
@@ -142,7 +142,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     {
         var firebirdPlan = (FirebirdEntityPlan<TEntity, TKey>)plan;
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        await Schema.EnsureCreatedAsync(
+        await Schema.EnsureCreated(
             plan.Mapping,
             FirebirdDdlExecutor.For(_options.ConnectionString, firebirdPlan.ShadowColumns, CurrentTransactionUnit()),
             FirebirdStoreFeatures.Instance,
@@ -156,7 +156,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     {
         var firebirdPlan = (FirebirdEntityPlan<TEntity, TKey>)plan;
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        var validation = await Schema.ValidateAsync(
+        var validation = await Schema.Validate(
             plan.Mapping,
             FirebirdDdlExecutor.For(_options.ConnectionString, firebirdPlan.ShadowColumns, CurrentTransactionUnit()),
             FirebirdStoreFeatures.Instance,
@@ -185,7 +185,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         {
             // One statement hands the identity back; Firebird answers RETURNING for singleton writes.
             var identityColumn = FirebirdDialect.Quote(plan.IdentityRoots[0]);
-            var rows = await AdoCommands.QueryRowsAsync(
+            var rows = await AdoCommands.QueryRows(
                 session.Connection,
                 $"{insert.Sql} RETURNING {identityColumn}",
                 insert.Parameters,
@@ -229,7 +229,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         {
             var generated = BuildInsert(plan, plan.Commands.Insert(model), model, insertOnly: true);
             var identityColumn = FirebirdDialect.Quote(plan.IdentityRoots[0]);
-            var rows = await AdoCommands.QueryRowsAsync(
+            var rows = await AdoCommands.QueryRows(
                 session.Connection,
                 $"{generated.Sql} RETURNING {identityColumn}",
                 generated.Parameters,
@@ -451,7 +451,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     {
         try
         {
-            await AdoCommands.ExecuteAsync(
+            await AdoCommands.Execute(
                 unit.Connection,
                 RepositoryDialect.RollbackSavepointSql(ReadOnlySavepoint),
                 parameters: null,
@@ -459,7 +459,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
                 CancellationToken.None).ConfigureAwait(false);
             if (RepositoryDialect.ReleaseSavepointSql(ReadOnlySavepoint) is { } releaseSql)
             {
-                await AdoCommands.ExecuteAsync(
+                await AdoCommands.Execute(
                     unit.Connection,
                     releaseSql,
                     parameters: null,

@@ -292,7 +292,7 @@ public sealed class ScopedMutationAccess : EntityAccess<ScopedMutationMemo>
 
 public sealed class ScopedMutationContext : IWebContextContributor
 {
-    public ValueTask ContributeAsync(WebContext context)
+    public ValueTask Contribute(WebContext context)
     {
         if (!context.HttpContext.Request.Path.StartsWithSegments("/scoped-mutation")) return ValueTask.CompletedTask;
         var subject = context.HttpContext.Request.Headers["X-Test-Subject"].ToString();

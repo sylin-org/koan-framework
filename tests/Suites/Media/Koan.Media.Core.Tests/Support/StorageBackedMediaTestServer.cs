@@ -32,7 +32,7 @@ public sealed class StorageBackedMediaTestServer : IAsyncDisposable
         Client = client;
     }
 
-    public static async Task<StorageBackedMediaTestServer> StartAsync(
+    public static async Task<StorageBackedMediaTestServer> Start(
         Action<IServiceCollection>? configureServices = null,
         Dictionary<string, string?>? settings = null,
         Assembly[]? scanAssemblies = null)

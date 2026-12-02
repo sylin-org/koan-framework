@@ -14,7 +14,7 @@ public sealed class PipelineExecutionSpec
     {
         // 1200x800 source, ?w=600 → 600x400 (aspect preserved)
         await using var src = Fixtures.WideJpeg(width: 1200, height: 800);
-        var output = await src.AsMedia().Resize(width: 600).ToBytesAsync();
+        var output = await src.AsMedia().Resize(width: 600).ToBytes();
         output.Width.Should().Be(600);
         output.Height.Should().Be(400);
     }
@@ -23,7 +23,7 @@ public sealed class PipelineExecutionSpec
     public async Task Single_axis_resize_height_only_preserves_aspect()
     {
         await using var src = Fixtures.WideJpeg(width: 1200, height: 800);
-        var output = await src.AsMedia().Resize(height: 400).ToBytesAsync();
+        var output = await src.AsMedia().Resize(height: 400).ToBytes();
         output.Width.Should().Be(600);
         output.Height.Should().Be(400);
     }
@@ -35,7 +35,7 @@ public sealed class PipelineExecutionSpec
         var output = await src.AsMedia()
             .Shape(fit: Fit.Cover)
             .Resize(600, 600)
-            .ToBytesAsync();
+            .ToBytes();
         output.Width.Should().Be(600);
         output.Height.Should().Be(600);
     }
@@ -64,7 +64,7 @@ public sealed class PipelineExecutionSpec
 
         var output = await src.AsMedia()
             .ResizeCover(480, 480)
-            .ToBytesAsync();
+            .ToBytes();
 
         output.Width.Should().Be(480);
         output.Height.Should().Be(480);
@@ -85,7 +85,7 @@ public sealed class PipelineExecutionSpec
     {
         // 1200x800 → square crop → 800x800
         await using var src = Fixtures.WideJpeg(width: 1200, height: 800);
-        var output = await src.AsMedia().Crop("square").ToBytesAsync();
+        var output = await src.AsMedia().Crop("square").ToBytes();
         output.Width.Should().Be(output.Height);
         output.Width.Should().Be(800);
     }
@@ -95,7 +95,7 @@ public sealed class PipelineExecutionSpec
     {
         // 800x800 → 16:9 → 800x450 (width-bound)
         await using var src = Fixtures.SquareJpeg(800);
-        var output = await src.AsMedia().Crop("16:9").ToBytesAsync();
+        var output = await src.AsMedia().Crop("16:9").ToBytes();
         var aspect = output.Width / (double)output.Height;
         aspect.Should().BeApproximately(16.0 / 9.0, 0.01);
     }
@@ -104,7 +104,7 @@ public sealed class PipelineExecutionSpec
     public async Task ExtractFrame_on_animated_collapses_to_single_frame()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 4);
-        var output = await src.AsMedia().Sample(new FrameSelector.Index(0)).ToBytesAsync();
+        var output = await src.AsMedia().Sample(new FrameSelector.Index(0)).ToBytes();
         output.FrameCount.Should().Be(1);
     }
 
@@ -112,7 +112,7 @@ public sealed class PipelineExecutionSpec
     public async Task ExtractFrame_on_static_is_noop()
     {
         await using var src = Fixtures.WideJpeg();
-        var output = await src.AsMedia().Sample(new FrameSelector.Index(0)).ToBytesAsync();
+        var output = await src.AsMedia().Sample(new FrameSelector.Index(0)).ToBytes();
         output.FrameCount.Should().Be(1);
     }
 
@@ -120,7 +120,7 @@ public sealed class PipelineExecutionSpec
     public async Task ExtractFrame_out_of_range_throws()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 3);
-        var act = async () => await src.AsMedia().Sample(new FrameSelector.Index(99)).ToBytesAsync();
+        var act = async () => await src.AsMedia().Sample(new FrameSelector.Index(99)).ToBytes();
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }
 
@@ -129,8 +129,8 @@ public sealed class PipelineExecutionSpec
     {
         await using var src = Fixtures.WideJpeg();
         var pipeline = src.AsMedia();
-        await pipeline.ToBytesAsync();
-        var act = async () => await pipeline.ToBytesAsync();
+        await pipeline.ToBytes();
+        var act = async () => await pipeline.ToBytes();
         await act.Should().ThrowAsync<InvalidOperationException>(
             "pipelines are single-use; second materialisation must fail loudly");
     }
@@ -139,7 +139,7 @@ public sealed class PipelineExecutionSpec
     public async Task Decode_failure_throws_typed_exception()
     {
         await using var src = Fixtures.NotAnImage(byteCount: 16);
-        var act = async () => await src.AsMedia().ToBytesAsync();
+        var act = async () => await src.AsMedia().ToBytes();
         await act.Should().ThrowAsync<MediaDecodeException>();
     }
 
@@ -147,7 +147,7 @@ public sealed class PipelineExecutionSpec
     public async Task Probe_returns_format_dimensions_and_frame_count_for_animated()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 5, width: 200, height: 100);
-        var info = await src.AsMedia().ProbeAsync();
+        var info = await src.AsMedia().Probe();
         info.Format.Should().Be("webp");
         info.Width.Should().Be(200);
         info.Height.Should().Be(100);
@@ -159,7 +159,7 @@ public sealed class PipelineExecutionSpec
     public async Task Probe_returns_alpha_flag_for_transparent_png()
     {
         await using var src = Fixtures.TransparentPng();
-        var info = await src.AsMedia().ProbeAsync();
+        var info = await src.AsMedia().Probe();
         info.Format.Should().Be("png");
         info.HasAlpha.Should().BeTrue();
     }
@@ -168,7 +168,7 @@ public sealed class PipelineExecutionSpec
     public async Task Output_fingerprint_is_present()
     {
         await using var src = Fixtures.WideJpeg();
-        var output = await src.AsMedia().Resize(100, 100).EncodeAs("jpeg", 80).ToBytesAsync();
+        var output = await src.AsMedia().Resize(100, 100).EncodeAs("jpeg", 80).ToBytes();
         output.Fingerprint.Should().NotBeNullOrEmpty();
         output.Fingerprint.Should().StartWith("jpeg-");
     }

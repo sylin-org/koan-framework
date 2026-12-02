@@ -153,7 +153,7 @@ public sealed class SqliteStoreMarkerSpec
             .WithSetting("Koan:Data:Sources:Writer:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Writer:ConnectionString", $"Data Source={shared};Pooling=False")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         return new MarkerHost(host, primary, shared, preview, other);
     }
 

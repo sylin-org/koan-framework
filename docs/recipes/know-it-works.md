@@ -79,7 +79,7 @@ using var adminClient = host.AsUser("alice", roles: ["admin"], tenantId: "acme")
 host.AdvanceTime(TimeSpan.FromHours(25));
 ```
 
-`KoanWebTestHost.Start()` (or `KoanTestHost.StartAsync()` when HTTP is not needed) binds the
+`KoanWebTestHost.Start()` (or `KoanTestHost.Start()` when HTTP is not needed) binds the
 ambient `AppHost.Current` scope for the async test flow, injects `X-Koan-Test-Principal` for
 `AsUser(...)`, exposes `host.Time` (`FakeTimeProvider`) for testing `[Ttl]` expiration,
 `KoanOutboxSweeper` retry/lease cadence, and `TEntity.Schedule.Every(...)` intervals deterministically,
@@ -101,7 +101,7 @@ public class OrderPostgresConformanceSpecs : EntityConformanceSpecs<Order, Guid>
 }
 ```
 
-For AI-powered flows, add `InMemoryAiAdapter` (from `Sylin.Koan.AI`) and `AssertAi` (from `Sylin.Koan.Testing`) to stub `Understand<T>`, `Verify`/`Judge`, `Embed`, and image/speech calls without network keys, and assert groundedness or token/step budgets (`AssertAi.Passed`, `AssertAi.GroundedAsync`, `AssertAi.WithinBudget`).
+For AI-powered flows, add `InMemoryAiAdapter` (from `Sylin.Koan.AI`) and `AssertAi` (from `Sylin.Koan.Testing`) to stub `Understand<T>`, `Verify`/`Judge`, `Embed`, and image/speech calls without network keys, and assert groundedness or token/step budgets (`AssertAi.Passed`, `AssertAi.Grounded`, `AssertAi.WithinBudget`).
 
 Add `Sylin.Koan.Testing.Containers` when a claim needs the real backing service, and
 `Sylin.Koan.Observability` when traces have a destination.

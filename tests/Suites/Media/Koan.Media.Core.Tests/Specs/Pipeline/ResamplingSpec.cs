@@ -18,7 +18,7 @@ public sealed class ResamplingSpec
         using var data = stripes.Encode(SKEncodedImageFormat.Png, 100);
         await using var src = new MemoryStream(data.ToArray());
 
-        var output = await src.AsMedia().Resize(100, 100).EncodeAs("png").ToBytesAsync();
+        var output = await src.AsMedia().Resize(100, 100).EncodeAs("png").ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         for (var x = 10; x < 90; x += 7)
@@ -37,7 +37,7 @@ public sealed class ResamplingSpec
         using var data = half.Encode(SKEncodedImageFormat.Png, 100);
         await using var src = new MemoryStream(data.ToArray());
 
-        var output = await src.AsMedia().Resize(100, 100).EncodeAs("png").ToBytesAsync();
+        var output = await src.AsMedia().Resize(100, 100).EncodeAs("png").ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         for (var x = 40; x < 60; x++)
@@ -52,7 +52,7 @@ public sealed class ResamplingSpec
     public async Task Every_frame_of_an_animation_is_resized_to_its_own_pixels()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 3, width: 160, height: 120);
-        var output = await src.AsMedia().Resize(40, 30).Sample(new FrameSelector.Index(2)).EncodeAs("png").ToBytesAsync();
+        var output = await src.AsMedia().Resize(40, 30).Sample(new FrameSelector.Index(2)).EncodeAs("png").ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.Width.Should().Be(40);
@@ -63,7 +63,7 @@ public sealed class ResamplingSpec
     public async Task A_non_orthogonal_rotation_grows_the_bounds_and_leaves_transparent_corners()
     {
         await using var src = Fixtures.SolidPng(100, 100, Rgba.Red);
-        var output = await src.AsMedia().Rotate(45).EncodeAs("png").ToBytesAsync();
+        var output = await src.AsMedia().Rotate(45).EncodeAs("png").ToBytes();
 
         output.Width.Should().BeInRange(141, 143);
         using var img = TestImage.Load(output.Bytes);
@@ -76,7 +76,7 @@ public sealed class ResamplingSpec
     {
         // Red on top, blue below (the logical picture), turned clockwise: red on the right.
         await using var src = Fixtures.JpegWithExifOrientation(orientation: 1, width: 100, height: 100);
-        var output = await src.AsMedia().Rotate(90).EncodeAs("png").ToBytesAsync();
+        var output = await src.AsMedia().Rotate(90).EncodeAs("png").ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img[90, 50].R.Should().BeGreaterThan(200);
@@ -92,7 +92,7 @@ public sealed class ResamplingSpec
         using var data = half.Encode(SKEncodedImageFormat.Png, 100);
         await using var src = new MemoryStream(data.ToArray());
 
-        var output = await src.AsMedia().FlipHorizontal().ToBytesAsync();
+        var output = await src.AsMedia().FlipHorizontal().ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img[5, 20].B.Should().Be(255);

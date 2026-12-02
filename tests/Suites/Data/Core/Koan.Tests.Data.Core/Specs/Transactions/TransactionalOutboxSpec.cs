@@ -60,7 +60,7 @@ public sealed class TransactionalOutboxSpec
 
         public void FailNext(int count) => Interlocked.Exchange(ref _remainingFailures, count);
 
-        public Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
+        public Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
         {
             if (AlwaysFail || Interlocked.Decrement(ref _remainingFailures) >= 0)
                 throw new InvalidOperationException("simulated broker outage");
@@ -74,7 +74,7 @@ public sealed class TransactionalOutboxSpec
     public async Task ShouldUseOutbox_honors_Auto_Enabled_and_Disabled_across_adapters()
     {
         // Auto mode: false on InMemory/Json, true on SQLite inside UncommittedScope
-        await using (var autoRuntime = await DataCoreRuntimeFixture.CreateAsync(
+        await using (var autoRuntime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?>
             {
@@ -106,7 +106,7 @@ public sealed class TransactionalOutboxSpec
         }
 
         // Enabled mode: true even on InMemory
-        await using (var enabledRuntime = await DataCoreRuntimeFixture.CreateAsync(
+        await using (var enabledRuntime = await DataCoreRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?>
             {
                 ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
@@ -122,7 +122,7 @@ public sealed class TransactionalOutboxSpec
         }
 
         // Disabled mode: false even on SQLite
-        await using (var disabledRuntime = await DataCoreRuntimeFixture.CreateAsync(
+        await using (var disabledRuntime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?>
             {
@@ -143,7 +143,7 @@ public sealed class TransactionalOutboxSpec
     public async Task Rollback_on_Sqlite_leaves_zero_entities_zero_outbox_entries_and_zero_dispatches()
     {
         var handler = new RecordingOutboxHandler();
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?>
             {
@@ -160,7 +160,7 @@ public sealed class TransactionalOutboxSpec
         var failing = () => EntityContext.Atomic(async ct =>
         {
             await new OutboxOrder { Title = "rolled-back-order" }.Save(ct);
-            (await writer.TryEnqueueAsync(RecordingOutboxHandler.KindName, "{\"id\":1}", ct)).Should().BeTrue();
+            (await writer.TryEnqueue(RecordingOutboxHandler.KindName, "{\"id\":1}", ct)).Should().BeTrue();
             throw new InvalidOperationException("abort before commit");
         });
 
@@ -181,7 +181,7 @@ public sealed class TransactionalOutboxSpec
         var handler = new RecordingOutboxHandler();
         handler.FailNext(1);
 
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?>
             {
@@ -209,7 +209,7 @@ public sealed class TransactionalOutboxSpec
             orderId = await EntityContext.Atomic(async ct =>
             {
                 var order = await new OutboxOrder { Title = "recovered-order" }.Save(ct);
-                (await writer.TryEnqueueAsync(RecordingOutboxHandler.KindName, $"{{\"orderId\":\"{order.Id}\"}}", ct)).Should().BeTrue();
+                (await writer.TryEnqueue(RecordingOutboxHandler.KindName, $"{{\"orderId\":\"{order.Id}\"}}", ct)).Should().BeTrue();
                 return order.Id;
             });
         }
@@ -229,8 +229,8 @@ public sealed class TransactionalOutboxSpec
             pending[0].LeaseUntil.Should().BeNull();
         }
 
-        // Before backoff elapses, FlushPendingAsync does nothing.
-        (await processor.FlushPendingAsync()).Should().Be(0);
+        // Before backoff elapses, FlushPending does nothing.
+        (await processor.FlushPending()).Should().Be(0);
         handler.Dispatched.Should().BeEmpty();
 
         // Advance past backoff and flush again under a completely different ambient context.
@@ -238,7 +238,7 @@ public sealed class TransactionalOutboxSpec
         using (OutboxTenantCarrier.Use("unrelated-tenant"))
         using (EntityContext.Partition("unrelated-partition"))
         {
-            (await processor.FlushPendingAsync()).Should().Be(1);
+            (await processor.FlushPending()).Should().Be(1);
         }
 
         handler.Dispatched.Should().ContainSingle().Which.Should().Be(
@@ -256,7 +256,7 @@ public sealed class TransactionalOutboxSpec
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
         var handler = new RecordingOutboxHandler { AlwaysFail = true };
 
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?>
             {
@@ -280,12 +280,12 @@ public sealed class TransactionalOutboxSpec
         await EntityContext.Atomic(async ct =>
         {
             await new OutboxOrder { Title = "dead-letter-order" }.Save(ct);
-            await writer.TryEnqueueAsync(RecordingOutboxHandler.KindName, "{\"dead\":true}", ct);
+            await writer.TryEnqueue(RecordingOutboxHandler.KindName, "{\"dead\":true}", ct);
         });
 
         // Attempt 1 failed during immediate flush; advance past backoff for attempt 2 -> Dead.
         clock.Advance(TimeSpan.FromSeconds(5));
-        (await processor.FlushPendingAsync()).Should().Be(0);
+        (await processor.FlushPending()).Should().Be(0);
 
         var rows = await Data<KoanOutboxEntry, string>.All();
         rows.Should().ContainSingle();
@@ -295,10 +295,10 @@ public sealed class TransactionalOutboxSpec
         // Even when handler recovers, Dead rows are not re-dispatched.
         handler.AlwaysFail = false;
         clock.Advance(TimeSpan.FromMinutes(10));
-        (await processor.FlushPendingAsync()).Should().Be(0);
+        (await processor.FlushPending()).Should().Be(0);
         handler.Dispatched.Should().BeEmpty();
 
-        // Simulate a crashed worker leaving a Pending row with an active lease; once lease expires, FlushPendingAsync reclaims it.
+        // Simulate a crashed worker leaving a Pending row with an active lease; once lease expires, FlushPending reclaims it.
         var crashed = new KoanOutboxEntry
         {
             Kind = RecordingOutboxHandler.KindName,
@@ -312,9 +312,9 @@ public sealed class TransactionalOutboxSpec
         };
         await Data<KoanOutboxEntry, string>.Upsert(crashed);
 
-        (await processor.FlushPendingAsync()).Should().Be(0, "active lease must not be stolen");
+        (await processor.FlushPending()).Should().Be(0, "active lease must not be stolen");
         clock.Advance(TimeSpan.FromSeconds(31));
-        (await processor.FlushPendingAsync()).Should().Be(1, "expired lease must be reclaimed");
+        (await processor.FlushPending()).Should().Be(1, "expired lease must be reclaimed");
         handler.Dispatched.Should().ContainSingle(x => x.Payload == "{\"leased\":true}");
         (await Data<KoanOutboxEntry, string>.Get(crashed.Id)).Should().BeNull();
     }

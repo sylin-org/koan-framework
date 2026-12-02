@@ -11,7 +11,7 @@ public sealed class CouchbaseContainerHelper : KoanWebContainerHelper<CouchbaseF
     public string Username => Fixture.AdminUser;
     public string Password => Fixture.AdminPassword;
 
-    public async Task ResetAsync()
+    public async Task Reset()
     {
         if (!IsAvailable || string.IsNullOrWhiteSpace(ManagementUrl)) return;
         // Bucket flush rolls back the primary index and breaks every subsequent N1QL query

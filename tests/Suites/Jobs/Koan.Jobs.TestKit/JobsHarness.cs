@@ -42,11 +42,11 @@ public sealed class JobsHarness : IAsyncDisposable
     internal JobTypeRegistry Registry { get; }
 
     /// <summary>In-memory tier — uses whatever (non-durable) data adapter the consuming project references.</summary>
-    public static Task<JobsHarness> StartInMemoryAsync(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null)
+    public static Task<JobsHarness> StartInMemory(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null)
         => StartCore(configure, null, null, configureServices: configureServices);
 
     /// <summary>SQLite durable tier — a temp-file database (the consuming project references the SQLite connector).</summary>
-    public static Task<JobsHarness> StartSqliteAsync(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null)
+    public static Task<JobsHarness> StartSqlite(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null)
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"koan-jobs-{Guid.NewGuid():n}.db");
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -59,12 +59,12 @@ public sealed class JobsHarness : IAsyncDisposable
     }
 
     /// <summary>Generic durable tier — caller supplies the data-source settings (Mongo/Postgres/SqlServer).</summary>
-    public static Task<JobsHarness> StartWithSettingsAsync(IReadOnlyDictionary<string, string?> settings, Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null, bool clearOnStart = true)
+    public static Task<JobsHarness> StartWithSettings(IReadOnlyDictionary<string, string?> settings, Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null, bool clearOnStart = true)
         => StartCore(configure, settings, null, clearOnStart, configureServices);
 
     /// <summary>SQLite against a specific db file (for crash/restart tests). <paramref name="clearOnStart"/> false =
     /// reuse the existing data (a "reboot"); <paramref name="ownsDb"/> false = leave the file for the test to manage.</summary>
-    public static Task<JobsHarness> StartSqliteAtAsync(string dbPath, bool clearOnStart, bool ownsDb, Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null)
+    public static Task<JobsHarness> StartSqliteAt(string dbPath, bool clearOnStart, bool ownsDb, Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null)
     {
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -96,7 +96,7 @@ public sealed class JobsHarness : IAsyncDisposable
                 configureServices?.Invoke(s);
             })
             .Build();
-        await host.StartAsync();
+        await host.Start();
         if (clearOnStart)
         {
             await EnsureJobSchema();   // framework-defined entities need their tables ensured on some adapters
@@ -126,15 +126,15 @@ public sealed class JobsHarness : IAsyncDisposable
     public JobStagePilot Pilot => new(this);
 
     public void Advance(TimeSpan by) => Clock.Advance(by);
-    public Task Drain(CancellationToken ct = default) => Driver.DrainAsync(ct);
-    public Task TriggerDue(CancellationToken ct = default) => Driver.TriggerDueAsync(ct);
-    public Task Boot(CancellationToken ct = default) => Driver.SubmitBootAsync(ct);
-    public Task Reap(CancellationToken ct = default) => Driver.ReapAsync(ct);
-    public Task<int> Archive(CancellationToken ct = default) => Driver.ArchiveAsync(ct);
-    public Task FlushMetrics(CancellationToken ct = default) => Driver.FlushMetricsAsync(ct);
+    public Task Drain(CancellationToken ct = default) => Driver.Drain(ct);
+    public Task TriggerDue(CancellationToken ct = default) => Driver.TriggerDue(ct);
+    public Task Boot(CancellationToken ct = default) => Driver.SubmitBoot(ct);
+    public Task Reap(CancellationToken ct = default) => Driver.Reap(ct);
+    public Task<int> Archive(CancellationToken ct = default) => Driver.Archive(ct);
+    public Task FlushMetrics(CancellationToken ct = default) => Driver.FlushMetrics(ct);
 
     public Task<JobStatus?> StatusOf<T>(string workId) where T : Entity, IKoanJob<T>
-        => Coordinator.StatusAsync(typeof(T).FullName!, workId, default);
+        => Coordinator.Status(typeof(T).FullName!, workId, default);
 
     public async Task<JobRecord?> JobFor<T>(string workId) where T : Entity, IKoanJob<T>
     {

@@ -11,13 +11,13 @@ public sealed class JsonAdapterFactory : AdapterTestFactoryBase
     public override bool IsAvailable => true;
     protected override string HostEnvironment => "Test";
 
-    protected override ValueTask StartBackingStoreAsync()
+    protected override ValueTask StartBackingStore()
     {
         Directory.CreateDirectory(_dataDir);
         return ValueTask.CompletedTask;
     }
 
-    protected override ValueTask StopBackingStoreAsync()
+    protected override ValueTask StopBackingStore()
     {
         if (Directory.Exists(_dataDir)) Directory.Delete(_dataDir, recursive: true);
         return ValueTask.CompletedTask;
@@ -33,7 +33,7 @@ public sealed class JsonAdapterFactory : AdapterTestFactoryBase
         ["Logging:LogLevel:Default"] = "Warning",
     };
 
-    public override async Task ResetAsync()
+    public override async Task Reset()
     {
         await Widget.RemoveAll();
     }

@@ -32,7 +32,7 @@ public sealed class PolicyAuthorizationProvider : IAuthorizationProvider
 
     public int Order => 100;
 
-    public async Task<AuthorizeDecision?> EvaluateAsync(AuthorizeRequest request, CancellationToken ct = default)
+    public async Task<AuthorizeDecision?> Evaluate(AuthorizeRequest request, CancellationToken ct = default)
     {
         if (!CapabilityActionSet.Contains(request.Action))
             return null; // not a capability action → defer to the seam default / higher rungs

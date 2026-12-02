@@ -20,5 +20,5 @@ public interface IOverlayResolver
     /// unknown so the compositor can decide whether to fail the
     /// composition or skip the layer. Caller owns the returned stream.
     /// </summary>
-    Task<Stream?> OpenAsync(MediaOverlaySource source, int depth, CancellationToken ct);
+    Task<Stream?> Open(MediaOverlaySource source, int depth, CancellationToken ct);
 }

@@ -83,8 +83,8 @@ public class KoanEntityClient<TEntity>
             return new KoanEntityResponse<TEntity>(default, null, HttpStatusCode.NotFound);
         }
 
-        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
-        var entity = await ReadJsonAsync<TEntity>(response, ct).ConfigureAwait(false);
+        await EnsureSuccess(response, ct).ConfigureAwait(false);
+        var entity = await ReadJson<TEntity>(response, ct).ConfigureAwait(false);
         return new KoanEntityResponse<TEntity>(entity, ReadETag(response), response.StatusCode);
     }
 
@@ -92,7 +92,7 @@ public class KoanEntityClient<TEntity>
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, _route);
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+        await EnsureSuccess(response, ct).ConfigureAwait(false);
 
         var raw = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(raw))
@@ -120,8 +120,8 @@ public class KoanEntityClient<TEntity>
             Content = CreateJsonContent(payload.ToJsonString())
         };
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
-        return await ReadJsonAsync<List<TEntity>>(response, ct).ConfigureAwait(false) ?? [];
+        await EnsureSuccess(response, ct).ConfigureAwait(false);
+        return await ReadJson<List<TEntity>>(response, ct).ConfigureAwait(false) ?? [];
     }
 
     public async Task<IReadOnlyList<KoanSearchHit<TEntity>>> Search(string query, int limit = 20, CancellationToken ct = default)
@@ -130,8 +130,8 @@ public class KoanEntityClient<TEntity>
         var url = $"{_route}/search?q={Uri.EscapeDataString(query)}&topK={limit.ToString(CultureInfo.InvariantCulture)}";
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
-        return await ReadJsonAsync<List<KoanSearchHit<TEntity>>>(response, ct).ConfigureAwait(false) ?? [];
+        await EnsureSuccess(response, ct).ConfigureAwait(false);
+        return await ReadJson<List<KoanSearchHit<TEntity>>>(response, ct).ConfigureAwait(false) ?? [];
     }
 
     public async Task<KoanEntityResponse<TEntity>> Save(TEntity entity, string? ifMatch = null, CancellationToken ct = default)
@@ -158,8 +158,8 @@ public class KoanEntityClient<TEntity>
         using (request)
         using (var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false))
         {
-            await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
-            var saved = await ReadJsonAsync<TEntity>(response, ct).ConfigureAwait(false);
+            await EnsureSuccess(response, ct).ConfigureAwait(false);
+            var saved = await ReadJson<TEntity>(response, ct).ConfigureAwait(false);
             return new KoanEntityResponse<TEntity>(saved, ReadETag(response), response.StatusCode);
         }
     }
@@ -186,8 +186,8 @@ public class KoanEntityClient<TEntity>
         }
 
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
-        var patched = await ReadJsonAsync<TEntity>(response, ct).ConfigureAwait(false);
+        await EnsureSuccess(response, ct).ConfigureAwait(false);
+        var patched = await ReadJson<TEntity>(response, ct).ConfigureAwait(false);
         return new KoanEntityResponse<TEntity>(patched, ReadETag(response), response.StatusCode);
     }
 
@@ -201,8 +201,8 @@ public class KoanEntityClient<TEntity>
         }
 
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
-        var deleted = await ReadJsonAsync<TEntity>(response, ct).ConfigureAwait(false);
+        await EnsureSuccess(response, ct).ConfigureAwait(false);
+        var deleted = await ReadJson<TEntity>(response, ct).ConfigureAwait(false);
         return new KoanEntityResponse<TEntity>(deleted, ReadETag(response), response.StatusCode);
     }
 
@@ -232,8 +232,8 @@ public class KoanEntityClient<TEntity>
         }
 
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
-        var transitioned = await ReadJsonAsync<TEntity>(response, ct).ConfigureAwait(false);
+        await EnsureSuccess(response, ct).ConfigureAwait(false);
+        var transitioned = await ReadJson<TEntity>(response, ct).ConfigureAwait(false);
         return new KoanEntityResponse<TEntity>(transitioned, ReadETag(response), response.StatusCode);
     }
 
@@ -257,14 +257,14 @@ public class KoanEntityClient<TEntity>
         request.Headers.TryAddWithoutValidation("Idempotency-Key", key);
 
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+        await EnsureSuccess(response, ct).ConfigureAwait(false);
 
         if (response.StatusCode == HttpStatusCode.NoContent)
         {
             return default;
         }
 
-        return await ReadJsonAsync<TResult>(response, ct).ConfigureAwait(false);
+        return await ReadJson<TResult>(response, ct).ConfigureAwait(false);
     }
 
     private static HttpMethod ResolveCommandHttpMethod(Type commandType)
@@ -378,7 +378,7 @@ public class KoanEntityClient<TEntity>
         return response.Headers.TryGetValues("ETag", out var values) ? values.FirstOrDefault() : null;
     }
 
-    private static async Task<T?> ReadJsonAsync<T>(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<T?> ReadJson<T>(HttpResponseMessage response, CancellationToken ct)
     {
         var raw = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(raw))
@@ -388,7 +388,7 @@ public class KoanEntityClient<TEntity>
         return JsonSerializer.Deserialize<T>(raw, JsonOptions);
     }
 
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task EnsureSuccess(HttpResponseMessage response, CancellationToken ct)
     {
         if (response.IsSuccessStatusCode)
         {

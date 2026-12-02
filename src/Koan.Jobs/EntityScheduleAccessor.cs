@@ -32,7 +32,7 @@ namespace Koan.Jobs
                 Id: Guid.CreateVersion7().ToString("N"),
                 EntityType: typeof(TEntity),
                 Schedule: cronOrInterval.Trim(),
-                ExecuteAsync: async (_, ct) =>
+                Execute: async (_, ct) =>
                 {
                     var yielded = 0;
                     try
@@ -120,7 +120,7 @@ namespace Koan.Jobs
                 Id: Guid.CreateVersion7().ToString("N"),
                 EntityType: typeof(TEntity),
                 Schedule: cronOrInterval.Trim(),
-                ExecuteAsync: run));
+                Execute: run));
 
             return this;
         }

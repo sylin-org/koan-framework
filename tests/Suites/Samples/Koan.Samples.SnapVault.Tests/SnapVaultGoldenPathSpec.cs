@@ -31,7 +31,7 @@ public sealed class SnapVaultGoldenPathSpec(SnapVaultHostFixture fixture)
 
         var fileName = $"meaningful-{Guid.NewGuid():N}.jpg";
         using var upload = new MultipartFormDataContent();
-        var file = new ByteArrayContent(await TinyJpegAsync());
+        var file = new ByteArrayContent(await TinyJpeg());
         file.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
         upload.Add(file, "files", fileName);
 
@@ -45,7 +45,7 @@ public sealed class SnapVaultGoldenPathSpec(SnapVaultHostFixture fixture)
         var orchestrator = fixture.Host.Services.GetRequiredService<JobOrchestrator>();
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            await orchestrator.DrainAsync(ct);
+            await orchestrator.Drain(ct);
             using (Tenant.Use(LocalDevelopmentTenant))
             {
                 var work = await PhotoProcessingJob.Where(job => job.BatchJobId == batchId).ToList(ct);
@@ -86,7 +86,7 @@ public sealed class SnapVaultGoldenPathSpec(SnapVaultHostFixture fixture)
             || fact.Subject.Contains("SqliteVec", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static Task<byte[]> TinyJpegAsync()
+    private static Task<byte[]> TinyJpeg()
     {
         using var image = new SKBitmap(8, 6);
         image.Erase(SKColors.Black);

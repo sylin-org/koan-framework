@@ -23,7 +23,7 @@ internal static class AnalyticsAccessGuard
 
     private static readonly MethodInfo AuthorizeAndScopeReadTypedMethod =
         typeof(AnalyticsAccessGuard).GetMethod(
-            nameof(AuthorizeAndScopeReadAsync),
+            nameof(AuthorizeAndScopeRead),
             1,
             BindingFlags.Static | BindingFlags.NonPublic,
             binder: null,
@@ -38,7 +38,7 @@ internal static class AnalyticsAccessGuard
         return builder.Build(new QueryOptions(), ct, http);
     }
 
-    internal static async Task<IActionResult?> AuthorizeActionAsync(
+    internal static async Task<IActionResult?> AuthorizeAction(
         HttpContext http,
         Type entityType,
         string action,
@@ -55,7 +55,7 @@ internal static class AnalyticsAccessGuard
         return null;
     }
 
-    internal static Task<(IActionResult? Denied, Filter? ScopeFilter)> AuthorizeAndScopeReadAsync(
+    internal static Task<(IActionResult? Denied, Filter? ScopeFilter)> AuthorizeAndScopeRead(
         HttpContext http,
         Type entityType,
         CancellationToken ct)
@@ -68,7 +68,7 @@ internal static class AnalyticsAccessGuard
         return resolver(http, ct);
     }
 
-    internal static async Task<(IActionResult? Denied, Filter? ScopeFilter)> AuthorizeAndScopeReadAsync<TEntity>(
+    internal static async Task<(IActionResult? Denied, Filter? ScopeFilter)> AuthorizeAndScopeRead<TEntity>(
         HttpContext http,
         CancellationToken ct)
         where TEntity : class
@@ -81,10 +81,10 @@ internal static class AnalyticsAccessGuard
         if (await EntityAuthorization.Decide(authorize, context.User, EntityAuthorizeActions.Read, typeof(TEntity), ct).ConfigureAwait(false) is { } denied)
             return (DeniedResult(http, denied), null);
 
-        return await ResolveReadScopeAsync<TEntity>(http, context).ConfigureAwait(false);
+        return await ResolveReadScope<TEntity>(http, context).ConfigureAwait(false);
     }
 
-    internal static async Task<(IActionResult? ShortCircuit, Filter? ScopeFilter)> ResolveReadScopeAsync<TEntity>(
+    internal static async Task<(IActionResult? ShortCircuit, Filter? ScopeFilter)> ResolveReadScope<TEntity>(
         HttpContext http,
         EntityRequestContext? existingContext = null,
         CancellationToken ct = default)

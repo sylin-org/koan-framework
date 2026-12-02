@@ -160,8 +160,8 @@ public sealed class DossierRace : IDataRepositoryDecorator
         public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) => Queries.Count(query, ct);
         public Task<MutationResult<Dossier, string>> Insert(Dossier model, CancellationToken ct = default)
             => ((IInsertOnlyRepository<Dossier, string>)inner).Insert(model, ct);
-        public Task<bool> ConditionalDeleteAsync(string id, Filter guard, CancellationToken ct = default)
-            => ((IConditionalDeleteRepository<Dossier, string>)inner).ConditionalDeleteAsync(id, guard, ct);
+        public Task<bool> ConditionalDelete(string id, Filter guard, CancellationToken ct = default)
+            => ((IConditionalDeleteRepository<Dossier, string>)inner).ConditionalDelete(id, guard, ct);
         public Task<Dossier> Upsert(Dossier model, CancellationToken ct = default) => inner.Upsert(model, ct);
         public Task<int> UpsertMany(IEnumerable<Dossier> models, CancellationToken ct = default) => inner.UpsertMany(models, ct);
         public Task<bool> Delete(string id, CancellationToken ct = default) => inner.Delete(id, ct);

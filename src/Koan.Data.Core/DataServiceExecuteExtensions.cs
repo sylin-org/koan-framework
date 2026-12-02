@@ -23,7 +23,7 @@ public static class DataServiceExecuteExtensions
         var repo = Model.EntityShape.For(typeof(TEntity)).GetRepositoryUntyped(data);
         if (repo is IInstructionExecutor<TEntity> exec)
         {
-            return await exec.ExecuteAsync<TResult>(instruction, ct);
+            return await exec.Execute<TResult>(instruction, ct);
         }
         throw new NotSupportedException($"Repository for {typeof(TEntity).Name} does not support instruction '{instruction.Name}'.");
     }
@@ -43,7 +43,7 @@ public static class DataServiceExecuteExtensions
         var repo = data.GetRepository<TEntity, TKey>();
         if (repo is IInstructionExecutor<TEntity> exec)
         {
-            return await exec.ExecuteAsync<TResult>(instruction, ct);
+            return await exec.Execute<TResult>(instruction, ct);
         }
         throw new NotSupportedException($"Repository for {typeof(TEntity).Name} does not support instruction '{instruction.Name}'.");
     }

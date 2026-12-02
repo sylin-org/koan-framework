@@ -133,7 +133,7 @@ public sealed class DictionaryPathFilterAndColumnsInvestigateSpec
                 ["Koan:Data:Sources:Default:ConnectionString"] = cs
             })
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     private static async Task Execute(string cs, string sql)
     {

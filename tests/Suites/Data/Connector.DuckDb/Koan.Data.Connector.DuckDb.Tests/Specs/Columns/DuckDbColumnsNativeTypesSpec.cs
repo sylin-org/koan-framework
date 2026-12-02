@@ -68,7 +68,7 @@ public sealed class DuckDbColumnsNativeTypesSpec
                     ["Koan:Data:Sources:Native:Access"] = DataSourceAccess.ReadWrite.ToString()
                 })
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
 
             // 1. Seeded rows hydrate cleanly to native CLR types

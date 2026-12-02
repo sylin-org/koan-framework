@@ -15,7 +15,7 @@ public sealed class EntityVariantMembershipSpec
     public async Task A_variant_view_deletes_only_rows_of_its_own_variant()
     {
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var manga = await new VariantMembershipManga { Kind = "manga", Volumes = 3 }.Save();
         var anime = await new GeneratedFamilyAnime { Kind = "anime", Episodes = 12 }.Save();

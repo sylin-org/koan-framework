@@ -26,7 +26,7 @@ public sealed class AtomicPortableMutateAndHardeningSpec
     [Fact]
     public async Task EntityContext_Atomic_uses_hold_on_Sqlite_and_coordinated_deferral_on_InMemory()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?>
             {
@@ -76,7 +76,7 @@ public sealed class AtomicPortableMutateAndHardeningSpec
     [Fact]
     public async Task Portable_commands_fall_back_on_InMemory_while_plain_Send_stays_strict()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?>
             {
                 ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
@@ -113,7 +113,7 @@ public sealed class AtomicPortableMutateAndHardeningSpec
     [Fact]
     public async Task Mutate_supports_Set_Inc_Append_RemoveItem_across_held_deferred_and_versioned_CAS()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
 
         // 1. SQLite held transaction path
@@ -184,7 +184,7 @@ public sealed class AtomicPortableMutateAndHardeningSpec
     [Fact]
     public async Task SoftDelete_DeleteIf_honors_guard_and_HardDelete_bypass_performs_physical_delete()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
 
         var doc = await new SoftDeleteGuardDoc { Revision = 1, Title = "keep-or-soft-delete" }.Save();
@@ -194,7 +194,7 @@ public sealed class AtomicPortableMutateAndHardeningSpec
         (await SoftDeleteGuardDoc.Get(doc.Id)).Should().NotBeNull();
 
         (await Data<SoftDeleteGuardDoc, string>.DeleteIf(doc.Id, d => d.Revision == 1))
-            .Should().BeTrue("matching guard soft-deletes via ConditionalReplaceAsync");
+            .Should().BeTrue("matching guard soft-deletes via ConditionalReplace");
         (await SoftDeleteGuardDoc.Get(doc.Id)).Should().BeNull("soft-deleted row is hidden from normal reads");
 
         using (SoftDeleteGuardDocAxis.WithDeleted())
@@ -216,7 +216,7 @@ public sealed class AtomicPortableMutateAndHardeningSpec
     [Fact]
     public async Task Version_token_is_enforced_and_restored_on_conflict_in_UpsertMany_and_Batch()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
 
         var d1 = new VersionedSqliteDoc { Title = "one" };
@@ -262,7 +262,7 @@ public sealed class AtomicPortableMutateAndHardeningSpec
     public async Task StreamChanges_Delete_and_DeleteMany_and_Batch_Delete_emit_non_null_prior_snapshots()
     {
         var sink = new RecordingChangeSink();
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             configureServices: services => services.AddSingleton<IEntityChangeSink>(sink));
         using var partition = runtime.UsePartition();

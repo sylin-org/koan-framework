@@ -38,5 +38,5 @@ public interface IVectorAdapterTestFactory : IAsyncLifetime, IVectorAdapterCapab
     /// Wipes the backing store for a single entity type. Called between scenarios so each spec
     /// runs against a known-empty baseline.
     /// </summary>
-    Task ResetAsync(CancellationToken ct = default);
+    Task Reset(CancellationToken ct = default);
 }

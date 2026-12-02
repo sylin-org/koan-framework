@@ -17,7 +17,7 @@ public sealed class OutboxReplicaReplaySpec
     public async Task Concurrent_replays_of_one_outbox_entry_leave_the_running_job_untouched()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         using var appScope = AppHost.PushScope(host.Services);
 
         var jobId = JobRecord.OutboxSubmissionId(EntryId);
@@ -54,7 +54,7 @@ public sealed class OutboxReplicaReplaySpec
     public async Task DataJobLedger_AppendIfAbsent_never_overwrites_a_held_id()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         using var appScope = AppHost.PushScope(host.Services);
 
         var ledger = new DataJobLedger(Options.Create(new JobsOptions()), host.Services.GetRequiredService<JobTypeRegistry>());

@@ -26,7 +26,7 @@ public sealed class KoanCacheControlMiddlewareSpec
         };
 
         var mw = new KoanCacheControlMiddleware(next, NullLogger<KoanCacheControlMiddleware>.Instance);
-        await mw.InvokeAsync(ctx);
+        await mw.Invoke(ctx);
 
         return (observed, EntityContext.Current?.CacheBehavior);
     }
@@ -111,7 +111,7 @@ public sealed class KoanCacheControlMiddlewareSpec
         RequestDelegate next = _ => throw new InvalidOperationException("boom");
 
         var mw = new KoanCacheControlMiddleware(next, NullLogger<KoanCacheControlMiddleware>.Instance);
-        var act = () => mw.InvokeAsync(ctx);
+        var act = () => mw.Invoke(ctx);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
 

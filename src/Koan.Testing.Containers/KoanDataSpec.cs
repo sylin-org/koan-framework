@@ -48,61 +48,61 @@ public abstract class KoanDataSpec<TFixture> where TFixture : KoanContainerFixtu
     /// <c>Entity&lt;T&gt;</c> API resolves. Disposing (via <c>await using</c>) stops the host and releases
     /// that owner-checked binding.
     /// </summary>
-    protected Task<BoundHost> BootAsync() => BootCoreAsync(Fixture.SettingsForBoot(), null, null);
+    protected Task<BoundHost> Boot() => BootCore(Fixture.SettingsForBoot(), null, null);
 
     /// <summary>
     /// Boot a real Koan host and run <paramref name="declare"/> inside the owning <c>AddKoan(...)</c> composition.
     /// Use this for host-owned declarations; use the service-collection overload for ordinary post-composition DI.
     /// </summary>
-    protected Task<BoundHost> BootAsync(Action declare)
+    protected Task<BoundHost> Boot(Action declare)
     {
         ArgumentNullException.ThrowIfNull(declare);
-        return BootCoreAsync(Fixture.SettingsForBoot(), declare, null);
+        return BootCore(Fixture.SettingsForBoot(), declare, null);
     }
 
     /// <summary>
-    /// Boot a real Koan host (as <see cref="BootAsync()"/>) and additionally apply <paramref name="configure"/> to the
+    /// Boot a real Koan host (as <see cref="Boot()"/>) and additionally apply <paramref name="configure"/> to the
     /// service collection AFTER <c>AddKoan()</c> — so a spec can register a fake contributor (e.g. an
     /// <c>IReadFilterContributor</c>, DATA-0106) into the real boot's DI without a bespoke fixture.
     /// </summary>
-    protected Task<BoundHost> BootAsync(Action<IServiceCollection>? configure) =>
-        BootCoreAsync(Fixture.SettingsForBoot(), null, configure);
+    protected Task<BoundHost> Boot(Action<IServiceCollection>? configure) =>
+        BootCore(Fixture.SettingsForBoot(), null, configure);
 
     /// <summary>
     /// Boot a real Koan host whose composition runs <paramref name="declare"/> through the typed application builder, so
     /// a spec can declare what <c>AddKoan(koan => ...)</c> declares (an explicit Data map, for example).
     /// </summary>
-    protected Task<BoundHost> BootAsync(Action<KoanApplicationBuilder> declare)
+    protected Task<BoundHost> Boot(Action<KoanApplicationBuilder> declare)
     {
         ArgumentNullException.ThrowIfNull(declare);
-        return BootTypedAsync(Fixture.SettingsForBoot(), declare);
+        return BootTyped(Fixture.SettingsForBoot(), declare);
     }
 
-    private async Task<BoundHost> BootTypedAsync(
+    private async Task<BoundHost> BootTyped(
         IEnumerable<System.Collections.Generic.KeyValuePair<string, string?>> settings,
         Action<KoanApplicationBuilder> declare)
     {
         var host = await KoanIntegrationHost.Configure()
             .WithSettings(settings)
             .ConfigureServices(services => services.AddKoan(declare))
-            .StartAsync(TestContext.Current.CancellationToken)
+            .Start(TestContext.Current.CancellationToken)
             .ConfigureAwait(false);
         return new BoundHost(host);
     }
 
     /// <summary>Boots with both composition-owned declarations and ordinary post-composition services.</summary>
-    protected Task<BoundHost> BootAsync(Action declare, Action<IServiceCollection> configure)
+    protected Task<BoundHost> Boot(Action declare, Action<IServiceCollection> configure)
     {
         ArgumentNullException.ThrowIfNull(declare);
         ArgumentNullException.ThrowIfNull(configure);
-        return BootCoreAsync(Fixture.SettingsForBoot(), declare, configure);
+        return BootCore(Fixture.SettingsForBoot(), declare, configure);
     }
 
     /// <summary>
-    /// Boot a real Koan host (as <see cref="BootAsync()"/>) with <paramref name="extraSettings"/> merged OVER the
+    /// Boot a real Koan host (as <see cref="Boot()"/>) with <paramref name="extraSettings"/> merged OVER the
     /// fixture's settings — e.g. extra routed data sources for an AODB Database-mode conformance cell. Later keys win.
     /// </summary>
-    protected Task<BoundHost> BootAsync(
+    protected Task<BoundHost> Boot(
         IEnumerable<System.Collections.Generic.KeyValuePair<string, string?>> extraSettings,
         Action<IServiceCollection>? configure = null)
     {
@@ -110,10 +110,10 @@ public abstract class KoanDataSpec<TFixture> where TFixture : KoanContainerFixtu
         foreach (var kv in Fixture.SettingsForBoot()) settings[kv.Key] = kv.Value;
         foreach (var kv in extraSettings) settings[kv.Key] = kv.Value;
 
-        return BootCoreAsync(settings, null, configure);
+        return BootCore(settings, null, configure);
     }
 
-    private async Task<BoundHost> BootCoreAsync(
+    private async Task<BoundHost> BootCore(
         IEnumerable<System.Collections.Generic.KeyValuePair<string, string?>> settings,
         Action? declare,
         Action<IServiceCollection>? configure)
@@ -126,7 +126,7 @@ public abstract class KoanDataSpec<TFixture> where TFixture : KoanContainerFixtu
                 else services.AddKoan(declare);
                 configure?.Invoke(services);
             })
-            .StartAsync(TestContext.Current.CancellationToken)
+            .Start(TestContext.Current.CancellationToken)
             .ConfigureAwait(false);
         return new BoundHost(host);
     }

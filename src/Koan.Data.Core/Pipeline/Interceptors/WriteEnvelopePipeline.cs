@@ -26,7 +26,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var shape = _isEntityFamily && entity.GetType() != typeof(TEntity)
             ? EntityShape.For(entity.GetType())
             : EntityShape<TEntity>.Current;
-        // DATA-0183 trap 5: a key the store generates on this route (probed once in GuardAsync) is exempt as well.
+        // DATA-0183 trap 5: a key the store generates on this route (probed once in GuardCore) is exempt as well.
         var skipIdRules = _isProviderGeneratedId || Volatile.Read(ref _storeGeneratedId) == StoreGeneratedIdYes;
         shape.ValidationPlan.Validate(entity, skipIdRules: skipIdRules, Lifecycle?.Rules);
     }
@@ -57,14 +57,14 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var change = new EntityChange(entityType, key, entity, kind, scope.Bindings);
         if (EntityContext.UncommittedScope is { } uncommitted)
         {
-            uncommitted.AfterCommit(token => DispatchChangeAsync(change, token));
+            uncommitted.AfterCommit(token => DispatchChange(change, token));
             return ValueTask.CompletedTask;
         }
 
-        return new ValueTask(DispatchChangeAsync(change, ct));
+        return new ValueTask(DispatchChange(change, ct));
     }
 
-    private async Task DispatchChangeAsync(EntityChange change, CancellationToken ct)
+    private async Task DispatchChange(EntityChange change, CancellationToken ct)
     {
         for (var i = 0; i < _changeSinks.Length; i++)
         {

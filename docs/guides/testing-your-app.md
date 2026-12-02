@@ -31,21 +31,21 @@ using Koan.AI.Testing;
 using Koan.Testing;
 using Koan.Testing.Integration;
 
-await using var host = await KoanTestHost.StartAsync(services =>
+await using var host = await KoanTestHost.Start(services =>
     services.AddInMemoryAi(ai => ai
         .Stub<InvoiceSummary>(new InvoiceSummary("Acme", 120m))
         .StubJudge(0.95, "grounded in invoice text")));
 
 var user = KoanTestHost.CreatePrincipal("alice", roles: ["editor"], tenantId: "acme");
 var traced = await Ai.Traced(() => Ai.Understand<InvoiceSummary>("Invoice from Acme for $120"));
-await AssertAi.GroundedAsync(traced.Value.Vendor, "Invoice from Acme for $120");
+await AssertAi.Grounded(traced.Value.Vendor, "Invoice from Acme for $120");
 AssertAi.WithinBudget(traced, maxSteps: 2, maxLatency: TimeSpan.FromSeconds(2));
 ```
 
-- `KoanTestHost.StartAsync()` boots `KoanIntegrationHost` with `AddKoan()`, pushes `AppHost.PushScope` for the async test flow, and cleans up on `await using` disposal.
+- `KoanTestHost.Start()` boots `KoanIntegrationHost` with `AddKoan()`, pushes `AppHost.PushScope` for the async test flow, and cleans up on `await using` disposal.
 - `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) implements `IChatAdapter`, `IEmbedAdapter`, `IEvaluatorAdapter`, `IRerankAdapter`, `IImagineAdapter`, `IEditAdapter`, `ISpeakAdapter`, `ITranscribeAdapter`, and `IOcrAdapter` with deterministic typed stubs (`Stub<T>`, `StubChat`, `StubJudge`, `StubEmbed`, `StubImage`, `StubRerank`) — no API keys or local model servers required.
 - Call `.StrictSchemas()` on the builder (or set `StrictSchemaStubs = true`) so a structured request (`Ai.Understand<T>`, `Ai.Chat<T>`, any `ResponseSchema`) with no matching stub and no `StubChat` / `StubChatResponse` responder throws `InvalidOperationException` naming the schema, instead of returning `"inmemory: ..."` text that fails later as a JSON parse error. It is off by default.
-- `AssertAi` (`Passed`, `Rejected`, `GroundedAsync`, `WithinBudget`) asserts judge verdicts, groundedness via `Verify`, and traced step/token/latency budgets.
+- `AssertAi` (`Passed`, `Rejected`, `Grounded`, `WithinBudget`) asserts judge verdicts, groundedness via `Verify`, and traced step/token/latency budgets.
 
 ## Full HTTP + controllable clock (`KoanWebTestHost`)
 
@@ -166,7 +166,7 @@ edit the generated manifest.`
 | `Sylin.Koan.Testing.Hosting` | the xUnit-free reflective hosts `KoanIntegrationHost`, `KoanTestHost`, and `KoanWebTestHost` (ARCH-0079, TEST-0003); reference directly for integration tests |
 | `Sylin.Koan.Testing.Containers` | xUnit v3 Testcontainers fixtures (`KoanContainerFixture` / `KoanDataSpec`) for engine-backed specs |
 
-`KoanDataSpec.BootAsync()` starts a real generic host and delegates ambient ownership to Koan's host
+`KoanDataSpec.Boot()` starts a real generic host and delegates ambient ownership to Koan's host
 binder. Dispose its returned `BoundHost` with `await using`; stopping an older host cannot clear a
 newer owner. Data partitions isolate records, not concurrent process-default host selection.
 

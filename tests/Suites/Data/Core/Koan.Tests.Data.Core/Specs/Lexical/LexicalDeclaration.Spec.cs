@@ -38,7 +38,7 @@ public sealed class LexicalDeclarationSpec
     [InlineData("inmemory")]
     public async Task A_provider_without_native_fts_writes_and_searches_via_portable_filter(string adapter)
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: adapter, partition: $"searchable-{Guid.CreateVersion7():n}");
 
         var match = await new Article { Title = "Portable Searchable Note" }.Save();
@@ -62,7 +62,7 @@ public sealed class LexicalDeclarationSpec
     [Fact]
     public async Task The_facts_name_the_indexed_entity_its_fields_its_language_and_its_provider()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
 
         var lockfile = KoanCompositionSnapshot.Build(
             runtime.Services, "spec", runtime.Services.GetRequiredService<IConfiguration>());

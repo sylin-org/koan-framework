@@ -21,7 +21,7 @@ public sealed class SqlServerDirectEntityQuerySpec(SqlServerFixture fixture, ITe
     public async Task Entity_routed_direct_query_stops_at_its_bound()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
         Koan.Data.Core.Direct.IDirectSession Reads() => data
             .Direct(source: $"entity:{typeof(DirectBoundProbe).FullName}")
@@ -49,7 +49,7 @@ public sealed class SqlServerDirectEntityQuerySpec(SqlServerFixture fixture, ITe
     {
         RequireBackingStore();
         await Execute("IF OBJECT_ID(N'dbo.k14_writes') IS NOT NULL DROP TABLE dbo.k14_writes; CREATE TABLE dbo.k14_writes (id int PRIMARY KEY, touched bit NOT NULL); INSERT INTO dbo.k14_writes (id, touched) SELECT TOP 500000 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), 0 FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;");
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
 
         var rows = await data
@@ -67,7 +67,7 @@ public sealed class SqlServerDirectEntityQuerySpec(SqlServerFixture fixture, ITe
     public async Task Untyped_and_typed_direct_reads_stop_at_their_bound()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
         Koan.Data.Core.Direct.IDirectSession Reads() => data.Direct().Effect(DataOperationEffect.Read).WithMaxRows(3);
         _ = await Reads().Query("SELECT 1 AS v");

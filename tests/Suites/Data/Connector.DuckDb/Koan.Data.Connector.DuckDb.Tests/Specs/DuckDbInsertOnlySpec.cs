@@ -15,7 +15,7 @@ public sealed class DuckDbInsertOnlySpec(DuckDbFixture fixture, ITestOutputHelpe
     public async Task Duplicate_preserves_physical_bytes_and_ordinary_save_still_updates()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<InsertProbe, string>();
         DataCaps.Describe(repository, "duckdb").Has(DataCaps.Write.InsertOnly).Should().BeTrue();
         var insert = (IInsertOnlyRepository<InsertProbe, string>)repository;
@@ -48,7 +48,7 @@ public sealed class DuckDbInsertOnlySpec(DuckDbFixture fixture, ITestOutputHelpe
                     .Container("KOAN_DUCKDB_INSERT_GENERATED")
                     .Key(item => item.Id).Name("ID").Generated()
                     .Property(item => item.Value).Name("VALUE"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var insert = (IInsertOnlyRepository<GeneratedProbe, long>)host.Services
             .GetRequiredService<IDataService>().GetRepository<GeneratedProbe, long>();
@@ -78,7 +78,7 @@ public sealed class DuckDbInsertOnlySpec(DuckDbFixture fixture, ITestOutputHelpe
     public async Task Non_generated_default_numeric_identity_rejects_before_native_insert()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<NumericProbe, long>();
         var insert = (IInsertOnlyRepository<NumericProbe, long>)repository;
         await FluentActions.Invoking(() => insert.Insert(new NumericProbe()))

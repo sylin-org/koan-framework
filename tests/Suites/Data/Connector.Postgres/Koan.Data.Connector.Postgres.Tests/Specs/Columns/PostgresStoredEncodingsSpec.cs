@@ -41,7 +41,7 @@ public sealed class PostgresStoredEncodingsSpec(PostgresFixture fixture, ITestOu
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:LegacyStored:Adapter"] = "postgres",
             ["Koan:Data:Sources:LegacyStored:ConnectionString"] = Fixture.ConnectionString,

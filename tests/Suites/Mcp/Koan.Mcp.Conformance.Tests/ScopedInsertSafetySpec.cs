@@ -34,12 +34,12 @@ public sealed class ScopedInsertSafetySpec : IClassFixture<ScopedInsertFixture>
             ["model"] = new JsonObject { ["id"] = original.Id, ["text"] = "Caller replacement" },
             ["dry_run"] = true
         };
-        var preview = await _fixture.CallToolAsAsync(tool, request, principal);
+        var preview = await _fixture.CallToolAs(tool, request, principal);
         preview.ToJsonString().Should().NotContain("Private original").And.NotContain("alice");
         preview["_meta"]?["diagnostics"]?["dryRun"]?.GetValue<bool>().Should().BeTrue();
         _fixture.Completed.Should().Be(0);
         request.Remove("dry_run");
-        var rejected = await _fixture.CallToolAsAsync(tool, request, principal);
+        var rejected = await _fixture.CallToolAs(tool, request, principal);
         McpHarnessFixtureBase.IsShortCircuited(rejected).Should().BeTrue();
         rejected["_meta"]?["diagnostics"]?["delta"].Should().BeNull();
         rejected.ToJsonString().Should().NotContain("Private original").And.NotContain("alice");

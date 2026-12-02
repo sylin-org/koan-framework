@@ -17,7 +17,7 @@ public sealed record IssuedInvite(TenantInvite Invite, string Token);
 public sealed class InviteIssuanceService
 {
     /// <summary>Issue one invitation. Returns the raw token once; only its hash is stored.</summary>
-    public async Task<IssuedInvite> IssueAsync(
+    public async Task<IssuedInvite> Issue(
         string actor, string tenantId, string email, string role,
         DateTimeOffset? expiresAt = null, CancellationToken ct = default)
     {
@@ -61,7 +61,7 @@ public sealed class InviteIssuanceService
     /// <summary>Revoke an invitation that has not been accepted. Revocation races the claim: whichever
     /// conditional write lands first wins, and the loser reports honestly. Returns false when the row
     /// was not found or had already left the revocable states.</summary>
-    public async Task<bool> RevokeAsync(string actor, string inviteId, CancellationToken ct = default)
+    public async Task<bool> Revoke(string actor, string inviteId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(inviteId);
@@ -72,7 +72,7 @@ public sealed class InviteIssuanceService
 
         var revoked = invite.Clone();
         revoked.Status = TenantInviteStatus.Revoked;
-        if (!await TryRevokeAsync(revoked, ct).ConfigureAwait(false)) return false;
+        if (!await TryRevoke(revoked, ct).ConfigureAwait(false)) return false;
 
         await TenantAuditEntry.Record(
             actor, "invite.revoked", invite.TenantId,
@@ -81,13 +81,13 @@ public sealed class InviteIssuanceService
         return true;
     }
 
-    private static async Task<bool> TryRevokeAsync(TenantInvite revoked, CancellationToken ct)
+    private static async Task<bool> TryRevoke(TenantInvite revoked, CancellationToken ct)
     {
         if (Data<TenantInvite, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace))
         {
             var cas = Data<TenantInvite, string>.As<IConditionalWriteRepository<TenantInvite, string>>()
                 ?? throw new NotSupportedException("The selected repository advertises conditional replacement but cannot execute it.");
-            return await cas.ConditionalReplaceAsync(
+            return await cas.ConditionalReplace(
                 revoked,
                 Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<TenantInvite>(r => r.Status == TenantInviteStatus.Pending || r.Status == TenantInviteStatus.Claimed),
                 ct).ConfigureAwait(false);

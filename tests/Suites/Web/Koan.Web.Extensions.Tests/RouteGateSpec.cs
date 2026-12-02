@@ -109,7 +109,7 @@ public sealed class ShelfAccess : IAuthorizationProvider
 
     public int Order => 10;
 
-    public Task<AuthorizeDecision?> EvaluateAsync(AuthorizeRequest request, CancellationToken ct = default)
+    public Task<AuthorizeDecision?> Evaluate(AuthorizeRequest request, CancellationToken ct = default)
     {
         if (request.Resource is not MethodInfo verb || verb.ReflectedType != typeof(RouteGateController) || request.Context is null)
             return Task.FromResult<AuthorizeDecision?>(null);

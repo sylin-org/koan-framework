@@ -23,10 +23,10 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
 {
     protected override bool? ExpectedBulkCapabilities => true;
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackendAsync()
+    protected override Task RestartBackend()
         => fixture.Restart(Host!.Services.GetRequiredService<IConnectionMultiplexer>());
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHostAsync()
+    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
     {
         if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
         await fixture.Reset().ConfigureAwait(false);
@@ -67,14 +67,14 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
                 koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
                 koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
             }))
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
         return (host, null);
     }
 
-    protected override async Task ProveV01SpacePlanAsync()
+    protected override async Task ProveV01SpacePlan()
     {
-        await base.ProveV01SpacePlanAsync();
+        await base.ProveV01SpacePlan();
 
         var factory = Host!.Services.GetRequiredService<RedisVectorVectorAdapterFactory>();
         var plan = new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session);
@@ -92,7 +92,7 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
         Assert.Contains("dimension is 4", shape.Message, StringComparison.Ordinal);
     }
 
-    protected override async Task ProveV03UpsertAsync()
+    protected override async Task ProveV03Upsert()
     {
         await Vector<VectorConformancePartitionDoc>.Save("same", Point(2), new { Version = 1, Stale = "remove" });
         await Vector<VectorConformancePartitionDoc>.Save("same", Point(0, 3), new { Version = 2 });
@@ -117,9 +117,9 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
         Assert.Same(provider.GetDefault(), standard);
     }
 
-    protected override async Task ProveV06MetadataAsync()
+    protected override async Task ProveV06Metadata()
     {
-        await base.ProveV06MetadataAsync();
+        await base.ProveV06Metadata();
         Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("reserved"));
 
         await Vector<VectorConformancePartitionDoc>.Save("wide-number", Point(1),
@@ -128,9 +128,9 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
         Assert.Equal(double.MaxValue, Assert.IsType<double>(Value(wide, "Wide")));
     }
 
-    protected override async Task ProveV08SimilarityAsync()
+    protected override async Task ProveV08Similarity()
     {
-        await base.ProveV08SimilarityAsync();
+        await base.ProveV08Similarity();
 
         await Vector<RedisVectorEuclideanDoc>.Save("same", Point(0));
         await Vector<RedisVectorEuclideanDoc>.Save("five-away", Point(3, 4));
@@ -155,7 +155,7 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
         });
     }
 
-    protected override async Task ProveV10ExecutionTruthAsync()
+    protected override async Task ProveV10ExecutionTruth()
     {
         await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
         var factory = Host!.Services.GetRequiredService<RedisVectorVectorAdapterFactory>();
@@ -174,7 +174,7 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
         Assert.Null(result.Continuation);
     }
 
-    protected override async Task ProveV13FilterAsync()
+    protected override async Task ProveV13Filter()
     {
         var corpus = new (string Id, Dictionary<string, object?> Metadata)[]
         {
@@ -241,7 +241,7 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
         Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
-    protected override async Task ProveV17BulkAsync()
+    protected override async Task ProveV17Bulk()
     {
         var capabilities = Vector<VectorConformancePartitionDoc>.GetCapabilities();
         Assert.True(capabilities.Has(VectorCaps.BulkUpsert));
@@ -265,24 +265,24 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
         Assert.Null(await repository.Get("missing", VectorScope.Unscoped));
     }
 
-    protected override async Task ProveV20LifecyclePolicyAsync()
+    protected override async Task ProveV20LifecyclePolicy()
     {
         Assert.Equal(RedisVectorTestFactory.ExpectedSearchModuleVersion, fixture.SearchModuleVersion);
         await Task.WhenAll(
             Vector<VectorConformancePartitionDoc>.EnsureCreated(),
             Vector<RedisVectorEuclideanDoc>.EnsureCreated());
-        await base.ProveV20LifecyclePolicyAsync();
+        await base.ProveV20LifecyclePolicy();
     }
 
-    protected override async Task ProveV20SourcePoliciesAsync()
+    protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicyAsync<RedisVectorReadOnlyDoc>();
-        await AssertExternalSourcePolicyAsync<RedisVectorExternalDoc>();
+        await AssertReadOnlySourcePolicy<RedisVectorReadOnlyDoc>();
+        await AssertExternalSourcePolicy<RedisVectorExternalDoc>();
     }
 
-    protected override async Task ProveV21IsolationAsync()
+    protected override async Task ProveV21Isolation()
     {
-        await base.ProveV21IsolationAsync();
+        await base.ProveV21Isolation();
 
         using (EntityContext.Partition("alpha"))
             Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("same"));
@@ -326,14 +326,14 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
             Assert.NotNull(await Vector<VectorConformanceShardedDoc>.Get("clear"));
     }
 
-    protected override async Task ProveV23FailureLifecycleAsync()
+    protected override async Task ProveV23FailureLifecycle()
     {
-        await base.ProveV23FailureLifecycleAsync();
+        await base.ProveV23FailureLifecycle();
         Assert.Equal("durable", Assert.Single((await Vector<VectorConformancePartitionDoc>
             .Search(Point(1), query => query.Top(1))).Items).Id);
     }
 
-    protected override async Task AssertDisposedRepositoryThrowsAsync()
+    protected override async Task AssertDisposedRepositoryThrows()
     {
         var factory = Host!.Services.GetRequiredService<RedisVectorVectorAdapterFactory>();
         var repository = factory.Create<VectorConformancePartitionDoc, string>(Host.Services,

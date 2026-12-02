@@ -32,7 +32,7 @@ internal sealed class RefusedWrite : IAsyncAlwaysRunResultFilter
             if (request.HasFormContentType
                 && context.HttpContext.RequestServices.GetService<IFormRefusalEnricher>() is { } enricher)
             {
-                problem = await enricher.EnrichAsync(context.HttpContext, problem, context.HttpContext.RequestAborted).ConfigureAwait(false);
+                problem = await enricher.Enrich(context.HttpContext, problem, context.HttpContext.RequestAborted).ConfigureAwait(false);
             }
 
             context.Result = problem.ToResult();

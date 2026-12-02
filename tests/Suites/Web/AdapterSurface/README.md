@@ -92,7 +92,7 @@ This expansion was a productive net negative — it found more framework issues 
    - Container-based: instantiate the matching `*ContainerHelper`, which delegates infrastructure
      ownership to `Koan.Testing.Containers`, and inject its `ConnectionString` via configuration.
    - File-based: pick a temp path; clean up in `DisposeAsync`.
-   - Implement `ResetAsync()` — drop the database / clear the store.
+   - Implement `Reset()` — drop the database / clear the store.
    - Override capability flags on the factory that don't apply (e.g. `public bool SupportsPartitions => false;`).
 5. Add `WebApplicationFactoryContentRoot` + `[assembly: CollectionBehavior(DisableTestParallelization = true)]` in `Properties/AssemblyInfo.cs` (the three spec classes share one factory/backend lifecycle).
 6. Spec classes are one-liners per base:

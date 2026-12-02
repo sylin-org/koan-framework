@@ -98,7 +98,7 @@ Erasure removes a person's membership rows a page at a time, never through the r
 so it finishes for a person that processes sharing a store left over the bound.
 
 The identity-wide effective-access view lists roles, their permissions and agent grants; an overwrite holds on one
-resource, so `AccessExplainer.WhyAsync` and `Explain` read it for the resource asked about.
+resource, so `AccessExplainer.Why` and `Explain` read it for the resource asked about.
 
 This model deliberately has no binding entity, scope tree, policy replacement, tombstone, ETag, or request-time
 membership query. Multi-process hosts must propagate invalidation through their deployment integration —

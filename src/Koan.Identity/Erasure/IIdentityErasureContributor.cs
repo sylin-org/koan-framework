@@ -16,8 +16,8 @@ public interface IIdentityErasureContributor
     int Order { get; }
 
     /// <summary>Describe owned work and blockers without mutation.</summary>
-    Task<IdentityErasureOwnerPlan> PreviewAsync(string identityId, CancellationToken ct = default);
+    Task<IdentityErasureOwnerPlan> Preview(string identityId, CancellationToken ct = default);
 
     /// <summary>Perform this owner's idempotent erasure work.</summary>
-    Task<IdentityErasureOwnerResult> EraseAsync(string identityId, CancellationToken ct = default);
+    Task<IdentityErasureOwnerResult> Erase(string identityId, CancellationToken ct = default);
 }

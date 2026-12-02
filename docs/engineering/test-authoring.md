@@ -71,7 +71,7 @@ public class RuntimeFactsSpec
         await using var host = await KoanIntegrationHost.Configure()
             .WithEnvironment("Test")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(ct);
+            .Start(ct);
 
         var runtime = host.Services.GetRequiredService<IKoanRuntimeFacts>();
         Assert.True(runtime.Current.Complete);

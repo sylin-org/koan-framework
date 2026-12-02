@@ -73,7 +73,7 @@ public sealed class DoorProjectionSpec : IClassFixture<DoorEntityFixture>
     {
         // SEC-0017: the raw handler projects for the STDIO principal (anonymous, origin:local), the one its calls run
         // as, so a scope-gated write is a door there too, not a verb that every call would deny.
-        var contents = await _fx.ReadResourceAsync(EntityCatalogResourceProvider.ResourceUri);
+        var contents = await _fx.ReadResource(EntityCatalogResourceProvider.ResourceUri);
         var doc = JsonNode.Parse(contents!["text"]!.GetValue<string>())!.AsObject();
         var doors = Entity(doc, "showcase")["doors"]!.AsArray();
         doors.OfType<JsonObject>().Select(d => d["operation"]!.GetValue<string>()).Should().Contain("Upsert");

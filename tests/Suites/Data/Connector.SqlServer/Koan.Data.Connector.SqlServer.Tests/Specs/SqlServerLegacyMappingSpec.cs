@@ -60,7 +60,7 @@ public sealed class SqlServerLegacyMappingSpec(SqlServerFixture fixture)
                 .GetRepository<LegacyCustomer, long>().Should()
                 .BeAssignableTo<IConditionalWriteRepository<LegacyCustomer, long>>().Which;
             customer.DisplayName = "Ada, conditionally claimed";
-            (await conditional.ConditionalReplaceAsync(customer, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<LegacyCustomer>(item => item.DisplayName == "Ada Lovelace"))).Should().BeTrue();
+            (await conditional.ConditionalReplace(customer, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<LegacyCustomer>(item => item.DisplayName == "Ada Lovelace"))).Should().BeTrue();
             customer.DisplayName = "Augusta Ada King";
             customer.Profile.Language = "fr";
             await customer.Save();
@@ -179,7 +179,7 @@ public sealed class SqlServerLegacyMappingSpec(SqlServerFixture fixture)
         KoanIntegrationHost.Configure()
             .WithSettings(Settings(source, lifecycle, access))
             .ConfigureServices(services => services.AddKoan(configure))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     private async Task SeedCustomer() => await Execute("""
         DROP TABLE IF EXISTS [dbo].[CUSTOMER];

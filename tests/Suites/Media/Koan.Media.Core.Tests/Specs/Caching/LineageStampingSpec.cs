@@ -15,7 +15,7 @@ public sealed class LineageStampingSpec
     [Fact]
     public async Task NamedRecipe_writes_full_lineage_onto_the_stored_row()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync(
+        await using var server = await StorageBackedMediaTestServer.Start(
             configureServices: services =>
             {
                 services.PostConfigure<RecipesOptions>(opts =>
@@ -31,7 +31,7 @@ public sealed class LineageStampingSpec
                     };
                 });
             });
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 800, height: 600));
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 800, height: 600));
 
         var response = await server.Client.GetAsync("/media/photo/package-card");
         response.IsSuccessStatusCode.Should().BeTrue();
@@ -51,8 +51,8 @@ public sealed class LineageStampingSpec
     [Fact]
     public async Task AdHoc_render_writes_RelationshipType_derivation()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 800, height: 600));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 800, height: 600));
 
         var response = await server.Client.GetAsync("/media/photo?w=200");
         response.IsSuccessStatusCode.Should().BeTrue();
@@ -66,8 +66,8 @@ public sealed class LineageStampingSpec
     [Fact]
     public async Task DerivationKey_matches_recipe_fingerprint_so_subsequent_lookups_collide()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 800, height: 600));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 800, height: 600));
 
         await server.Client.GetAsync("/media/photo/png?w=200");
 
@@ -81,9 +81,9 @@ public sealed class LineageStampingSpec
     [Fact]
     public async Task Query_for_derivations_of_a_source_returns_only_its_descendants()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("a", Fixtures.WideJpeg(width: 400, height: 300));
-        await server.Source.AddSourceAsync("b", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("a", Fixtures.WideJpeg(width: 400, height: 300));
+        await server.Source.AddSource("b", Fixtures.WideJpeg(width: 400, height: 300));
 
         await server.Client.GetAsync("/media/a/png?w=100");
         await server.Client.GetAsync("/media/a/png?w=200");
@@ -107,8 +107,8 @@ public sealed class LineageStampingSpec
     [Fact]
     public async Task SameRecipe_against_same_source_overwrites_to_one_row()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         await server.Client.GetAsync("/media/photo/png?w=100");
         // Subsequent identical request is served from the stored row;

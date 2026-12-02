@@ -109,11 +109,11 @@ public sealed class TransactionalOutboxJobsSpec
     {
         public string Kind => inner.Kind;
 
-        public Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
+        public Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
         {
             if (faultSwitch.FailHandlers)
                 throw new InvalidOperationException($"simulated transient failure for {Kind}");
-            return inner.DispatchAsync(entry, ct);
+            return inner.Dispatch(entry, ct);
         }
     }
 
@@ -172,7 +172,7 @@ public sealed class TransactionalOutboxJobsSpec
                     o.RescheduleJitter = TimeSpan.Zero;
                 });
             })
-            .StartAsync(CancellationToken.None);
+            .Start(CancellationToken.None);
 
         var driver = JobsTestDriver.From(host.Services);
         var coordinator = host.Services.GetRequiredService<IJobCoordinator>();
@@ -188,11 +188,11 @@ public sealed class TransactionalOutboxJobsSpec
 
         await failing.Should().ThrowAsync<InvalidOperationException>();
 
-        await driver.DrainAsync(CancellationToken.None);
+        await driver.Drain(CancellationToken.None);
         (await Data<KoanOutboxEntry, string>.All(CancellationToken.None)).Should().BeEmpty();
         emitted.Should().BeEmpty();
         OutboxFollowupJob.Executions.Should().BeEmpty();
-        (await coordinator.WhereAsync(new JobQuery(), CancellationToken.None)).Should().BeEmpty();
+        (await coordinator.Where(new JobQuery(), CancellationToken.None)).Should().BeEmpty();
         (await OutboxTicket.Get(ticket.Id, CancellationToken.None))!.Stage.Should().Be(OrderStage.Draft);
     }
 
@@ -243,7 +243,7 @@ public sealed class TransactionalOutboxJobsSpec
                 });
                 DecorateOutboxHandlers(services, faultSwitch);
             })
-            .StartAsync(CancellationToken.None);
+            .Start(CancellationToken.None);
 
         var driver = JobsTestDriver.From(host.Services);
         var processor = host.Services.GetRequiredService<IKoanOutboxProcessor>();
@@ -274,12 +274,12 @@ public sealed class TransactionalOutboxJobsSpec
 
         using (AmbientIdentityCarrier.Use("tenant-wrong", "user-999"))
         {
-            var flushed = await processor.FlushPendingAsync(CancellationToken.None);
+            var flushed = await processor.FlushPending(CancellationToken.None);
             flushed.Should().Be(2);
         }
 
         await eventSignal.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
-        await driver.DrainAsync(CancellationToken.None);
+        await driver.Drain(CancellationToken.None);
 
         emitted.Should().ContainSingle().Which.Should().Be(
             (new TicketConfirmedEvent(ticket.Id, OrderStage.Draft, OrderStage.Confirmed), "tenant-alpha", "user-42"));

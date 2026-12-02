@@ -36,7 +36,7 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
         // See AdapterSurfaceSpecsBase for the Phase 1c rationale on this reset.
         Koan.Data.Core.AggregateConfigs.Reset();
         _scope = AppHost.PushScope(Factory.Services);
-        await Factory.ResetAsync();
+        await Factory.Reset();
 
         try
         {

@@ -62,7 +62,7 @@ internal sealed class AnthropicCliAdapter : CliAdapterBase, IAiSourceInspector
         ];
     }
 
-    public Task<AiSourceInspection> InspectAsync(
+    public Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {

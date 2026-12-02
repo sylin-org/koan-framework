@@ -115,12 +115,12 @@ public sealed class ControllerGovernanceFixture : McpHarnessFixtureBase
         services.AddKoanControllersFrom<ReadBooksController>();
     }
 
-    public async Task<JsonArray> ListToolsForAsync(ClaimsPrincipal user, CancellationToken ct = default)
+    public async Task<JsonArray> ListToolsFor(ClaimsPrincipal user, CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var dispatcher = scope.ServiceProvider.GetRequiredService<McpRpcDispatcher>();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();
-        var response = await dispatcher.DispatchAsync(new JsonRpcEnvelope("2.0", "tools/list", null, 1), user, server.CreateHandler(), ct);
+        var response = await dispatcher.Dispatch(new JsonRpcEnvelope("2.0", "tools/list", null, 1), user, server.CreateHandler(), ct);
         return response?["result"]?["tools"] as JsonArray ?? new JsonArray();
     }
 }
@@ -136,7 +136,7 @@ public sealed class ControllerGovernanceAndSemanticSearchSpec : IClassFixture<Co
     [Fact]
     public async Task EntityReadController_exposes_only_read_tools_and_semantic_search()
     {
-        var tools = await _fx.ListToolsAsync(Ct);
+        var tools = await _fx.ListTools(Ct);
         var readBookTools = tools.OfType<JsonObject>()
             .Select(t => t["name"]!.GetValue<string>())
             .Where(n => n.StartsWith("read_book_", StringComparison.Ordinal))
@@ -160,7 +160,7 @@ public sealed class ControllerGovernanceAndSemanticSearchSpec : IClassFixture<Co
     [Fact]
     public async Task EntityWriteController_exposes_read_and_single_row_CRUD_without_bulk_tools()
     {
-        var tools = await _fx.ListToolsAsync(Ct);
+        var tools = await _fx.ListTools(Ct);
         var writeNoteTools = tools.OfType<JsonObject>()
             .Select(t => t["name"]!.GetValue<string>())
             .Where(n => n.StartsWith("write_note_", StringComparison.Ordinal))
@@ -179,7 +179,7 @@ public sealed class ControllerGovernanceAndSemanticSearchSpec : IClassFixture<Co
     [Fact]
     public async Task Declared_controller_with_Tool_does_not_emit_unrestricted_entity_CRUD_tools()
     {
-        var tools = await _fx.ListToolsAsync(Ct);
+        var tools = await _fx.ListTools(Ct);
         var names = tools.OfType<JsonObject>().Select(t => t["name"]!.GetValue<string>()).ToArray();
 
         names.Should().Contain("declared_tool_items_list");
@@ -190,12 +190,12 @@ public sealed class ControllerGovernanceAndSemanticSearchSpec : IClassFixture<Co
     public async Task Declared_controller_enforces_Writes_allowlist_and_action_Access_gate_on_MCP()
     {
         var ungranted = McpHarnessFixtureBase.Principal();
-        var ungrantedNames = (await _fx.ListToolsForAsync(ungranted, Ct))
+        var ungrantedNames = (await _fx.ListToolsFor(ungranted, Ct))
             .OfType<JsonObject>().Select(t => t["name"]!.GetValue<string>()).ToArray();
         ungrantedNames.Should().Contain("governed_entry_collection");
         ungrantedNames.Should().NotContain("governed_entry_upsert", "overridden Upsert requires entries:write scope");
 
-        var deniedCall = await _fx.CallToolAsAsync("governed_entry_upsert",
+        var deniedCall = await _fx.CallToolAs("governed_entry_upsert",
             new JsonObject { ["model"] = new JsonObject { ["title"] = "blocked" } },
             ungranted,
             Ct);
@@ -207,18 +207,18 @@ public sealed class ControllerGovernanceAndSemanticSearchSpec : IClassFixture<Co
         modelProps.ContainsKey("internalNote").Should().BeFalse("[Writes] limits upsert schema to Title");
 
         var granted = McpHarnessFixtureBase.Principal("entries:write");
-        var grantedNames = (await _fx.ListToolsForAsync(granted, Ct))
+        var grantedNames = (await _fx.ListToolsFor(granted, Ct))
             .OfType<JsonObject>().Select(t => t["name"]!.GetValue<string>()).ToArray();
         grantedNames.Should().Contain("governed_entry_upsert");
 
-        var disallowedFieldCall = await _fx.CallToolAsAsync("governed_entry_upsert",
+        var disallowedFieldCall = await _fx.CallToolAs("governed_entry_upsert",
             new JsonObject { ["model"] = new JsonObject { ["title"] = "ok", ["internalNote"] = "forged" } },
             granted,
             Ct);
         McpHarnessFixtureBase.IsError(disallowedFieldCall).Should().BeTrue();
         McpHarnessFixtureBase.ContentText(disallowedFieldCall).Should().Contain("internalNote");
 
-        var allowedCall = await _fx.CallToolAsAsync("governed_entry_upsert",
+        var allowedCall = await _fx.CallToolAs("governed_entry_upsert",
             new JsonObject { ["model"] = new JsonObject { ["title"] = "valid-entry" } },
             granted,
             Ct);
@@ -231,7 +231,7 @@ public sealed class ControllerGovernanceAndSemanticSearchSpec : IClassFixture<Co
         await new ReadBook { Id = "rb-pub", Title = "Alpha Guide", Visibility = "public", EditorialNote = "SECRET-NOTE" }.Save(Ct);
         await new ReadBook { Id = "rb-priv", Title = "Alpha Hidden", Visibility = "private", EditorialNote = "SECRET-PRIV" }.Save(Ct);
 
-        var mcpRes = await _fx.CallToolAsync("read_book_semantic_search",
+        var mcpRes = await _fx.CallTool("read_book_semantic_search",
             new JsonObject { ["query"] = "Alpha", ["topK"] = 10, ["minScore"] = 0.5 },
             Ct);
         McpHarnessFixtureBase.IsError(mcpRes).Should().BeFalse(McpHarnessFixtureBase.ContentText(mcpRes));

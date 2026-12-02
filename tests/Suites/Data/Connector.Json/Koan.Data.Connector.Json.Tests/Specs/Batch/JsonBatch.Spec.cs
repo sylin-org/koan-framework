@@ -9,7 +9,7 @@ public sealed class JsonBatchSpec(JsonFixture fixture, ITestOutputHelper output)
     public async Task Batch_operations_apply_and_persist_changes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("batch");
         using var lease = Lease(partition);
 
@@ -36,7 +36,7 @@ public sealed class JsonBatchSpec(JsonFixture fixture, ITestOutputHelper output)
     public async Task Batch_with_atomic_requirement_throws()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("batch");
         using var lease = Lease(partition);
 

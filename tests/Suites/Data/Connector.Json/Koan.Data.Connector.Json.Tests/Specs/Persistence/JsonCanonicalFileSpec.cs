@@ -25,7 +25,7 @@ public sealed class JsonCanonicalFileSpec
                     ["Koan:Data:Sources:AliasB:json:DirectoryPath"] = Path.Combine(root, ".")
                 })
                 .ConfigureServices(static services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             AppHost.Current = host.Services;
 
             using (EntityContext.Source("AliasA"))
@@ -67,7 +67,7 @@ public sealed class JsonCanonicalFileSpec
                     ["Koan:Data:Json:DirectoryPath"] = root
                 })
                 .ConfigureServices(static services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             AppHost.Current = host.Services;
 
             for (var index = 0; index < 1024; index++)

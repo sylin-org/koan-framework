@@ -26,7 +26,7 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
     [Fact]
     public async Task Chapter_four_executes_market_day_playbook_steward_agent_media_and_analytics()
     {
-        using var client = await fixture.CreateAuthenticatedClientAsync("riley", GardenSeeder.RiversideTenantId);
+        using var client = await fixture.CreateAuthenticatedClient("riley", GardenSeeder.RiversideTenantId);
 
         // 1. POST /api/garden/market/prepare/heirloom-tomatoes runs HarvestListingStudio, verifies grounding,
         //    saves PosterAsset into Koan.Media, and returns a populated AiReceipt with step trace.
@@ -142,7 +142,7 @@ public sealed class GardenCoopC04GoldenPathSpec(GardenCoopC04Fixture fixture)
         riversidePosterBody.Title.Should().Contain("Riverside Co-op");
         riversidePosterBody.Receipt.Steps.Select(s => s.Kind).Should().Contain("Imagine");
 
-        using var hilltopClient = await fixture.CreateAuthenticatedClientAsync("devon", GardenSeeder.HilltopTenantId);
+        using var hilltopClient = await fixture.CreateAuthenticatedClient("devon", GardenSeeder.HilltopTenantId);
         var hilltopPosterResponse = await hilltopClient.PostAsJsonAsync(
             "/api/garden/market/commune-poster",
             new

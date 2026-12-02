@@ -16,7 +16,7 @@ public sealed class EntityTransitionsSpec
     [Fact]
     public async Task A_declared_transition_saves_and_any_other_change_is_refused_with_its_word_and_sentence()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ => Declare());
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ => Declare());
         using var partition = runtime.UsePartition(NewPartition());
 
         var ticket = await new Ticket { Title = "one" }.Save();
@@ -35,7 +35,7 @@ public sealed class EntityTransitionsSpec
     [Fact]
     public async Task A_save_that_leaves_the_member_as_it_stands_passes_and_so_do_a_first_save_and_an_insert()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ => Declare());
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ => Declare());
         using var partition = runtime.UsePartition(NewPartition());
 
         var first = await new Ticket { Title = "closed from the start", Stage = Stage.Closed }.Save();
@@ -49,7 +49,7 @@ public sealed class EntityTransitionsSpec
     [Fact]
     public async Task A_value_nothing_follows_says_so()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             Ticket.Lifecycle.Transitions(ticket => ticket.Stage, (Stage.Draft, Stage.Closed)));
         using var partition = runtime.UsePartition(NewPartition());
 
@@ -63,7 +63,7 @@ public sealed class EntityTransitionsSpec
     [Fact]
     public async Task A_word_the_entity_gives_words_every_value_of_the_sentence_and_a_null_reads_as_none()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
         {
             Ticket.Lifecycle.Transitions(ticket => ticket.Stage, stage => stage.ToString().ToLowerInvariant(), (Stage.Draft, Stage.Open));
             Ticket.Lifecycle.Transitions(ticket => ticket.Review, (null, Stage.Open));
@@ -84,7 +84,7 @@ public sealed class EntityTransitionsSpec
     [Fact]
     public async Task A_command_that_saves_a_change_outside_the_table_is_refused_and_leaves_nothing()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?> { ["Koan:Data:Sources:Default:Adapter"] = "sqlite" },
             configureServices: _ => Declare());

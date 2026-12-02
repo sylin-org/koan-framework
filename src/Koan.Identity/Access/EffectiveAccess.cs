@@ -13,7 +13,7 @@ public sealed record EffectiveAccess(
     /// <summary>
     /// The distinct things the identity can do somewhere: agent-grant capability terms and role permissions, each
     /// fact naming the resource it holds on. A per-resource overwrite is not among them: what holds on one resource is
-    /// asked of that resource, with <see cref="AccessExplainer.WhyAsync"/>, <see cref="AccessExplainer.Explain"/> or
+    /// asked of that resource, with <see cref="AccessExplainer.Why"/>, <see cref="AccessExplainer.Explain"/> or
     /// <see cref="Roles.RoleBag.On"/>.
     /// </summary>
     public IReadOnlyList<string> Capabilities =>

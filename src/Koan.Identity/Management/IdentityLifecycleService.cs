@@ -51,13 +51,13 @@ public sealed class IdentityLifecycleService
         int GlobalRoles,
         int ImpersonationGrants);
 
-    public Task<BulkResult> SuspendAsync(IEnumerable<string> identityIds, CancellationToken ct = default)
-        => SetStatusAsync(identityIds, IdentityStatus.Suspended, "identity.bulk_suspend", ct);
+    public Task<BulkResult> Suspend(IEnumerable<string> identityIds, CancellationToken ct = default)
+        => SetStatus(identityIds, IdentityStatus.Suspended, "identity.bulk_suspend", ct);
 
-    public Task<BulkResult> ReactivateAsync(IEnumerable<string> identityIds, CancellationToken ct = default)
-        => SetStatusAsync(identityIds, IdentityStatus.Active, "identity.bulk_reactivate", ct);
+    public Task<BulkResult> Reactivate(IEnumerable<string> identityIds, CancellationToken ct = default)
+        => SetStatus(identityIds, IdentityStatus.Active, "identity.bulk_reactivate", ct);
 
-    private static async Task<BulkResult> SetStatusAsync(IEnumerable<string> identityIds, IdentityStatus status, string action, CancellationToken ct)
+    private static async Task<BulkResult> SetStatus(IEnumerable<string> identityIds, IdentityStatus status, string action, CancellationToken ct)
     {
         var succeeded = new List<string>();
         var failed = new List<string>();
@@ -90,7 +90,7 @@ public sealed class IdentityLifecycleService
     }
 
     /// <summary>Preview every registered erasure owner without changing data.</summary>
-    public async Task<IdentityErasurePlan> PreviewErasureAsync(string identityId, CancellationToken ct = default)
+    public async Task<IdentityErasurePlan> PreviewErasure(string identityId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identityId);
         var duplicateOwners = _erasureContributors
@@ -133,7 +133,7 @@ public sealed class IdentityLifecycleService
         {
             try
             {
-                var preview = await contributor.PreviewAsync(identityId, ct).ConfigureAwait(false);
+                var preview = await contributor.Preview(identityId, ct).ConfigureAwait(false);
                 owners.Add(preview with { Owner = contributor.Owner, Order = contributor.Order });
             }
             catch (OperationCanceledException)
@@ -160,9 +160,9 @@ public sealed class IdentityLifecycleService
     /// Execute every registered owner in deterministic order and persist a non-identifying integrity-checked receipt.
     /// Later owners still run after an owner-local failure so audit/privacy cleanup is not silently skipped.
     /// </summary>
-    public async Task<IdentityErasureReceipt> EraseAsync(string identityId, CancellationToken ct = default)
+    public async Task<IdentityErasureReceipt> Erase(string identityId, CancellationToken ct = default)
     {
-        var plan = await PreviewErasureAsync(identityId, ct).ConfigureAwait(false);
+        var plan = await PreviewErasure(identityId, ct).ConfigureAwait(false);
         if (!plan.CanComplete)
         {
             var corrections = string.Join(" ", plan.Owners
@@ -177,7 +177,7 @@ public sealed class IdentityLifecycleService
         {
             try
             {
-                var result = await contributor.EraseAsync(identityId, ct).ConfigureAwait(false);
+                var result = await contributor.Erase(identityId, ct).ConfigureAwait(false);
                 results.Add(new IdentityErasureOwnerResult
                 {
                     Owner = contributor.Owner,
@@ -220,11 +220,11 @@ public sealed class IdentityLifecycleService
 
     /// <summary>
     /// Compatibility projection over the canonical erasure path. New code should retain the returned
-    /// <see cref="IdentityErasureReceipt"/> from <see cref="EraseAsync"/>.
+    /// <see cref="IdentityErasureReceipt"/> from <see cref="Erase"/>.
     /// </summary>
-    public async Task<DeleteReport> DeleteWithDependentsAsync(string identityId, CancellationToken ct = default)
+    public async Task<DeleteReport> DeleteWithDependents(string identityId, CancellationToken ct = default)
     {
-        var receipt = await EraseAsync(identityId, ct).ConfigureAwait(false);
+        var receipt = await Erase(identityId, ct).ConfigureAwait(false);
         if (!receipt.Complete)
             throw new InvalidOperationException(
                 $"Identity erasure is incomplete. Inspect receipt '{receipt.Id}' and retry the erasure request.");

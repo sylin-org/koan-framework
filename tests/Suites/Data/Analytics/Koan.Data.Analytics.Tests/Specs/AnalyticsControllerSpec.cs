@@ -44,7 +44,7 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         AppHost.Current = host.Services;
         await new AnalyticsProbe { Name = $"{tag}-alpha", Score = 10m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-beta", Score = 20m }.Save();
@@ -76,7 +76,7 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         AppHost.Current = host.Services;
         for (var index = 0; index < 5; index++)
             await new AnalyticsProbe { Name = $"{tag}-g{index}" }.Save();
@@ -98,7 +98,7 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var controller = ControllerFor(host.Services);
         var before = AnalyticsGapLog.TotalCount;
@@ -128,7 +128,7 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         AppHost.Current = host.Services;
         await new AnalyticsProbe { Name = $"{tag}-alpha", Score = 10m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-alpha", Score = 20m }.Save();

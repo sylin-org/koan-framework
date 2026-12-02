@@ -31,7 +31,7 @@ internal sealed class TenancyRuntimeFixture : IAsyncDisposable
     /// <summary>The fixture's SQLite file.</summary>
     public string DatabasePath => Path.Combine(_rootPath, "tenancy.db");
 
-    public static async Task<TenancyRuntimeFixture> CreateAsync(
+    public static async Task<TenancyRuntimeFixture> Create(
         IReadOnlyDictionary<string, string?>? extraSettings = null,
         string adapter = "sqlite",
         string environment = "Test",
@@ -107,7 +107,7 @@ internal sealed class TenancyRuntimeFixture : IAsyncDisposable
         if (configureServices is not null)
             builder.ConfigureServices(configureServices);
 
-        var host = await builder.StartAsync().ConfigureAwait(false);
+        var host = await builder.Start().ConfigureAwait(false);
 
         AppHost.Current = host.Services;
 

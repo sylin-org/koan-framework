@@ -10,9 +10,9 @@ public sealed class SqlServerAdapterFactory : AdapterTestFactoryBase
     public override bool IsAvailable => _sqlServer.IsAvailable;
     public override string? UnavailableReason => _sqlServer.UnavailableReason;
 
-    protected override async ValueTask StartBackingStoreAsync() => await _sqlServer.InitializeAsync();
-    protected override async ValueTask StopBackingStoreAsync() => await _sqlServer.DisposeAsync();
-    public override Task ResetAsync() => _sqlServer.ResetAsync();
+    protected override async ValueTask StartBackingStore() => await _sqlServer.Initialize();
+    protected override async ValueTask StopBackingStore() => await _sqlServer.DisposeAsync();
+    public override Task Reset() => _sqlServer.Reset();
 
     protected override IEnumerable<KeyValuePair<string, string?>> AdapterConfiguration() => new Dictionary<string, string?>
     {

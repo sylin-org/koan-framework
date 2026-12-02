@@ -5,7 +5,7 @@ namespace Koan.Web.AdapterSurface.TestKit.Containers;
 
 public sealed class PostgresContainerHelper : KoanWebContainerHelper<PostgresFixture>
 {
-    public async Task ResetAsync()
+    public async Task Reset()
     {
         if (ConnectionString is null) return;
         await using var conn = new NpgsqlConnection(ConnectionString);

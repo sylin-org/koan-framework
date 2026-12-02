@@ -25,7 +25,7 @@ public sealed class DynamoDbTableReadinessSpec(AwsEmulatorFixture fixture, ITest
     public async Task A_managed_source_provisions_an_active_table_with_the_required_key_schema()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("provision");
         using var lease = Lease(partition);
 
@@ -50,7 +50,7 @@ public sealed class DynamoDbTableReadinessSpec(AwsEmulatorFixture fixture, ITest
     {
         RequireBackingStore();
         var prefix = $"koan_ext_{Guid.CreateVersion7():N}";
-        await using var host = await BootAsync(new Dictionary<string, string?>
+        await using var host = await Boot(new Dictionary<string, string?>
         {
             ["Koan:Data:Sources:external:Adapter"] = Constants.Provider,
             ["Koan:Data:Sources:external:ConnectionString"] = Fixture.ConnectionString,

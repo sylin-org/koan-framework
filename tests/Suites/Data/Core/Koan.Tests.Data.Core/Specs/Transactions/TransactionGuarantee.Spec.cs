@@ -18,7 +18,7 @@ public sealed class TransactionGuaranteeSpec
     [InlineData("inmemory")]
     public async Task Atomic_scope_refuses_a_route_whose_provider_cannot_commit_atomically(string adapter)
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: adapter, partition: $"tx-atomic-{Guid.CreateVersion7():n}");
         var entity = new TodoEntity { Title = "refused" };
 
@@ -42,7 +42,7 @@ public sealed class TransactionGuaranteeSpec
     {
         // Two SQLite databases are two routes; one native transaction covers one of them.
         var archive = Path.Combine(Path.GetTempPath(), $"koan-tx-archive-{Guid.CreateVersion7():n}.sqlite");
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?>
             {
@@ -89,7 +89,7 @@ public sealed class TransactionGuaranteeSpec
     [InlineData("inmemory")]
     public async Task A_hold_refuses_a_route_whose_provider_cannot_hold_a_transaction(string adapter)
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: adapter, partition: $"tx-hold-{Guid.CreateVersion7():n}");
 
         var hold = () => EntityContext.Hold("writer");
@@ -107,7 +107,7 @@ public sealed class TransactionGuaranteeSpec
     [Fact]
     public async Task Coordinated_scope_on_a_route_without_atomic_commit_still_dispatches_sequentially()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: "json", partition: $"tx-coordinated-{Guid.CreateVersion7():n}");
         var entity = new TodoEntity { Title = "deferred" };
 

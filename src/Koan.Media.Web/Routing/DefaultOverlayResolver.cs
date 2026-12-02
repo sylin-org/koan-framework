@@ -31,7 +31,7 @@ public sealed class DefaultOverlayResolver : IOverlayResolver
         _logger = logger;
     }
 
-    public async Task<Stream?> OpenAsync(MediaOverlaySource source, int depth, CancellationToken ct)
+    public async Task<Stream?> Open(MediaOverlaySource source, int depth, CancellationToken ct)
     {
         if (depth > OverlayCompositor.MaxRecipeDepth)
         {
@@ -41,7 +41,7 @@ public sealed class DefaultOverlayResolver : IOverlayResolver
             return null;
         }
 
-        var handle = await _source.OpenAsync(source.MediaId, ct).ConfigureAwait(false);
+        var handle = await _source.Open(source.MediaId, ct).ConfigureAwait(false);
         if (handle is null) return null;
 
         // No recipe → hand back the raw source bytes; compositor decodes.
@@ -69,7 +69,7 @@ public sealed class DefaultOverlayResolver : IOverlayResolver
             var buffer = new MemoryStream();
             await handle.Bytes.AsMedia(_logger)
                 .Apply(recipe)
-                .WriteToAsync(buffer, ct).ConfigureAwait(false);
+                .WriteTo(buffer, ct).ConfigureAwait(false);
             buffer.Position = 0;
             return buffer;
         }

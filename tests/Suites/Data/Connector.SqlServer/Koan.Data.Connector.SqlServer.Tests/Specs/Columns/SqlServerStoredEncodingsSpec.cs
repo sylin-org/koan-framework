@@ -40,7 +40,7 @@ public sealed class SqlServerStoredEncodingsSpec(SqlServerFixture fixture, ITest
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:SsStored:Adapter"] = "sqlserver",
             ["Koan:Data:Sources:SsStored:ConnectionString"] = Fixture.ConnectionString,

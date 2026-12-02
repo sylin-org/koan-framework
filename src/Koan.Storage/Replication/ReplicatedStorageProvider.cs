@@ -57,7 +57,7 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
         _journalPath = Path.Combine(".Koan", "storage-sync", container, "journal.jsonl");
 
         // Load persisted state (fire-and-forget — manifest/journal populate before first sync)
-        _ = InitializeAsync();
+        _ = Initialize();
 
         _syncTask = Task.Run(() => BackgroundSyncLoop(_cts.Token));
     }
@@ -468,7 +468,7 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
 
     // ── Initialization ────────────────────────────────────────────
 
-    private async Task InitializeAsync()
+    private async Task Initialize()
     {
         try
         {

@@ -117,7 +117,7 @@ public sealed class StandingSeamSpec(RevocationFixture fixture) : IClassFixture<
 
         using (var scope = fixture.Services.CreateScope())
         {
-            var receipt = await scope.ServiceProvider.GetRequiredService<IdentityLifecycleService>().EraseAsync(person, RevocationFixture.Ct);
+            var receipt = await scope.ServiceProvider.GetRequiredService<IdentityLifecycleService>().Erase(person, RevocationFixture.Ct);
             receipt.Complete.Should().BeTrue();
             receipt.Owners.Single(owner => owner.Owner == "Koan.Identity.Core").Counts["client-grants"].Should().Be(1);
         }
@@ -136,7 +136,7 @@ public sealed class StandingSeamSpec(RevocationFixture fixture) : IClassFixture<
         var code = await fixture.Approve(browser, Client());
 
         using (var scope = fixture.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<IdentityLifecycleService>().SuspendAsync([person], RevocationFixture.Ct);
+            await scope.ServiceProvider.GetRequiredService<IdentityLifecycleService>().Suspend([person], RevocationFixture.Ct);
 
         using var http = fixture.Browser();
         using var refused = await RevocationFixture.Redeem(http, code);

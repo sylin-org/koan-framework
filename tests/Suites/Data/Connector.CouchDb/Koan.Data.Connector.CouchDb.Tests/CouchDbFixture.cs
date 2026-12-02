@@ -20,7 +20,7 @@ public sealed class CouchDbFixture : KoanContainerFixture
     public override string Engine => "couchdb";
     protected override string Adapter => "couchdb";
 
-    protected override async Task<string> StartContainerAsync()
+    protected override async Task<string> StartContainer()
     {
         _container = new ContainerBuilder(Image)
             .WithImage(Image)
@@ -38,7 +38,7 @@ public sealed class CouchDbFixture : KoanContainerFixture
         return $"http://127.0.0.1:{port}";
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
         => _container is null ? ValueTask.CompletedTask : _container.DisposeAsync();
 
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) =>

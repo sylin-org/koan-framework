@@ -233,7 +233,7 @@ public abstract class OpenAiCompatibleAdapterBase :
     public async Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
         => await ListModels(GetHttpClientForRequest(null), ct).ConfigureAwait(false);
 
-    public async Task<AiSourceInspection> InspectAsync(
+    public async Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {
@@ -301,7 +301,7 @@ public abstract class OpenAiCompatibleAdapterBase :
 
     public ReadinessStateManager StateManager => _stateManager;
 
-    public Task<bool> IsReadyAsync(CancellationToken ct = default)
+    public Task<bool> CheckReadiness(CancellationToken ct = default)
     {
         _ = EnsureInitializationStarted();
         return Task.FromResult(_stateManager.IsReady);
@@ -354,7 +354,7 @@ public abstract class OpenAiCompatibleAdapterBase :
     public TimeSpan Timeout => _readiness.Timeout > TimeSpan.Zero ? _readiness.Timeout : _readinessDefaults.DefaultTimeout;
     public bool EnableReadinessGating => _readiness.EnableReadinessGating;
 
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    public async Task Initialize(CancellationToken cancellationToken = default)
     {
         ApplyConfiguredBaseAddress();
         _ = EnsureInitializationStarted();

@@ -35,7 +35,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
                 services.AddSingleton<IDataAdapterFactory>(new FakeStreamingAdapterFactory(_repository));
                 services.AddSingleton<IKoanContextCarrier, StreamingAxisCarrier>();
             })
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         AppHost.Current = _host.Services;
         TestHooks.ResetDataConfigs();

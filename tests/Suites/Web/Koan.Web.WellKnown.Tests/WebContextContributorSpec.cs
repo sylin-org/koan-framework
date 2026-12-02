@@ -71,7 +71,7 @@ public sealed class PrincipalContextContributor : IWebContextContributor
 {
     public int Order => 0;
 
-    public ValueTask ContributeAsync(WebContext context)
+    public ValueTask Contribute(WebContext context)
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "alice")], "test"));
         context.UsePrincipal(principal);
@@ -84,7 +84,7 @@ public sealed class GalleryContextContributor : IWebContextContributor
 {
     public int Order => 100;
 
-    public ValueTask ContributeAsync(WebContext context)
+    public ValueTask Contribute(WebContext context)
     {
         if (context.SubjectId != "alice" || KoanContext.Get<ContextMarker>()?.Value != "identity-ready")
             throw new InvalidOperationException("Earlier Web context was not entered before the next contributor.");

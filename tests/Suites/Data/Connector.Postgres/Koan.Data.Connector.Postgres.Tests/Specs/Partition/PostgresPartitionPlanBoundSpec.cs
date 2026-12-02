@@ -14,7 +14,7 @@ public sealed class PostgresPartitionPlanBoundSpec(PostgresFixture fixture, ITes
     public async Task More_partitions_than_the_plan_bound_all_read_and_write()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var prefix = NewPartition("plans");
 
         for (var i = 0; i < Partitions; i++)

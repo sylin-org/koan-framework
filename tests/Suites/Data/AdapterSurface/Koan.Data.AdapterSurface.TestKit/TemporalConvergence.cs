@@ -82,7 +82,7 @@ public static class TemporalConvergence
     /// then asserts every case's adapter id-set equals the compiled-predicate oracle. Throws listing all
     /// divergences (a divergence == the adapter mis-encoded a composite scalar's ordering).
     /// </summary>
-    public static async Task AssertConvergesAsync()
+    public static async Task AssertConverges()
     {
         foreach (var existing in await Data<TemporalWidget, string>.Query("{}")) await existing.Remove();
         await TemporalWidget.UpsertMany(Corpus);
@@ -111,9 +111,9 @@ public static class TemporalConvergence
         // regression anchor — under the string encoding it sorts 24h before 23h; on relational adapters the
         // ORDER BY column must receive the numeric cast (DATA-0100). ThenBy(Id) makes the same-instant
         // t1/t2 tie deterministic across stores.
-        await AssertSortAsync("dur-asc", s => s.OrderBy(x => x.Dur).ThenBy(x => x.Id),
+        await AssertSort("dur-asc", s => s.OrderBy(x => x.Dur).ThenBy(x => x.Id),
             Corpus.OrderBy(w => w.Dur).ThenBy(w => w.Id), failures);
-        await AssertSortAsync("ts-asc", s => s.OrderBy(x => x.Ts).ThenBy(x => x.Id),
+        await AssertSort("ts-asc", s => s.OrderBy(x => x.Ts).ThenBy(x => x.Id),
             Corpus.OrderBy(w => w.Ts).ThenBy(w => w.Id), failures);
 
         failures.Should().BeEmpty(
@@ -121,7 +121,7 @@ public static class TemporalConvergence
             + string.Join("\n", failures));
     }
 
-    private static async Task AssertSortAsync(string name, Action<ISortBuilder<TemporalWidget>> sort,
+    private static async Task AssertSort(string name, Action<ISortBuilder<TemporalWidget>> sort,
         IOrderedEnumerable<TemporalWidget> oracleOrdered, List<string> failures)
     {
         var oracle = oracleOrdered.Select(w => w.Id).ToArray();
@@ -144,7 +144,7 @@ public static class TemporalConvergence
     /// offset is not part of the persisted contract). NOT applicable to the in-memory adapter, which
     /// keeps the live CLR object (offset preserved) and never serialises.
     /// </summary>
-    public static async Task AssertRoundTripAndOffsetStrippedAsync()
+    public static async Task AssertRoundTripAndOffsetStripped()
     {
         var id = "rt-" + Guid.NewGuid().ToString("N")[..8];
         var instant = new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.FromHours(5)); // instant 2026-06-15T07:00:00Z

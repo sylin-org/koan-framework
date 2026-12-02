@@ -25,7 +25,7 @@ public sealed class GenericEntityRelationalRoundTripSpec
     [Fact]
     public async Task Generic_entity_creates_and_round_trips_on_sqlite_without_collision()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         runtime.BindHost();
 
         // Pre-fix: this CREATE TABLE failed — the name was the bracket-mangled Type.FullName.

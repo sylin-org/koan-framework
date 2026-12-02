@@ -52,7 +52,7 @@ public sealed class SchemaToolsetEnabledSpec(SchemaOpsEnabledFixture fx) : IClas
     [Fact]
     public async Task Tool_is_listed_with_read_only_hint_and_module_report_lists_schema()
     {
-        var tools = await fx.ListToolsAsync();
+        var tools = await fx.ListTools();
         var tool = tools.OfType<JsonObject>().SingleOrDefault(static t => t["name"]?.GetValue<string>() == ToolName);
         tool.Should().NotBeNull();
         tool!["annotations"]!["readOnlyHint"]!.GetValue<bool>().Should().BeTrue();
@@ -74,19 +74,19 @@ public sealed class SchemaToolsetEnabledSpec(SchemaOpsEnabledFixture fx) : IClas
     {
         var args = new JsonObject { ["entity"] = typeof(SchemaProbeItem).FullName };
 
-        var ungranted = await fx.CallToolAsAsync(ToolName, args, Agent("no-schema-grant"));
+        var ungranted = await fx.CallToolAs(ToolName, args, Agent("no-schema-grant"));
         McpHarnessFixtureBase.IsError(ungranted).Should().BeTrue();
         McpHarnessFixtureBase.ContentText(ungranted).Should().Contain("@ops:schema");
         ungranted["_meta"]?["errorCode"]?.GetValue<string>().Should().Be("gated");
         ungranted["_meta"]?["status"]?.GetValue<int>().Should().Be(403);
 
-        var anonymous = await fx.CallToolAsAsync(ToolName, args, new ClaimsPrincipal());
+        var anonymous = await fx.CallToolAs(ToolName, args, new ClaimsPrincipal());
         McpHarnessFixtureBase.IsError(anonymous).Should().BeTrue();
         McpHarnessFixtureBase.ContentText(anonymous).Should().Contain("@ops:schema");
         anonymous["_meta"]?["errorCode"]?.GetValue<string>().Should().Be("gated");
         anonymous["_meta"]?["status"]?.GetValue<int>().Should().Be(401);
 
-        var stdio = await fx.CallToolAsync(ToolName, args);
+        var stdio = await fx.CallTool(ToolName, args);
         McpHarnessFixtureBase.IsError(stdio).Should().BeTrue();
         McpHarnessFixtureBase.ContentText(stdio).Should().Contain("@ops:schema");
         stdio["_meta"]?["errorCode"]?.GetValue<string>().Should().Be("gated");
@@ -99,7 +99,7 @@ public sealed class SchemaToolsetEnabledSpec(SchemaOpsEnabledFixture fx) : IClas
         await new AgentGrant { Subject = "schema-agent", Resource = "@ops:schema" }.Save();
         var caller = Agent("schema-agent");
 
-        var ok = await fx.CallToolAsAsync(
+        var ok = await fx.CallToolAs(
             ToolName,
             new JsonObject { ["entity"] = typeof(SchemaProbeItem).FullName },
             caller);
@@ -116,7 +116,7 @@ public sealed class SchemaToolsetEnabledSpec(SchemaOpsEnabledFixture fx) : IClas
             .Select(static f => f!["code"]!.GetValue<string>())
             .Should().Contain(SchemaInvestigationCodes.InvestigationUnsupported);
 
-        var shortName = await fx.CallToolAsAsync(
+        var shortName = await fx.CallToolAs(
             ToolName,
             new JsonObject { ["entity"] = nameof(SchemaProbeItem) },
             caller);
@@ -124,7 +124,7 @@ public sealed class SchemaToolsetEnabledSpec(SchemaOpsEnabledFixture fx) : IClas
         JsonNode.Parse(McpHarnessFixtureBase.ContentText(shortName)!)!["entity"]!.GetValue<string>()
             .Should().Be(typeof(SchemaProbeItem).FullName);
 
-        var unknown = await fx.CallToolAsAsync(
+        var unknown = await fx.CallToolAs(
             ToolName,
             new JsonObject { ["entity"] = "NoSuchSchemaEntity" },
             caller);
@@ -142,13 +142,13 @@ public sealed class SchemaToolsetDisabledSpec(SchemaOpsDisabledFixture fx) : ICl
     [Fact]
     public async Task Schema_tool_is_absent_when_flag_is_off()
     {
-        var tools = await fx.ListToolsAsync();
+        var tools = await fx.ListTools();
         tools.Select(static t => t!["name"]?.GetValue<string>())
             .Should().NotContain(ToolName);
 
         await new AgentGrant { Subject = "schema-disabled-agent", Resource = "@ops:schema" }.Save();
         var caller = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "schema-disabled-agent")], "Test"));
-        var call = await fx.CallToolAsAsync(
+        var call = await fx.CallToolAs(
             ToolName,
             new JsonObject { ["entity"] = typeof(SchemaProbeItem).FullName },
             caller);

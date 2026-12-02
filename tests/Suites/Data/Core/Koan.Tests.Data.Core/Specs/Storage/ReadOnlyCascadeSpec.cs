@@ -132,7 +132,7 @@ public sealed class ReadOnlyCascadeSpec
             .WithSetting($"Koan:Data:Sources:{LockedSource}:Adapter", "inmemory")
             .WithSetting($"Koan:Data:Sources:{LockedSource}:Access", "ReadOnly")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     private sealed class CascadeParent : Entity
     {

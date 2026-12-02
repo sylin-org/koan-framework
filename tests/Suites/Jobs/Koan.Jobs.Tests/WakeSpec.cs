@@ -67,5 +67,5 @@ public sealed class WakeSpec
                 services.AddKoan();
                 services.Configure<JobsOptions>(options => options.EnableWorker = false);
             })
-            .StartAsync();
+            .Start();
 }

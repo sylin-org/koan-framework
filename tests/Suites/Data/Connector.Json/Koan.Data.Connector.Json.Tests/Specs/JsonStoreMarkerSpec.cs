@@ -93,7 +93,7 @@ public sealed class JsonStoreMarkerSpec
                 ["Koan:Data:Sources:Writer:json:DirectoryPath"] = shared
             })
             .ConfigureServices(static services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         return new MarkerHost(host, root, primary, archive, shared);
     }
 

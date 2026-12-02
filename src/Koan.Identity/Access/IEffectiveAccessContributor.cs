@@ -12,5 +12,5 @@ namespace Koan.Identity.Access;
 public interface IEffectiveAccessContributor
 {
     /// <summary>Contribute the access facts this source confers on <paramref name="identityId"/>.</summary>
-    Task<IReadOnlyList<AccessFact>> ContributeAsync(string identityId, CancellationToken ct = default);
+    Task<IReadOnlyList<AccessFact>> Contribute(string identityId, CancellationToken ct = default);
 }

@@ -24,7 +24,7 @@ public sealed class EntityCoreEnhancementsSpec
     public async Task Batched_LoadParents_and_LoadChildren_execute_single_In_query_across_ten_items()
     {
         var spy = new QuerySpyDecorator();
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             configureServices: services => services.AddSingleton<IDataRepositoryDecorator>(spy));
         using var partition = runtime.UsePartition();
@@ -76,7 +76,7 @@ public sealed class EntityCoreEnhancementsSpec
     [Fact]
     public async Task Validation_annotations_and_IValidatedEntity_reject_invalid_Save_and_Batch_with_Refusal()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var partition = runtime.UsePartition();
 
         var missingName = () => new ValidatedItem { Name = "", Code = "OK", Quantity = 5, Sku = "SKU-1" }.Save();
@@ -119,7 +119,7 @@ public sealed class EntityCoreEnhancementsSpec
     [Fact]
     public async Task Version_attribute_auto_increments_and_rejects_stale_concurrent_Save()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
 
         var doc = new VersionedDocument { Title = "v1" };
@@ -153,7 +153,7 @@ public sealed class EntityCoreEnhancementsSpec
     public async Task StreamChanges_emits_immediately_outside_transactions_defers_until_AtomicCommit_and_drops_on_rollback()
     {
         var sink = new RecordingChangeSink();
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             configureServices: services => services.AddSingleton<IEntityChangeSink>(sink));
         using var partition = runtime.UsePartition();
@@ -366,8 +366,8 @@ public sealed class EntityCoreEnhancementsSpec
             public void Describe(ICapabilities caps)
                 => DataCaps.Describe(inner, inner.GetType().Name).CopyInto(caps);
 
-            public Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
-                => ((IInstructionExecutor<TEntity>)inner).ExecuteAsync<TResult>(instruction, ct);
+            public Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
+                => ((IInstructionExecutor<TEntity>)inner).Execute<TResult>(instruction, ct);
         }
     }
 }

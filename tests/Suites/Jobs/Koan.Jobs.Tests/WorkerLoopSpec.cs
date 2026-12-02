@@ -35,7 +35,7 @@ public sealed class WorkerLoopSpec
                     o.WorkerConcurrency = 4;
                 });
             })
-            .StartAsync();
+            .Start();
         var previous = AppHost.Current;
         AppHost.Current = host.Services;
         try
@@ -63,7 +63,7 @@ public sealed class WorkerLoopSpec
             await Wait.Until(() => Reconciled.Executions >= 2);   // a schedule fired while the long job ran
 
             // A peer's reaper sees a live node, so it reclaims nothing.
-            await Peer(host, clock).ReapAsync();
+            await Peer(host, clock).Reap();
             var running = await ledger.Get(JobOf(ledger, id), default);
             running!.Status.Should().Be(JobStatus.Running);
             running.Owner.Should().Be(node.Owner);
@@ -102,7 +102,7 @@ public sealed class WorkerLoopSpec
                     o.ReclaimFromConfirmedDead = false;
                 });
             })
-            .StartAsync();
+            .Start();
         var previous = AppHost.Current;
         AppHost.Current = host.Services;
         try
@@ -127,7 +127,7 @@ public sealed class WorkerLoopSpec
 
             GreetJob.Executions.Should().Be(1, "the sixty-day reaper reclaimed the lapsed job and the worker ran it");
             worker.ExecuteTask!.IsFaulted.Should().BeFalse();
-            await host.StopAsync();
+            await host.Stop();
             worker.ExecuteTask.IsFaulted.Should().BeFalse("no duty faulted on its interval");
         }
         finally

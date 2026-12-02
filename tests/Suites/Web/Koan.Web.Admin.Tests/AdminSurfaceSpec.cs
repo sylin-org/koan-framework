@@ -14,7 +14,7 @@ public sealed class AdminSurfaceSpec
     [Fact]
     public async Task PackageReferenceAndAddKoanMountTheAuthenticatedDashboard()
     {
-        await using var host = await AdminWebHost.StartAsync();
+        await using var host = await AdminWebHost.Start();
         Authenticate(host.Client);
 
         var response = await host.Client.GetAsync("/.koan/admin/", TestContext.Current.CancellationToken);
@@ -30,7 +30,7 @@ public sealed class AdminSurfaceSpec
     [Fact]
     public async Task StatusMasksSecretsAndNeverProjectsHostIdentity()
     {
-        await using var host = await AdminWebHost.StartAsync();
+        await using var host = await AdminWebHost.Start();
         Authenticate(host.Client);
 
         var json = await host.Client.GetStringAsync("/.koan/admin/status", TestContext.Current.CancellationToken);
@@ -50,7 +50,7 @@ public sealed class AdminSurfaceSpec
     [Fact]
     public async Task AnonymousAndInsufficientUsersUseStandardPolicyResults()
     {
-        await using var host = await AdminWebHost.StartAsync(
+        await using var host = await AdminWebHost.Start(
             settings: new Dictionary<string, string?>
             {
                 ["Koan:Admin:Authorization:AutoCreateDevelopmentPolicy"] = "false"
@@ -76,7 +76,7 @@ public sealed class AdminSurfaceSpec
         var settings = enabled is null
             ? null
             : new Dictionary<string, string?> { ["Koan:Admin:Enabled"] = enabled };
-        await using var host = await AdminWebHost.StartAsync(environment, settings);
+        await using var host = await AdminWebHost.Start(environment, settings);
         Authenticate(host.Client);
 
         var response = await host.Client.GetAsync("/.koan/admin/status", TestContext.Current.CancellationToken);
@@ -87,7 +87,7 @@ public sealed class AdminSurfaceSpec
     [Fact]
     public async Task StandardConfigurationMovesTheEntireSurfaceAsOneUnit()
     {
-        await using var host = await AdminWebHost.StartAsync(settings: new Dictionary<string, string?>
+        await using var host = await AdminWebHost.Start(settings: new Dictionary<string, string?>
         {
             ["Koan:Admin:PathPrefix"] = "ops"
         });
@@ -107,7 +107,7 @@ public sealed class AdminSurfaceSpec
     [InlineData("/.koan/admin/api/styles")]
     public async Task RetiredControlPlaneEndpointsStayGone(string route)
     {
-        await using var host = await AdminWebHost.StartAsync();
+        await using var host = await AdminWebHost.Start();
         Authenticate(host.Client);
 
         var response = await host.Client.GetAsync(route, TestContext.Current.CancellationToken);
@@ -122,7 +122,7 @@ public sealed class AdminSurfaceSpec
     {
         Func<Task> start = async () =>
         {
-            await using var _ = await AdminWebHost.StartAsync(settings: new Dictionary<string, string?>
+            await using var _ = await AdminWebHost.Start(settings: new Dictionary<string, string?>
             {
                 [key] = value
             });
@@ -146,8 +146,8 @@ public sealed class AdminSurfaceSpec
     [Fact]
     public async Task Overlapping_hosts_preserve_the_newer_owner_when_the_older_host_stops()
     {
-        var older = await AdminWebHost.StartAsync();
-        var newer = await AdminWebHost.StartAsync();
+        var older = await AdminWebHost.Start();
+        var newer = await AdminWebHost.Start();
         try
         {
             AppHost.Current.Should().BeSameAs(newer.AmbientServices);

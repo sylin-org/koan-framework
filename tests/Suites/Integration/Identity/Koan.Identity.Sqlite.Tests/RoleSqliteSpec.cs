@@ -330,6 +330,6 @@ public sealed class RoleSqliteSpec
         };
         if (fast) all["Koan:Data:Sqlite:Synchronous"] = nameof(Koan.Data.Connector.Sqlite.SqliteSynchronous.Normal);
         foreach (var (key, value) in settings ?? []) all[key] = value;
-        return KoanIntegrationHost.Configure().WithSettings(all).ConfigureServices(services => services.AddKoan()).StartAsync();
+        return KoanIntegrationHost.Configure().WithSettings(all).ConfigureServices(services => services.AddKoan()).Start();
     }
 }

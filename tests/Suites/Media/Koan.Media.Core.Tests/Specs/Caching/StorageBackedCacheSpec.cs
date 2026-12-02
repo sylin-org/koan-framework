@@ -15,8 +15,8 @@ public sealed class StorageBackedCacheSpec
     [Fact]
     public async Task FirstRequest_runs_pipeline_and_writes_derivation_through_to_storage()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 800, height: 600));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 800, height: 600));
 
         var response = await server.Client.GetAsync("/media/photo/png?w=100");
 
@@ -25,15 +25,15 @@ public sealed class StorageBackedCacheSpec
         response.Headers.GetValues("X-Koan-Media-FromCache").Single()
             .Should().Be("miss", "cold render is not served from a stored derivation");
         server.Source.DerivationWriteCount.Should().Be(1,
-            "the cold render is persisted through IMediaSource.TryStoreDerivationAsync");
+            "the cold render is persisted through IMediaSource.TryStoreDerivation");
         server.Source.DerivationCount.Should().Be(1);
     }
 
     [Fact]
     public async Task SecondRequest_serves_stored_derivation_without_running_pipeline()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 800, height: 600));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 800, height: 600));
 
         var first = await server.Client.GetAsync("/media/photo/png?w=100");
         first.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -46,7 +46,7 @@ public sealed class StorageBackedCacheSpec
         second.Headers.GetValues("X-Koan-Media-FromCache").Single()
             .Should().Be("hit", "the second request is served from the stored derivation");
         server.Source.DerivationHitCount.Should().Be(1,
-            "OpenDerivationAsync returned the persisted bytes");
+            "OpenDerivation returned the persisted bytes");
         server.Source.DerivationWriteCount.Should().Be(1,
             "a hit must never re-render or re-write");
 
@@ -63,8 +63,8 @@ public sealed class StorageBackedCacheSpec
     [Fact]
     public async Task ETag_is_stable_across_cold_render_and_stored_hit()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 800, height: 600));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 800, height: 600));
 
         var first = await server.Client.GetAsync("/media/photo/png?w=120");
         var coldEtag = first.Headers.ETag?.Tag;
@@ -80,8 +80,8 @@ public sealed class StorageBackedCacheSpec
     [Fact]
     public async Task ContentType_round_trips_through_the_storage_layer()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 600, height: 400));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 600, height: 400));
 
         var first = await server.Client.GetAsync("/media/photo/webp?w=200");
         first.Content.Headers.ContentType!.MediaType.Should().Be("image/webp");
@@ -89,14 +89,14 @@ public sealed class StorageBackedCacheSpec
         var second = await server.Client.GetAsync("/media/photo/webp?w=200");
         second.Content.Headers.ContentType!.MediaType
             .Should().Be("image/webp",
-                "the encoder MIME survives the round-trip through TryStoreDerivationAsync/OpenDerivationAsync");
+                "the encoder MIME survives the round-trip through TryStoreDerivation/OpenDerivation");
     }
 
     [Fact]
     public async Task BestEffort_write_through_swallows_storage_failures_without_faulting_response()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 400, height: 300));
         server.Source.WriteFault = (_, _) => new InvalidOperationException("storage boom");
 
         var response = await server.Client.GetAsync("/media/photo/png?w=100");

@@ -22,7 +22,7 @@ public sealed class CorrelationPinSpec : IClassFixture<ConformanceFixture>
     private async Task<string?> CorrelationOf(JsonObject? arguments)
     {
         var tool = _fx.ResolveToolName("gadget", EntityEndpointOperationKind.Collection);
-        var result = await _fx.CallToolAsync(tool, arguments);
+        var result = await _fx.CallTool(tool, arguments);
         return result["_meta"]?["diagnostics"]?["correlationId"]?.GetValue<string>();
     }
 

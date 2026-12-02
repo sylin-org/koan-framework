@@ -59,7 +59,7 @@ internal sealed class GeminiCliAdapterContributor : IAiProviderActivator
 
         var probe = services.GetService<CliReadinessProbe>()
             ?? new CliReadinessProbe(services.GetService<ICliProcessRunner>());
-        var probeResult = await probe.ProbeAsync(
+        var probeResult = await probe.Probe(
             options.CliExecutable,
             authIndicatorPaths: ["~/.gemini/oauth_creds.json", "~/.gemini/google_accounts.json"],
             authEnvVars: [Constants.EnvVars.GeminiApiKey, Constants.EnvVars.GoogleApiKey],
@@ -68,7 +68,7 @@ internal sealed class GeminiCliAdapterContributor : IAiProviderActivator
         if (probeResult.State == CliReadinessState.NotInstalled &&
             string.Equals(options.CliExecutable.Trim(), Constants.Defaults.CliExecutable, StringComparison.OrdinalIgnoreCase))
         {
-            var agyProbe = await probe.ProbeAsync(
+            var agyProbe = await probe.Probe(
                 "agy",
                 authIndicatorPaths: ["~/.gemini/antigravity", "~/.gemini/antigravity-cli"],
                 authEnvVars: [Constants.EnvVars.GeminiApiKey, Constants.EnvVars.GoogleApiKey],

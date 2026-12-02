@@ -3,7 +3,7 @@ using Koan.Jobs;
 
 namespace Koan.Jobs.TestKit;
 
-/// <summary>Outcome of a single stage execution via <see cref="JobStagePilot.RunStageAsync{T}"/>.</summary>
+/// <summary>Outcome of a single stage execution via <see cref="JobStagePilot.RunStage{T}"/>.</summary>
 public sealed record StageRunResult(
     JobRunResult Run,
     JobRecord Settled,
@@ -13,7 +13,7 @@ public sealed record StageRunResult(
 /// In-process stage-handler executor for integration tests. Submits a specific action on a job work-item and
 /// drives exactly one orchestrator claim/settle cycle through the real production path. Lets a test assert entity
 /// mutations, control signals (<see cref="JobSignal"/>), settle semantics, and the appended successor record
-/// without running a full <see cref="JobOrchestrator.DrainAsync"/> loop.
+/// without running a full <see cref="JobOrchestrator.Drain"/> loop.
 /// <para>Obtain via <see cref="JobsHarness.Pilot"/>.</para>
 /// </summary>
 public sealed class JobStagePilot
@@ -38,11 +38,11 @@ public sealed class JobStagePilot
     /// the settled <see cref="JobRecord"/>, and the successor record appended by a chain advance (null if
     /// the chain stopped or the stage was terminal).
     /// </returns>
-    public async Task<StageRunResult> RunStageAsync<T>(T workItem, string action = "", CancellationToken ct = default)
+    public async Task<StageRunResult> RunStage<T>(T workItem, string action = "", CancellationToken ct = default)
         where T : Entity, IKoanJob<T>
     {
         // Submit through the coordinator: saves the work-item, appends the record, no auto-drain (Mode = Normal).
-        var result = await _harness.Driver.RunStageAsync(workItem, action, ct);
+        var result = await _harness.Driver.RunStage(workItem, action, ct);
         return new StageRunResult(result.Run, result.Settled, result.Successor);
     }
 }

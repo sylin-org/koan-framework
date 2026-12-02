@@ -16,7 +16,7 @@ public sealed class RelationshipQueryExecutorSpec : IAsyncLifetime
     private DataCoreRuntimeFixture _fixture = null!;
 
     public async ValueTask InitializeAsync()
-        => _fixture = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        => _fixture = await DataCoreRuntimeFixture.Create(includeSqlite: true);
 
     public async ValueTask DisposeAsync()
         => await _fixture.DisposeAsync();

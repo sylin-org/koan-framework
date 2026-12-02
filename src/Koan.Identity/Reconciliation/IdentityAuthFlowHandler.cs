@@ -48,7 +48,7 @@ public sealed class IdentityAuthFlowHandler : IKoanAuthFlowHandler
             var picture = claims.FindFirst("avatar")?.Value ?? claims.FindFirst("picture")?.Value;
             var email = claims.FindFirst(ClaimTypes.Email)?.Value ?? claims.FindFirst("email")?.Value;
             var emailVerified = string.Equals(claims.FindFirst(SignInProof.EmailVerifiedClaim)?.Value, "true", StringComparison.OrdinalIgnoreCase);
-            var person = await reconciler.ReconcileAsync(
+            var person = await reconciler.Reconcile(
                 new IdentityClaims(subject, displayName, picture, email, emailVerified, ctx.Provider), ct).ConfigureAwait(false);
             reconciledPersonId = person.Id;
         }
@@ -83,7 +83,7 @@ public sealed class IdentityAuthFlowHandler : IKoanAuthFlowHandler
     {
         if (ctx.Inner.Principal is not { } principal) return;
 
-        if (await SessionGuard.ShouldRejectAsync(principal, ct).ConfigureAwait(false))
+        if (await SessionGuard.ShouldReject(principal, ct).ConfigureAwait(false))
         {
             ctx.Inner.RejectPrincipal();
             return;
@@ -97,7 +97,7 @@ public sealed class IdentityAuthFlowHandler : IKoanAuthFlowHandler
             var target = AuthSubject.Id(principal);
             var impersonation = ctx.Services.GetService<ImpersonationService>();
             if (actor is not null && target is not null && impersonation is not null
-                && !await impersonation.IsActiveAsync(actor, target, ct).ConfigureAwait(false))
+                && !await impersonation.IsActive(actor, target, ct).ConfigureAwait(false))
             {
                 ctx.Inner.RejectPrincipal();
                 return;
@@ -134,7 +134,7 @@ public sealed class IdentityAuthFlowHandler : IKoanAuthFlowHandler
         var sid = ctx.HttpContext.User?.FindFirst(SessionGuard.SessionClaim)?.Value;
         if (string.IsNullOrEmpty(sid)) return;
         var sessions = ctx.Services.GetService<SessionService>();
-        if (sessions is not null) await sessions.RevokeAsync(sid, ct).ConfigureAwait(false);
+        if (sessions is not null) await sessions.Revoke(sid, ct).ConfigureAwait(false);
     }
 
     private static string? Truncate(string? value, int max)

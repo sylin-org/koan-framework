@@ -58,9 +58,9 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
         await SpecStores.Drop(databases, PostgresSchema, MongoDatabase);
         try
         {
-            await SeedLegacyAsync(paths.Legacy, "2024-03-01 10:15:00.5");
+            await SeedLegacy(paths.Legacy, "2024-03-01 10:15:00.5");
 
-            await using var host = await BootAsync(paths, PostgresSchema, MongoDatabase);
+            await using var host = await Boot(paths, PostgresSchema, MongoDatabase);
             AppHost.Current = host.Services;
 
             var toPostgres = await Koan.Data.Core.Data.Source(PostgresTarget).PromoteToDefault().Run(Ct);
@@ -69,13 +69,13 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
             toPostgres.Entities.Should().ContainSingle(e => e.Count == 2);
             toPostgres.AcknowledgedContainers.Should().Contain("__EFMigrationsHistory");
             toPostgres.AcknowledgedColumns.Should().Contain("customers.legacy_flag");
-            await AssertSeedLiteralsAsync();
+            await AssertSeedLiterals();
 
             var toMongo = await Koan.Data.Core.Data.Source(MongoTarget).PromoteToDefault().Run(Ct);
             toMongo.Previous.Adapter.Should().Be("postgres");
             toMongo.Active.Adapter.Should().Be("mongo");
             toMongo.Entities.Should().ContainSingle(e => e.Count == 2);
-            await AssertSeedLiteralsAsync();
+            await AssertSeedLiterals();
 
             var c2 = (await CrossProviderColumnsCustomer.Get("C-002", Ct))!;
             c2.Balance = 99L;
@@ -99,9 +99,9 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
         await SpecStores.Drop(databases, SubMsPostgresSchema, SubMsMongoDatabase);
         try
         {
-            await SeedLegacyAsync(paths.Legacy, "2024-03-01 10:15:00.1234567");
+            await SeedLegacy(paths.Legacy, "2024-03-01 10:15:00.1234567");
 
-            await using var host = await BootAsync(paths, SubMsPostgresSchema, SubMsMongoDatabase);
+            await using var host = await Boot(paths, SubMsPostgresSchema, SubMsMongoDatabase);
             AppHost.Current = host.Services;
 
             var transition = Koan.Data.Core.Data.Source(MongoTarget).PromoteToDefault();
@@ -123,7 +123,7 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
         }
     }
 
-    private static async Task AssertSeedLiteralsAsync()
+    private static async Task AssertSeedLiterals()
     {
         var c1 = await CrossProviderColumnsCustomer.Get("C-001", Ct);
         c1.Should().NotBeNull();
@@ -142,7 +142,7 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
         c2.Tags.Should().BeEmpty();
     }
 
-    private Task<IntegrationHost> BootAsync(CrossPaths paths, string postgresSchema, string mongoDatabase)
+    private Task<IntegrationHost> Boot(CrossPaths paths, string postgresSchema, string mongoDatabase)
         => KoanIntegrationHost.Configure()
             .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
@@ -194,9 +194,9 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
                     ],
                     culture: null)!);
             })
-            .StartAsync(Ct);
+            .Start(Ct);
 
-    private static async Task SeedLegacyAsync(string dbPath, string c1CreatedUtc)
+    private static async Task SeedLegacy(string dbPath, string c1CreatedUtc)
     {
         await using var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False");
         await conn.OpenAsync(Ct);

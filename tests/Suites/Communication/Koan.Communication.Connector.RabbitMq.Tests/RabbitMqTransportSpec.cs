@@ -215,7 +215,7 @@ public sealed class RabbitMqTransportSpec(RabbitMqFixture rabbit) : IClassFixtur
                 services.AddSingleton(state);
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 
         var health = host.Services.GetServices<IHealthContributor>()
             .Single(contributor => contributor.Name == "communication.rabbitmq");
@@ -253,7 +253,7 @@ public sealed class RabbitMqTransportSpec(RabbitMqFixture rabbit) : IClassFixtur
                 services.AddKoan();
                 configure?.Invoke(services);
             })
-            .StartAsync(ct);
+            .Start(ct);
 
     public sealed class FanoutOrder : Entity, IAmbientExempt
     {

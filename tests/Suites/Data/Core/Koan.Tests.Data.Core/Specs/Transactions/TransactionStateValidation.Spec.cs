@@ -31,7 +31,7 @@ public sealed class TransactionStateValidationSpec
     [Fact]
     public async Task Transactions_isolated_by_partition()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var executionId = Guid.CreateVersion7().ToString("n");
         var partition1 = $"partition1-{executionId}";
@@ -86,7 +86,7 @@ public sealed class TransactionStateValidationSpec
     [Fact]
     public async Task Commit_without_transaction_is_noop()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"tx-state-{Guid.CreateVersion7():n}";
 
@@ -104,7 +104,7 @@ public sealed class TransactionStateValidationSpec
     [Fact]
     public async Task Rollback_without_transaction_is_noop()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"tx-state-{Guid.CreateVersion7():n}";
 
@@ -122,7 +122,7 @@ public sealed class TransactionStateValidationSpec
     [Fact]
     public async Task Double_commit_after_first_commit_is_noop()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"tx-state-{Guid.CreateVersion7():n}";
 
@@ -151,7 +151,7 @@ public sealed class TransactionStateValidationSpec
     [Fact]
     public async Task Rollback_after_commit_is_noop()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"tx-state-{Guid.CreateVersion7():n}";
 
@@ -181,7 +181,7 @@ public sealed class TransactionStateValidationSpec
     [Fact]
     public async Task Commit_after_rollback_is_noop()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"tx-state-{Guid.CreateVersion7():n}";
 
@@ -211,7 +211,7 @@ public sealed class TransactionStateValidationSpec
     [Fact]
     public async Task Transaction_dispose_without_commit_rolls_back()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"tx-state-{Guid.CreateVersion7():n}";
 
@@ -237,7 +237,7 @@ public sealed class TransactionStateValidationSpec
     [Fact]
     public async Task Empty_transaction_commits_successfully()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"tx-state-{Guid.CreateVersion7():n}";
 

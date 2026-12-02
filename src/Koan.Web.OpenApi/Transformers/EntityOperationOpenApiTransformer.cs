@@ -47,17 +47,17 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
 
         if (EntityOperation.EntityOf(controllerType) is { } entityType)
         {
-            await TransformEntityOperationAsync(operation, context, descriptor, controllerType, entityType, cancellationToken).ConfigureAwait(false);
+            await TransformEntityOperation(operation, context, descriptor, controllerType, entityType, cancellationToken).ConfigureAwait(false);
             return;
         }
 
         if (TryGetCommandTypes(controllerType, out var commandType, out var resultType))
         {
-            await TransformCommandOperationAsync(operation, context, commandType, resultType, cancellationToken).ConfigureAwait(false);
+            await TransformCommandOperation(operation, context, commandType, resultType, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private static async Task TransformEntityOperationAsync(
+    private static async Task TransformEntityOperation(
         OpenApiOperation operation,
         OpenApiOperationTransformerContext context,
         ControllerActionDescriptor descriptor,
@@ -75,7 +75,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
         operation.Parameters ??= new List<IOpenApiParameter>();
         operation.Responses ??= new OpenApiResponses();
 
-        await AddAdmittedQueryParametersAsync(operation.Parameters, entityOp, controllerType, context, cancellationToken).ConfigureAwait(false);
+        await AddAdmittedQueryParameters(operation.Parameters, entityOp, controllerType, context, cancellationToken).ConfigureAwait(false);
 
         var entitySchema = await context.GetOrCreateSchemaAsync(entityType, null, cancellationToken).ConfigureAwait(false);
         var problemSchema = await context.GetOrCreateSchemaAsync(typeof(Problem), null, cancellationToken).ConfigureAwait(false);
@@ -83,7 +83,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
 
         if (isTransition)
         {
-            await TransformStateTransitionAsync(operation, entitySchema, problemSchema, hasVersionToken, cancellationToken).ConfigureAwait(false);
+            await TransformStateTransition(operation, entitySchema, problemSchema, hasVersionToken, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -179,7 +179,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
                         ["sort"] = new OpenApiSchema { Type = JsonSchemaType.String, Description = "Sort specification." }
                     }
                 };
-                await AppendInputMembersToSchemaAsync(queryBodySchema, entityOp, context, isPatch: true, cancellationToken).ConfigureAwait(false);
+                await AppendInputMembersToSchema(queryBodySchema, entityOp, context, isPatch: true, cancellationToken).ConfigureAwait(false);
 
                 operation.RequestBody = new OpenApiRequestBody
                 {
@@ -202,7 +202,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
             case nameof(EntityWriteController<IEntity>.Upsert):
             {
                 var bodySchema = entityOp.Writes is not null
-                    ? await BuildRestrictedSchemaAsync(entityOp, context, isPatch: false, cancellationToken).ConfigureAwait(false)
+                    ? await BuildRestrictedSchema(entityOp, context, isPatch: false, cancellationToken).ConfigureAwait(false)
                     : entitySchema;
 
                 operation.RequestBody = new OpenApiRequestBody
@@ -240,7 +240,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
             case nameof(EntityWriteController<IEntity>.Put):
             {
                 var bodySchema = entityOp.Writes is not null
-                    ? await BuildRestrictedSchemaAsync(entityOp, context, isPatch: false, cancellationToken).ConfigureAwait(false)
+                    ? await BuildRestrictedSchema(entityOp, context, isPatch: false, cancellationToken).ConfigureAwait(false)
                     : entitySchema;
 
                 operation.RequestBody = new OpenApiRequestBody
@@ -276,7 +276,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
             case nameof(EntityWriteController<IEntity>.Patch):
             {
                 var partialSchema = entityOp.Writes is not null
-                    ? await BuildRestrictedSchemaAsync(entityOp, context, isPatch: true, cancellationToken).ConfigureAwait(false)
+                    ? await BuildRestrictedSchema(entityOp, context, isPatch: true, cancellationToken).ConfigureAwait(false)
                     : entitySchema;
 
                 var jsonPatchSchema = BuildJsonPatch6902Schema();
@@ -397,7 +397,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
         }
     }
 
-    private static Task TransformStateTransitionAsync(
+    private static Task TransformStateTransition(
         OpenApiOperation operation,
         OpenApiSchema entitySchema,
         OpenApiSchema problemSchema,
@@ -445,7 +445,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
         return Task.CompletedTask;
     }
 
-    private static async Task TransformCommandOperationAsync(
+    private static async Task TransformCommandOperation(
         OpenApiOperation operation,
         OpenApiOperationTransformerContext context,
         Type commandType,
@@ -574,7 +574,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
         };
     }
 
-    private static async Task AddAdmittedQueryParametersAsync(
+    private static async Task AddAdmittedQueryParameters(
         IList<IOpenApiParameter> parameters,
         EntityOperation entityOp,
         Type controllerType,
@@ -631,7 +631,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
         }
     }
 
-    private static async Task<OpenApiSchema> BuildRestrictedSchemaAsync(
+    private static async Task<OpenApiSchema> BuildRestrictedSchema(
         EntityOperation entityOp,
         OpenApiOperationTransformerContext context,
         bool isPatch,
@@ -681,11 +681,11 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
             }
         }
 
-        await AppendInputMembersToSchemaAsync(schema, entityOp, context, isPatch, cancellationToken).ConfigureAwait(false);
+        await AppendInputMembersToSchema(schema, entityOp, context, isPatch, cancellationToken).ConfigureAwait(false);
         return schema;
     }
 
-    private static async Task AppendInputMembersToSchemaAsync(
+    private static async Task AppendInputMembersToSchema(
         OpenApiSchema schema,
         EntityOperation entityOp,
         OpenApiOperationTransformerContext context,

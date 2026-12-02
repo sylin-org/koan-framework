@@ -28,7 +28,7 @@ public sealed class TenancyInvitationAcceptanceController(
         var identityId = AuthSubject.Id(User);
         if (string.IsNullOrWhiteSpace(identityId)) return Unauthorized();
 
-        var result = await acceptance.AcceptAsync(request.Token, identityId, ct).ConfigureAwait(false);
+        var result = await acceptance.Accept(request.Token, identityId, ct).ConfigureAwait(false);
         return result.Outcome switch
         {
             InviteAcceptOutcome.Accepted => Ok(new AcceptInvitationResponse(
@@ -47,7 +47,7 @@ public sealed class TenancyInvitationAdminController(
     public async Task<ActionResult<IssuedInvitationResponse>> Issue(
         [FromBody] IssueInvitationRequest request, CancellationToken ct)
     {
-        var issued = await issuance.IssueAsync(
+        var issued = await issuance.Issue(
             Actor(), request.TenantId, request.Email, request.Role, request.ExpiresAt, ct)
             .ConfigureAwait(false);
         return Ok(new IssuedInvitationResponse(issued.Invite.Id, issued.Token, issued.Invite.ExpiresAt));
@@ -56,7 +56,7 @@ public sealed class TenancyInvitationAdminController(
     [HttpPost("{id}/revoke")]
     public async Task<IActionResult> Revoke([FromRoute] string id, CancellationToken ct)
     {
-        var revoked = await issuance.RevokeAsync(Actor(), id, ct).ConfigureAwait(false);
+        var revoked = await issuance.Revoke(Actor(), id, ct).ConfigureAwait(false);
         return revoked ? NoContent() : NotFound();
     }
 

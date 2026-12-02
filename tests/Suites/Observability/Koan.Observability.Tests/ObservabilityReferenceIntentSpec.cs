@@ -26,7 +26,7 @@ public sealed class ObservabilityReferenceIntentSpec
     {
         await using var host = await KoanIntegrationHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         host.Services.GetService<TracerProvider>()
             .Should().NotBeNull("the package reference must activate tracing without application registration");
@@ -45,7 +45,7 @@ public sealed class ObservabilityReferenceIntentSpec
                     new PeriodicExportingMetricReader(new AcceptingMetricExporter())));
                 services.AddKoan();
             })
-            .StartAsync();
+            .Start();
 
         _ = host.Services.GetRequiredService<TracerProvider>();
         _ = host.Services.GetRequiredService<MeterProvider>();
@@ -64,7 +64,7 @@ public sealed class ObservabilityReferenceIntentSpec
         await using var host = await KoanIntegrationHost.Configure()
             .WithEnvironment(Environments.Production)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         host.Services.GetService<TracerProvider>().Should().BeNull();
         host.Services.GetService<MeterProvider>().Should().BeNull();
@@ -76,7 +76,7 @@ public sealed class ObservabilityReferenceIntentSpec
         await using var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Observability:Enabled", "false")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         host.Services.GetService<TracerProvider>().Should().BeNull();
         host.Services.GetService<MeterProvider>().Should().BeNull();
@@ -91,7 +91,7 @@ public sealed class ObservabilityReferenceIntentSpec
         Func<Task> start = () => KoanIntegrationHost.Configure()
             .WithSetting(key, value)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var failure = await start.Should().ThrowAsync<KoanBootException>()
             .WithMessage($"*{key}*{correction}*");
@@ -109,7 +109,7 @@ public sealed class ObservabilityReferenceIntentSpec
                 services.AddOpenTelemetry().WithTracing(traces => traces.AddSource("Application.Custom"));
                 services.AddKoan();
             })
-            .StartAsync();
+            .Start();
 
         host.Services.GetServices<TracerProvider>().Should().ContainSingle();
         using var appSource = new ActivitySource("Application.Custom");

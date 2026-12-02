@@ -24,7 +24,7 @@ public sealed class KoanStudioSchemaSpec
     [Fact]
     public async Task Studio_schema_requires_authentication_and_admin_policy()
     {
-        await using var host = await AdminWebHost.StartAsync(
+        await using var host = await AdminWebHost.Start(
             settings: new Dictionary<string, string?>
             {
                 ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
@@ -60,7 +60,7 @@ public sealed class KoanStudioSchemaSpec
         if (adminEnabled is not null) settings["Koan:Admin:Enabled"] = adminEnabled;
         if (studioEnabled is not null) settings["Koan:Admin:StudioEnabled"] = studioEnabled;
 
-        await using var host = await AdminWebHost.StartAsync(environment, settings);
+        await using var host = await AdminWebHost.Start(environment, settings);
         host.Client.DefaultRequestHeaders.TryAddWithoutValidation("X-Test-User", "developer");
 
         var resp = await host.Client.GetAsync($"/_koan/studio/schema?entity={nameof(StudioSchemaProbe)}", Ct);
@@ -73,7 +73,7 @@ public sealed class KoanStudioSchemaSpec
     [InlineData("/_koan/studio/schema?entity=NoSuchEntityType")]
     public async Task Studio_schema_returns_404_when_entity_is_missing_or_unknown(string path)
     {
-        await using var host = await AdminWebHost.StartAsync(settings: new Dictionary<string, string?>
+        await using var host = await AdminWebHost.Start(settings: new Dictionary<string, string?>
         {
             ["Koan:Data:Sources:Default:Adapter"] = "inmemory"
         });
@@ -86,7 +86,7 @@ public sealed class KoanStudioSchemaSpec
     [Fact]
     public async Task Studio_schema_returns_no_store_fallback_report_and_context_advertises_schema_url()
     {
-        await using var host = await AdminWebHost.StartAsync(settings: new Dictionary<string, string?>
+        await using var host = await AdminWebHost.Start(settings: new Dictionary<string, string?>
         {
             ["Koan:Data:Sources:Default:Adapter"] = "inmemory"
         });

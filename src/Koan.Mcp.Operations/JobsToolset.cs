@@ -22,7 +22,7 @@ public sealed class JobsToolset : Toolset
     public async Task<object> Trigger(string workType, string action, ClaimsPrincipal? user, CancellationToken ct)
     {
         var subject = await OpsGate.RequireGrant(user, "jobs", ct);
-        var handle = await _jobs.TriggerAsync(workType, action, ct);
+        var handle = await _jobs.Trigger(workType, action, ct);
         await OpsGate.Audit(subject, "jobs", "trigger", handle.JobId);
         return new { jobId = handle.JobId, workType, action };
     }
@@ -33,7 +33,7 @@ public sealed class JobsToolset : Toolset
     {
         var subject = await OpsGate.RequireGrant(user, "jobs", ct);
         if (!confirm) return OpsGate.DryRun($"durably cancel active job(s) for work type '{workType}', work id '{workId}'");
-        await _jobs.CancelWorkAsync(workType, workId, ct);
+        await _jobs.CancelWork(workType, workId, ct);
         await OpsGate.Audit(subject, "jobs", "cancel", workId);
         return new { cancelled = true, workType, workId };
     }
@@ -43,7 +43,7 @@ public sealed class JobsToolset : Toolset
     public async Task<object> Status(string workType, string workId, ClaimsPrincipal? user, CancellationToken ct)
     {
         await OpsGate.RequireGrant(user, "jobs", ct);
-        var status = await _jobs.StatusAsync(workType, workId, ct);
+        var status = await _jobs.Status(workType, workId, ct);
         return new { workType, workId, status = status?.ToString() ?? "none" };
     }
 }

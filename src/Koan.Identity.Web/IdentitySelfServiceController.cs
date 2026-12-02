@@ -59,7 +59,7 @@ public sealed class IdentitySelfServiceController : ControllerBase
 
     [HttpGet("sessions")]
     public async Task<ActionResult<IReadOnlyList<Session>>> Sessions(CancellationToken ct)
-        => Subject is null ? Unauthorized() : Ok(await _sessions.ListAsync(Subject, ct));
+        => Subject is null ? Unauthorized() : Ok(await _sessions.List(Subject, ct));
 
     public sealed record SignOutOthersRequest(string CurrentSessionId);
 
@@ -67,7 +67,7 @@ public sealed class IdentitySelfServiceController : ControllerBase
     public async Task<ActionResult<object>> SignOutOthers([FromBody] SignOutOthersRequest req, CancellationToken ct)
     {
         if (Subject is null) return Unauthorized();
-        var revoked = await _sessions.SignOutEverywhereElseAsync(Subject, req.CurrentSessionId, ct);
+        var revoked = await _sessions.SignOutEverywhereElse(Subject, req.CurrentSessionId, ct);
         return Ok(new { revoked });
     }
 
