@@ -35,20 +35,22 @@ public interface IRelationalDdlExecutor
     /// <summary>
     /// Whether the column the store holds is the one the mapping asked for, judged in the store's own terms.
     ///
-    /// <para>Type and nullability are both store conventions, and only the store can compare them. Translating a
+    /// <para>A column type is a store convention, and only the store can compare it. Translating a
     /// column type either way is lossy - SQLite answers TEXT for a string, a date and a Guid alike, while MySQL
     /// distinguishes <c>varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin</c> from <c>varchar(255)</c> in a
-    /// way no CLR type can express. Nullability is no better settled: today SQLite declares only its key NOT
-    /// NULL, PostgreSQL declares every column NOT NULL, and SQL Server and MySQL declare everything but the key
-    /// nullable. A framework comparing those against one neutral answer would invent drift on three stores at
-    /// once; unifying the convention is a schema change and belongs to its own decision.</para>
+    /// way no CLR type can express.</para>
     ///
-    /// <para>The framework still owns what surrounds this: which columns must exist, which carry identity, the
-    /// order of the primary key, whether the store or the writer supplies a value, and whether a difference is
-    /// fatal. This answers one question, and only the store can answer it.</para>
+    /// <para>Nullability is not asked here. Stores create their columns under different conventions (SQLite declares
+    /// only its key NOT NULL, PostgreSQL declares every column NOT NULL, SQL Server and MySQL declare everything
+    /// but the key nullable), so no store's convention is a rule another table must meet. The framework asks one
+    /// thing of every store, in the orchestrator: a key column rejects an absent value.</para>
     ///
-    /// <para>The default compares CLR type and nullability, which is right for a store describing its columns in
-    /// those terms and harmless for one that describes nothing: an undescribed column never reaches here.</para>
+    /// <para>The framework also owns the rest of what surrounds this: which columns must exist, which carry
+    /// identity, the order of the primary key, whether the store or the writer supplies a value, and whether a
+    /// difference is fatal. This answers one question, and only the store can answer it.</para>
+    ///
+    /// <para>The default compares CLR type, which is right for a store describing its columns in those terms and
+    /// harmless for one that describes nothing: an undescribed column never reaches here.</para>
     /// </summary>
     bool ColumnMatches(RelationalColumnDefinition expected, RelationalColumnState actual) =>
         actual.ClrType is not null && expected.ClrType == actual.ClrType;

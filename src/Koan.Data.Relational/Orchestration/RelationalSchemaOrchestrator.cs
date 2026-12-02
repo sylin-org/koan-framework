@@ -577,11 +577,22 @@ internal sealed class RelationalSchemaOrchestrator(
     /// <para>Identity membership is not among them: the primary key is one ordered decision, checked once,
     /// rather than a per-column opinion that reports the same difference several times over.</para>
     /// </summary>
+    /// <summary>
+    /// Whether the column the store holds serves the mapping. The store judges the type in its own terms; everything
+    /// around the type is decided here, once, for every store.
+    ///
+    /// <para>Nullability is one rule: a key column must reject an absent value, because a row without its key cannot be
+    /// addressed. Nothing else is asked. A stricter column than Koan would have created is the table owner's
+    /// constraint, not drift: it holds every value the mapping writes except an absent one, and the store refuses
+    /// that write itself, in its own words. Comparing a store's creation convention instead refused every legacy
+    /// table that declared a <c>NOT NULL</c> document column.</para>
+    /// </summary>
     private static bool Matches(
         IRelationalDdlExecutor ddl,
         RelationalColumnDefinition expected,
         RelationalColumnState actual) =>
         ddl.ColumnMatches(expected, actual) &&
+        !(expected.IsIdentity && actual.Nullable) &&
         expected.IsGenerated == actual.IsGenerated &&
         expected.IsProjected == actual.IsProjected;
 

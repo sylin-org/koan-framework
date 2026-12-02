@@ -429,6 +429,7 @@ Re-run package inventory and the focused package checks for the connector.
 
 ## References
 
+- [adapter-standards.md](adapter-standards.md) — what every adapter in a family must do and the owner it must do it through; read before writing logic a sibling adapter already has
 - [Weaviate connector](../../src/Connectors/Data/Vector/Weaviate/) — canonical example for the full pattern
 - [Mongo connector](../../src/Connectors/Data/Mongo/) — example for data store pillar
 - [Redis backend](../../src/Koan.Redis/) and [Data Redis connector](../../src/Connectors/Data/Redis/) — example of backend-owned lifecycle with a thin pillar adapter
