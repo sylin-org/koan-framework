@@ -44,6 +44,7 @@ The OpenAI dialect reproduces the historical OpenAI wire byte for byte.
 ## Protocol mapping
 
 - `Chat` and `Stream` post to the dialect's chat path. They map text, `image` (`image_url` data URIs), `pdf` (`file` data URIs), `tool_calls`/`tool` messages, `ResponseSchema` (per dialect), and `ResponseFormat`. Stream reads SSE `data:` chunks through `[DONE]`.
+- `Effort` maps to `reasoning_effort` (`minimal`, `low`, `medium`, `high`; `Max` sends `high`) on every dialect, GLM included ([AI-0048](../../../../docs/decisions/AI-0048-ai-pipeline-middleware-reasoning-options-and-capability-election-facts.md)). `ThinkingBudgetTokens` and `Think` are not sent. When `reasoning_effort` is present or the model is a reasoning family, mapped `temperature` and `top_p` are dropped unless `VendorOptions` supplies them.
 - Usage `prompt_tokens`/`completion_tokens` map to `TokensIn`/`TokensOut`. `AdapterId` is the provider id.
 - `Stream` emits text deltas only (`delta.content`). Tool-call deltas, GLM `reasoning_content`, and streamed usage are not surfaced. Tool calling is served by `Chat`, which `AiAgentRunner` uses for its multi-turn loop.
 - `Embed` posts `{model, input[]}` to the dialect's embeddings path using `EmbeddingModel` by default.

@@ -4,12 +4,12 @@ domain: data
 title: "Brownfield flat tables and read-only storage"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-12-01
+  date_last_tested: 2026-12-02
   status: reviewed
-  scope: docs/capabilities/data/brownfield-columns.md - verified against StorageAttribute.cs, StorageLayout.cs, FrameworkEntityAttribute.cs, EffectiveStoragePolicy.cs, EntityStoragePolicies.cs, Data.Schema.cs, EntitySchemaStatics.cs, RelationalColumnsMapping.cs, RelationalRepositoryBase.Schema.cs, StoredAttribute.cs, StoredEpoch.cs, StoredEnumForm.cs, StoredValueAttribute.cs, RowConverterAttribute.cs, RowConverterAttributeOfT.cs, EntityRowConverter.cs, IRowConverterColumns.cs, StoredValueException.cs, SchemaInvestigationCodes.cs, StoragePolicyCodes.cs, RelationalStoredCodecs.cs, and RelationalRowTransform.cs
+  scope: docs/capabilities/data/brownfield-columns.md - verified against StorageAttribute.cs (including IgnoreAmbientPartition, DATA-0187), RelationalRepositoryBase.cs, StorageLayout.cs, FrameworkEntityAttribute.cs, EffectiveStoragePolicy.cs, EntityStoragePolicies.cs, Data.Schema.cs, EntitySchemaStatics.cs, RelationalColumnsMapping.cs, RelationalRepositoryBase.Schema.cs, StoredAttribute.cs, StoredEpoch.cs, StoredEnumForm.cs, StoredValueAttribute.cs, RowConverterAttribute.cs, RowConverterAttributeOfT.cs, EntityRowConverter.cs, IRowConverterColumns.cs, StoredValueException.cs, SchemaInvestigationCodes.cs, StoragePolicyCodes.cs, RelationalStoredCodecs.cs, and RelationalRowTransform.cs
 ---
 
 # Brownfield flat tables and read-only storage
@@ -66,6 +66,9 @@ SchemaInvestigationReport report = await Customer.Schema.Investigate(ct);
 - **Column name resolution:** `[Column("...")]` or property `[StorageName("...")]`, then exact CLR
   name, then case-insensitive match, then snake/Pascal fold, then `[RenamedFrom("...")]`. The
   primary key (`Id` on `Entity` or `Entity<TKey>`) binds the table's single-column primary key.
+  A table with a composite primary key is refused with `koan.data.columns.composite-key`; when the
+  key property also resolves to a column outside the primary key (single or composite), the report
+  adds `koan.data.columns.key-not-primary`, so both problems show at once (DATA-0187).
 - **Source overlays:** set `Koan:Data:Sources:{source}:Layout` (`Document` or `Columns`) and
   `Koan:Data:Sources:{source}:ReadOnly` (`true` or `false`) in configuration. Both keys are ignored
   by `[FrameworkEntity]` infrastructure types (`KoanOutboxEntry`, `JobRecord`, and siblings), while
@@ -83,7 +86,34 @@ SchemaInvestigationReport report = await Customer.Schema.Investigate(ct);
   `Paradigm`, `Properties`, `Columns`, `Findings`, `ReadsServiceable`, `WritesServiceable`, and
   `SuggestedEntitySource`). The same report powers `GET /_koan/studio/schema?entity=...` in
   Development and the opt-in `koan_schema_investigate` MCP tool (`Koan:Mcp:Operations:Schema=true`,
-  grant `@ops:schema`).
+  grant `@ops:schema`). A `NOT NULL` column with no default that no property binds is reported as
+  Info `koan.data.columns.column-unmapped`; the finding adds "inserts are refused" only when the
+  Entity is writable, because a read-only Entity never inserts.
+
+## Shared tables inside a tenant partition
+
+A `Columns` Entity binds one existing table, so by default any active partition refuses the operation
+with `koan.data.columns.partition-unsupported`. For a shared reference table read from inside
+`EntityContext.Partition("tenant-1")`, opt in with `IgnoreAmbientPartition`:
+
+```csharp
+[Storage(Name = "countries", Layout = StorageLayout.Columns, ReadOnly = true, IgnoreAmbientPartition = true)]
+public class Country : Entity
+{
+    public string Name { get; set; } = "";
+}
+
+using (EntityContext.Partition("tenant-1"))
+{
+    var germany = await Country.Get("DE", ct);   // reads the shared table instead of refusing
+}
+```
+
+- The repository cannot tell an inherited partition from one you name, so with the opt-in an explicit
+  `Country.Get(id, "tenant-9")` or `InPartition("tenant-9")` also reads the shared table. Leave the flag
+  off when a partition request on that Entity should be an error.
+- Without the opt-in, clear the partition for one block instead: `using (EntityContext.Partition("")) { ... }`.
+- The flag only affects `StorageLayout.Columns` Entities (and explicit maps) on relational connectors.
 
 ## Declared encodings (`[Stored(...)]`)
 
@@ -292,8 +322,11 @@ public sealed class PersonRow : EntityRowConverter<Person>, IRowConverterColumns
 - Do not expect DDL creation, migrations, or `RemoveAll(RemoveStrategy.Fast)` — Koan refuses DDL on
   foreign tables and requires row-by-row `RemoveAll()`.
 - Do not attach `[Timestamp]`, `[CreatedAt]`, `[UpdatedAt]`, `[Ttl]`/`[ExpiresAfter]`,
-  `[Searchable]`, `[Required]` indexes, polymorphic families, ambient partitions, or
-  `Sylin.Koan.Data.Analytics` — all are refused on `Columns`.
+  `[Searchable]`, `[Required]` indexes, polymorphic families, ambient partitions (unless the
+  Entity declares `IgnoreAmbientPartition = true`), or `Sylin.Koan.Data.Analytics` — all are
+  refused on `Columns`.
+- Do not expect a nested or dictionary-key filter (`Meta.tier`) to reach SQL on `Columns`: the
+  layout declares no nested-path pushdown, so such a predicate is not pushed down.
 - Do not map a naive `TIMESTAMP` (no offset) or `Unknown`-family column to `DateTimeOffset` without
   a zone — Koan refuses `koan.data.columns.naive-timestamp-zone-required`; declare
   `[Stored(Zone = "<TimeZoneInfo id>")]`, use `DateTime`, or use a timezone-aware column

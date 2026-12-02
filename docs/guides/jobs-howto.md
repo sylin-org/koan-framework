@@ -4,7 +4,7 @@ domain: jobs
 title: "Background Jobs How-To"
 audience: [developers, architects]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
@@ -774,7 +774,9 @@ MyJob.Jobs.OnAbandoned(e => { });                         // this node lost the 
 ctx.Progress(0.4, "…");  ctx.ContinueWith(next);  ctx.StopChain();
 ctx.Reschedule(5.Minutes());  ctx.Backoff(retryAfter);  // (TimeSpan helpers are illustrative)
 
-// Tune — services.Configure<JobsOptions>(o => …)
+// Tune — services.Configure<JobsOptions>(o => …) after AddKoan(), or the "Koan:Jobs" configuration section (JOBS-0012)
+o.Enabled = false;                                      // web tier: no Jobs worker here; .Job.Submit() still queues
+                                                        // ("Koan:BackgroundServices:Enabled": false also stops the outbox sweeper)
 o.ArchiveAfter;  o.FailedAfter;  o.RetainPerWorkType;   // retention: completed/failed windows + per-type cap (§10)
 o.ClaimScanBatch;                                       // bounded per-lane claim seek window (§10)
 o.LaneWeights["translation"] = 3;                       // lane-fair dispatch: relative per-lane weight (default 1 = equal share, §4)

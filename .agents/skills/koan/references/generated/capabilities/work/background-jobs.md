@@ -4,7 +4,7 @@ domain: jobs
 title: "Background jobs"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
@@ -58,3 +58,7 @@ With a durable ledger, submissions bump one of a few framework-owned wake-stamp 
 transaction and peers discover work at short-probe cadence — no extra infrastructure; a Communication
 connector makes wake instant (JOBS-0009, JOBS-0010). Long-running handlers renew their lease automatically; a handler that loses
 its lease abandons without settling rather than racing the new claimant.
+
+A web tier can accept work and leave execution to a worker tier: set `Koan:Jobs:Enabled=false` (or the
+host-wide `Koan:BackgroundServices:Enabled=false`) on the web host and `.Job.Submit()` still queues to the shared
+ledger (JOBS-0012). `JobsOptions` binds from the `Koan:Jobs` section.

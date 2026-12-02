@@ -4,7 +4,7 @@ domain: data
 title: "Entity Capabilities How-To"
 audience: [developers, architects]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   status: not-yet-tested
@@ -1168,6 +1168,11 @@ For reusable write operations:
 
 ```csharp
 await Post.Mutate(postId, m => m.Inc(p => p.Views, 1).Append(p => p.Tags, "featured"), ct);
+
+// Create the row on first touch instead of a Get + Insert + Mutate retry loop; SetIfDifferent and When write
+// nothing when the row already holds the value (DATA-0185):
+await PostStats.MutateOrInsert(postId, id => new PostStats { Id = id }, m => m.Inc(s => s.Views), ct);
+await Post.Mutate(postId, m => m.SetIfDifferent(p => p.Title, "Launch notes"), ct);
 ```
 
 `[SoftDelete]` is also enforced in `DeleteIf` (`ConditionalDeleteAsync`), and `[Version]` optimistic concurrency tokens are enforced and advanced uniformly across `UpsertMany` and `Batch().Save()`.
@@ -1394,6 +1399,12 @@ if (result.HasConflicts)
     }
 }
 ```
+
+On a `[Version]` Entity, add `.GuardVersions()` to a `Move` so a destination row already at an equal or newer
+version is not overwritten; a move removes a source row only while it still holds the copied version, and leaves a
+concurrently mutated row in place as a conflict. `.DeferOnTransactionCommit()` runs a move started inside an open
+transaction after it commits, and not at all on rollback
+([DATA-0185](../decisions/DATA-0185-version-fenced-moves-subpartitions-and-exact-bootstrap-import.md)).
 
 **Usage Scenarios**
 

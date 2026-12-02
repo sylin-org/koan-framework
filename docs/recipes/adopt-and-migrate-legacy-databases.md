@@ -4,7 +4,7 @@ recipe: adopt-and-migrate-legacy-databases
 title: "Adopt and migrate legacy SQL databases"
 domain: data
 status: current
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 audience: [ai-agents, developers]
 framework_version: v2.0.0
 validation:
@@ -440,8 +440,9 @@ Depth: [Brownfield columns capability](../capabilities/data/brownfield-columns.m
   column such as `timestamptz`.
 - **Managed fields, TTL, lexical search, and analytics refused:** `[Timestamp]`, `[CreatedAt]`,
   `[UpdatedAt]`, `[Ttl]`/`[ExpiresAfter]`, `[Searchable]`, `[Required]` indexes, polymorphic
-  families, ambient partitions, and `Sylin.Koan.Data.Analytics` composition are refused on
-  `StorageLayout.Columns`; `RemoveAll(RemoveStrategy.Fast)` is also refused to protect triggers and
+  families, ambient partitions (unless the Entity declares
+  `[Storage(IgnoreAmbientPartition = true)]`, DATA-0187), and `Sylin.Koan.Data.Analytics` composition
+  are refused on `StorageLayout.Columns`; `RemoveAll(RemoveStrategy.Fast)` is also refused to protect triggers and
   identity state.
 - **Declared encodings and row converters are Columns-only and store-honest:** `[Stored]` and
   `[RowConverter<T>]` are inert on the `Document` layout; a converter-claimed property, a `Trim`

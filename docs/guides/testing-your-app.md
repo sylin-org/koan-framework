@@ -4,7 +4,7 @@ domain: engineering
 title: "Testing Your App — Conformance Kits"
 audience: [developers, architects]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
@@ -43,7 +43,8 @@ AssertAi.WithinBudget(traced, maxSteps: 2, maxLatency: TimeSpan.FromSeconds(2));
 ```
 
 - `KoanTestHost.StartAsync()` boots `KoanIntegrationHost` with `AddKoan()`, pushes `AppHost.PushScope` for the async test flow, and cleans up on `await using` disposal.
-- `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) implements `IChatAdapter`, `IEmbedAdapter`, `IEvaluatorAdapter`, `IRerankAdapter`, `IImagineAdapter`, `IEditAdapter`, `ISpeakAdapter`, `ITranscribeAdapter`, and `IOcrAdapter` with deterministic typed stubs (`Stub<T>`, `StubChat`, `StubJudge`, `StubEmbed`, `StubImage`) — no API keys or local model servers required.
+- `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) implements `IChatAdapter`, `IEmbedAdapter`, `IEvaluatorAdapter`, `IRerankAdapter`, `IImagineAdapter`, `IEditAdapter`, `ISpeakAdapter`, `ITranscribeAdapter`, and `IOcrAdapter` with deterministic typed stubs (`Stub<T>`, `StubChat`, `StubJudge`, `StubEmbed`, `StubImage`, `StubRerank`) — no API keys or local model servers required.
+- Call `.StrictSchemas()` on the builder (or set `StrictSchemaStubs = true`) so a structured request (`Ai.Understand<T>`, `Ai.Chat<T>`, any `ResponseSchema`) with no matching stub and no `StubChat` / `StubChatResponse` responder throws `InvalidOperationException` naming the schema, instead of returning `"inmemory: ..."` text that fails later as a JSON parse error. It is off by default.
 - `AssertAi` (`Passed`, `Rejected`, `GroundedAsync`, `WithinBudget`) asserts judge verdicts, groundedness via `Verify`, and traced step/token/latency budgets.
 
 ## Full HTTP + controllable clock (`KoanWebTestHost`)

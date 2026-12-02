@@ -4,7 +4,7 @@ title: Koan.Data.Core - Technical Reference
 description: Contracts, options, design and operations for the Koan data core.
 packages: [Sylin.Koan.Data.Core]
 source: src/Koan.Data.Core/
-last_updated: 2026-11-29
+last_updated: 2026-12-02
 validation:
   date_last_tested: 2026-07-15
   status: reviewed
@@ -260,6 +260,44 @@ validation:
   2. `native-fts` — via `ILexicalSearchRepository<TEntity, TKey>` (`DataCaps.Query.Lexical`, pushing `FilterSplitter`-eligible predicates to SQLite FTS5 / PostgreSQL `tsvector` and applying residual filters before returning hits);
   3. `portable-filter` — across all queryable stores via `FilterOperator.Contains` without blocking writes on connectors without native FTS.
 - Managed read scopes (tenancy, soft delete, access filters) and explicit `EntityScope<T>` filters AND-compose before ranking/returning hits.
+
+## Facet count ownership (DATA-0186)
+
+- `FacetQueryExecutor` (internal) is the single owner behind `Data<TEntity, TKey>.FacetCounts` and the Entity static
+  `TEntity.FacetCounts`. Both feed it the ordinary materialized query path (`All(QueryDefinition)`), so partition,
+  managed read scopes, residual completion, and field transforms apply as for any query.
+- Classification per group: a dimension `ActiveFilter` wins and its `activeSelections` entry is ignored. A selection
+  on a `FieldPath` dimension without dot rollups and without a leading `!` lowers to `Eq` (scalar) or `Has`
+  (collection). Every other selection is a selector selection.
+- No selector selection: one leave-one-out `Filter` per group, deduplicated with `Filter.Equivalent`, one query per
+  distinct filter, one bitset per result set. Any selector selection: one query under `baseFilter`. Pushable
+  constraints become extra group masks through `InMemoryFilterEvaluator`, and the bitset counts everything.
+- No path is store-native counting. Rows are materialized without `absoluteMaxRecords`, so a large set is loaded in
+  full, several times on the pushed-down path. Bitsets cost `ceil(rows/64) * 8` bytes per distinct token.
+  `ByteFootprint` counts only those arrays.
+- Result keys differ by path. The pushed-down path omits a value with no rows in its leave-one-out set; the bitset
+  path reports `0` for any value seen in the base set.
+- `BitsetFacetIndex<TItem>` is immutable after `Build` and allocates its masks per `Evaluate`, so concurrent
+  evaluation is safe. It keeps the caller's `items` reference and shares token arrays with its builder, so neither
+  may be mutated after `Build`.
+- Not yet covered: facet receipts in runtime facts, HTTP/MCP projection, a record bound, and a native `GROUP BY` /
+  `$facet` lowering.
+
+## Mutation and import ownership (DATA-0185)
+
+- `Mutate` and `MutateOrInsert` share one shape. In a deferred scope the change is queued (`Mutate` returns `null`).
+  Outside any transaction, on a route that can hold, they open their own hold and read, apply, write, and commit in
+  it. Otherwise they run a bounded loop (16 attempts for `Mutate`, 32 for `MutateOrInsert`, one inside an existing
+  hold) that retries only `Refusal` conflicts with the `concurrency` word on `[Version]` Entities, plus insert
+  conflicts for `MutateOrInsert`.
+- `EntityMutator<TEntity>.Apply` reports whether any operation changed the row; `false` skips the write.
+  `SetIfDifferent` compares with `EqualityComparer<TValue>.Default`, and `When` applies its nested mutator only when
+  the predicate matches the loaded row.
+- `Import` is `Repo.UpsertMany` under `TransferFidelityScope.Enter(exact: true)`. The exact fidelity scope, not the
+  verb, is what bypasses Lifecycle validation, write stamps, and `[Version]` advance/CAS. Inside a deferred
+  `EntityContext.Transaction`, `Import` queues ordinary tracked saves and the exact scope is not re-entered at
+  commit, so do not rely on exact fidelity there.
+- `EntityContext.SubPartition(segment)` validates with `PartitionNameValidator` and composes with `.`.
 
 ## Configuration
 

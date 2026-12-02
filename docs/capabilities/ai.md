@@ -4,7 +4,7 @@ domain: ai
 title: "AI capabilities"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
@@ -25,7 +25,8 @@ constraints.
   [semantic-search](ai/semantic-search.md) · [progressive search](data/search.md)
 - **Chat, structured extraction, evaluation, agents, playbooks, and media generation** - the `Ai`
   facade (`Ai.Chat`, `Ai.Stream`, `Ai.Embed`, `Ai.Understand<T>`, `Ai.Judge` / `.Verify(against:)`,
-  `Ai.ImagineArtifact`), declarative `IAiWork` types (`AiJudge`, `AiImage<T>`, `AiSpeech<T>`,
+  `Ai.Rerank` (in-process on CPU with ONNX), `Ai.ImagineArtifact`), provider-neutral reasoning
+  (`ChatOptions.Effort`, `ThinkingBudgetTokens`), `IAiMiddleware` pipeline interception, declarative `IAiWork` types (`AiJudge`, `AiImage<T>`, `AiSpeech<T>`,
   `AiAgent`, `AiPlaybook<TIn, TOut>` with `AiPlaybook.Step(...)` and crash-resumable `AiPlaybook.RunDurable(runId, ...)` backed by `PlaybookRunRecord`),
   sandboxed `AiAttachment`, `Ai.Sources`, and `Koan:Providers:Ai`:
   [AI reference](../reference/ai/index.md)

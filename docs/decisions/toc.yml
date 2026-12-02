@@ -78,6 +78,8 @@
       href: AI-0047-dual-tier-frontier-ai-certification-shared-provider-failure-and-glm-preset.md
     - name: AI-0048 Introduce IAiMiddleware pipeline interception, provider-neutral reasoning options, startup capability election facts, and strict InMemoryAi schema mode
       href: AI-0048-ai-pipeline-middleware-reasoning-options-and-capability-election-facts.md
+    - name: AI-0049 Serve Ai.Rerank in-process on CPU from the ONNX connector, with a zero-config bi-encoder default and an optional dedicated cross-encoder
+      href: AI-0049-in-process-cpu-rerank-in-the-onnx-connector.md
     - name: AI-0015 Canonical source member architecture
       href: AI-0015-canonical-source-member-architecture.md
     - name: AI-0016 LM Studio adapter for Koan AI
@@ -516,6 +518,10 @@
       href: DATA-0184-atomic-state-transitions-clone-isolation-and-fenced-outbox-settle.md
     - name: DATA-0185 Add MutateOrInsert, conditional Mutate, exact bootstrap Import, batched UpsertMany priors, unified base-partition routing, EntityContext.SubPartition, and version-fenced Move
       href: DATA-0185-version-fenced-moves-subpartitions-and-exact-bootstrap-import.md
+    - name: DATA-0186 Add leave-one-out disjunctive facet counts (BitsetFacetIndex, FacetDimension, Entity.FacetCounts) and make in-memory string range comparison ordinal
+      href: DATA-0186-disjunctive-facet-counts-and-ordinal-string-range-filters.md
+    - name: DATA-0187 Filter dictionary (metabag) members by path, sharpen Columns investigation, let Columns entities ignore an ambient partition, and complete every row of a lifecycle UpsertMany
+      href: DATA-0187-dictionary-path-filters-columns-diagnostics-and-partial-batch-completion.md
 - name: Web (WEB)
   items:
     - name: WEB-0010 Separate AI web surface
@@ -604,6 +610,8 @@
       href: WEB-0095-universal-reactive-watch-store-and-spa-client-ergonomics.md
     - name: WEB-0096 Push a per-request AppHost scope from the outermost Koan.Web middleware so every HTTP request, on Kestrel or TestServer, resolves Entity statics from its own host
       href: WEB-0096-per-request-apphost-scope-middleware.md
+    - name: WEB-0097 Ship weak-ETag conditional GET, Markdown negotiation, Atom/JSONFeed syndication and SVG social cards as static Web helpers, and forward [Command] record filters to the projected action
+      href: WEB-0097-conditional-get-markdown-syndication-svg-cards-and-command-filters.md
 - name: Flow (FLOW)
   items:
     - name: FLOW-0070 Flow commands bus
@@ -690,6 +698,8 @@
       href: BUILD-0074-advance-release-train-to-2-0.md
     - name: BUILD-0075 Stateless NuGet-provenance per-package releases
       href: BUILD-0075-stateless-provenance-per-package-releases.md
+    - name: BUILD-0076 Ship a Koan.SourceConsumer MSBuild bundle with a KoanReference item, and warn when a KoanModule is discovered without the registry generator
+      href: BUILD-0076-source-consumer-bundle-and-unmanifested-module-warning.md
 - name: Operations (OPS)
   items:
     - name: OPS-0014 Samples port allocation
@@ -758,6 +768,8 @@
       href: JOBS-0010-jobs-never-starve-and-never-lose-an-update.md
     - name: JOBS-0011 A job that defers itself keeps what it changed
       href: JOBS-0011-a-job-that-defers-itself-keeps-what-it-changed.md
+    - name: JOBS-0012 Bind Koan:Jobs, let a host stop background workers while still submitting, boot read-only web hosts, decouple embedding submission from the embedding worker, and ship the .Job namespace as a global using
+      href: JOBS-0012-jobs-configuration-background-toggle-and-read-only-web-boot.md
 - name: Security (DEC)
   items:
     - name: DEC-0053 Service-to-service authentication

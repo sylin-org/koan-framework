@@ -37,6 +37,17 @@ values, fills what is left out from the options, and returns the head block from
 to place in its own head. It reads no shell, matches no route, reads no Entity and does no I/O; it returns an empty string
 when disabled. What the card says and who may see it are the caller's.
 
+## SVG card rendering
+
+`SocialCardSvg.RenderSvg(SocialCardVisual)` is a static, reflection-free renderer with no registration and no options;
+the module, the registry and `CardImage` never call it (WEB-0097, amending WEB-0070's "renders no images"). It raises
+`Width` and `Height` to at least 240 (no ceiling), scales layout offsets by the vertical factor and sizes by the smaller
+of the two factors against 1200x630, and writes through `XmlWriter` (UTF-8, no BOM) after stripping characters XML
+forbids. Title lines wrap at 34 UTF-16 code units (3 lines), the subtitle at 68 (2 lines), spec labels cut at 24 and
+values at 28, with an ellipsis; the first 4 specs are drawn. Cuts are by code unit, so one can split a surrogate pair,
+which `XmlWriter` refuses (known defect). Colors are escaped, not validated. `ServeSvg` answers
+`image/svg+xml; charset=utf-8` and short-circuits through `KoanConditionalGet.TryNotModified` when given an ETag.
+
 ## Options
 
 `Koan:Web:OpenGraph` owns enablement, `ShellPath`, `PlaceholderMarker`, site/default metadata, Twitter/title/canonical

@@ -4,7 +4,7 @@ title: Koan.Data.Abstractions - Technical Reference
 description: Provider-facing entity, query, result, and capability contracts.
 packages: [Sylin.Koan.Data.Abstractions]
 source: src/Koan.Data.Abstractions/
-last_updated: 2026-11-29
+last_updated: 2026-12-02
 validation:
   date_last_tested: 2026-07-15
   status: reviewed
@@ -162,6 +162,13 @@ validation:
   total order. It does not promise cursor resumption, snapshot isolation, or mutation-safe iteration.
 - There is no public `Pager`, cursor, resume-token, or provider stream primitive in this assembly.
   Data.Core composes its qualified `AllStream`/`QueryStream` facade from numbered provider pages.
+- `LinqFilterCompiler` lowers `string.CompareOrdinal(x.F, c) op 0`, `string.Compare(x.F, c, StringComparison.Ordinal) op 0`,
+  and `x.F.CompareTo(c) op 0` (either operand order, literal `0` only) to the same `Gt`/`Gte`/`Lt`/`Lte`
+  `FieldFilter` as `x.F op c`. Other comparisons stay `ClrFilter`.
+- `InMemoryFilterEvaluator` and `DictionaryFilterEvaluator` compare two strings ordinally (`string.CompareOrdinal`)
+  for range operators, so an in-memory adapter, a residual, and SQLite's binary range answer the same rows. Relational
+  and document translators emit plain comparisons under the store's collation; ordinal agreement there is not part
+  of this contract (DATA-0186).
 
 ## Entity and batch receipts
 

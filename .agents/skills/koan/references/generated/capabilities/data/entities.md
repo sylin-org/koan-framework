@@ -4,7 +4,7 @@ domain: data
 title: "Entity capability hooks"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
@@ -75,6 +75,7 @@ finishes the rest in memory, so answers converge across stores.
 |---|---|---|
 | Equals / differs | `{"Done": false}`, `{"Level": {"$ne": 3}}` | `t => !t.Done`, `t => t.Level != 3` |
 | Compare | `{"Level": {"$gte": 2}}` (also `$gt`, `$lt`, `$lte`, `$between`) | `t => t.Level >= 2` |
+| Ordinal string range | `{"Id": {"$gte": "google.", "$lt": "google/"}}` | `t => string.CompareOrdinal(t.Id, "google.") >= 0 && string.CompareOrdinal(t.Id, "google/") < 0` (also `string.Compare(..., StringComparison.Ordinal)` and `t.Id.CompareTo(...)`, compared with a literal `0`) |
 | In a set | `{"Tier": {"$in": ["Free","Pro"]}}` (`$nin` inverse) | `t => tiers.Contains(t.Tier)` |
 | String starts/ends/substring | `{"Name": "ab*"}`, `{"Name": "*ab"}`, `{"Name": "*ab*"}` or `{"Name": {"$contains": "ab"}}` | `t => t.Name.StartsWith("ab")` / `EndsWith` / `Contains` |
 | Element in a collection | `{"Tags": "urgent"}`, `{"Tags": {"$in": ["a","b"]}}`, `{"Tags": {"$all": ["a","b"]}}` | `t => t.Tags.Contains("urgent")` |
@@ -90,6 +91,13 @@ case-sensitive unless the filter carries `"$options": {"ignoreCase": true}`; sto
 answer case-insensitively finish that part in memory. A store that cannot lower an operator still
 answers correctly — the framework completes the filter after the store's part — and every adapter's
 exact pushdown set is readable at runtime facts (`DataCaps.Query.Filter`).
+
+String comparisons (`$gt`/`$gte`/`$lt`/`$lte` between strings) finished in memory are ordinal: UTF-16 code-unit
+order, case-sensitive, so `"Banana" < "apple"`. SQLite matches that and answers `StartsWith` as a binary key or
+index range. PostgreSQL, SQL Server, MySQL, and the document stores compare non-key strings under their own
+collation, which may fold case or order punctuation differently. Do not rely on ordinal range results there
+without testing the store you elect
+([DATA-0186](../../decisions/DATA-0186-disjunctive-facet-counts-and-ordinal-string-range-filters.md)).
 
 ## Context hooks
 

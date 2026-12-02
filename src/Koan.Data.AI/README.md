@@ -98,6 +98,10 @@ embedding-specific application plumbing is required. Queue states are `Pending`,
 Worker batching, polling, retry, and rate limits are host policy under
 `Koan:Data:AI:EmbeddingWorker`; they are deliberately not repeated on each `[Embedding]` declaration.
 
+`Koan:Data:AI:EmbeddingWorker:Enabled=false` stops only the in-process polling worker. Embedding work is still
+submitted through `IJobCoordinator` and runs wherever the Jobs worker runs (JOBS-0012). `RequeueJob` does not
+follow this yet: with the worker disabled, a requeued row stays `Pending`.
+
 `RequeueJob<TEntity>(entityId)` targets the row in the caller's current Koan context. For a
 context-independent operator retry, take the durable `JobId` returned by `GetFailedJobs<TEntity>()`
 and pass it to `RequeueJobById<TEntity>(jobId)`.

@@ -34,7 +34,8 @@ route-local DDL and matching policy automatically on first meaningful use.
   mapping implies, which indexes are worth building, whether the environment consents to automatic DDL, and
   whether a difference is fatal - working from the same `MappingPlan` the connector's own commands use;
 - `RelationalCommandPlanner`, which turns a `MappingPlan` into complete get/query/insert/update/delete/patch/CAS plans;
-- mapped filter translation that uses the same physical path and codec as writes and indexes;
+- mapped filter translation that uses the same physical path and codec as writes and indexes, including nested
+  and dictionary-key paths (`Meta.tier`) read out of the Entity's JSON document (DATA-0187);
 - restricted filter-to-SQL translation shared by relational connectors;
 - comparable scalar JSON encoding and AOT-clean ADO command helpers.
 
@@ -73,7 +74,11 @@ var report = await Customer.Schema.Investigate(ct);           // catalog only, n
 ```
 
 - Names resolve against the catalog: `[Column]` or property `[StorageName]`, then exact, case-insensitive and
-  snake/Pascal fold, then `[RenamedFrom]`. The key binds the table's single-column primary key.
+  snake/Pascal fold, then `[RenamedFrom]`. The key binds the table's single-column primary key; a composite
+  primary key reports `composite-key`, and a key resolving outside the primary key also reports `key-not-primary`.
+- An active partition refuses a Columns Entity (`partition-unsupported`) unless it declares
+  `[Storage(IgnoreAmbientPartition = true)]`, which addresses the one table regardless of the partition (DATA-0187).
+- A Columns Entity declares no nested-path filter pushdown; only top-level properties filter in SQL.
 - One codec per binding is chosen from the CLR type and the column's family. Comparisons a stored form cannot honour
   are refused (filters, aggregates) or handed to the in-memory sorter (sorts).
 - Koan never creates, alters, indexes, rebuilds or truncates such a table. A missing table, an unresolved property or

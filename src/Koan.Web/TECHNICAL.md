@@ -4,7 +4,7 @@ title: Koan.Web - Technical Reference
 description: Contracts, configuration, and architecture for Koan’s ASP.NET Core integration.
 packages: [Sylin.Koan.Web]
 source: src/Koan.Web/
-last_updated: 2026-09-10
+last_updated: 2026-12-02
 ---
 
 ## What the reference composes
@@ -355,6 +355,34 @@ after the registered hooks of each kind, before the access floor. `GetAnswersHea
 whose `HttpMethodActionConstraint` takes `GET` and not `HEAD`, there and in its `HttpMethodMetadata`, unless a selector anywhere takes
 `HEAD` at the same route template with its controller's route before it (WEB-0091); the health alias answers `HEAD` as `GET`. `[Writes]` and `[Input]` refuse, when the routes are composed, anywhere but a declared
 controller's operation.
+
+## Projected command endpoints
+
+`CommandEndpointFeatureProvider` adds one closed `CommandEndpointController<TCommand, TResult>` per discovered `[Command]`
+type through `CommandEndpointRegistry.CreateControllerType`, which throws a corrective `NotSupportedException` for a
+value-type `TResult` when `RuntimeFeature.IsDynamicCodeSupported` is false (NativeAOT, ARCH-0150);
+`AccessGateRegistrar.Validate` calls the same method at boot for a command carrying `[Access]`. `CommandEndpointConvention`
+clears the controller's selectors, routes `Execute` at the attribute's template and method, copies every attribute of
+the command type (`GetCustomAttributes(inherit: true)`) into the selector's `EndpointMetadata`, adds `AllowAnonymousFilter`
+for an `IAllowAnonymous` or one `AuthorizeFilter` over its `IAuthorizeData`, then adds each attribute that is
+`IFilterMetadata` and not `IAllowAnonymous` to the action's `Filters` unless `Filters.Contains` it already (dogfood #51),
+and finally `GateFilter` where the command is MCP-projected or `RouteAccess.Judged`. MVC orders filters by stage, then
+`Order`, then scope, so a forwarded action, result or resource filter runs after every authorization filter; a forwarded
+authorization filter sits at action scope beside `AuthorizeFilter` and `GateFilter`, in list order (WEB-0097).
+
+## Conditional reads, Markdown and feeds
+
+`KoanConditionalGet`, `KoanContentNegotiation` (`Koan.Web.Http`) and `KoanSyndication` (`Koan.Web.Syndication`) are
+static helpers with no registration, option or fact; no Koan controller calls them (`EntityController` stamps a strong
+`ETag` from `[Version]` for `If-Match` writes and does not answer `If-None-Match`). `MatchesIfNoneMatch` tokenizes each
+`If-None-Match` value on commas outside quotes, matches `*`, and compares quoted opaque tags ordinally with `W/` stripped
+from both sides (RFC 9110 §8.8.3.2). `TryNotModified` writes `ETag` and `Cache-Control` (default
+`public, max-age=0, must-revalidate`) before deciding and returns `Results.StatusCode(304)` or `null`, for any method.
+`Resolve` strips a `.md`/`.json`/`.html` suffix or ranks `Accept` by quality then position, ignoring wildcards;
+`Markdown` appends `Vary: Accept` through the internal `EnsureVaryAccept`, and nothing else does. `ToAtomXml` and
+`ToJsonFeed` write through `XmlWriter` and `Utf8JsonWriter`, UTF-8 without BOM, timestamps in UTC with the `"O"` format;
+the Atom path strips characters XML forbids first. Neither writer validates required Atom author or JSONFeed content
+fields. The known limits are listed in WEB-0097.
 
 ## Form writes and the write answer
 

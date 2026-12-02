@@ -3,12 +3,12 @@ type: GUIDE
 domain: web
 audience: [developers]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
   status: reviewed
-  scope: front matter added; prose not re-verified
+  scope: front matter added; prose not re-verified; SVG card section (v2.3, WEB-0097) checked against SocialCardSvg.cs
 ---
 
 # OpenGraph social cards
@@ -168,6 +168,33 @@ is encoded, truncated and absolutized as a declared card's is. Nothing is read t
 hand a card only where everyone who follows the link may read what it says. A page that draws its own `<title>` sets
 `EmitTitleElement` to false. See [WEB-0085](../decisions/WEB-0085-a-server-rendered-page-hands-its-card.md).
 
+## An SVG card image
+
+`CardImage` renders nothing, but the package also has `SocialCardSvg`, which draws a dependency-free SVG card for a
+route you map yourself:
+
+```csharp
+[HttpGet("/cards/work/{id}.svg")]
+public async Task<IResult> Card(string id, CancellationToken ct)
+{
+    var work = await Work.Get(id, ct);
+    if (work is null) return Results.NotFound();
+    return SocialCardSvg.ServeSvg(HttpContext,
+        new SocialCardVisual(work.Name, Subtitle: work.Summary, SiteName: "My Site"),
+        etag: $"card-{work.Id}-{work.Version}");
+}
+```
+
+The card is 1200x630 unless you set `Width` and `Height` (each at least 240). The title wraps to 3 lines and the
+subtitle to 2, with up to 4 `Specs` cells along the bottom; every value is XML-escaped. With an ETag it answers `304`
+to a matching `If-None-Match`, weak or strong.
+
+Before you point `og:image` at it: Facebook, X and LinkedIn do not accept SVG share images, so a crawler shows no image.
+Keep a raster `og:image` (a Media recipe or `DefaultImage`) for crawlers and use the SVG where it renders, such as
+browsers, in-app link previews and documents. Wrapping counts characters, not rendered width, so CJK and other wide
+text can overflow, and an emoji at a cut point currently fails the request. See
+[WEB-0097](../decisions/WEB-0097-conditional-get-markdown-syndication-svg-cards-and-command-filters.md).
+
 ## How it behaves
 
 - Matched route, known entity: the entity's `<title>`, canonical, og: and twitter:
@@ -188,5 +215,5 @@ A card rendered for a signed-in reader carries `Cache-Control: private`.
 ## What this is not
 
 No prerender, no headless browser, no user-agent sniffing, no routing ownership. It
-injects into one static shell, or hands a server-rendered page its head block. oEmbed, JSON-LD, and sitemap
-generation are out of scope.
+injects into one static shell, or hands a server-rendered page its head block. The only image it draws is the SVG card
+above, on a route you map. oEmbed, JSON-LD, and sitemap generation are out of scope.

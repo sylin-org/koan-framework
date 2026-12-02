@@ -40,8 +40,8 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | One-line composition | `builder.Services.AddKoan();` | compiles module constitution once; freezes composition | verified (every cold run) |
 | Application declarations | `AddKoan(() => { Order.Lifecycle.BeforeUpsert(...); });` | rejected after freeze, correctively | assessed |
 | Environment gating | `KoanEnv.Gate.Enforce(new KoanMagic(...))` · `.DevelopmentOnly` | consent flags; refusal names remedy | assessed |
-| Explanation surfaces | `/health/live`, `/health/ready`, `/.well-known/Koan/facts`, `koan://facts`, `koan.lock.json` | one facts envelope, many projections | verified |
-| NativeAOT & compile-time shapes | `<PublishAot>true</PublishAot>` + `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`) + `KOAN001`–`KOAN015` | `System.Text.Json` (`KoanJson`), zero-reflection entity shapes, compile-time guards (`ARCH-0149`) | verified (win-x64 web+console) |
+| Explanation surfaces | `/health/live`, `/health/ready`, `/.well-known/Koan/facts`, `koan://facts`, `koan.lock.json`, `ai.elected.chat` / `.embed` / `.judge` facts | one facts envelope, many projections | verified |
+| NativeAOT & compile-time shapes | `<PublishAot>true</PublishAot>` + `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`) + `KOAN001`–`KOAN016` | `System.Text.Json` (`KoanJson`), zero-reflection entity shapes, compile-time guards (`ARCH-0149`) | verified (win-x64 web+console) |
 
 ## Data — persistence
 
@@ -52,9 +52,11 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Progressive search | `[Searchable]` + `Entity.Search(...)` / `Entity.Where(...).Search(...)` | 3-tier `hybrid` / `native-fts` / `portable-filter` (`koan.data.search.mode`); never blocks writes (`DATA-0175`) | assessed |
 | Hygiene, `[Unique]`, & unified validation | `[Trim]`/`[Lowercase]`/`[Uppercase]`, `[IgnoreStorage]`, `[Unique]`, `ValidationAttribute` + `Lifecycle.Rule(...)` | in-place pre-validation stamps (L2 cache-safe); `[Unique]` → `409 Conflict` (`unique-value`); multi-field `Reason.Invalid` (`DATA-0173`) | assessed |
 | Atomic scopes, commands, & `Mutate` | `EntityContext.Atomic(...)` · `IPortableCommand<T>` / `SendPortable()` · `Entity.Mutate(id, m => ...)` | `Hold` or coordinated `Transaction` fallback; CAS retry loop; `[SoftDelete]` `DeleteIf` + `[Version]` batch hardening (`DATA-0177`) | assessed |
+| Mutate-or-create, exact import, nested partitions | `Todo.MutateOrInsert(id, id => new Todo { ... }, m => m.Inc(t => t.Count))` · `Todo.Import(items)` · `using (EntityContext.SubPartition("hot"))` | conflict-aware insert plus `[Version]` CAS retry; `Import` keeps stamped state, timestamps and `[Version]` tokens; `""` targets the base partition; `Move` is version-fenced (`DATA-0185`) | assessed |
 | Declarative state machines | `Lifecycle.States(e => e.Status, s => ...)` · `entity.Transition(verb, ...)` · `.Emits` / `.EmitsOnRemove` | `.Initial()`, guards, `access:`, `stamp:`, commit-safe bridges (`DATA-0178`) | assessed |
 | Paging / streaming | `Todo.FirstPage(size)` · `Todo.Page(n,size)` · `Todo.AllStream()` · `Keyset<T>` | streams only where provider advertises bounded paging | verified |
 | Batch upsert | `Todo.UpsertMany(items)` | atomicity = provider capability; `[Version]` CAS enforced across batches | assessed |
+| Disjunctive facet counts | `Todo.FacetCounts(baseFilter, dimensions, activeSelections)` with `FacetDimension<Todo>.Single` / `Many` / `ForField` | leave-one-out counts over in-memory bitsets; loads every matching row, no record bound (`DATA-0186`) | shipped? |
 | Polymorphic entity sets | `class Media : Entity` + `class Anime : Media` | `__koan_type` hint; root-set filter/page with pushdown | assessed |
 | Adapter/source pinning | `[DataAdapter("sqlite")]` · `Koan:Data:Sources:{name}` | unreferenced adapter fails naming choices | verified (correction leg) |
 | Store cutover | `Data.Source("Mongo").PromoteToDefault()` → `Plan`/`Run` | cross-store copy w/ readback proof; never auto-rollback | not assessed |
@@ -78,6 +80,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Server-sent events | `Sse.Stream(values)` · `[StreamChanges]` | typed JSON/text/envelopes; prior-snapshot deletes under `EntityAccess<T>`; replay NOT implied | shipped? |
 | Admin surface | `Koan.Web.Admin` | — | shipped? |
 | OpenGraph cards | `Koan.Web.OpenGraph` | — | shipped? |
+| Static HTTP helpers | `KoanConditionalGet.TryNotModified` · `KoanContentNegotiation.Markdown` · `KoanSyndication.ServeAtom` / `ServeJsonFeed` · `SocialCardSvg.ServeSvg` | called by an action, not composed by `AddKoan()`; weak-ETag 304, `.md` representation, Atom / JSONFeed, SVG card (`WEB-0097`) | shipped? |
 
 ## Trust & identity
 
@@ -97,6 +100,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Job-as-entity | `class SendDigest : Entity, IKoanJob<SendDigest>` | ledger is the queue; no worker infra | verified (restart survival) |
 | Actions/chains/gates | `[JobAction]` · `[JobChain("a","b")]` · `[JobGate]`/`[JobPool]` · `[JobIdempotent]` · `[ParallelSafe]` | named actions, lanes, coalescing, concurrency control | assessed |
 | Durable execution demand | `[JobPersistence(JobPersistenceMode.DataStore)]` | rejects at composition if unhonored | assessed |
+| Submit without running work | `Koan:Jobs:Enabled=false` or `Koan:BackgroundServices:Enabled=false` | coordinator stays registered for submission; the worker and outbox sweeper stay idle, and a read-only ledger no longer refuses boot (`JOBS-0012`) | assessed |
 | Schedules + selection submit + bridges | `TEntity.Schedule.Every(...)` · `Lifecycle...Enqueue<TJob>(...)` · `SendDigest.Jobs.Trigger("daily")` · `digests.Where(...).Submit()` | cron/interval entity sweeps; commit-safe transition enqueue (`DATA-0178`); backpressured, receipt-bearing | assessed |
 | Execution controls | `context.Progress(.5,"half")` · `context.Step(name, action)` · `context.Backoff(ts, key:)` | named step progress + AI trace forwarding; keyed backoff; one terminal decision | assessed |
 | Deterministic job tests | `JobsTestDriver.From(host.Services)`, `KoanWebTestHost.Time` / `AdvanceTime` | production engine, no wall time | assessed |
@@ -122,7 +126,8 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 |---|---|---|---|
 | Chat/embed/stream facade | `await Ai.Chat("...")` · `Ai.Embed(text)` · `await foreach (var d in Ai.Stream(...))` | zero-config local/CLI election; `Ai.Sources.Select(...)`; `Koan:Providers:Ai`; call-scoped `Ai.Scope(chat: "ollama")` | blind-run |
 | Declarative AI work | `Ai.Understand<T>` · `AiJudge` / `.Verify(against:)` · `AiImage<T>` / `AiSpeech<T>` · `AiAgent` + `[Tools<...>]` · `AiPlaybook<TIn, TOut>` · `[AiCache]` | compiled JSON Schema + repair retry; System-1 ONNX -> System-2 escalation; `.InSession(...)`; `Ai.Traced` / `StreamAiTrace` | demonstrated |
-| Verb-gated & Cloud/CLI providers | `openai`/`openai-cli` (`codex`), `anthropic`/`anthropic-cli` (`claude`), `gemini`/`gemini-cli` (`gemini`/`agy`), `comfyui`, `onnx`, `ollama` | sandboxed `AiAttachment` (`Vision`/`PdfIn`); unsupported verb fails correctively | demonstrated |
+| Pipeline middleware & reasoning options | `services.AddAiMiddleware<T>()` (`IAiMiddleware`) · `new ChatOptions { Effort = AiReasoningEffort.High, ThinkingBudgetTokens = 2048 }` | first registered runs outermost around `Chat` / `Stream` / `Embed` only; effort and budget map per provider (`AI-0048`) | assessed |
+| Verb-gated & Cloud/CLI providers | `openai`/`openai-cli` (`codex`), `anthropic`/`anthropic-cli` (`claude`), `gemini`/`gemini-cli` (`gemini`/`agy`), `comfyui`, `onnx`, `ollama` | sandboxed `AiAttachment` (`Vision`/`PdfIn`); unsupported verb fails correctively; `onnx` also serves `Rerank` on CPU (`AI-0049`) | demonstrated |
 | Runtime source control | `IAiSourceControl.InspectAsync(candidate)` → `Apply/Enable/Disable` | inspect-before-apply; health reset semantics | assessed |
 | AI HTTP & SSE projection | `Sylin.Koan.AI.Web` → `/ai/chat[/stream]`, `/ai/embeddings`, `/ai/sources[/select]`, `StreamAiTrace` | no auth/quotas added by design | not assessed |
 | Vector spaces on sources | `koan.Data.Source("Semantic").Vector<Media>(s => s.Dimensions(1536).Metric(Cosine))` | immutable plans; `Top/Where/AtLeast/Text/SemanticWeight`; execution diagnostics | blind-run (search); clauses per-adapter |

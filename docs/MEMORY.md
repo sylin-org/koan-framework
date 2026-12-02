@@ -51,7 +51,10 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
   repair the owner. Where two implementations converge, collapse them rather than adding a third.
 - **Reference = Intent.** The canonical bootstrap is a bare `AddKoan()`. A sample that needs an
   argument to compose is reporting a framework gap, not configuring itself.
-- **Never hand-edit a package version.** Versions come from NBGV; releasing fast-forwards `main`.
+- **Never hand-edit a package version.** Each package's version is derived statelessly
+  from NuGet `.nuspec` commit provenance and the Git DAG by `ReleasePlanner`
+  ([BUILD-0075](decisions/BUILD-0075-stateless-provenance-per-package-releases.md)); merging to `main`
+  releases only the packages that changed.
 - **Fix the seam.** When a feature cannot ride an existing contributor pipeline, the pipeline is what
   needs work — bespoke per-feature logic is how axes drift apart.
 - **One writing session per checkout: concurrent agents use `git worktree add`.** When more than one
@@ -729,5 +732,14 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
   `BitsetFacetIndex` and `Data.FacetCounts` provide leave-one-out disjunctive counts (`Koan.Data.Core`);
   `KoanConditionalGet` (weak-ETag `304`), `KoanContentNegotiation` (`.md` / `text/markdown`), `KoanSyndication` (Atom 1.0 /
   JSONFeed 1.1), and `SocialCardSvg` (`Koan.Web.OpenGraph`) cover web/feed/card primitives; `OnnxEmbeddingAdapter` implements
-  in-process CPU `IRerankAdapter` / `Ai.Rerank` (`#33`); and `InMemoryFilterEvaluator` + `LinqFilterCompiler` lower
-  ordinal `string.CompareOrdinal` / `StartsWith` bounds cleanly (`#19`/`#20`). (2026-12-02)
+  in-process CPU `IRerankAdapter` / `Ai.Rerank`; and `InMemoryFilterEvaluator` now compares strings ordinally,
+  matching the v2.1 `LinqFilterCompiler` ordinal lowering and SQLite's prefix range (`#19`/`#20`). (2026-12-02)
+- **The v2.3 and v2.2 V4/V5 surface was recorded after the fact, and reading the code changed the claims.**
+  DATA-0186, DATA-0187, JOBS-0012, BUILD-0076, WEB-0097 and AI-0049 were written on 2026-12-02 from the shipped
+  code rather than from the commit messages, and each carries a "Known limits" section. What that reading found:
+  dogfood `#33` is still open (`Ai.Judge` never reaches `RerankModelPath`, and no cross-encoder asset ships);
+  `FacetCounts` materializes every matching row with no bound; the four web helpers are static utilities that
+  `AddKoan()` does not compose, and `KoanConditionalGet` defaults to `Cache-Control: public`; DATA-0185 said
+  `SubPartition` joins with `/` when the code joins with `.`; and V4 let a dictionary filter key reach a SQL
+  literal unescaped, now refused in `SqlFilterTranslator`. A feature that ships without its record ships
+  without anyone having read it whole. (2026-12-02)
