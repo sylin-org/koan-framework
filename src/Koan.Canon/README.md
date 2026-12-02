@@ -1,7 +1,7 @@
 # Sylin.Koan.Canon
 
 Entity-first canonicalization for Koan applications. Referencing the package makes `AddKoan()` discover
-every concrete `CanonEntity<T>` and its optional contributors, then compile one host-owned plan.
+every concrete `CanonEntity` and its optional contributors, then compile one host-owned plan.
 
 ```powershell
 dotnet add package Sylin.Koan.Canon
@@ -20,7 +20,7 @@ await app.StartAsync();
 
 var result = await new Customer { Email = " Alice@Example.com " }.Canonize();
 
-public sealed class Customer : CanonEntity<Customer>
+public sealed class Customer : CanonEntity
 {
     [MatchKey]
     public string Email { get; set; } = "";
@@ -46,7 +46,8 @@ and policy behavior and persists through the selected Koan Data provider.
 
 ## Requirements and limits
 
-- `CanonEntity<T>` is the supported canonical model shape; `AddKoan()` is the only registration step.
+- `CanonEntity` is the supported canonical model shape. It is not generic: a model derives from it
+  directly (`class Customer : CanonEntity`). `AddKoan()` is the only registration step.
 - Default commit order is canonical Entity, match-key indexes, then audit. That sequence is not an
   atomic transaction across all Data providers.
 - A canonical-write failure attempts neither indexes nor audit. An index failure can leave canonical

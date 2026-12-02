@@ -54,15 +54,10 @@ public static class GenericControllers
         {
             foreach (var r in registry.Registrations)
             {
-                Type closed;
-                if (r.KeyType is null)
-                {
-                    closed = r.GenericDefinition.MakeGenericType(r.EntityType);
-                }
-                else
-                {
-                    closed = r.GenericDefinition.MakeGenericType(r.EntityType, r.KeyType);
-                }
+                // ARCH-0150 allowlist: the definition takes the Entity alone, a reference type (every registration path
+                // constrains it to a class), so the closed controller shares System.__Canon code under NativeAOT. The
+                // registry refuses a key type argument, which would need native code for a value-type key.
+                var closed = r.GenericDefinition.MakeGenericType(r.EntityType);
                 if (!feature.Controllers.Any(t => t.AsType() == closed))
                 {
                     feature.Controllers.Add(closed.GetTypeInfo());

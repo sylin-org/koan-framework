@@ -99,7 +99,9 @@ public sealed class JsonPersistenceSafetySpec
                 host.Services.GetRequiredService<IDataService>()
                     .GetScopeDiagnostics<PersistenceProbe, string>();
 
-            Directory.Exists(defaultRoot).Should().BeTrue("elected health may probe the default source");
+            // Nothing here asserts on defaultRoot: whether elected health has probed the default source yet depends on
+            // an un-awaited startup probe, so its existence is timing, not behavior (Decision G2). The routed source is
+            // the deterministic claim, since nothing but this diagnostics call is ever directed at it.
             Directory.Exists(inspectedRoot).Should().BeFalse("pure diagnostics must not touch its routed source");
         }
         finally

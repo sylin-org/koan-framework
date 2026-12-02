@@ -117,7 +117,7 @@ internal static class RegistryManifestLoader
 
                 if (!type.ContainsGenericParameters)
                 {
-                    if (ConfiguredEntityInterface.IsAssignableFrom(type))
+                    if (!KoanRegistry.HasEntityConfiguration(type) && ConfiguredEntityInterface.IsAssignableFrom(type))
                     {
                         var configure = ResolveStaticConfigureAction(type, ConfiguredEntityInterface, nameof(IConfiguredEntity.Configure));
                         if (configure is not null)
@@ -126,14 +126,17 @@ internal static class RegistryManifestLoader
                         }
                     }
 
-                    var configuredAiInterface = type.GetInterfaces()
-                        .FirstOrDefault(static iface => string.Equals(iface.FullName, ConfiguredAiInterfaceFullName, StringComparison.Ordinal));
-                    if (configuredAiInterface is not null)
+                    if (!KoanRegistry.HasAiConfiguration(type))
                     {
-                        var configure = ResolveStaticConfigureAction(type, configuredAiInterface, "Configure");
-                        if (configure is not null)
+                        var configuredAiInterface = type.GetInterfaces()
+                            .FirstOrDefault(static iface => string.Equals(iface.FullName, ConfiguredAiInterfaceFullName, StringComparison.Ordinal));
+                        if (configuredAiInterface is not null)
                         {
-                            KoanRegistry.RegisterAiConfiguration(type, configure);
+                            var configure = ResolveStaticConfigureAction(type, configuredAiInterface, "Configure");
+                            if (configure is not null)
+                            {
+                                KoanRegistry.RegisterAiConfiguration(type, configure);
+                            }
                         }
                     }
                 }
@@ -216,21 +219,28 @@ internal static class RegistryManifestLoader
                 }
             }
         }
-        catch (ArgumentException)
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
         {
-            // Fallback to direct public static lookup if interface mapping is unavailable for this type shape.
+            // Fallback to direct public static lookup if interface mapping is unavailable for this type shape or under NativeAOT.
         }
 
-        method ??= type.GetMethod(
-            methodName,
-            BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy,
-            binder: null,
-            types: Type.EmptyTypes,
-            modifiers: null);
+        try
+        {
+            method ??= type.GetMethod(
+                methodName,
+                BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy,
+                binder: null,
+                types: Type.EmptyTypes,
+                modifiers: null);
 
-        return method is not null && method.IsStatic && method.ReturnType == typeof(void) && !method.ContainsGenericParameters
-            ? (Action)Delegate.CreateDelegate(typeof(Action), method)
-            : null;
+            return method is not null && method.IsStatic && method.ReturnType == typeof(void) && !method.ContainsGenericParameters
+                ? (Action)Delegate.CreateDelegate(typeof(Action), method)
+                : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or MissingMethodException)
+        {
+            return null;
+        }
     }
 
     private static bool ShouldSkipAssembly(Assembly assembly)

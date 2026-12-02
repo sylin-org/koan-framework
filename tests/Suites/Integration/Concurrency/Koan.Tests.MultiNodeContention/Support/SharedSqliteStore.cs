@@ -1,4 +1,5 @@
 using Koan.Core;
+using Koan.Jobs;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,8 +51,17 @@ internal sealed class SharedSqliteStore : IDisposable
             .ConfigureServices(services =>
             {
                 services.AddKoan();
+                DriveJobsExplicitly(services);
                 configure?.Invoke(services);
             });
+
+    /// <summary>
+    /// Every replica references Koan.Jobs (the <c>.Enqueue&lt;TJob&gt;</c> spec needs it), but no replica runs the Jobs
+    /// background worker: its poll, wake probe and roster heartbeat would add a second, uncontrolled source of SQLite
+    /// contention to specs that prove something else. A spec that runs jobs drives them through <c>JobsTestDriver</c>.
+    /// </summary>
+    public static void DriveJobsExplicitly(IServiceCollection services)
+        => services.Configure<JobsOptions>(options => options.EnableWorker = false);
 
     /// <summary>The journal mode the file itself reports, read on a connection that cannot change it.</summary>
     public string JournalMode()

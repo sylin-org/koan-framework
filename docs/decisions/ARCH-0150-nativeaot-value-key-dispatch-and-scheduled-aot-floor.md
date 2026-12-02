@@ -154,6 +154,22 @@ smoke, and the claim was false for one track. An AOT claim with no scheduled pro
    `pwsh -NoProfile -File scripts/aot-verify.ps1 -Connectors Sqlite` runs in
    `.github/workflows/pr-gate.yml`, and `green-ratchet.ps1` gains a `-VerifyAot` switch.
 
+### Ratified v2.1 bounds and manifest precedence
+
+- **`IConfiguredEntity` compile-time registration precedence.** In `RegistryManifestLoader`, compile-time
+  registrations generated for `IConfiguredEntity` entries take precedence over reflective fallback discovery
+  so NativeAOT binaries preserve static configuration and `(TEntity, TKey)` instantiation without runtime
+  reflection. `tests/Fixtures/AotRelational` exercises this path directly alongside `Entity<Guid>` HTTP
+  state transitions.
+- **Ratified non-Entity open-generic hazards (`v2.1` warnings, `v2.2` fixes).** Every Entity and value-key
+  dispatch site is strictly enforced as a hard failure by `scripts/aot-lint.ps1`. Seven bounded non-Entity
+  open-generic framework sites (`CommandEndpointController<TCommand, TResult>` in `AccessGateRegistrar.cs`
+  and `CommandEndpointRegistry.cs`, `IEntityTransformer<TEntity, TShape>` in `WebTransformersBootstrap.cs`,
+  `PlaybookJob.cs`, `MediaAnalysisExecutor.cs`, `AccessProjection.Envelope<T>` in `AccessProjection.cs`, and
+  `ServiceCollectionDecoratorExtensions.TryDecorate` in `ServiceCollectionDecoratorExtensions.cs`) are
+  ratified in `v2.1` as known non-Entity value-type hazards: `aot-lint.ps1` prints them as warnings without
+  failing the gate, and closing them is scheduled for `v2.2`.
+
 ## Failure boundary
 
 - A value-keyed Entity whose assembly did not run `RegistrySourceGenerator` (no generated

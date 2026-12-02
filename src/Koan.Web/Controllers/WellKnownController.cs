@@ -112,7 +112,7 @@ public sealed class WellKnownController(
             {
                 try
                 {
-                    var repo = KoanWebHelpers.GetRepository(sp, data, x.Type, x.KeyType);
+                    var repo = KoanWebHelpers.GetRepository(data, x.Type);
                     // ARCH-0084: self-report the declared capability tokens directly from the unified set.
                     var caps = DataCaps.Describe(repo, repo.GetType().Name);
                     query = caps.All.Where(c => c.Id.StartsWith("query.", StringComparison.Ordinal)).Select(c => c.Id).ToArray();
@@ -123,7 +123,7 @@ public sealed class WellKnownController(
                     // Degradable diagnostics: one aggregate's capability self-report failed (repo resolution /
                     // Describe). Report empty tokens for it rather than failing the whole /aggregates endpoint.
                     // Broad by design — ANY per-aggregate self-report fault must degrade this one item, never
-                    // fail the endpoint (e.g. MakeGenericMethod ArgumentException, or a custom adapter throw).
+                    // fail the endpoint (e.g. an Entity shape refusal, or a custom adapter throw).
                     sp.GetService<ILoggerFactory>()?.CreateLogger<WellKnownController>()
                         .LogDebug(ex, "Capability self-report failed for {AggregateType}; reporting empty query/write tokens.", x.Type.FullName);
                 }

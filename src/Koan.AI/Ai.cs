@@ -2127,7 +2127,8 @@ public static class Ai
                 Think = options.Think,
                 ResponseFormat = options.ResponseFormat,
                 ResponseSchema = options.ResponseSchema,
-                ResponseSchemaName = options.ResponseSchemaName
+                ResponseSchemaName = options.ResponseSchemaName,
+                VendorOptions = ToVendorElements(options.VendorOptions)
             };
         }
 
@@ -2144,6 +2145,34 @@ public static class Ai
                 ? new AiRouteHints { Source = scopeSource }
                 : null
         };
+    }
+
+    /// <summary>
+    /// Converts <see cref="ChatOptions.VendorOptions"/> into the adapter wire form (<see cref="AiPromptOptions.VendorOptions"/>):
+    /// a <see cref="JsonElement"/> is cloned, any other non-null value is serialized with the Koan wire options, and a null
+    /// value is dropped (dogfood #9a).
+    /// </summary>
+    private static IDictionary<string, JsonElement>? ToVendorElements(IDictionary<string, object>? vendorOptions)
+    {
+        if (vendorOptions is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var elements = new Dictionary<string, JsonElement>(vendorOptions.Count, StringComparer.Ordinal);
+        foreach (var pair in vendorOptions)
+        {
+            if (pair.Value is JsonElement element)
+            {
+                elements[pair.Key] = element.Clone();
+            }
+            else if (pair.Value is not null)
+            {
+                elements[pair.Key] = JsonSerializer.SerializeToElement(pair.Value, pair.Value.GetType(), KoanJson.WireOptions);
+            }
+        }
+
+        return elements.Count == 0 ? null : elements;
     }
 
     private static string GetOcrPrompt(OcrFormat format) => format switch

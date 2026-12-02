@@ -3,8 +3,10 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Koan.Core.Context;
 using Koan.Core.Hosting.App;
+using Koan.Core.Json;
 using Koan.Core.Scope;
 
 namespace Koan.AI.Caching;
@@ -71,8 +73,10 @@ internal static class AiCache
         {
             try
             {
-                var (hit, val) = await bridge.TryGetAsync<T>(client, key, ct).ConfigureAwait(false);
-                if (hit)
+                // ARCH-0150: the external cache carries the AI result as its JSON text, so the reflective bridge is closed over
+                // string alone (a reference type) and T, which [AiCache] admits as a struct, is never a reflective close.
+                var json = await bridge.GetText(client, key, ct).ConfigureAwait(false);
+                if (json is not null && JsonSerializer.Deserialize<T>(json, KoanJson.WireOptions) is { } val)
                 {
                     return (true, val);
                 }
@@ -102,7 +106,11 @@ internal static class AiCache
         {
             try
             {
-                await bridge.SetAsync(client, key, value, policy.Ttl, ct).ConfigureAwait(false);
+                if (value is not null)
+                {
+                    var json = JsonSerializer.Serialize(value, KoanJson.WireOptions);
+                    await bridge.SetText(client, key, json, policy.Ttl, ct).ConfigureAwait(false);
+                }
             }
             catch
             {
@@ -240,7 +248,14 @@ internal static class AiCache
             return null;
         }
 
-        return new CacheClientBridge(clientType, keyCtor, optionsType, ttlProp, getAsyncMethod, setAsyncMethod);
+        // Reference-type-only closes over string (canonical System.__Canon code under NativeAOT), made once per process.
+        return new CacheClientBridge(
+            clientType,
+            keyCtor,
+            optionsType,
+            ttlProp,
+            getAsyncMethod.MakeGenericMethod(typeof(string)),
+            setAsyncMethod.MakeGenericMethod(typeof(string)));
     }
 
     private sealed record CacheEntry(object? Value, DateTimeOffset? ExpiresAtUtc);
@@ -250,27 +265,25 @@ internal static class AiCache
         ConstructorInfo keyCtor,
         Type optionsType,
         PropertyInfo ttlProp,
-        MethodInfo getAsyncMethod,
-        MethodInfo setAsyncMethod)
+        MethodInfo getTextMethod,
+        MethodInfo setTextMethod)
     {
         public Type ClientType { get; } = clientType;
 
-        public async Task<(bool Hit, T? Value)> TryGetAsync<T>(object client, string key, CancellationToken ct)
+        public async Task<string?> GetText(object client, string key, CancellationToken ct)
         {
             var cacheKey = keyCtor.Invoke([key]);
             var options = Activator.CreateInstance(optionsType)!;
-            var closed = getAsyncMethod.MakeGenericMethod(typeof(T));
-            var valueTaskObj = closed.Invoke(client, [cacheKey, options, ct]);
-            if (valueTaskObj is ValueTask<T?> vt)
+            var valueTaskObj = getTextMethod.Invoke(client, [cacheKey, options, ct]);
+            if (valueTaskObj is ValueTask<string?> vt)
             {
-                var result = await vt.ConfigureAwait(false);
-                return (result is not null, result);
+                return await vt.ConfigureAwait(false);
             }
 
-            return (false, default);
+            return null;
         }
 
-        public async Task SetAsync<T>(object client, string key, T value, TimeSpan? ttl, CancellationToken ct)
+        public async Task SetText(object client, string key, string json, TimeSpan? ttl, CancellationToken ct)
         {
             var cacheKey = keyCtor.Invoke([key]);
             var options = Activator.CreateInstance(optionsType)!;
@@ -279,8 +292,7 @@ internal static class AiCache
                 ttlProp.SetValue(options, ttl);
             }
 
-            var closed = setAsyncMethod.MakeGenericMethod(typeof(T));
-            var valueTaskObj = closed.Invoke(client, [cacheKey, value, options, ct]);
+            var valueTaskObj = setTextMethod.Invoke(client, [cacheKey, json, options, ct]);
             if (valueTaskObj is ValueTask vt)
             {
                 await vt.ConfigureAwait(false);

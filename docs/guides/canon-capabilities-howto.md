@@ -93,15 +93,18 @@ public class Customer : CanonEntity
 {
     // ... properties above ...
 
-    public override Customer OnIntake(Customer candidate)
+    public override void OnIntake()
     {
-        candidate.Email = candidate.Email.Trim().ToLowerInvariant();
-        candidate.FirstName = candidate.FirstName.Trim();
-        candidate.LastName = candidate.LastName.Trim();
-        return candidate;
+        Email = Email.Trim().ToLowerInvariant();
+        FirstName = FirstName.Trim();
+        LastName = LastName.Trim();
     }
 }
 ```
+
+`OnIntake()` takes no argument and returns nothing: the arrival is the instance itself, so the override
+prepares it in place. It runs first in the Validation phase, before validators and before `[MatchKey]`
+values are matched, so identity sees the normalized values.
 
 Rules owned outside the model register on the type gateway and run right after the override, in
 registration order:

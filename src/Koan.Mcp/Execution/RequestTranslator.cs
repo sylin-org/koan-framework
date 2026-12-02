@@ -298,7 +298,7 @@ public sealed class RequestTranslator
 
         fields.DemandPatch(ops);
         var set = Partition(args);
-        SetProperty(request, nameof(EntityPatchRequest<object>.Patch), BuildPatchPayload(registration.KeyType, id, set, ops));
+        SetProperty(request, nameof(EntityPatchRequest<object>.Patch), BuildPatchPayload(registration.EntityType, id, set, ops));
         SetProperty(request, nameof(EntityPatchRequest<object>.Set), set);
         SetProperty(request, nameof(EntityPatchRequest<object>.Accept), ReadString(args, "accept"));
         SetProperty(request, nameof(EntityPatchRequest<object>.DryRun), ReadBool(args, McpDryRun.ArgumentName) ?? false);
@@ -402,11 +402,24 @@ public sealed class RequestTranslator
         return writes;
     }
 
-    private static object BuildPatchPayload(Type keyType, object id, string? set, IReadOnlyList<PatchOp> ops)
+    private static object BuildPatchPayload(Type entityType, object id, string? set, IReadOnlyList<PatchOp> ops)
     {
-        var payloadType = typeof(PatchPayload<>).MakeGenericType(keyType);
-        var ctor = payloadType.GetConstructors().Single(c => c.GetParameters().Length == 6);
-        return ctor.Invoke([id, set, null, "json-patch", ops, null]);
+        // ARCH-0150: PatchPayload<TKey> closes through the Entity's generated operations, so a value-type key
+        // (Entity<Guid>, Entity<long>) keeps native code under NativeAOT; no MakeGenericType over the key.
+        var shape = Koan.Data.Core.Model.EntityShape.For(entityType);
+        return shape.Accept(new PatchPayloadFactory(shape, id, set, ops));
+    }
+
+    private sealed class PatchPayloadFactory(Koan.Data.Core.Model.EntityShape shape, object id, string? set, IReadOnlyList<PatchOp> ops)
+        : Koan.Data.Core.Model.IEntityKeyVisitor<object>
+    {
+        public object Visit<TEntity, TKey>()
+            where TEntity : class, Koan.Data.Abstractions.IEntity<TKey>
+            where TKey : notnull
+        {
+            var key = id is TKey typed ? typed : (TKey)shape.ParseKeyBoxed(id);
+            return new PatchPayload<TKey>(key, set, null, "json-patch", ops, null);
+        }
     }
 
     private static EntityRequestContext BuildContext(EntityRequestContextBuilder builder, Type entityType, JsonObject args, CancellationToken cancellationToken, ClaimsPrincipal? user)

@@ -23,8 +23,8 @@ internal sealed class SentEmptyCollectionBinderProvider : IModelBinderProvider
             await collection.BindModelAsync(context);
             if (context.Result.IsModelSet || !context.ValueProvider.ContainsPrefix(context.ModelName)) return;
             var (type, element) = (context.ModelType, context.ModelMetadata.ElementType!);
-            context.Result = ModelBindingResult.Success(type.IsArray ? Array.CreateInstance(element, 0)
-                : type.IsInterface ? Activator.CreateInstance(typeof(List<>).MakeGenericType(element))
+            context.Result = ModelBindingResult.Success(type.IsArray || type.IsInterface
+                ? Array.CreateInstance(element, 0)
                 : Activator.CreateInstance(type));
         }
     }

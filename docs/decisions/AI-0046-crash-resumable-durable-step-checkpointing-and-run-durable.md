@@ -6,7 +6,7 @@ domain: ai
 audience: [developers, architects, ai-agents]
 status: current
 date: 2026-11-28
-last_updated: 2026-11-28
+last_updated: 2026-12-01
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
@@ -64,3 +64,24 @@ var result = await InvoicePlaybook.RunDurable(runId: $"inv-{invoice.Id}", input:
 ## Coalescence
 
 - **Owners:** `Koan.Core` (`AmbientStepBridge`, `IDurableStepCheckpointSink`), `Koan.Jobs` (`JobRecord.StepCheckpoints`, `JobContext.Step<TStep>`), `Koan.AI` (`AiPlaybook.Step<TStep>`), and `Koan.Data.AI` (`PlaybookRunRecord`, `AiPlaybook.RunDurable`).
+
+## Clarification (v2.1 S-B)
+
+> **2026-12-01, Frontier dogfood #1/#10.** This note corrects how the decision above names the shipped API; the decision itself is unchanged.
+
+`RunDurable` shipped as a **static** method on the non-generic `AiPlaybook` class (`src/Koan.AI/Work/AiPlaybook.cs`), not as an instance method on a playbook and not with an `input` argument. The run is the delegate you pass:
+
+```csharp
+public static Task<TOut> RunDurable<TOut>(string runId, Func<CancellationToken, Task<TOut>> run, CancellationToken ct = default);
+public static Task RunDurable(string runId, Func<CancellationToken, Task> run, CancellationToken ct = default);
+```
+
+So the Context example `InvoicePlaybook.RunDurable(runId: ..., input: invoice, ct)` and the Decision text `AiPlaybook.RunDurable(runId, input, ct)` read, in the shipped API, as:
+
+```csharp
+var result = await AiPlaybook.RunDurable($"inv-{invoice.Id}", token => InvoicePlaybook.Run(invoice, token), ct);
+```
+
+Here `InvoicePlaybook.Run` stands for the playbook's own static entry point, as in the [durable AI workflows recipe](../recipes/build-durable-ai-workflows.md).
+
+A completed run returns its persisted `TOut` without invoking the delegate; an interrupted or failed run invokes it again inside a checkpoint scope, so every `Step<TStep>(name, ...)` that already completed replays its stored output. The run store is `IDurablePlaybookRunStore` from the host (`PlaybookRunRecord` through `Koan.Data.AI`), falling back to an in-memory store when none is registered.

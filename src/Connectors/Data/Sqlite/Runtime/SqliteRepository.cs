@@ -133,8 +133,19 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     protected override RelationalUnit? CurrentTransactionUnit() =>
         _connections.CurrentUnit(_route.ConnectionString, _route.Source);
 
+    private bool IsReadOnlySource => _route.Policy.Access == DataSourceAccess.ReadOnly;
+
+    private bool PreserveJournalMode =>
+        _route.Policy.StorageLifecycle == StorageLifecycle.External || IsReadOnlySource;
+
     protected override async Task<DbConnection> OpenConnection(CancellationToken ct) =>
-        await _connections.Open(_route.ConnectionString, _route.Source, ct).ConfigureAwait(false);
+        await _connections.Open(
+                _route.ConnectionString,
+                _route.Source,
+                ct,
+                nonCreating: IsReadOnlySource,
+                preserveJournalMode: PreserveJournalMode)
+            .ConfigureAwait(false);
 
     // The connection a raw read runs on (WEB-0074): the engine refuses any write through it. query_only is connection
     // state and a pooled connection goes back to its pool still holding it, so this one is never pooled - it is closed
@@ -166,7 +177,13 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
             }
         }
 
-        var connection = await _connections.Open(_route.ConnectionString, _route.Source, ct, pooled: false)
+        var connection = await _connections.Open(
+                _route.ConnectionString,
+                _route.Source,
+                ct,
+                nonCreating: IsReadOnlySource,
+                pooled: false,
+                preserveJournalMode: PreserveJournalMode)
             .ConfigureAwait(false);
         try
         {

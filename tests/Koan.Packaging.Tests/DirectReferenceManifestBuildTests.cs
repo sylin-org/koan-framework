@@ -9,6 +9,7 @@ using Xunit;
 namespace Koan.Packaging.Tests;
 
 [Collection(ExecutableApplicationProbeCollection.Name)]
+[Trait("Category", "PackagingBuild")]
 public sealed class DirectReferenceManifestBuildTests
 {
     [Fact]

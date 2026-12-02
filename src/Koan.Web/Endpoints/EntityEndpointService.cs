@@ -46,15 +46,30 @@ internal sealed class EntityEndpointService<TEntity> : IEntityEndpointService<TE
     {
         ArgumentNullException.ThrowIfNull(dataService);
         ArgumentNullException.ThrowIfNull(hookPipeline);
-        var keyType = EntityShape<TEntity>.Current.KeyType;
-        var innerType = typeof(TypedEntityEndpointService<,>).MakeGenericType(typeof(TEntity), keyType);
-        _inner = (IEntityEndpointService<TEntity>)Activator.CreateInstance(
-            innerType,
-            dataService,
-            hookPipeline,
-            authorize,
-            gateCache,
-            logger)!;
+        // ARCH-0150: the key-typed service closes inside the Entity's own generated operations (EntityShape.Accept), so a
+        // value-type key (Entity<Guid>, Entity<long>) has native code under NativeAOT; no MakeGenericType over the key.
+        _inner = EntityShape<TEntity>.Current.Accept(
+            new TypedServiceFactory(dataService, hookPipeline, authorize, gateCache, logger));
+    }
+
+    /// <summary>Builds <see cref="TypedEntityEndpointService{TEntity, TKey}"/> with the Entity's key type as a static type argument.</summary>
+    private sealed class TypedServiceFactory(
+        IDataService dataService,
+        IEntityHookPipeline<TEntity> hookPipeline,
+        IAuthorize? authorize,
+        IAccessGateCache? gateCache,
+        ILogger? logger) : IEntityKeyVisitor<IEntityEndpointService<TEntity>>
+    {
+        public IEntityEndpointService<TEntity> Visit<TShaped, TKey>()
+            where TShaped : class, IEntity<TKey>
+            where TKey : notnull
+            // TShaped is TEntity: the shape visits its own Entity type, so both casts are identity conversions.
+            => (IEntityEndpointService<TEntity>)(object)new TypedEntityEndpointService<TShaped, TKey>(
+                dataService,
+                (IEntityHookPipeline<TShaped>)(object)hookPipeline,
+                authorize,
+                gateCache,
+                logger);
     }
 
     public async Task<EntityCollectionResult<TEntity>> GetCollection(EntityCollectionRequest request)
@@ -1642,9 +1657,20 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 }
 
                 TEntity written;
-                using (matchedMachine.EnterTransitionDispatch(request.Verb))
+                if (EntityContext.CurrentTransaction is { IsHeld: true })
                 {
-                    written = await working.Upsert<TEntity, TKey>(context.CancellationToken);
+                    // A held transaction serializes the read, the state check and the write (DATA-0184): today's path.
+                    using (matchedMachine.EnterTransitionDispatch(request.Verb))
+                    {
+                        written = await working.Upsert<TEntity, TKey>(context.CancellationToken);
+                    }
+                }
+                else
+                {
+                    var (casWritten, casAnswer) = await CompareAndSetTransition(
+                        context, request, key, original, working, matchedMachine, fromState).ConfigureAwait(false);
+                    if (casAnswer is not null) return Ended(casAnswer);
+                    written = casWritten!;
                 }
                 await AuditMutation(context, $"transition:{request.Verb}", key.ToString() ?? "").ConfigureAwait(false);
                 if (!await _hookPipeline.AfterSave(hookContext, written))
@@ -1692,6 +1718,205 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
 
             return decision;
         }
+
+        /// <summary>
+        /// DATA-0184 (Decision B): outside a held transaction an HTTP or MCP transition is one compare-and-set, the same
+        /// contract as the Entity verb. The prepared row replaces the stored one only while the stored row still has this
+        /// identity, the from-state the transition was matched against and, for a <c>[Version]</c> Entity, the version
+        /// it was read at; of concurrent callers exactly one wins and the rest answer 409 (<c>transition</c>), or 412 when
+        /// the caller's <c>If-Match</c> no longer matches. A route with neither a held transaction nor conditional
+        /// replacement refuses with 501 instead of racing through an unconditional upsert.
+        /// </summary>
+        private static async Task<(TEntity? Written, EntityModelResult<TEntity>? Answer)> CompareAndSetTransition(
+            EntityRequestContext context,
+            EntityTransitionRequest<TEntity> request,
+            TKey key,
+            TEntity original,
+            TEntity working,
+            IEntityStateMachineMetadata machine,
+            object? fromState)
+        {
+            var shape = EntityShape<TEntity>.Current;
+            var versionToken = shape.VersionToken;
+            var originalVersion = versionToken?.GetBoxed(original);
+            if (!shape.SupportsConditionalReplace)
+                return await TransitionWithoutCompareAndSet(context, request, key, working, machine, fromState, versionToken, originalVersion).ConfigureAwait(false);
+
+            var guard = TransitionGuard(shape, key, machine.StatePropertyName, fromState, versionToken, originalVersion);
+            // A conditional replace writes the row as given, so the transition advances the version itself, as Upsert would.
+            if (versionToken is not null) versionToken.SetBoxed(working, NextVersion(versionToken, originalVersion));
+
+            bool replaced;
+            try
+            {
+                using (machine.EnterTransitionDispatch(request.Verb))
+                {
+                    replaced = await shape.Ops.ReplaceIf(working, guard, partition: null, context.CancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is EntityLifecycleCancelledException or Refusal && request.ExpectedVersion is not null && versionToken is not null)
+            {
+                if (await VersionMovedInStore(context, request, key, versionToken).ConfigureAwait(false) is { } movedBeforeCas)
+                    return (null, movedBeforeCas);
+                throw;
+            }
+            catch (NotSupportedException)
+            {
+                // The route offers conditional replacement but refuses this write (an active read or managed scope, an
+                // Entity variant, a residual guard, a deferring scope). DATA-0184 limits the unconditional-upsert fallback
+                // to the Entity verb; over HTTP and MCP the transition takes a write that stays safe, or refuses.
+                versionToken?.SetBoxed(working, originalVersion);
+                return await TransitionWithoutCompareAndSet(context, request, key, working, machine, fromState, versionToken, originalVersion).ConfigureAwait(false);
+            }
+
+            if (replaced) return (working, null);
+
+            if (await VersionMovedInStore(context, request, key, versionToken).ConfigureAwait(false) is { } moved)
+                return (null, moved);
+
+            throw TransitionConflict(request.Verb, key);
+        }
+
+        /// <summary>
+        /// DATA-0184 failure boundary for an HTTP or MCP transition the route cannot compare-and-set. The prepared row is
+        /// written only where that write is still safe against concurrent callers, in this order: inside an uncommitted
+        /// scope (the scope records the write and makes it durable at <c>Commit</c>); for a <c>[Version]</c> Entity read at
+        /// a stored version (its upsert is itself a version compare-and-set that carries the read scope); under a held
+        /// transaction on the Entity's own route, which serializes a re-read, the from-state check and the write. A route
+        /// that offers none of them answers 501 instead of racing through an unconditional upsert.
+        /// </summary>
+        private static async Task<(TEntity? Written, EntityModelResult<TEntity>? Answer)> TransitionWithoutCompareAndSet(
+            EntityRequestContext context,
+            EntityTransitionRequest<TEntity> request,
+            TKey key,
+            TEntity working,
+            IEntityStateMachineMetadata machine,
+            object? fromState,
+            VersionTokenSpec? versionToken,
+            object? originalVersion)
+        {
+            var shape = EntityShape<TEntity>.Current;
+            // A versioned upsert is a conditional replace on the version, so it is safe only where the route offers one.
+            if (EntityContext.UncommittedScope is not null
+                || (versionToken is not null && shape.SupportsConditionalReplace && !IsInitialVersion(versionToken, originalVersion)))
+            {
+                return await UpsertTransition(context, request, key, working, machine, versionToken).ConfigureAwait(false);
+            }
+
+            if (shape.Hold(KoanWebConstants.Codes.Mutation.TransitionHold, context.CancellationToken) is not { } hold)
+                return (null, new EntityModelResult<TEntity>(context, null, null, TransitionUnsupported()));
+
+            using (await hold)
+            {
+                var stored = await Data<TEntity, TKey>.Get(key, context.CancellationToken).ConfigureAwait(false);
+                if (stored is null || !Equals(machine.ReadStateBoxed(stored), fromState))
+                {
+                    if (VersionMoved(context, request, versionToken, stored) is { } moved)
+                        return (null, moved);
+                    throw TransitionConflict(request.Verb, key);
+                }
+
+                var (written, movedAnswer) = await UpsertTransition(context, request, key, working, machine, versionToken).ConfigureAwait(false);
+                if (movedAnswer is not null) return (null, movedAnswer);
+                await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
+                return (written, null);
+            }
+        }
+
+        private static async Task<(TEntity? Written, EntityModelResult<TEntity>? Answer)> UpsertTransition(
+            EntityRequestContext context,
+            EntityTransitionRequest<TEntity> request,
+            TKey key,
+            TEntity working,
+            IEntityStateMachineMetadata machine,
+            VersionTokenSpec? versionToken)
+        {
+            try
+            {
+                using (machine.EnterTransitionDispatch(request.Verb))
+                {
+                    return (await working.Upsert<TEntity, TKey>(context.CancellationToken).ConfigureAwait(false), null);
+                }
+            }
+            catch (Exception ex) when (ex is EntityLifecycleCancelledException or Refusal && request.ExpectedVersion is not null && versionToken is not null)
+            {
+                if (await VersionMovedInStore(context, request, key, versionToken).ConfigureAwait(false) is { } moved)
+                    return (null, moved);
+                throw;
+            }
+        }
+
+        private static async Task<EntityModelResult<TEntity>?> VersionMovedInStore(
+            EntityRequestContext context,
+            EntityTransitionRequest<TEntity> request,
+            TKey key,
+            VersionTokenSpec? versionToken)
+            => request.ExpectedVersion is not null && versionToken is not null
+                ? VersionMoved(context, request, versionToken, await Data<TEntity, TKey>.Get(key, context.CancellationToken).ConfigureAwait(false))
+                : null;
+
+        // 412 rather than 409 when the caller pinned a version with If-Match and the stored row no longer carries it.
+        private static EntityModelResult<TEntity>? VersionMoved(
+            EntityRequestContext context,
+            EntityTransitionRequest<TEntity> request,
+            VersionTokenSpec? versionToken,
+            TEntity? stored)
+        {
+            if (request.ExpectedVersion is not { } expected || versionToken is null) return null;
+            var storedVersion = stored is null ? null : versionToken.GetBoxed(stored);
+            if (Equals(storedVersion, expected)) return null;
+            return new EntityModelResult<TEntity>(context, null, null, VersionMismatch(expected, storedVersion));
+        }
+
+        private static Refusal TransitionConflict(string verb, TKey key) => new(Reason.Conflict(
+            Koan.Data.Core.Infrastructure.Constants.Lifecycle.Transition,
+            $"Transition '{verb}' on {typeof(TEntity).Name} '{key}' conflicted with a concurrent update."));
+
+        private static Expression<Func<TEntity, bool>> TransitionGuard(
+            EntityShape shape,
+            TKey key,
+            string statePropertyName,
+            object? fromState,
+            VersionTokenSpec? versionToken,
+            object? originalVersion)
+        {
+            var row = Expression.Parameter(typeof(TEntity), "e");
+            Expression guard = Expression.Equal(
+                Expression.Property(row, shape.IdProperty),
+                Expression.Constant(key, typeof(TKey)));
+            guard = Expression.AndAlso(guard, ValueEquals(row, statePropertyName, fromState));
+            if (versionToken is not null)
+                guard = Expression.AndAlso(guard, ValueEquals(row, versionToken.PropertyName, originalVersion));
+            return Expression.Lambda<Func<TEntity, bool>>(guard, row);
+        }
+
+        private static BinaryExpression ValueEquals(ParameterExpression row, string propertyName, object? value)
+        {
+            var property = typeof(TEntity).GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException($"Property '{typeof(TEntity).Name}.{propertyName}' was not found.");
+            Expression constant = value is null
+                ? Expression.Constant(null, property.PropertyType)
+                : Nullable.GetUnderlyingType(property.PropertyType) is { } underlying
+                    ? Expression.Convert(Expression.Constant(value, underlying), property.PropertyType)
+                    : Expression.Constant(value, property.PropertyType);
+            return Expression.Equal(Expression.Property(row, property), constant);
+        }
+
+        // Mirrors the version advance of a [Version] upsert: integral tokens count from 1, text tokens take a fresh value.
+        private static object NextVersion(VersionTokenSpec token, object? current)
+        {
+            if (token.PropertyType == typeof(long) || token.PropertyType == typeof(long?))
+                return current is long l && l > 0 ? checked(l + 1L) : 1L;
+            if (token.PropertyType == typeof(int) || token.PropertyType == typeof(int?))
+                return current is int i && i > 0 ? checked(i + 1) : 1;
+            return Guid.CreateVersion7().ToString("N");
+        }
+
+        private static IActionResult TransitionUnsupported() => new Problem(
+            StatusCodes.Status501NotImplemented,
+            $"The data route for '{typeof(TEntity).Name}' offers neither a held transaction nor conditional replacement, so a " +
+            "state transition cannot be made safe against concurrent callers. Select a connector that supports one of them.",
+            KoanWebConstants.Codes.Mutation.TransitionUnsupported).ToResult();
 
         private static bool IsInitialVersion(VersionTokenSpec token, object? value)
         {

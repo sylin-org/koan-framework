@@ -122,6 +122,8 @@ public static partial class KoanRegistry
         _entityConfigurations.TryAdd(entityType, configure);
     }
 
+    internal static bool HasEntityConfiguration(Type entityType) => _entityConfigurations.ContainsKey(entityType);
+
     internal static KeyValuePair<Type, Action>[] GetEntityConfigurations(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -144,6 +146,8 @@ public static partial class KoanRegistry
         ArgumentNullException.ThrowIfNull(configure);
         _aiConfigurations.TryAdd(aiType, configure);
     }
+
+    internal static bool HasAiConfiguration(Type targetType) => _aiConfigurations.ContainsKey(targetType);
 
     public static KeyValuePair<Type, Action>[] GetAiConfigurations(IServiceCollection services)
     {

@@ -31,16 +31,21 @@
     D.  Skills lint scripts/skills-lint.ps1 -Strict — the DX-0048 skill contract:
                     dir==name, frontmatter (name/description), no version pins, and
                     link/card resolution + catalog parity (now fatal — H10 complete).
-    F.  AOT lint    scripts/aot-lint.ps1     -- rejects MetadataToken and (dynamic) in src/: two
-                    constructs that compile, pass every suite on the JIT, and break the published
-                    NativeAOT binary at runtime. A grep, not a proof -- the proof is aot-verify.ps1.
+    F.  AOT lint    scripts/aot-lint.ps1     -- rejects MetadataToken, (dynamic), and any
+                    MakeGenericMethod/MakeGenericType in src/ that is not on its reference-type-only
+                    allowlist (ARCH-0150): constructs that compile, pass every suite on the JIT, and
+                    break the published NativeAOT binary at runtime. Sites on its known-hazard list
+                    (value-type closes awaiting a Principal ruling) warn instead of failing. A grep, not a proof -- the proof
+                    is aot-verify.ps1. Its -SelfTest proves the reflective-generic rule still fires.
+    G.  AOT verify  scripts/aot-verify.ps1 -Connectors Sqlite -- opt-in with -VerifyAot: publishes the
+                    AotRelational fixture under NativeAOT for this host's RID and runs it.
     E.  Lockfile    scripts/compare-koan-lock.ps1 — composition-lockfile drift (P1.1): the build
                     regenerates each app's koan.lock.json; fail if one drifted uncommitted.
-  Only half the NativeAOT claim is in this gate. Leg F greps for the two constructs already known to
-  break an AOT binary, so a reintroduction fails in the pull request that writes it. But ILC forbids
-  things the JIT allows in ways no grep can enumerate, so no leg here can see a binary that fails to
-  publish or dies on startup. That is `scripts/aot-verify.ps1`, which publishes and runs the sample and
-  is scheduled daily in aot-verify.yml rather than run from here -- a manual boundary is the status that
+  Leg F greps for the constructs already known to break an AOT binary, so a reintroduction fails in
+  the pull request that writes it. But ILC forbids things the JIT allows in ways no grep can enumerate,
+  so only a publish-and-run can see a binary that fails to publish or dies on startup. That is
+  `scripts/aot-verify.ps1`: the PR gate runs its Sqlite cell on every pull request, aot-verify.yml runs
+  it daily, and -VerifyAot (Leg G) runs it here on demand -- a manual boundary alone is the status that
   let the previous AOT proof decay for five weeks (PMC-050).
 
   Exit code is 0 (GREEN) only when every run leg passes; otherwise 1 (RED).
@@ -57,13 +62,22 @@
 
 .PARAMETER CoreOnly
   Run only fast Docker-free core, pillar, and non-container sample test suites (excludes Testcontainers/external-engine
-  suites and nested-MSBuild Koan.Packaging.Tests). Ignored when -SkipTests is set.
+  suites). All slow nested-MSBuild packaging test classes and methods (including `ReleasePlannerTests` real-MSBuild
+  pack tests and `PackageTrainBaselinePolicyTests`) carry `[Trait("Category", "PackagingBuild")]` and are excluded
+  from the fast `-CoreOnly` policy run, so only the fast policy and compiler tests (ConnectorTelemetryPolicyTests,
+  ProductSurfaceCompilerTests and the rest) run on every ratchet (Decision G of the v2.1 Principal review). Ignored
+  when -SkipTests is set.
+
+.PARAMETER VerifyAot
+  Opt in to Leg G: publish and run the NativeAOT floor cell (scripts/aot-verify.ps1 -Connectors Sqlite) for this
+  host's runtime identifier. Minutes, not seconds, so it is a switch; the PR gate runs the same cell (ARCH-0150).
 
 .EXAMPLE
   pwsh scripts/green-ratchet.ps1                 # full gate, diff-scoped doc-code vs main
   pwsh scripts/green-ratchet.ps1 -CoreOnly       # build + Docker-free core tests + lints
   pwsh scripts/green-ratchet.ps1 -SkipTests      # build + lints only (fast)
   pwsh scripts/green-ratchet.ps1 -FullDocs       # run the whole-surface doc-code sweep
+  pwsh scripts/green-ratchet.ps1 -CoreOnly -VerifyAot  # ... plus the Sqlite NativeAOT publish-and-run cell
 #>
 param(
     [string]$Configuration = "Debug",
@@ -72,6 +86,7 @@ param(
     [switch]$CoreOnly,
     [switch]$FullDocs,
     [switch]$PublicRelease,
+    [switch]$VerifyAot,
     [ValidateRange(0, 16)]
     [int]$TestProjectConcurrency = 0
 )
@@ -88,6 +103,12 @@ $ratchetEvidenceRoot = Join-Path $root 'artifacts/ratchet'
 $ratchetTrxRoot = Join-Path $ratchetEvidenceRoot 'trx'
 $ratchetTestManifest = Join-Path $ratchetEvidenceRoot 'test-manifest.json'
 $testHostHangTimeout = '5m'
+# VSTest-mode trait filters (xunit.v3 through xunit.runner.visualstudio + Microsoft.NET.Test.Sdk): native-lane
+# specs never run here, and -CoreOnly drops the Koan.Packaging.Tests classes that launch nested dotnet builds.
+$testFilter = 'KoanLane!=native'
+$packagingTestProject = 'Koan.Packaging.Tests.csproj'
+$packagingBuildExclusion = 'Category!=PackagingBuild'
+$isolatedTestFilter = if ($CoreOnly) { "$testFilter&$packagingBuildExclusion" } else { $testFilter }
 $effectiveTestProjectConcurrency = if ($TestProjectConcurrency -gt 0) {
     $TestProjectConcurrency
 }
@@ -112,7 +133,7 @@ try {
         & git rev-parse --verify --quiet origin/main *> $null
         $Base = if ($LASTEXITCODE -eq 0) { 'origin/main' } else { 'main' }
     }
-    Write-Host "[ratchet] config=$Configuration  docs-base=$Base  skipTests=$SkipTests  coreOnly=$CoreOnly  fullDocs=$FullDocs  publicRelease=$PublicRelease"
+    Write-Host "[ratchet] config=$Configuration  docs-base=$Base  skipTests=$SkipTests  coreOnly=$CoreOnly  fullDocs=$FullDocs  publicRelease=$PublicRelease  verifyAot=$VerifyAot"
     Write-Host "[ratchet] test-project-isolation=one-process-per-project  test-project-concurrency=$effectiveTestProjectConcurrency  test-host-hang-timeout=$testHostHangTimeout"
 
     Invoke-Leg '0. tools' { & dotnet tool restore }
@@ -152,11 +173,10 @@ try {
                     $testProjects | Where-Object {
                         $projectXml = [System.IO.File]::ReadAllText($_.FullName)
                         -not $projectXml.Contains('Testcontainers', [StringComparison]::OrdinalIgnoreCase) -and
-                            $_.Name -notmatch $containerEnginePattern -and
-                            $_.Name -ne 'Koan.Packaging.Tests.csproj'
+                            $_.Name -notmatch $containerEnginePattern
                     }
                 )
-                Write-Host "[ratchet] core-only mode: running $($testProjects.Count) Docker-free test project(s)"
+                Write-Host "[ratchet] core-only mode: running $($testProjects.Count) Docker-free test project(s); $packagingTestProject filtered '$isolatedTestFilter'"
             }
 
             if ($testProjects.Count -eq 0) {
@@ -167,14 +187,16 @@ try {
 
             # Packaging tests launch their own dotnet build/run processes. Running that nested process tree inside
             # the outer wave made it 5-10x slower under CI contention, so keep the same suite complete but give it
-            # one uncontended host after the ordinary project wave.
+            # one uncontended host after the ordinary project wave. All slow nested-MSBuild packaging test classes and
+            # methods carry [Trait("Category", "PackagingBuild")] and are excluded from the fast -CoreOnly policy run
+            # via $isolatedTestFilter, leaving only the fast policy and compiler tests.
             # Fresh per run: a stale TRX from a previous run would silently attribute old counts to this one.
             if (Test-Path $ratchetTrxRoot) { Remove-Item -LiteralPath $ratchetTrxRoot -Recurse -Force }
             New-Item -ItemType Directory -Path $ratchetTrxRoot -Force | Out-Null
             $runStartedUtc = [DateTimeOffset]::UtcNow
 
-            $isolatedTestProjects = @($testProjects | Where-Object Name -eq 'Koan.Packaging.Tests.csproj')
-            $parallelTestProjects = @($testProjects | Where-Object Name -ne 'Koan.Packaging.Tests.csproj')
+            $isolatedTestProjects = @($testProjects | Where-Object Name -eq $packagingTestProject)
+            $parallelTestProjects = @($testProjects | Where-Object Name -ne $packagingTestProject)
             Write-Host "[ratchet] runnable-test-projects=$($testProjects.Count)  parallel=$($parallelTestProjects.Count)  nested-process-isolated=$($isolatedTestProjects.Count)  concurrency=$effectiveTestProjectConcurrency"
             $testResults = @(
                 $parallelTestProjects | ForEach-Object -Parallel {
@@ -182,6 +204,7 @@ try {
                     $testRoot = $using:root
                     $configuration = $using:Configuration
                     $hangTimeout = $using:testHostHangTimeout
+                    $filter = $using:testFilter
                     $relativeProject = [System.IO.Path]::GetRelativePath($testRoot, $project.FullName)
                     $trxRoot = $using:ratchetTrxRoot
                     $trxName = $relativeProject.Replace([char]92, '_').Replace('/', '_') + '.trx'
@@ -193,7 +216,7 @@ try {
                         '-c', $configuration,
                         '--no-build',
                         '--nologo',
-                        '--filter', 'KoanLane!=native',
+                        '--filter', $filter,
                         '--results-directory', $trxRoot,
                         '--logger', "trx;LogFileName=$trxName",
                         '--blame-hang-timeout', $hangTimeout,
@@ -227,7 +250,7 @@ try {
                         '-c', $Configuration,
                         '--no-build',
                         '--nologo',
-                        '--filter', 'KoanLane!=native',
+                        '--filter', $isolatedTestFilter,
                         '--results-directory', $ratchetTrxRoot,
                         '--logger', "trx;LogFileName=$trxName",
                         '--blame-hang-timeout', $testHostHangTimeout,
@@ -305,7 +328,27 @@ try {
     # D. Skills lint (DX-0048) — skill contract: dir==name, frontmatter, version pins, link/card resolution.
     # -Strict (H10 complete): link/card resolution + catalog parity are now fatal, not warnings.
     Invoke-Leg 'D. skills-lint' { & "$root/scripts/skills-lint.ps1" -Strict }
-    Invoke-Leg 'F. aot-lint' { & "$root/scripts/aot-lint.ps1" }
+    # F. The self-test first proves the reflective-generic rule still fires on an un-allowlisted site; a lint that
+    # cannot fail is not a gate.
+    Invoke-Leg 'F. aot-lint' {
+        & "$root/scripts/aot-lint.ps1" -SelfTest
+        if ($LASTEXITCODE -eq 0) { & "$root/scripts/aot-lint.ps1" }
+    }
+
+    # G. NativeAOT floor (ARCH-0150) -- opt-in: a publish is minutes. The RID follows this host so the same switch
+    # works on a Windows workstation and a Linux runner; aot-verify.ps1 itself defaults to win-x64.
+    if ($VerifyAot) {
+        $aotRid = [System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
+        Invoke-Leg 'G. aot-verify' {
+            # aot-verify.ps1 runs under ErrorActionPreference=Stop and throws on toolchain problems; a throw must
+            # fail this leg, not abort the remaining summary.
+            try { & "$root/scripts/aot-verify.ps1" -Connectors Sqlite -Rid $aotRid }
+            catch {
+                Write-Host "[ratchet] aot-verify threw: $($_.Exception.Message)" -ForegroundColor Red
+                $global:LASTEXITCODE = 1
+            }
+        }
+    }
 
     Write-Host "`n=== [ratchet] summary ===" -ForegroundColor Cyan
     $failed = @()

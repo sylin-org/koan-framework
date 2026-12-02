@@ -9,6 +9,29 @@ a single native executable with no installed .NET runtime — against a *server*
 only against the embedded floor. That claim is measured, not assumed; see
 [ARCH-0093](../../../docs/decisions/ARCH-0093-nativeaot-substrate.md).
 
+## The value-key floor
+
+After the `Note` round trip, [ValueKeyFloor.cs](ValueKeyFloor.cs) drives every path that once closed a generic over an
+Entity's key at run time, for `Guid` keys
+([ARCH-0150](../../../docs/decisions/ARCH-0150-nativeaot-value-key-dispatch-and-scheduled-aot-floor.md)):
+
+- `[Parent]` Restrict refuses removing an `AotProject` while an `AotTask` exists, then Cascade removes its `AotComment`;
+- one pass of the hosted `TtlPurgeService` reaches the `[Ttl]` `AotSession` repository and removes an expired row;
+- a `[SoftDelete]` `AotReceipt` hides from reads and round-trips through the recycle bin;
+- `DataAxisPreflight.DetectLeaks` reports no leak and `DataAxis.Explain` resolves the soft-deleted Entity's adapter;
+- `POST` then `GET` through `AotProjectsController : EntityController<AotProject>`, with an enum property, answered in
+  process by `KoanWebPipeline` over a server that listens on nothing;
+- `POST /{id}/activate` transitions the project from `Draft` to `Active` (`200 OK`) via `IConfiguredEntity`, and a
+  second call refuses with `409` (`transition`);
+- `GET /{id}?with=all` embeds the project's `AotTask` and `AotComment` children through the governed relationship
+  expander;
+- a JSON merge patch (`application/merge-patch+json`) of `name`.
+
+Every Entity uses the Document layout. A path ILC compiled no native code for throws or reports, and the binary exits
+non-zero naming it, so `scripts/aot-verify.ps1` turns red. The floor proves only the paths listed above. It does not
+reach the MCP domain-verb, AI-work and patch dispatch, or `CachedRepositoryFactory`; those key-erased rewrites are
+proven on the JIT by their reflective-generic guard specs, not by this binary.
+
 ## Run it on the JIT
 
 ```bash

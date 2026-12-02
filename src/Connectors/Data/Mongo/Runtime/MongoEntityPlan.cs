@@ -31,7 +31,11 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
     private readonly JsonSerializerOptions _writeMetadata;
     private readonly string _identityJsonName;
 
-    public MongoEntityPlan(IServiceProvider services, string source, MappingPlan? mapping)
+    public MongoEntityPlan(
+        IServiceProvider services,
+        string source,
+        MappingPlan? mapping,
+        Action<JsonSerializerOptions>? configureJson = null)
     {
         _mapping = mapping;
         Optimization = services.GetStorageOptimization<TEntity, TKey>();
@@ -45,27 +49,26 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         ScopeFields = scope.Fields.Select(static field => field.StorageName).ToArray();
         _identityJsonName = Stored(IdentityName);
 
-        var readOptions = ComparableScalarEncoding.Apply(new JsonSerializerOptions
+        JsonSerializerOptions CreateJsonOptions()
         {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            DictionaryKeyPolicy = null,
-            PropertyNameCaseInsensitive = true,
-            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
-            PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
-            AllowOutOfOrderMetadataProperties = true,
-        }, scope.Fields);
+            var options = ComparableScalarEncoding.Apply(new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                DictionaryKeyPolicy = null,
+                PropertyNameCaseInsensitive = true,
+                DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+                PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
+                AllowOutOfOrderMetadataProperties = true,
+            }, scope.Fields);
+            configureJson?.Invoke(options);
+            return options;
+        }
+
+        var readOptions = CreateJsonOptions();
         readOptions.MakeReadOnly(populateMissingResolver: true);
         _json = readOptions;
 
-        var writeMetadata = ComparableScalarEncoding.Apply(new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            DictionaryKeyPolicy = null,
-            PropertyNameCaseInsensitive = true,
-            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
-            PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
-            AllowOutOfOrderMetadataProperties = true,
-        }, scope.Fields);
+        var writeMetadata = CreateJsonOptions();
         for (var i = writeMetadata.Converters.Count - 1; i >= 0; i--)
         {
             if (writeMetadata.Converters[i] is EntityPolymorphicConverterFactory)
@@ -428,6 +431,13 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
 
             return doc;
         }
+
+        // Dogfood #12: a type that has a resolved JsonConverter (via [JsonConverter], base type, or
+        // JsonSerializerOptions.Converters) has said how it is written, and STJ reports it as no structural kind.
+        // A dictionary or a collection with a resolved converter must not be walked member by member below, which
+        // would store the shape the converter exists to replace.
+        if (typeInfo.Kind == JsonTypeInfoKind.None && typeInfo.Converter is not null)
+            return MongoValues.FromJsonNode(JsonSerializer.SerializeToNode(value, runtimeType, _writeMetadata));
 
         if (typeInfo.Kind == JsonTypeInfoKind.Dictionary || value is IDictionary)
         {

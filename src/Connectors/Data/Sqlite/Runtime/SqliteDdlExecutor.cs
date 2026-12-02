@@ -225,13 +225,56 @@ internal sealed class SqliteDdlExecutor(
             ct);
     }
 
-    public Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default) =>
-        // Never NOT NULL: SQLite refuses to add one to a populated table without a default, and the only columns
-        // this store declares NOT NULL are identity columns, which cannot arrive after the table does.
-        Execute(
-            $"ALTER TABLE {SqliteDialect.Quote(table.Name)} " +
-            $"ADD COLUMN {SqliteDialect.Quote(column.Name)} {StoreType(column)}",
-            ct);
+    /// <summary>
+    /// Adds a column the orchestrator found absent. SQLite has no <c>ADD COLUMN IF NOT EXISTS</c>, and the orchestrator's
+    /// description ran before this call and outside any lock, so another replica sharing the file may have added the same
+    /// column since. The re-check and the <c>ALTER TABLE</c> therefore run under one write lock
+    /// (<see cref="Exclusively"/>): a column already present with the same declared type is the other replica's identical
+    /// work and nothing is done; one present with another type is a disagreement no ALTER can settle, and is reported.
+    /// </summary>
+    public async Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default)
+    {
+        var type = StoreType(column);
+        await Exclusively(async connection =>
+        {
+            var held = await DeclaredType(connection, _writerTransaction, table.Name, column.Name, ct).ConfigureAwait(false);
+            if (held is not null)
+            {
+                if (string.Equals(held.Trim(), type, StringComparison.OrdinalIgnoreCase)) return;
+                throw new InvalidOperationException(
+                    $"Column '{column.Name}' of {table} was added concurrently as '{held}', but this host expects '{type}'. " +
+                    "Two replicas sharing one SQLite database disagree about the entity's shape; deploy one version of it.");
+            }
+
+            // Never NOT NULL: SQLite refuses to add one to a populated table without a default, and the only columns
+            // this store declares NOT NULL are identity columns, which cannot arrive after the table does.
+            await Execute(
+                $"ALTER TABLE {SqliteDialect.Quote(table.Name)} " +
+                $"ADD COLUMN {SqliteDialect.Quote(column.Name)} {type}",
+                ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The declared type of one column as the catalog holds it now, or null when the table has no such column.</summary>
+    private static async Task<string?> DeclaredType(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string table,
+        string column,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"PRAGMA table_info({SqliteDialect.Quote(table)})";
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            // cid, name, type, notnull, dflt_value, pk. Column names are case-insensitive in SQLite.
+            if (!string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase)) continue;
+            return reader.IsDBNull(2) ? string.Empty : reader.GetString(2);
+        }
+        return null;
+    }
 
     public async Task CreateIndex(
         RelationalTableDefinition table,
@@ -324,7 +367,7 @@ internal sealed class SqliteDdlExecutor(
     /// Runs an inspect-then-change step so another process or host sharing the file cannot interleave between the
     /// inspection and the change: inside an ambient atomic commit the commit's transaction already holds the write lock;
     /// otherwise the step runs in its own <c>BEGIN IMMEDIATE</c> transaction, which takes the write lock before the
-    /// inspection, so a second replica waits on the busy timeout and then sees the first one's index.
+    /// inspection, so a second replica waits on the busy timeout and then sees the first one's index or column.
     /// </summary>
     private async Task Exclusively(Func<SqliteConnection, Task> step, CancellationToken ct)
     {

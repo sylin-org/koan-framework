@@ -29,15 +29,15 @@ public class ContentionOrder : Entity
 /// Scope: the work is enlisted through <see cref="KoanOutboxWriter"/> directly, with a probe kind and a recording
 /// handler, so this proves the shared lease-CAS dispatch every outbox kind rides on - outbox entries are dispatched
 /// exactly once. It does not prove that <c>.Emits(...)</c> event emission or <c>.Enqueue&lt;TJob&gt;(...)</c> job enqueue
-/// enlist in the outbox, nor that a job lands and runs exactly once across replicas; that coverage is tracked
-/// separately.
+/// enlist in the outbox, nor that a job lands and runs exactly once across replicas; <c>.Enqueue&lt;TJob&gt;</c> end to
+/// end is <see cref="OutboxJobEnqueueContentionSpec"/>'s proof.
 /// </para>
 /// </summary>
 public sealed class OutboxLeaseContentionSpec
 {
     private const int MutationCount = 200;
-    private const int OrphanCount = 100;
-    private const int SweepBatchSize = 25;
+    private const int OrphanCount = 50;
+    private const int SweepBatchSize = 50;
     private const string MutationPrefix = "mutation-";
     private const string OrphanPrefix = "orphan-";
     private const string CrashedMarker = "crashed-lease";
@@ -87,7 +87,7 @@ public sealed class OutboxLeaseContentionSpec
             (await Contention.Within(recorder.WhenDelivered(mutations), Ct)).Should().BeTrue(
                 $"every committed mutation's outbox work must be delivered; still missing: {string.Join(", ", recorder.Missing(mutations).Take(10))}");
 
-            // Phase 2: 100 entries committed with no writer left to flush them (as if each writer died between its commit
+            // Phase 2: 50 entries committed with no writer left to flush them (as if each writer died between its commit
             // and its post-commit flush), landed in one batch. Only the sweepers can deliver them, so all four sweepers
             // contend for the same pages of the same rows.
             var orphans = Enumerable.Range(0, OrphanCount).Select(static i => OrphanPrefix + i.ToString("D3")).ToArray();

@@ -64,6 +64,18 @@ The `koan-v2-1` Epic is **done**. Tracks `T1`, `T2`, `T2.5`, `T3` (`T3a` + `T3b`
 
 ## Audit Log (Appended by Track Coordinators)
 
+- **2026-12-01 (Stabilization Wave S-B + Principal Polish S-C):** Completed the remaining `v2.1` stabilization packages (`WP-S3`, `WP-S4`, `WP-S5`, `WP-S6`) and Principal polish (`S-C`).
+  - **`WP-S3` (Web, MCP, Cache, Analytics, AI + Transition CAS):**
+    - Eliminated all 12 Web/MCP/Cache/Analytics/AI `TKey` runtime generic closes plus `SentEmptyCollectionBinderProvider`.
+    - Implemented HTTP/MCP `Transition` CAS via `ReplaceIf` on `Id`, `State`, and `Version` (`409` `transition` without `If-Match`, `412` `concurrency` on stale `If-Match` including `BeforeUpsert` prior-read races, and `501` refusal when a scoped route offers neither CAS nor held transactions).
+    - Added the outermost per-request `AppHost.PushScope` middleware (`WEB-0096`), `Ai.Chat` `VendorOptions` forwarding (`#9a`), and unconditional `watch()` `pendingDeltas` reset.
+  - **`WP-S4` + `S-C` (Provider Safety, Contention, and NativeAOT Floor):**
+    - `SqliteDdlExecutor.AddColumn` runs `Exclusively` (`SqliteConcurrentAddColumnSpec`); SQLite `StartsWith` lowers to a sargable range (`#19`, `SqlitePrefixRangeSpec`); SQLite read-only / `External` brownfield posture skips WAL header rewrites and sidecar creation (`#35`, `SqliteReadOnlyBrownfieldPostureSpec`).
+    - `DuckDbDdlExecutor` uses `IF NOT EXISTS` and lexer-aware index SQL canonicalization (`WP-S6`, `DuckDbIndexIdempotencyOnRebootSpec` — zero index rebuilds on second boot across all 6 index shapes).
+    - `MongoEntityPlan.ToBson` round-trips custom `JsonConverter` types (attribute and `Options.Converters`, `#12`); `SSH.NET` transitive pin (`#2`); named-source `[Embed(Async = true)]` (`#6`); `JsonPersistenceSafetySpec` race removal; 4-replica `KoanWebTestHost` HTTP transition and outbox job enqueue contention (`MultiNodeContention`).
+    - Fixed `IConfiguredEntity` compile-time registration precedence in `RegistryManifestLoader` and expanded the `AotRelational` floor (`Entity<Guid>`, relationships, TTL, soft-delete, preflight, and HTTP CRUD + state transitions).
+  - **`WP-S5` + `S-C` (Gates, Ratification, and Documentation Alignment):**
+    - Updated `scripts/aot-lint.ps1` allowlist and ratified the 7 non-Entity open-generic `v2.2` hazards (`ARCH-0150`), enabled fast `Koan.Packaging.Tests` in `scripts/green-ratchet.ps1 -CoreOnly` (excluding `[Trait("Category", "PackagingBuild")]`), wired the `pr-gate.yml` `aot-floor` job, recorded the `git worktree` rule in `MEMORY.md`, and completed doc alignments (`#1`, `#10`, `#16`, `#34`, `performance-and-scale.md`).
 - **2026-12-01 (Stabilization Wave S-A: `WP-S1` + `WP-S2`):** Executed the Principal rulings (`koan_v2_1_principal_release_rulings.md`, Decisions A–C and E, plus dogfood #3/#5/#6/#20/#23) in one commit. Rulings 1–8 on the session's local decisions were all ratified.
   - **ADRs (`status: current`):**
     - `ARCH-0150`: NativeAOT value-key dispatch and the scheduled AOT floor.

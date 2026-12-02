@@ -26,6 +26,15 @@ validation:
 
 Run the remaining work in **three context-safe Batches** below (`Batch 1: T3b`, `Batch 2: T6 + T4`, `Batch 3: T5 + T7`), starting a fresh session per Batch if context grows past ~60%.
 
+## Mandatory Writer Preflight (Decision H, every Batch, Wave and Track)
+
+Another agent session once edited this checkout while a gate ran, and its edits slipped into a commit (caught and backed out, 2026-12-01; Decision H of the v2.1 Principal Release Review, recorded in [`docs/MEMORY.md`](../../MEMORY.md)). Every orchestrator and worker applies these checks; they override any step below that says otherwise.
+
+1. **One writing session per checkout.** When more than one agent session works `koan-framework` at the same time outside one coordinated wave, each session uses its own `git worktree add <path> <branch>`; never share a working tree across uncoordinated sessions.
+2. **Clean before a Track starts.** Run `git status --porcelain` before starting any Track (or Wave). It must print nothing. If it prints anything, stop and report it; do not stash, reset, or commit someone else's work.
+3. **Owned paths before every commit.** Before each `git commit`, run `git diff --cached --name-only` and compare every staged path against the Track's (or work package's) owned paths. Unstage anything outside them (`git restore --staged <path>`) and report it; never commit a file the Track does not own.
+4. **Clean after a commit.** After the commit, `git status --short` must be empty again, or every remaining entry must be named as another work package's in-flight file.
+
 ---
 
 ## Batch 1 Prompt — Track `T3b` (`[Stored]` Encodings, Custom Codecs, Redacted `StoredValueException` & `EntityRowConverter`)

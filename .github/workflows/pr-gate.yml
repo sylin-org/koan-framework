@@ -2,7 +2,8 @@
 # PR gate — fast repository-coherence and Docker-free core test validation on pull requests.
 #
 # A dev PR proves that the repository compiles, its product/API/docs/tooling projections agree,
-# and the Docker-free core, pillar, and sample test slice passes on ubuntu-latest.
+# and the Docker-free core, pillar, and sample test slice passes on ubuntu-latest; the NativeAOT
+# Sqlite floor cell publishes and runs on windows-2022 in parallel (ARCH-0150).
 # Whole-repository container certification runs in dedicated workflows and release verification.
 #
 # A dev-ancestor tag is release-eligible; the release workflow rebuilds and verifies the exact
@@ -58,3 +59,28 @@ jobs:
           # actually exist needs a real restore, so that runs in skills-verify.yml on a schedule.
           ./scripts/skills-verify.ps1 -Structure
           if ($LASTEXITCODE -ne 0) { throw 'Skill verification failed.' }
+
+  aot-floor:
+    # ARCH-0150: the Sqlite NativeAOT publish-and-run cell on every pull request, so a closed generic over a value
+    # type (an Entity<Guid> key, an enum) fails the PR that writes it instead of the next scheduled run. A separate
+    # job on windows-2022 because win-x64 is the RID the AOT claim is measured on (aot-verify.yml); linux-x64 is a
+    # separate, unmeasured claim (PMC-051). On a Linux runner this would need -Rid linux-x64. The job runs in
+    # parallel with the gate, so the publish adds minutes of runner time but not wall time.
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout (full history keeps SourceLink repository metadata deterministic during publish)
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET (per global.json)
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Publish and run the NativeAOT Sqlite floor cell
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File scripts/aot-verify.ps1 -Connectors Sqlite
+          if ($LASTEXITCODE -ne 0) { throw 'NativeAOT verification failed.' }
