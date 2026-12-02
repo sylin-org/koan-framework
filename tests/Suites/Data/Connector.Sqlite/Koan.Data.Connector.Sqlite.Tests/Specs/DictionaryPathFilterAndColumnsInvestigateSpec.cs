@@ -49,6 +49,27 @@ public sealed class DictionaryPathFilterAndColumnsInvestigateSpec
     }
 
     [Fact]
+    public async Task Dictionary_key_that_could_leave_its_sql_literal_is_refused_before_any_sql_runs()
+    {
+        var dbPath = TempDb();
+        try
+        {
+            await using var host = await StartHost($"Data Source={dbPath};Pooling=False");
+            using var scope = host.Enter();
+            await GpuNode.UpsertMany([new() { Id = "n1", Specs = new(), Meta = new() { ["tier"] = "gold" } }]);
+
+            // A dictionary key is caller text. Unrefused, this one closes the JSON-path literal and ORs in a tautology.
+            foreach (var key in new[] { "tier') OR 1=1 --", "ti\"er", "ti\\er" })
+            {
+                var hostile = Filter.PathEq("Meta." + key, "none");
+                await FluentActions.Invoking(() => Data<GpuNode, string>.All(QueryDefinition.All.Where(hostile)))
+                    .Should().ThrowAsync<NotSupportedException>().WithMessage("*dictionary key*");
+            }
+        }
+        finally { Cleanup(dbPath); }
+    }
+
+    [Fact]
     public async Task Schema_investigate_emits_key_not_primary_with_composite_key_and_omits_insert_refusal_when_read_only()
     {
         var dbPath = TempDb();
