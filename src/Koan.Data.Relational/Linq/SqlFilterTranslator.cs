@@ -206,6 +206,7 @@ public sealed class SqlFilterTranslator
                          resolved.DynamicSegments is not null &&
                          FindRootObjectBinding() is { } rootObject)
                 {
+                    RefuseUnsafeDictionaryKey(logicalPath);
                     var physicalPath = new PhysicalPath(
                         rootObject.PhysicalPath.Name,
                         [.. rootObject.PhysicalPath.Segments, .. logicalPath.Segments]);
@@ -237,6 +238,27 @@ public sealed class SqlFilterTranslator
             return VisitCollection(f, resolved, column);
 
         return VisitScalar(f, resolved, column, mapped, nestedScalarType);
+    }
+
+    /// <summary>
+    /// A dictionary key is caller text, and every relational dialect writes a JSON path inside a quoted SQL
+    /// literal that cannot carry a parameter. A key holding a quote, a backslash or a control character could
+    /// close that literal or the path label inside it, so it is refused here, at the one place a dynamic
+    /// segment becomes a physical path, before any dialect renders it (DATA-0187).
+    /// </summary>
+    private static void RefuseUnsafeDictionaryKey(FieldPath path)
+    {
+        foreach (var segment in path.Segments)
+        {
+            foreach (var ch in segment)
+            {
+                if (ch is '\'' or '"' or '\\' || char.IsControl(ch))
+                    throw new NotSupportedException(
+                        $"Filter path '{path}' names a dictionary key holding a quote, backslash or control " +
+                        "character, which a relational store cannot address safely. Filter on a key without " +
+                        "those characters, or filter this field in memory.");
+            }
+        }
     }
 
     private bool TryUseMapping(FieldPath logicalPath, out MappingUsePlan use)
