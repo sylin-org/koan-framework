@@ -25,6 +25,15 @@ internal sealed class GenericControllerRegistry
     {
         ArgumentNullException.ThrowIfNull(genericDefinition);
         ArgumentNullException.ThrowIfNull(entityType);
+        if (keyType is not null)
+        {
+            // ARCH-0150: closing a controller definition over (entity, key) at run time has no native code for a value-type
+            // key under NativeAOT, and no Koan controller definition takes the key as a second type argument.
+            throw new NotSupportedException(
+                $"Generic controller '{genericDefinition.Name}' cannot be closed over the key type '{keyType.Name}' of " +
+                $"'{entityType.FullName}' at run time. Register a definition that takes the Entity alone, or declare a " +
+                "concrete controller class.");
+        }
 
         if (string.IsNullOrWhiteSpace(routePrefix))
         {

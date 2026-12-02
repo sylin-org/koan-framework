@@ -14,8 +14,23 @@
     <RootNamespace>AotRelational</RootNamespace>
   </PropertyGroup>
 
+  <!--
+    Decision A (ARCH-0150) value-key floor: Guid-keyed Entities over HTTP (Koan.Web, answered in process), soft delete,
+    relationships, TTL and the data-axis pre-flight. Every cell publishes the same floor; see ValueKeyFloor.cs.
+  -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Koan.Data.Core\Koan.Data.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Data.SoftDelete\Koan.Data.SoftDelete.csproj" />
+    <ProjectReference Include="..\..\..\src\Koan.Web\Koan.Web.csproj" />
+  </ItemGroup>
+
+  <!-- MVC discovers the controller, and the materializers reach the entities, by reflection (nativeaot-howto.md §2). -->
+  <ItemGroup>
+    <TrimmerRootDescriptor Include="NativeAotRoots.xml" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(Connector)' == 'Sqlite'">

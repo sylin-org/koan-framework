@@ -63,18 +63,41 @@ public static class ServiceCollectionExtensions
 
             if (j.JsonSerializerOptions.TypeInfoResolver is null)
             {
-                var resolver = new DefaultJsonTypeInfoResolver();
-                resolver.Modifiers.Add(KoanJsonModifiers.ApplyBase);
-                j.JsonSerializerOptions.TypeInfoResolver = resolver;
+                if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+                {
+                    var resolver = new DefaultJsonTypeInfoResolver();
+                    resolver.Modifiers.Add(KoanJsonModifiers.ApplyBase);
+                    j.JsonSerializerOptions.TypeInfoResolver = resolver;
+                }
+                else
+                {
+                    j.JsonSerializerOptions.TypeInfoResolver = System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver.Combine(
+                        Serialization.KoanWebJsonContext.Default,
+                        new DefaultJsonTypeInfoResolver()).WithAddedModifier(KoanJsonModifiers.ApplyBase);
+                }
             }
             else if (j.JsonSerializerOptions.TypeInfoResolver is DefaultJsonTypeInfoResolver standard
                      && standard.GetType() == typeof(DefaultJsonTypeInfoResolver))
             {
-                standard.Modifiers.Add(KoanJsonModifiers.ApplyBase);
+                if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+                {
+                    standard.Modifiers.Add(KoanJsonModifiers.ApplyBase);
+                }
+                else
+                {
+                    j.JsonSerializerOptions.TypeInfoResolver = System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver.Combine(
+                        Serialization.KoanWebJsonContext.Default,
+                        standard).WithAddedModifier(KoanJsonModifiers.ApplyBase);
+                }
             }
             else
             {
-                j.JsonSerializerOptions.TypeInfoResolver = j.JsonSerializerOptions.TypeInfoResolver.WithAddedModifier(KoanJsonModifiers.ApplyBase);
+                var current = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported
+                    ? j.JsonSerializerOptions.TypeInfoResolver
+                    : System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver.Combine(
+                        Serialization.KoanWebJsonContext.Default,
+                        j.JsonSerializerOptions.TypeInfoResolver);
+                j.JsonSerializerOptions.TypeInfoResolver = current.WithAddedModifier(KoanJsonModifiers.ApplyBase);
             }
         });
 

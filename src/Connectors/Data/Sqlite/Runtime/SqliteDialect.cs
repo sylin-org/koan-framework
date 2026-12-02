@@ -116,7 +116,7 @@ internal sealed class SqliteDialect : IRelationalMappingDialect
     }
 
     private static void AppendString(System.Text.StringBuilder json, string value) =>
-        json.Append(JsonSerializer.Serialize(value));
+        json.Append('"').Append(JsonEncodedText.Encode(value).ToString()).Append('"');
     public string JsonArrayElementLike(string columnSql, string patternParameter, string literalParameter) =>
         // SQLite's LIKE folds ASCII case, which the case-sensitive floor does not; instr() is exact.
         $"EXISTS (SELECT 1 FROM json_each({columnSql}) WHERE instr(value, {literalParameter}) > 0)";
@@ -129,6 +129,10 @@ internal sealed class SqliteDialect : IRelationalMappingDialect
     /// </summary>
     public string StringMatch(string columnSql, FilterOperator op, string value, Func<object?, string> bind)
     {
+        // Dogfood #19: a prefix is a range, which the planner answers from the key or an index instead of a scan.
+        if (op == FilterOperator.StartsWith && PrefixUpperBound(value) is { } upper)
+            return SargablePrefix(columnSql, bind(value), bind(upper));
+
         var literal = bind(value);
         return op switch
         {
@@ -139,6 +143,46 @@ internal sealed class SqliteDialect : IRelationalMappingDialect
             FilterOperator.Contains => $"(instr({columnSql}, {literal}) > 0)",
             _ => throw new NotSupportedException($"Operator '{op}' is not a scalar string match.")
         };
+    }
+
+    /// <summary>
+    /// An ordinal prefix as the half-open range <c>[prefix, upper)</c>, which SQLite answers with a B-tree search over the
+    /// primary key or an index on the read (dogfood #19) where <c>substr(...) = ...</c> could only scan.
+    ///
+    /// <para>BINARY compares the UTF-8 bytes, and UTF-8 keeps code-point order and is prefix-free, so a valid string starts
+    /// with the prefix exactly when it is at least the prefix and below the prefix with its last code point advanced
+    /// (<see cref="PrefixUpperBound"/>). Both bounds carry <c>COLLATE BINARY</c>, which decides the comparison whatever the
+    /// column declares: a column declared NOCASE would otherwise fold the range and lose rows the ordinal oracle keeps. An
+    /// index built under BINARY - every column and read Koan creates - still serves it; one built under another collation
+    /// cannot, and the comparison stays exact as a scan. A null value is outside every range, as it fails substr's
+    /// equality.</para>
+    /// </summary>
+    private static string SargablePrefix(string columnSql, string lower, string upper) =>
+        $"({columnSql} >= {lower} {CollateBinary} AND {columnSql} < {upper} {CollateBinary})";
+
+    private const string CollateBinary = "COLLATE BINARY";
+
+    /// <summary>The highest Unicode scalar value, which no code point follows.</summary>
+    private const int LastScalar = 0x10FFFF;
+
+    /// <summary>The first code point past the surrogate block, which UTF-8 never encodes.</summary>
+    private const int FirstPastSurrogates = 0xE000;
+
+    /// <summary>
+    /// The least string above every string that starts with <paramref name="prefix"/>: the prefix with its last code point
+    /// advanced by one, stepping over the surrogate block. Null - the caller keeps the <c>substr</c> form - for an empty
+    /// prefix (which matches every non-null value), a prefix ending in an unpaired surrogate (which has no UTF-8 spelling),
+    /// and one ending in U+10FFFF (which nothing follows).
+    /// </summary>
+    internal static string? PrefixUpperBound(string prefix)
+    {
+        if (string.IsNullOrEmpty(prefix)) return null;
+        if (System.Text.Rune.DecodeLastFromUtf16(prefix, out var last, out var consumed) != System.Buffers.OperationStatus.Done)
+            return null;
+        if (last.Value == LastScalar) return null;
+        var next = last.Value + 1;
+        if (!System.Text.Rune.IsValid(next)) next = FirstPastSurrogates;
+        return string.Concat(prefix.AsSpan(0, prefix.Length - consumed), new System.Text.Rune(next).ToString());
     }
 
     /// <summary>

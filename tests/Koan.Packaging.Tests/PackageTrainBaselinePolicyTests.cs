@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Koan.Packaging.Tests;
 
+[Trait("Category", "PackagingBuild")]
 public sealed class PackageTrainBaselinePolicyTests
 {
     private const string AssemblyProject = "src/Koan.Core/Koan.Core.csproj";

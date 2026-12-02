@@ -34,6 +34,7 @@ public sealed class RepositoryInspectorVersionOwnershipTests
     }
 
     [Fact]
+    [Trait("Category", "PackagingBuild")]
     public async Task InventoryAcceptsRootOnlyReleaseTrain()
     {
         using var repository = TestRepository.Create(rootVersion: "2.0", projectVersion: null);
@@ -45,6 +46,7 @@ public sealed class RepositoryInspectorVersionOwnershipTests
     }
 
     [Fact]
+    [Trait("Category", "PackagingBuild")]
     public async Task InventoryRejectsPerProjectVersionFile()
     {
         // BUILD-0075: per-package versions live on NuGet provenance, never in per-project version.json files.
@@ -59,6 +61,7 @@ public sealed class RepositoryInspectorVersionOwnershipTests
     }
 
     [Fact]
+    [Trait("Category", "PackagingBuild")]
     public async Task InventoryRequiresRootReleaseTrainFile()
     {
         using var repository = TestRepository.Create(rootVersion: null, projectVersion: null);

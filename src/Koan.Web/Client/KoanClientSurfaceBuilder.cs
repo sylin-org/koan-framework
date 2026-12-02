@@ -742,7 +742,9 @@ public sealed class KoanClientSurfaceBuilder(
         sb.AppendLine("        const refresh = async () => {");
         sb.AppendLine("          if (closed) return snapshot.items;");
         sb.AppendLine("          const seq = ++refreshSeq;");
-        sb.AppendLine("          if (!pendingDeltas) pendingDeltas = [];");
+        // WEB-0095 (v2.1 review): each refresh() buffers only the deltas that arrive after its own GET was issued. A delta an
+        // overlapped, superseded refresh buffered is already reflected in this GET, so replaying it could regress a row.
+        sb.AppendLine("          pendingDeltas = [];");
         sb.AppendLine("          try {");
         sb.AppendLine("            const result = await api.list(params);");
         sb.AppendLine("            if (closed || seq !== refreshSeq) return snapshot.items;");

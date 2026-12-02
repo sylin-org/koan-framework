@@ -236,6 +236,7 @@ public sealed class ReleasePlannerTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "PackagingBuild")]
     public async Task RealMsBuildNoBuildPackWithReleasePropsStampsExactVersionAndCompatRange()
     {
         var koanRoot = FindKoanRoot();

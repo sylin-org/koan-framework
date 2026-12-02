@@ -46,7 +46,9 @@ public sealed class FieldAccess
         var options = new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+            TypeInfoResolver = JsonTypeInfoResolver.Combine(
+                Serialization.KoanWebJsonContext.Default,
+                new DefaultJsonTypeInfoResolver()),
         };
         options.MakeReadOnly(populateMissingResolver: true);
         return options;
@@ -425,7 +427,10 @@ public sealed class FieldAccess
     }
 
     internal static bool UsesStandardResolver(IJsonTypeInfoResolver? resolver)
-        => resolver is null || resolver.GetType() == typeof(DefaultJsonTypeInfoResolver);
+        => resolver is null
+           || resolver.GetType() == typeof(DefaultJsonTypeInfoResolver)
+           || (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported
+               && (resolver is JsonSerializerContext || resolver.GetType().Assembly == typeof(JsonSerializerOptions).Assembly));
 
     internal static void CopyOptions(JsonSerializerOptions source, JsonSerializerOptions destination)
     {

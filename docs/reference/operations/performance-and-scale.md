@@ -9,7 +9,7 @@ framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-01
   status: verified
-  scope: scripts/run-benchmarks.ps1 -Smoke (http-pipeline, query-projection, search, JIT startup) and the Koan.Tests.MultiNodeContention suite (cold-start DDL, outbox lease CAS, HTTP transition race)
+  scope: scripts/run-benchmarks.ps1 -Smoke (http-pipeline, query-projection, search, JIT startup) and the Koan.Tests.MultiNodeContention suite (cold-start DDL, outbox lease CAS, end-to-end outbox job enqueue, four-replica HTTP transition race)
 ---
 
 # Performance and multi-replica behavior
@@ -109,8 +109,10 @@ The script builds the harness in Release and writes `summary.md` and `summary.js
 
 ## Multi-replica guarantees
 
-`tests/Suites/Integration/Concurrency/Koan.Tests.MultiNodeContention` proves these behaviors with four
-specs that run in about 9 to 12 seconds. They passed on three consecutive runs.
+`tests/Suites/Integration/Concurrency/Koan.Tests.MultiNodeContention` proves these behaviors with seven
+specs in four classes. The four specs that existed before the v2.1 Stabilization Wave ran in about 9 to
+12 seconds and passed on three consecutive runs; the timing of the upgraded suite is recorded at the
+wave's gate run.
 
 ### Concurrent cold start on one SQLite file
 
@@ -131,32 +133,94 @@ succeed. Without the fix, that spec fails with SQLite's "index ... already exist
 - An entry leased by a replica that crashed mid-dispatch is not touched while its lease is live (the
   negative control). After the lease expires, a survivor recovers it and dispatches it exactly once.
 
-Scope: these specs prove the outbox dispatch mechanism (lease compare-and-set). They do not prove
-end-to-end exactly-once job execution for `.Emits` or `.Enqueue<TJob>`.
+`OutboxJobEnqueueContentionSpec` carries the proof end to end for `.Enqueue<TJob>`:
+
+- Jobs enqueued through the outbox while four replicas sweep it each land as one `JobRecord` and run
+  once across the fleet.
+- A replica that dispatches an entry and dies before it settles leaves the entry stranded. After its
+  lease expires a survivor replays the entry, and the ledger still holds exactly one `JobRecord` for it
+  and the job runs exactly once.
+
+Scope: `.Emits` handlers stay at-least-once across a hard crash between dispatch and settle (see
+Remaining bounds below); only `.Enqueue<TJob>` is deduplicated by the job ledger.
 
 ### Concurrent HTTP transition
 
-Twenty concurrent `POST /{id}/approve` calls against one entity on one host yield exactly one `200` and
-nineteen `409` responses that mention the transition. The store records one approval.
+`TransitionRaceSpec` spreads twenty concurrent `POST /{id}/approve` calls round-robin over four
+`KoanWebTestHost` replicas, each its own `AddKoan()` host, that share one SQLite file in WAL mode. Exactly
+one call answers `200` and the other nineteen answer `409` with the word `transition`; the store records
+one approval. A second spec proves that each replica runs the transitions it receives against its own
+host, which the per-request `AppHost` scope provides
+([WEB-0096](../../decisions/WEB-0096-per-request-apphost-scope-middleware.md)).
 
-Scope: a single host on SQLite, where HTTP transitions serialize through held transactions.
+Outside a held transaction, SQLite included, the transition is one compare-and-set (`ReplaceIf` guarded on
+the id and the from-state, plus the `[Version]` token when declared). `TransitionCompareAndSetSpec`
+(`Koan.Web.WellKnown.Tests`) proves one `200` plus nineteen `409` (`transition`) without `If-Match`,
+one `200` plus nineteen `412` (`concurrency`) when `If-Match` pins a version that moved, and a `501`
+refusal when a scoped route offers neither compare-and-set nor held transactions.
 
 ## Known limits
 
-These are open, not yet fixed:
+The v2.1 Stabilization Wave closed the four limits this section used to list: HTTP transitions on
+adapters without held transactions, outbox settlement across shutdown, in-process multi-host HTTP
+races, and mutate or stamp residue on the caller's instance after a refused transition.
+[DATA-0184](../../decisions/DATA-0184-atomic-state-transitions-clone-isolation-and-fenced-outbox-settle.md)
+and [WEB-0096](../../decisions/WEB-0096-per-request-apphost-scope-middleware.md) record the decisions.
 
-- **HTTP transitions without held transactions.** On adapters that do not hold a transaction
-  (InMemory, Json, and others), the HTTP transition path (`EntityEndpointService.Transition`) reads,
-  checks, and upserts without a compare-and-set, so two concurrent callers can both succeed. The
-  Entity-side `TransitionById` uses `ReplaceIf` and is safe.
-- **Outbox settle across shutdown.** The settle path deletes with the sweeper's stopping token, and its
-  failure path upserts unconditionally. Delivery is therefore at-least-once when a shutdown lands right
-  after dispatch.
-- **In-process multi-host HTTP races.** These cannot be tested today, because `AppHost` has one
-  process-wide root on the `TestServer` path. The HTTP transition spec above uses one host.
-- **Caller-side instance after a refused transition.** A transition that loses its compare-and-set can
-  leave mutate or stamp effects on the caller's in-memory instance. The guard-refused case now restores
-  the state.
+What is guaranteed now:
+
+- **One transition contract on every surface.** A transition prepares and persists a clone of the
+  Entity. Over HTTP and MCP on a store without a held transaction, it writes with `ReplaceIf` guarded on
+  the id and the from-state, plus the `[Version]` token when declared. A lost compare-and-set answers
+  `409` (`word: "transition"`), or `412` when the caller sent `If-Match` or an expected version. A refused,
+  invalid, or lost transition changes neither the store nor the caller's instance; only a committed one
+  writes back. InMemory and Json implement the same conditional replace, so local runs see the
+  production semantics.
+- **Fenced, shutdown-proof outbox settlement.** Settlement runs after dispatch with
+  `CancellationToken.None` and deletes fenced on the entry's owner and claimed revision. Failure
+  bookkeeping is a compare-and-set on the same fence. A replica that lost its lease cannot resurrect an
+  entry another replica settled.
+- **Effectively-once `.Enqueue<TJob>`.** The job ledger refuses a second `JobRecord` for the same outbox
+  entry, so a replay after a crash between dispatch and settle does not run the job twice.
+- **Per-request host isolation.** Every HTTP request pushes its own `AppHost` scope, so several
+  `KoanWebTestHost` replicas in one process stay isolated and multi-host HTTP races are in-process
+  tests.
+
+Remaining bounds:
+
+- **`.Emits` handlers are at-least-once.** Delivery to a separate store or broker can repeat across a
+  hard process crash between dispatch and settle. Make those handlers idempotent.
+- **The zero-resurrection guarantee needs a conditional-write outbox store.** On a store without
+  `IConditionalWriteRepository`, claiming and failure bookkeeping fall back to read-compare-then-upsert,
+  which narrows the window but cannot close it.
+- **`.Enqueue<TJob>` is effectively-once for the life of the first job record.** A replay after ledger
+  retention purged that record, or after a coalesced (`[JobCoalesce]`) first dispatch whose holder left
+  the queue, can enqueue again.
+- **Adapters with neither held transactions nor conditional writes.** HTTP and MCP refuse a transition
+  there (`501`) instead of racing. The same refusal answers where the conditional replace refuses the
+  write (an active tenant, soft-delete or row-access scope, an Entity variant) and the store holds no
+  transaction, unless the Entity declares `[Version]`, whose upsert is itself a compare-and-set. The Entity verb `entity.Transition(...)` on such an adapter still
+  falls back to an unconditional upsert of the prepared clone; making it refuse is scheduled for v2.2.
+- **Get-only members are not isolated.** A transition clone shares a member without a setter (for
+  example `public List<string> Tags { get; } = new();`), so a `mutate` that edits it reaches the caller
+  even when the transition is refused. Give it a setter or `init`.
+- **Hosts are isolated, stores are not.** Per-request `AppHost` scopes isolate hosts in one process;
+  concurrency between hosts over one store is governed by the store contracts above.
+- **Replica-safe DDL is enforced for SQLite and DuckDb only.** Server adapters (PostgreSQL, SQL Server,
+  MySQL, Firebird) carry the documented `IRelationalDdlExecutor` contract and gain advisory-lock
+  enforcement with container race specs in v2.2.
+- **`Mutate` is atomic only with a held transaction or `[Version]`.** On a store with held transactions
+  (SQLite) `Entity.Mutate(...)` runs inside one. Elsewhere it is a bounded compare-and-set retry loop on
+  the `[Version]` token (up to 16 attempts). Without `[Version]` on such a store it is a single
+  read-modify-upsert: last writer wins and concurrent increments can be lost. Declare `[Version]` on any
+  Entity mutated concurrently on a store without held transactions.
+- **Relocating a row between partitions is a copy then a delete.** `Data.Move(...)` with its default
+  `TransferFidelity.Exact` keeps every stored value, including the `[Version]` token and lifecycle
+  state, and runs no lifecycle or write stamps, so it is the verb that relocates an Entity a plain
+  `Save(partition)` would refuse (a non-initial state, or a `[Version]` above zero). It deletes only the
+  source rows still unchanged since they were read and reports the others as conflicts. It is not
+  atomic, and it does not check the destination's `[Version]`: a crash between the copy and the delete
+  leaves a duplicate, never a loss, so write target-first and resolve duplicates by precedence.
 
 ## Related
 

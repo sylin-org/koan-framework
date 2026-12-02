@@ -13,6 +13,9 @@
     <ProjectReference Include="..\..\..\Koan.Data.Analytics\Koan.Data.Analytics.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Koan.Data.Connector.DuckDb.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Managed ADO.NET bindings only; the native engine ships in Sylin.Koan.Data.Connector.DuckDb.Native
          (DATA-0123 split packaging) so the floor stays lean and hosts choose their RID payload. -->
     <PackageReference Include="DuckDB.NET.Data" />

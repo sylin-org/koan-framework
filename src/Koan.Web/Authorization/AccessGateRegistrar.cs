@@ -72,10 +72,22 @@ internal static class AccessGateRegistrar
             // unrelated metadata.
             if (assembly != attributeAssembly)
             {
-                var references = assembly.GetReferencedAssemblies();
-                bool References(AssemblyName name) => references.Any(r => AssemblyName.ReferenceMatchesDefinition(r, name));
-                if (!References(attributeAssemblyName) && !(References(authorizeAssemblyName) && References(entityAssemblyName)))
-                    continue;
+                AssemblyName[]? references = null;
+                try
+                {
+                    references = assembly.GetReferencedAssemblies();
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    // NativeAOT does not preserve assembly reference tables; fall through to scan rooted types.
+                }
+
+                if (references is not null)
+                {
+                    bool References(AssemblyName name) => references.Any(r => AssemblyName.ReferenceMatchesDefinition(r, name));
+                    if (!References(attributeAssemblyName) && !(References(authorizeAssemblyName) && References(entityAssemblyName)))
+                        continue;
+                }
             }
 
             Type?[] types;

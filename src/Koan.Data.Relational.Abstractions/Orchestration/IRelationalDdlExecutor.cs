@@ -19,6 +19,16 @@ namespace Koan.Data.Relational.Orchestration;
 ///
 /// <para>Every member is asynchronous because provisioning is I/O against a live connection, and the four
 /// adapters that do this work were already async throughout.</para>
+///
+/// <para><b>Concurrency (Decision E, v2.1).</b> Replicas share a store, and each one's orchestrator describes the table
+/// before it mutates, outside any lock, so another replica can make the same change between the look and the act. Every
+/// mutating member - <see cref="Create"/>, <see cref="AddColumn"/>, <see cref="CreateIndex"/>,
+/// <see cref="CreateLexicalIndex"/> and <see cref="RebuildProjection"/> - must therefore be safe when another replica
+/// runs it concurrently against the same table: either the statement is itself idempotent (<c>IF NOT EXISTS</c>), or the
+/// member re-inspects the catalog under a store-level write or advisory lock and changes only what it still finds
+/// missing. A change another replica already made identically is success, never a failure. Inside an ambient atomic
+/// commit the commit's transaction is that lock. SQLite and DuckDB meet this rule in v2.1; the server adapters are
+/// certified against it in the v2.2 container certification.</para>
 /// </summary>
 public interface IRelationalDdlExecutor
 {

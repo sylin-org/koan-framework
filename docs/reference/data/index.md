@@ -4,7 +4,7 @@ domain: data
 title: "Persist and query business state"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-01
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-06
@@ -331,6 +331,25 @@ custom filters, mappings, provider drift, incomplete inventory, or unproven writ
 matches target records by exact identity, proves canonical logical readback and cardinality, durably activates one route pointer, invalidates retained default handles, and never rolls back
 automatically. Follow the [verified default-route cutover how-to](../../guides/data/default-route-cutover.md) for the
 operator sequence; the [package companion](../../../src/Koan.Data.Cutover/README.md) owns installation and package-specific limits.
+
+## Temporal precision differs by store
+
+A `DateTimeOffset` or `DateTime` comes back from a round trip only as precisely as the store keeps it, so the same
+instant can read back differently from two stores:
+
+| Where the value lives | Kept to | Source |
+|---|---|---|
+| MongoDB | 1 millisecond, as a UTC `BsonDateTime` | `src/Connectors/Data/Mongo/Runtime/MongoEntityPlan.cs` |
+| SQLite, PostgreSQL, or MySQL with the default `StorageLayout.Document` | 100 ns ticks, as UTC ISO-8601 text with seven fractional digits inside the stored document | `src/Koan.Data.Core/Semantics/ComparableScalarEncoding.cs` |
+| JSON provider | 100 ns ticks, as System.Text.Json round-trip text | `src/Koan.Data.Core/Polymorphism/EntityJsonSerialization.cs` |
+| A native PostgreSQL `timestamp` / `timestamptz` or MySQL `datetime(6)` column, such as a `StorageLayout.Columns` table | 1 microsecond, the column type's own precision | `src/Koan.Data.Relational.Npgsql/Runtime/NpgsqlDdlExecutor.cs`, `src/Connectors/Data/MySql/Runtime/MySqlDdlExecutor.cs` |
+
+MongoDB keeps `BsonDateTime` deliberately: native `[Ttl]` expiry (`expireAfterSeconds`) works only on a BSON date,
+and date range queries compare it natively. The consequence is that a value hashed, fingerprinted, or compared for equality after a round trip
+through MongoDB can differ from the same value read from SQLite or the JSON provider by its sub-millisecond digits.
+Normalize temporal values to whole milliseconds before comparing or fingerprinting them across stores. Verified
+default-route cutover already refuses to activate a target that loses sub-millisecond digits instead of truncating
+them silently.
 
 ## Relationships stay in the model
 

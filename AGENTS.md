@@ -59,7 +59,11 @@ Read the evidence before inferring composition from source:
 - `koan.lock.json` — the referenced-module composition, written at build time, refreshed on every
   build, readable without running the application.
 - **Startup output** — what was elected, and why a dependency failed.
-- `/.well-known/Koan/facts` and `koan://facts` — the same redacted runtime decisions.
+- `/.well-known/Koan/facts` and `koan://facts` — the same redacted runtime decisions. Both ask one
+  gate, `ObservabilityExposure` (SEC-0018): they are served in Development, and outside Development
+  (Production included) only when `Koan:Web:ExposeObservabilitySnapshot=true`. Otherwise the endpoint
+  answers `404` and the MCP resource is not listed, so a missing facts endpoint in Production means the
+  gate is closed, not that the application composed nothing. Read startup output there instead.
 - `/health/live` and `/health/ready` — process liveness and dependency readiness.
 
 ## To find a capability you have not used yet

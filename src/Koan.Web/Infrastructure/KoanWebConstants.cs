@@ -44,6 +44,10 @@ public static class KoanWebConstants
         {
             public const string InsertUnsupported = "web.mutation.insertUnsupported";
             public const string BulkCreateUnsupported = "web.mutation.bulkCreateUnsupported";
+            /// <summary>DATA-0184: a transition on a route with neither a held transaction nor conditional replacement.</summary>
+            public const string TransitionUnsupported = "web.mutation.transitionUnsupported";
+            /// <summary>DATA-0184: the held-transaction name an HTTP or MCP transition serializes under when its route cannot compare-and-set; the Entity verb's hold name.</summary>
+            public const string TransitionHold = "entity-transition";
             /// <summary>WEB-0086: the word of a create whose id another row took first.</summary>
             public const string IdTaken = "id-taken";
         }

@@ -47,6 +47,19 @@ internal sealed class KoanWebStartupFilter(IOptions<KoanWebOptions> options, IOp
                 rt?.Discover();
                 rt?.Start();
 
+                // WEB-0096: every request, on Kestrel or TestServer, runs under its own host's request provider, as an
+                // in-process KoanWebPipeline.Send request already does. Outermost of Koan's stages, so Entity statics, hooks
+                // and scoped services inside any of them resolve from the host that received the request rather than the
+                // process-wide AppHost root; the push is flow-scoped and restored when the request completes.
+                app.Use(async (ctx, nextMiddleware) =>
+                {
+                    // A request without RequestServices (none on the server path) keeps the scope its caller pushed.
+                    using var requestScope = ctx.RequestServices is { } requestServices
+                        ? Koan.Core.Hosting.App.AppHost.PushScope(requestServices)
+                        : null;
+                    await nextMiddleware().ConfigureAwait(false);
+                });
+
                 // WEB-0078: the proxy and the base URL are decided before anything answers. Forwarded headers run first,
                 // because they rewrite the scheme, host and client address everything after them reads; WEB-0081: the
                 // origin each request arrived on is noted right after, as the proxy posture resolved it, before the

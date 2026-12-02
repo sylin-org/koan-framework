@@ -55,16 +55,23 @@ internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
     // pooled: false yields a connection that is closed for real when disposed and shares no pool. A caller that sets
     // connection-scoped state (a PRAGMA) takes one, because a pooled connection goes back to the pool with that state
     // still set and the next caller inherits it.
-    public SqliteConnection Create(string connectionString, string source, bool nonCreating = false, bool pooled = true)
+    public SqliteConnection Create(
+        string connectionString,
+        string source,
+        bool nonCreating = false,
+        bool pooled = true,
+        bool preserveJournalMode = false)
     {
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             var normalized = Normalize(connectionString, source, nonCreating);
             if (!pooled)
-                return Postured(new SqliteConnectionStringBuilder(normalized) { Pooling = false }.ToString());
+                return Postured(
+                    new SqliteConnectionStringBuilder(normalized) { Pooling = false }.ToString(),
+                    preserveJournalMode);
             _poolGroups.Add(normalized);
-            return Postured(normalized);
+            return Postured(normalized, preserveJournalMode);
         }
     }
 
@@ -74,9 +81,10 @@ internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
         string source,
         CancellationToken ct,
         bool nonCreating = false,
-        bool pooled = true)
+        bool pooled = true,
+        bool preserveJournalMode = false)
     {
-        var connection = Create(connectionString, source, nonCreating, pooled);
+        var connection = Create(connectionString, source, nonCreating, pooled, preserveJournalMode);
         try
         {
             await connection.OpenAsync(ct).ConfigureAwait(false);
@@ -94,7 +102,7 @@ internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
     /// executor, a read lane, a Direct session or readiness. Opening through the pool still opens a new connection
     /// object each time, so the posture is applied on every open.
     /// </summary>
-    private SqliteConnection Postured(string connectionString)
+    private SqliteConnection Postured(string connectionString, bool preserveJournalMode = false)
     {
         var connection = new SqliteConnection(connectionString);
         // The driver retries SQLITE_BUSY until its own command timeout, whatever busy_timeout says, so the option
@@ -102,7 +110,8 @@ internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
         connection.DefaultTimeout = DriverTimeout(_options.Value.BusyTimeout);
         connection.StateChange += (sender, change) =>
         {
-            if (change.CurrentState == System.Data.ConnectionState.Open) ApplyPosture((SqliteConnection)sender!);
+            if (change.CurrentState == System.Data.ConnectionState.Open)
+                ApplyPosture((SqliteConnection)sender!, preserveJournalMode);
         };
         return connection;
     }
@@ -110,10 +119,11 @@ internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
     /// <summary>
     /// Applies the host posture to an open connection. The busy timeout and the synchronous level are connection
     /// state and are set on every connection, including read-only and in-memory ones. The journal mode lives in the
-    /// database file: it is set on a writable file connection, which SQLite answers with the mode in effect, and
-    /// left alone on an in-memory database (which has no WAL) and a read-only connection (which cannot change it).
+    /// database file: it is set on a writable managed file connection, which SQLite answers with the mode in effect,
+    /// and left alone on an in-memory database (which has no WAL), a read-only connection (which cannot change it),
+    /// and an external database whose journal header is not owned by Koan.
     /// </summary>
-    private void ApplyPosture(SqliteConnection connection)
+    private void ApplyPosture(SqliteConnection connection, bool preserveJournalMode)
     {
         var posture = _options.Value;
         using (var pragmas = connection.CreateCommand())
@@ -125,7 +135,7 @@ internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
         }
 
         var builder = Parse(connection.ConnectionString);
-        if (IsMemory(builder) || builder.Mode == SqliteOpenMode.ReadOnly) return;
+        if (IsMemory(builder) || builder.Mode == SqliteOpenMode.ReadOnly || preserveJournalMode) return;
         var requested = Spell(posture.JournalMode);
         using var journal = connection.CreateCommand();
         journal.CommandText = $"PRAGMA journal_mode = {requested}";

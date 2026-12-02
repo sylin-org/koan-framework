@@ -1,0 +1,15 @@
+<linker>
+  <!-- The fixture's own reflection-reached types: MVC controller discovery and Entity/enum materialization (nativeaot-howto.md §2). -->
+  <assembly fullname="AotRelational">
+    <type fullname="AotRelational.Note" preserve="all" />
+    <type fullname="AotRelational.LegacyItem" preserve="all" />
+    <type fullname="AotRelational.LegacyTier" preserve="all" />
+    <type fullname="AotRelational.AotProject" preserve="all" />
+    <type fullname="AotRelational.AotTask" preserve="all" />
+    <type fullname="AotRelational.AotComment" preserve="all" />
+    <type fullname="AotRelational.AotSession" preserve="all" />
+    <type fullname="AotRelational.AotReceipt" preserve="all" />
+    <type fullname="AotRelational.AotStage" preserve="all" />
+    <type fullname="AotRelational.AotProjectsController" preserve="all" />
+  </assembly>
+</linker>

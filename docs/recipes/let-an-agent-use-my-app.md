@@ -71,6 +71,7 @@ using Koan.Data.Core;
 using Koan.Data.Core.Commands;
 using Koan.Data.Core.Model;
 using Koan.Mcp;
+using Koan.Web.Attributes; // [Command]
 using Koan.Web.Authorization;
 using Koan.Web.Endpoints;
 

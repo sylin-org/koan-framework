@@ -23,9 +23,6 @@ namespace Koan.Mcp.Execution;
 
 public sealed class McpAiWorkExecutor
 {
-    private static readonly MethodInfo LoadEntityMethod = typeof(McpAiWorkExecutor)
-        .GetMethod(nameof(LoadEntityAsync), BindingFlags.Instance | BindingFlags.NonPublic)!;
-
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<McpAiWorkExecutor> _logger;
 
@@ -98,9 +95,10 @@ public sealed class McpAiWorkExecutor
             }
 
             var partition = RequestTranslator.Partition(args);
-            var loadTask = (Task<(object? Entity, McpToolExecutionResult? Failure)>)LoadEntityMethod
-                .MakeGenericMethod(tool.InputType, tool.InputEntityKeyType)
-                .Invoke(this, [provider, tool, typedKey, partition, caller, ct])!;
+            // ARCH-0150: (TEntity, TKey) come from the Entity's generated operations, so a value-type key keeps native
+            // code under NativeAOT; no MakeGenericMethod over the key.
+            var loadTask = EntityShape.For(tool.InputType)
+                .Accept(new EntityLoadDispatch(this, provider, tool, typedKey, partition, caller, ct));
             var (entity, loadFailure) = await loadTask.ConfigureAwait(false);
             if (loadFailure is not null)
             {
@@ -225,6 +223,21 @@ public sealed class McpAiWorkExecutor
                     ["reason"] = "execution_error"
                 });
         }
+    }
+
+    private sealed class EntityLoadDispatch(
+        McpAiWorkExecutor owner,
+        IServiceProvider provider,
+        McpAiWorkTool tool,
+        object typedKey,
+        string? partition,
+        ClaimsPrincipal caller,
+        CancellationToken ct) : IEntityKeyVisitor<Task<(object? Entity, McpToolExecutionResult? Failure)>>
+    {
+        public Task<(object? Entity, McpToolExecutionResult? Failure)> Visit<TEntity, TKey>()
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+            => owner.LoadEntityAsync<TEntity, TKey>(provider, tool, (TKey)typedKey, partition, caller, ct);
     }
 
     private async Task<(object? Entity, McpToolExecutionResult? Failure)> LoadEntityAsync<TEntity, TKey>(

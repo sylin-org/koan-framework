@@ -26,6 +26,10 @@
     <PackageReference Include="Testcontainers.Redis" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="Testcontainers.Couchbase" />
+    <!-- Dogfood #2: Testcontainers pulls a vulnerable SSH.NET transitively (NU1903). Central
+         transitive pinning does not flow to ProjectReference consumers outside this repo, so the
+         patched central pin (Directory.Packages.props) is lifted to a direct reference here. -->
+    <PackageReference Include="SSH.NET" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />

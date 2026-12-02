@@ -12,12 +12,9 @@ internal static class KoanWebHelpers
         catch { return []; }
     }
 
-    public static object GetRepository(IServiceProvider sp, Koan.Data.Core.IDataService data, Type entityType, Type keyType)
-    {
-        var mi = typeof(Koan.Data.Core.IDataService).GetMethod("GetRepository")!;
-        var gm = mi.MakeGenericMethod(entityType, keyType);
-        return gm.Invoke(data, null)!;
-    }
+    // ARCH-0150: the routed repository through the Entity's generated operations, never a generic method closed over its key.
+    public static object GetRepository(Koan.Data.Core.IDataService data, Type entityType)
+        => Koan.Data.Core.Model.EntityShape.For(entityType).GetRepositoryUntyped(data);
 
     public static string ResolveObservedProvider(Type entityType, Type keyType, IServiceProvider sp)
     {

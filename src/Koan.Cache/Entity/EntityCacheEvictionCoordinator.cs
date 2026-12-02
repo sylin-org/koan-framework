@@ -52,7 +52,7 @@ internal sealed class EntityCacheEvictionCoordinator(
                 enumerated++;
 
                 var id = shape.GetIdBoxed(entity);
-                if (IsDefaultKey(id, shape.KeyType))
+                if (IsDefaultKey(id, shape))
                 {
                     skipped++;
                     currentConfirmed = true;
@@ -128,18 +128,26 @@ internal sealed class EntityCacheEvictionCoordinator(
         }
     }
 
+    // ARCH-0150: the routed repository is reached through the Entity's generated operations, so a value-type key
+    // (Entity<Guid>, Entity<long>) keeps native code under NativeAOT; no MakeGenericMethod over the key.
     private static object? ResolveRepository(IDataService? data, EntityShape shape)
-    {
-        if (data is null) return null;
-        var method = data.GetType().GetMethod("GetRepository", Type.EmptyTypes)
-            ?? typeof(IDataService).GetMethod(nameof(IDataService.GetRepository));
-        return method?.MakeGenericMethod(shape.EntityType, shape.KeyType).Invoke(data, null);
-    }
+        => data is null ? null : shape.GetRepositoryUntyped(data);
 
-    private static bool IsDefaultKey(object? id, Type keyType)
+    private static bool IsDefaultKey(object? id, EntityShape shape)
     {
         if (id is null) return true;
-        return keyType.IsValueType && Equals(id, Activator.CreateInstance(keyType));
+        return shape.KeyType.IsValueType && Equals(id, shape.Accept(DefaultKeyProbe.Instance));
+    }
+
+    /// <summary>The Entity's <c>default(TKey)</c>, boxed, without <c>Activator.CreateInstance</c> over the key type.</summary>
+    private sealed class DefaultKeyProbe : IEntityKeyVisitor<object?>
+    {
+        public static readonly DefaultKeyProbe Instance = new();
+
+        public object? Visit<TEntity, TKey>()
+            where TEntity : class, Koan.Data.Abstractions.IEntity<TKey>
+            where TKey : notnull
+            => default(TKey);
     }
 
     private IDisposable EnterContext(

@@ -36,6 +36,9 @@
     <ProjectReference Include="..\..\..\..\..\src\Koan.Data.Abstractions\Koan.Data.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Data.Core\Koan.Data.Core.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Web\Koan.Web.csproj" />
+    <!-- v2.1 S-B: end-to-end .Enqueue<TJob> through the outbox across replicas, driven by the production JobsTestDriver. -->
+    <ProjectReference Include="..\..\..\..\..\src\Koan.Jobs\Koan.Jobs.csproj" />
+    <ProjectReference Include="..\..\..\..\..\src\Koan.Jobs.Testing\Koan.Jobs.Testing.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Connectors\Data\Sqlite\Koan.Data.Connector.Sqlite.csproj" />
   </ItemGroup>

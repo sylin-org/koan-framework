@@ -33,6 +33,14 @@
     {
       "id": "Koan.Data.Relational.Abstractions",
       "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.SoftDelete",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Web",
+      "version": "2.0"
     }
   ],
   "directReferences": [
@@ -43,6 +51,14 @@
     {
       "kind": "project",
       "id": "Koan.Data.Core"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Data.SoftDelete"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Web"
     }
   ]
 }

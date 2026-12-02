@@ -1,26 +1,42 @@
 using System.Diagnostics.CodeAnalysis;
+using Koan.Core;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AotRelational;
 
 /// <summary>
 /// One write and one read through the ordinary <c>Entity&lt;T&gt;</c> surface, against whichever
-/// relational connector was referenced at build time. The point of the sample is that this file does
-/// not change between SQLite and a server — only the connector reference and the connection string do.
+/// relational connector was referenced at build time, then the value-key floor (<see cref="ValueKeyFloor"/>): Guid-keyed
+/// Entities through relationships, TTL, soft delete, the data-axis pre-flight and the HTTP surface. The point of the
+/// sample is that this file does not change between SQLite and a server — only the connector reference and the
+/// connection string do.
 /// </summary>
 internal static class Program
 {
-    // Reflection-based JSON/relational materialization reaches the entity late-bound, so ILC must be told to keep it (nativeaot-howto.md §2).
+    private const string SqliteAdapterPrefix = "SqliteRepository";
+
+    // Reflection-based JSON/relational materialization and MVC controller discovery reach these types late-bound, so ILC
+    // must be told to keep them (nativeaot-howto.md §2); NativeAotRoots.xml keeps them as well.
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Note))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(LegacyItem))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(AotProject))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(AotTask))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(AotComment))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(AotSession))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(AotReceipt))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(AotProjectsController))]
     internal static async Task<int> Main()
     {
         // A NativeAOT binary turns an unhandled exception into a fail-fast, which Windows reports as
         // a stack-buffer overrun dialog and which blocks an unattended run. Report it instead.
         try
         {
+            _ = AotJsonContext.Default.AotProject;
+            _ = AotJsonContext.Default.AotReceipt;
             return await Probe();
         }
         catch (Exception ex)
@@ -31,12 +47,38 @@ internal static class Program
         }
     }
 
+    /// <summary>Whether the adapter that took the call is the SQLite floor's.</summary>
+    internal static bool IsSqlite(string adapter) => adapter.StartsWith(SqliteAdapterPrefix, StringComparison.Ordinal);
+
     private static async Task<int> Probe()
     {
-        using var app = new ServiceCollection().StartKoan();
+        // The canonical web grammar, with a server that listens on nothing: the host builds its whole request pipeline
+        // at start and the floor answers its HTTP probe in process, so no socket or port is involved.
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddKoan();
+        builder.Services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(options =>
+        {
+            options.JsonSerializerOptions.TypeInfoResolver = System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver.Combine(
+                AotJsonContext.Default,
+                options.JsonSerializerOptions.TypeInfoResolver);
+        });
+        builder.Services.AddSingleton<IServer, InProcessOnlyServer>();
+        await using var app = builder.Build();
+        await app.StartAsync();
+        try
+        {
+            return await Exercise(app.Services);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
 
+    private static async Task<int> Exercise(IServiceProvider services)
+    {
         // Name the adapter that actually took the call, so a silent fallback cannot pass as a proof.
-        var adapter = app.Services
+        var adapter = services
             .GetRequiredService<IDataService>()
             .GetScopeDiagnostics<Note, string>()
             .AdapterName;
@@ -62,9 +104,9 @@ internal static class Program
 
         Console.WriteLine($"read  id={read.Id} title={read.Title} stamp={read.Stamp:O}");
 
-        if (adapter.StartsWith("SqliteRepository", StringComparison.Ordinal))
+        if (IsSqlite(adapter))
         {
-            await app.Services.GetRequiredService<IDataService>()
+            await services.GetRequiredService<IDataService>()
                 .Direct()
                 .Effect(DataOperationEffect.SchemaOrAdmin)
                 .Execute(
@@ -107,6 +149,9 @@ internal static class Program
             }
             Console.WriteLine($"columns id={loaded.Id} label={loaded.Label} tier={loaded.Tier}");
         }
+
+        // Decision A (ARCH-0150): the value-key floor. Any path ILC compiled no native code for fails here, non-zero.
+        if (await ValueKeyFloor.Run(services, adapter, marker) != 0) return 1;
 
         Console.WriteLine("OK");
         return 0;

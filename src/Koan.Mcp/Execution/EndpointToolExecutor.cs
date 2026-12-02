@@ -39,9 +39,6 @@ public sealed class EndpointToolExecutor
     private static readonly MethodInfo ExecuteSearchCoreMethod = typeof(EndpointToolExecutor)
         .GetMethod(nameof(ExecuteSearchCore), BindingFlags.Static | BindingFlags.NonPublic)!;
 
-    private static readonly MethodInfo ExecuteDomainVerbTypedMethod = typeof(EndpointToolExecutor)
-        .GetMethod(nameof(ExecuteDomainVerbTyped), BindingFlags.Instance | BindingFlags.NonPublic)!;
-
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly McpEntityRegistry _registry;
     private readonly RequestTranslator _requestTranslator;
@@ -616,10 +613,35 @@ public sealed class EndpointToolExecutor
                     Errors: new Dictionary<string, string[]> { ["id"] = [ex.Message] }));
         }
 
-        var task = (Task<McpToolExecutionResult>)ExecuteDomainVerbTypedMethod
-            .MakeGenericMethod(registration.EntityType, registration.KeyType)
-            .Invoke(this, [provider, registration, tool, domainMethod, typedKey, args, caller, cancellationToken])!;
-        return await task.ConfigureAwait(false);
+        // ARCH-0150: the Entity's generated operations supply (TEntity, TKey) statically, so a value-type key
+        // (Entity<Guid>, Entity<long>) has native code under NativeAOT; no MakeGenericMethod over the key.
+        var visitor = new DomainVerbDispatch(this, provider, registration, tool, domainMethod, typedKey, args, caller, cancellationToken);
+        return await EntityShape.For(registration.EntityType).Accept(visitor).ConfigureAwait(false);
+    }
+
+    private sealed class DomainVerbDispatch(
+        EndpointToolExecutor owner,
+        IServiceProvider provider,
+        McpEntityRegistration registration,
+        McpToolDefinition tool,
+        MethodInfo domainMethod,
+        object typedKey,
+        JsonObject args,
+        ClaimsPrincipal caller,
+        CancellationToken cancellationToken) : IEntityKeyVisitor<Task<McpToolExecutionResult>>
+    {
+        public Task<McpToolExecutionResult> Visit<TEntity, TKey>()
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+            => owner.ExecuteDomainVerbTyped<TEntity, TKey>(
+                provider,
+                registration,
+                tool,
+                domainMethod,
+                (TKey)typedKey,
+                args,
+                caller,
+                cancellationToken);
     }
 
     private async Task<McpToolExecutionResult> ExecuteDomainVerbTyped<TEntity, TKey>(

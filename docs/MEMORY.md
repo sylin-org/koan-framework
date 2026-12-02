@@ -4,7 +4,7 @@ domain: framework
 title: "Koan durable working memory"
 audience: [maintainers, architects, ai-agents]
 status: current
-last_updated: 2026-09-05
+last_updated: 2026-12-01
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-20
@@ -53,6 +53,15 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
 - **Never hand-edit a package version.** Versions come from NBGV; releasing fast-forwards `main`.
 - **Fix the seam.** When a feature cannot ride an existing contributor pipeline, the pipeline is what
   needs work — bespoke per-feature logic is how axes drift apart.
+- **One writing session per checkout: concurrent agents use `git worktree add`.** When more than one
+  agent session changes `koan-framework` at the same time, each works in its own worktree on its own
+  branch; the shared index of one checkout cannot tell whose edit is whose. On 2026-12-01, during the
+  v2.1 tracks, another agent session edited this checkout while a session ran its gate, and those edits
+  slipped into that session's commit; they were caught and backed out (Decision H of the v2.1
+  Principal review). Where a coordinated wave deliberately shares one checkout across disjoint work
+  packages, the orchestrator preflight applies instead: `git status --porcelain` is empty before a
+  track starts, and `git diff --cached --name-only` is checked against the work package's owned paths
+  before every `git commit` — see [the orchestrator prompts](initiatives/koan-v2-1/ORCHESTRATOR-PROMPT.md).
 
 ## Durable learnings
 

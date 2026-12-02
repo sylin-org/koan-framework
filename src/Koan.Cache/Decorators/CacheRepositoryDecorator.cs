@@ -3,7 +3,9 @@ using Koan.Cache.Abstractions.Stores;
 using Koan.Cache.Entity;
 using Koan.Cache.Stores;
 using Koan.Core;
+using Koan.Data.Abstractions;
 using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Model;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -68,18 +70,41 @@ internal sealed class CacheRepositoryDecorator : IDataRouteAwareRepositoryDecora
             return null;
         }
 
-        var decoratorType = typeof(CachedRepository<,>).MakeGenericType(entityType, keyType);
-        var decorated = ActivatorUtilities.CreateInstance(
-            services,
-            decoratorType,
-            repository,
-            cacheClient,
-            plan,
-            context);
+        // ARCH-0150: CachedRepository<TEntity, TKey> closes through the Entity's generated operations, so a value-type
+        // key (Entity<Guid>, Entity<long>) keeps native code under NativeAOT; no MakeGenericType over the key.
+        var decorated = EntityShape.For(entityType)
+            .Accept(new CachedRepositoryFactory(repository, cacheClient, plan, context, services));
         _logger.LogDebug(
             "Cache decorator applied to repository for {EntityType} using strategy {Strategy}.",
             entityType.Name,
             plan.Policy.Strategy);
         return decorated;
+    }
+
+    private sealed class CachedRepositoryFactory(
+        object repository,
+        CacheClient cacheClient,
+        EntityCachePlan.Resolution plan,
+        DataRepositoryDecorationContext context,
+        IServiceProvider services) : IEntityKeyVisitor<object>
+    {
+        public object Visit<TEntity, TKey>()
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+        {
+            if (repository is not IDataRepository<TEntity, TKey> inner)
+            {
+                throw new InvalidOperationException(
+                    $"Cache decoration for '{typeof(TEntity).Name}' expected an IDataRepository<{typeof(TEntity).Name}, " +
+                    $"{typeof(TKey).Name}> but received '{repository.GetType().Name}'.");
+            }
+
+            return new CachedRepository<TEntity, TKey>(
+                inner,
+                cacheClient,
+                plan,
+                context,
+                services.GetRequiredService<ILogger<CachedRepository<TEntity, TKey>>>());
+        }
     }
 }
