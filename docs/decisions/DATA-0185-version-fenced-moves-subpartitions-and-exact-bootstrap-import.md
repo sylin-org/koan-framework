@@ -109,3 +109,18 @@ surfaced seven sharp edges across `Koan.Data.Core`:
 - **Negative / Boundary:** On adapters without `IInsertOnlyRepository` or `IConditionalWriteRepository`,
   `MutateOrInsert` falls back to `Upsert` and cannot serialize concurrent mutations without `[Version]`
   and CAS or held transactions (surfaced once per entity type via `KoanLog`).
+
+## As-built corrections (2026-12-02)
+
+Recorded the same day while writing DATA-0186, after reading the shipped code. The decision text above is
+left as accepted; where it differs, the code and these notes are the authority.
+
+- **Decision 5:** `EntityContext.SubPartition` composes `"{current}.{segment}"` (a dot), not
+  `"{current}/{segment}"`. Because `.` is also a legal character inside a segment, a nested `t1` + `hot`
+  and a flat partition named `t1.hot` are the same container.
+- **Decision 6:** source deletion is version-fenced for every `[Version]` entity on a store with
+  conditional delete, whether or not `.GuardVersions()` is called. `.GuardVersions()` adds only the
+  destination-side skip. A row skipped because the destination already holds an equal or newer version is
+  still removed from the source when its source version is unchanged.
+- **Decision 6:** `MoveTransferBuilder` also gained `.DeferOnTransactionCommit()`, which queues the move
+  until the ambient `EntityContext` transaction commits instead of refusing to run inside one.

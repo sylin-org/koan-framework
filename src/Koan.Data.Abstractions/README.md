@@ -154,6 +154,22 @@ the stored value stays a string; native ordering of arbitrary Flags combinations
 An explicit external mapping codec remains responsible for its declared physical representation.
 Rows or columns that hold numeric enum values are not rewritten automatically; they require an explicit
 migration to the string representation.
+### Dictionary (metabag) paths
+
+A filter path can continue into a string-keyed dictionary member (`IDictionary<string, T>`,
+`IReadOnlyDictionary<string, T>`, `IDictionary`, `JsonObject`, `JsonElement`, `DataObject`, or a type
+with a `string` indexer). Keys after the first CLR member match case-sensitively (DATA-0187):
+
+```csharp
+var gold = Filter.PathEq("Meta.tier", "gold");
+var small = Filter.Path("Specs.vram", FilterOperator.Lte, 16.0);
+var same = LinqFilterCompiler.Compile<GpuNode>(n => n.Meta["tier"] == "gold");
+```
+
+`Filter.Path` splits on `.`, so a key that itself contains `.` is reachable only through a LINQ indexer.
+`ResolvedField.DynamicSegments` marks which segments are keys, and `InMemoryFilterEvaluator` is the
+reference behavior. A connector pushes such a path only when its `FilterSupport.NestedPaths` is true.
+
 ### Same-identity counterpart predicates
 
 `Filter.SameIdIn<TEntity>(predicate, partition)` requires a matching same-ID Entity in that

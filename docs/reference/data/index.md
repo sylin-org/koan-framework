@@ -4,7 +4,7 @@ domain: data
 title: "Persist and query business state"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-08-06
@@ -75,7 +75,10 @@ candidate settings without changing the active source.
 | Create or update | `entity.Save(ct)` | One logical write |
 | Create without replacing an existing identity | `entity.Insert(ct: ct)` | Qualified native insertion; conflict leaves the stored row unchanged |
 | Replace the revision the caller observed | `entity.ReplaceIf(stored => stored.Revision == expected, ct: ct)` | Qualified native conditional replacement; never creates a missing row |
-| Read-modify-write under contention | `Todo.Mutate(id, m => m.Set(t => t.Count, t => t.Count + 1), ct)` | Hold or `[Version]` CAS retry loop |
+| Read-modify-write under contention | `Todo.Mutate(id, m => m.Inc(t => t.Count), ct)` | Hold or `[Version]` CAS retry loop; no write when nothing changed (`SetIfDifferent`, `When`) |
+| Create on first touch, then mutate | `Todo.MutateOrInsert(id, id => new Todo { Id = id }, m => m.Inc(t => t.Count), ct)` | Hold, or conflict-aware insert plus `[Version]` CAS retry ([DATA-0185](../../decisions/DATA-0185-version-fenced-moves-subpartitions-and-exact-bootstrap-import.md)) |
+| Load pre-computed rows exactly as given | `Todo.Import(rows, ct)` | One bulk upsert that keeps `[State]`, timestamps, and `[Version]` as supplied; validation, transforms, and read-only storage still apply |
+| Value counts for a filter sidebar | `Todo.FacetCounts(baseFilter, dimensions, selections, ct)` | Materializes every matching row and counts in memory; see [facet counts](#count-facet-values) |
 | Delete one, a key set, or a scope | `entity.Remove(ct)`, `Todo.Remove(ids, ct)`, or `Todo.Where(...).Remove(ct)` | Bounded multi-key removal across `string`/`Guid`/`int`/`long` keys (`DATA-0174`) |
 | A finite batch | `Todo.UpsertMany(items, ct)` or `Todo.Batch()...` | Atomicity depends on the provider capability; `[Version]` advances natively on initial inserts and runs CAS verification on updates |
 | The rows whose declared text holds these words, ranked | `Post.Search("copper lantern", limit: 20, ct: ct)` or `Post.Where(...).Search(...)` | Progressive 3-tier search (`hybrid` / `native-fts` / `portable-filter`); writes never blocked |
@@ -98,6 +101,17 @@ SQL/Mongo), inline scalar aggregates `.Exists(ct)` / `.Sum(...)` / `.Avg(...)` /
 (SQL/Mongo `IAggregateRepository` pushdown + O(1) streaming fallback), `.Relatives(...)`, `.Search(...)`,
 `.SearchScored(...)`, or bounded `.Remove(ct)`
 ([DATA-0174](../../decisions/DATA-0174-composable-entity-scope-where-and-multi-key-bounded-remove.md)).
+
+### Filter on a dictionary (metabag) key
+
+A string-keyed dictionary or JSON member filters by key with the same vocabulary
+([DATA-0187](../../decisions/DATA-0187-dictionary-path-filters-columns-diagnostics-and-partial-batch-completion.md)):
+`Node.Where(n => n.Meta["tier"] == "gold")`, `Filter.PathEq("Meta.tier", "gold")`,
+`Filter.Path("Specs.vram", FilterOperator.Lte, 16.0)`, or the JSON filter `{"Meta.tier":"gold"}`. Keys are
+case-sensitive. SQLite, DuckDB, PostgreSQL, CockroachDB, MySQL, SQL Server, and MongoDB push the path down on
+the default document layout (SQLite is the proven one); a `StorageLayout.Columns` Entity and Firebird do not.
+A relational store refuses a dictionary key that holds a quote, a backslash or a control character
+(`NotSupportedException`), because the key is written into a SQL literal; see DATA-0187.
 
 ### Hygiene, uniqueness, validation, and storage exclusions
 
@@ -436,6 +450,22 @@ builder.Services.AddKoan(() =>
 Lifecycle policy applies at the common Entity/Data boundary, so ordinary Entity calls and generated
 protocol surfaces have the same persistence meaning. See [Entity lifecycle](entity-lifecycle.md) for
 phases, prior values, protected fields, bulk behavior, transactions, and deliberate bypasses.
+
+## Count facet values
+
+`TEntity.FacetCounts(baseFilter, dimensions, activeSelections, ct)` (also `Data<TEntity, TKey>.FacetCounts`) answers
+group → value → count for a filter sidebar. Each group is counted with every *other* group's selection applied and
+its own left out, so the selected group keeps showing its alternatives. Declare groups with
+`FacetDimension<TEntity>.ForField(path)`, `.Single(selector)`, or `.Many(selector, hierarchicalDotRollups: true)`
+(`"area.audio.tts"` also counts `"area"` and `"area.audio"`); give a group an `ActiveFilter` for a multi-value
+selection, since `activeSelections` holds one value per group.
+
+The constraint filters run in the store when every selection lowers to a field filter. Otherwise everything runs in
+memory over one query. In both cases every matching row is materialized and counted in memory, with no record
+bound, so keep it for bounded sets with low-cardinality groups. Read counts with `TryGetValue`: on the pushed-down
+path a value with no rows has no entry. `BitsetFacetIndex.Build(items, b => ...)` gives the same leave-one-out
+engine over a list already in memory, with buckets, exclusions, and AND/OR modes
+([DATA-0186](../../decisions/DATA-0186-disjunctive-facet-counts-and-ordinal-string-range-filters.md)).
 
 ## Query and streaming honesty
 

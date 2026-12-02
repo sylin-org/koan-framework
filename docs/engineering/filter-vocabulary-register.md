@@ -4,7 +4,7 @@ domain: data
 title: "Data filter vocabulary register"
 audience: [maintainers, framework-authors, ai-agents]
 status: current
-last_updated: 2026-09-12
+last_updated: 2026-12-02
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-09-12
@@ -104,3 +104,29 @@ passed 112/112 with zero skips on .NET SDK 10.0.401. The focused controls prove 
 `Enumerable.Contains` remains structured while comparer-bearing, entity-dependent, and unrelated
 `Contains` calls remain residual. Consumer revision `e07a84cc3` supplies the SQLite performance
 qualification that exposed the fallback amplification.
+
+## 3. Dictionary (metabag) key paths — SHIPPED — 2026-12-02
+
+**What.** No new operator. Field paths may continue into a string-keyed dictionary or JSON member:
+`Filter.Path(dottedPath, op, value)` / `Filter.PathEq(dottedPath, value)`, the `$` DSL's dotted property
+names (`{"Meta.tier":"gold"}`), and the LINQ lift of a string indexer (`e.Meta["tier"] == "gold"`, through
+`get_Item` or the default indexer; a parameter-free key expression is evaluated). `FieldPathResolver` marks
+key segments in `ResolvedField.DynamicSegments`; keys match case-sensitively. Reading `.Count`, `.Keys`,
+`.Values`, or `ContainsKey` stays a `ClrFilter` residual. Decision record:
+[DATA-0187](../decisions/DATA-0187-dictionary-path-filters-columns-diagnostics-and-partial-batch-completion.md).
+
+**Lowering per adapter.**
+
+| Adapter | Push | Lowering |
+|---|---|---|
+| InMemory / Json | n/a | `ResolvedField.GetValue` segment reader; JSON leaves unwrap to CLR values; mixed numeric types compare numerically |
+| Sqlite / DuckDb / Postgres / Cockroach / MySql / SqlServer | yes (`RelationalFilterSupport.Default.NestedPaths` flipped to `true`) | dialect `Read` over the root `Object` binding plus the key segments, `DocumentOperand` / `DocumentComparand` |
+| any relational `StorageLayout.Columns` Entity | no | `NestedPaths` cleared by `RelationalRepositoryBase` |
+| Firebird | no | `ScalarOnlyFilterSupport` unchanged |
+| Mongo | yes | dynamic segments appended verbatim after the mapped CLR prefix |
+
+**Evidence.** `DictionaryPathFilterAndColumnsInvestigateSpec` proves SQLite pushdown with
+`PushdownGuard.NothingFallsBack` and agreement with `InMemoryFilterEvaluator`. No other adapter has a
+dictionary-path spec. The SQLite, DuckDB, SQL Server, and Npgsql JSON-path builders do not escape `'` in a key, so
+`SqlFilterTranslator` refuses a key holding a quote, a backslash or a control character before it is rendered
+(see DATA-0187, Known limits).

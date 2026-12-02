@@ -17,6 +17,8 @@ Turn Koan entities into controller-first ASP.NET Core APIs, with shared policy, 
 - the same configured security headers on default/static files and API responses
 - redacted runtime facts at `GET /.well-known/Koan/facts`
 - response transformers for deliberate representation shaping
+- static helpers for weak-ETag `304`s, `.md` / `text/markdown` negotiation, and Atom 1.0 / JSONFeed 1.1 feeds
+  ([below](#conditional-reads-markdown-and-feeds))
 - one ordered request-context contributor lifecycle for validated principal, tenant, and Entity read context
 
 ## Install
@@ -419,6 +421,59 @@ public IActionResult Reply(string tangent, string topic, ReplyInput input) => ..
 - **A 401 asks for a credential:** each `IChallenge` you register adds a challenge to `WWW-Authenticate`.
 - **The start check:** `Koan:Web:Authorization:RoutesDeclareAccess=true` stops the host at start over any of your routed
   actions that declares neither a gate nor `[Open]`. See [ARCH-0146](https://github.com/sylin-org/koan-framework/blob/main/docs/decisions/ARCH-0146-a-route-that-declares-access-is-judged-before-binding.md).
+
+## Conditional reads, Markdown and feeds
+
+Four static helpers serve content-shaped pages from your own actions. Nothing composes them for you, and no Koan route
+uses them; call them where you answer the request:
+
+```csharp
+[HttpGet("/posts/{slug}")]
+public async Task<IResult> Show(string slug, CancellationToken ct)
+{
+    var (clean, format) = KoanContentNegotiation.Resolve(Request, slug);   // "hello.md" or Accept: text/markdown
+    var post = await Post.Get(clean, ct);
+    if (post is null) return Results.NotFound();
+    if (format == KoanRepresentation.Markdown)
+        return KoanContentNegotiation.Markdown(post.Markdown, etag: $"{post.Version}-md", HttpContext);
+    return KoanConditionalGet.TryNotModified(HttpContext, $"{post.Version}-html", "private, no-cache")
+        ?? Results.Content(post.Html, "text/html; charset=utf-8");
+}
+```
+
+- `KoanConditionalGet.TryNotModified(context, etag, cacheControl)` stamps `ETag` (quoted for you) and `Cache-Control`,
+  then answers `304` when `If-None-Match` matches by weak comparison, so a proxy's `W/"..."` downgrade still
+  revalidates; otherwise it returns `null`. It does not check the method, so call it from `GET` actions. Its default
+  `Cache-Control` is `public, max-age=0, must-revalidate`: pass `"private, no-cache"` when the answer depends on who
+  is reading.
+- `KoanContentNegotiation.Resolve(request, slug)` lets a `.md`, `.json` or `.html` suffix win and returns the slug
+  without it; otherwise it ranks `Accept`. A missing `Accept` or `*/*` answers `Html`. `Markdown(...)` answers
+  `text/markdown; charset=utf-8` with `Vary: Accept`. Your other representations of the same URL need
+  `Vary: Accept` too, and each representation its own ETag.
+- `KoanSyndication.ServeAtom(context, feed, etag)` and `ServeJsonFeed(...)` write a `KoanFeed` of `KoanFeedItem`s
+  as Atom 1.0 or JSONFeed 1.1, escaped, with the same optional `304`. Set `AuthorName` and give each item content
+  or a URL: the writers do not refuse a feed that breaks those format rules. `ContentHtml` goes out as you give it,
+  so sanitize it first.
+- `SocialCardSvg` (in `Sylin.Koan.Web.OpenGraph`) draws an SVG share card; see that package.
+
+See [WEB-0097](https://github.com/sylin-org/koan-framework/blob/main/docs/decisions/WEB-0097-conditional-get-markdown-syndication-svg-cards-and-command-filters.md).
+
+## A command record's filters
+
+A `[Command]` record's MVC filter attributes run on its projected endpoint, as they would on a controller action:
+
+```csharp
+[Command("POST /api/orders/{OrderId}/refund")]
+[ServiceFilter(typeof(RefundWindowFilter))]
+public sealed record RefundOrder(string OrderId, decimal Amount) : ICommand<RefundReceipt> { ... }
+```
+
+Every attribute on the record that is an `IFilterMetadata` joins the endpoint's filters, `[Produces]`, `[Consumes]`,
+`[ResponseCache]` and `[RequestSizeLimit]` included. Authorization filters run before every other stage, so an action
+filter on the record runs only for a request `[Authorize]` and the access gate admitted; `[AllowAnonymous]` stands
+down `[Authorize]` only, never your filter. A result type that is a value type (`ICommand<long>`) projects under the
+JIT; under NativeAOT building the command's route throws a `NotSupportedException` asking for a reference-type
+result (at boot when the record carries `[Access]`).
 
 ## A watched list in the browser
 

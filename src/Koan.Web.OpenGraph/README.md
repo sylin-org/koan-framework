@@ -48,7 +48,30 @@ token routes it. An Entity read often enough to matter is marked `[Cacheable]` a
 ## Image projection
 
 `CardImage.Recipe("share-card", mediaId)` projects `/media/{id}/share-card`, `CardImage.Raw(mediaId)` projects the
-original, and `CardImage.Url(...)` preserves an external URL. This package composes URLs only; Media owns rendering.
+original, and `CardImage.Url(...)` preserves an external URL. `CardImage` composes URLs only; Media owns raster
+rendering.
+
+## An SVG card image
+
+`SocialCardSvg` draws a card image itself, with no dependency, for a route you map:
+
+```csharp
+[HttpGet("/cards/{slug}.svg")]
+public async Task<IResult> Card(string slug, CancellationToken ct)
+{
+    var post = await Post.Get(slug, ct);
+    if (post is null) return Results.NotFound();
+    return SocialCardSvg.ServeSvg(HttpContext, new SocialCardVisual(
+        Title: post.Title, Subtitle: post.Summary, Eyebrow: "RELEASE", SiteName: "My Site",
+        Specs: [("RUNTIME", ".NET 10"), ("STATUS", post.Status)]), etag: $"card-{post.Version}");
+}
+```
+
+It answers `image/svg+xml`, 1200x630 by default (at least 240 on each side), with the title wrapped to 3 lines, the
+subtitle to 2 and at most 4 spec cells, every value XML-escaped. Wrapping counts characters, so wide scripts can
+overflow, and an emoji at a cut point currently fails the request (WEB-0097). Facebook, X and LinkedIn do not accept SVG
+for `og:image`; use this card where SVG renders (browsers, in-app previews) and a raster image for crawlers.
+`SocialCards.For<T>` never calls it: point a card at your route with `CardImage.Url(...)` if you want it there.
 
 ## A server-rendered page
 
@@ -67,6 +90,7 @@ var head = renderer.RenderHead(new SocialCard(topic.Title, firstWords, Url: addr
 - A card rendered for a signed-in reader carries `Cache-Control: private`; no CDN purge or distributed shell cache is
   claimed.
 - No rendering of the page itself, prerender, headless browser, oEmbed, JSON-LD, sitemap, or routing ownership is provided.
+- The only image it renders is `SocialCardSvg`, on a route the application maps; raster images stay with Media.
 
 See the [OpenGraph guide](../../docs/guides/opengraph-howto.md) and [technical contract](TECHNICAL.md).
 

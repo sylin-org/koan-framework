@@ -4,12 +4,12 @@ domain: data
 title: "Commands, mutations, and atomic scopes"
 audience: [ai-agents, developers]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
   status: not-yet-tested
-  scope: docs/capabilities/data/commands-and-atomicity.md - authored against Wave 11 EntityContext.Atomic, ICommand, IPortableCommand, Entity.Mutate, CommandAttribute, and CommandEndpointController sources
+  scope: docs/capabilities/data/commands-and-atomicity.md - authored against Wave 11 EntityContext.Atomic, ICommand, IPortableCommand, Entity.Mutate, CommandAttribute, and CommandEndpointController sources; v2.2 MutateOrInsert and conditional EntityMutator (DATA-0185) checked against Data.cs and EntityMutator.cs
 ---
 
 # Commands, mutations, and atomic scopes
@@ -42,7 +42,8 @@ Coordinate multi-step Entity mutations with `EntityContext.Atomic(...)`, update 
 | `await EntityContext.Atomic(async ct => ...)` | Native `Hold` on held-transaction stores; `TransactionGuarantee.Coordinated` deferred scope elsewhere; auto-commits on return and rolls back on throw | Multi-entity writes that should commit or roll back together across SQLite, Postgres, Mongo, or `InMemory` |
 | `using (await EntityContext.Hold("name", ct))` | Native held transaction (`write.heldTransaction` required); reads see uncommitted writes; manual `await EntityContext.Commit(ct)` | Single held store when you need read-your-writes serializability under explicit commit control |
 | `using (EntityContext.Transaction("name"))` | Deferred write queue (`Commit()` flushes `Save`/`Patch`/`Remove` together) | Batching writes cleanly when native holds are absent or unnecessary |
-| `await Entity.Mutate(id, m => ...)` | Held transaction on held stores; bounded `[Version]` CAS retry loop (up to 16 attempts) elsewhere | Atomic counter increments (`Inc`), property updates (`Set`), or list mutations (`Append`, `RemoveItem`) |
+| `await Entity.Mutate(id, m => ...)` | Held transaction on held stores; bounded `[Version]` CAS retry loop (up to 16 attempts) elsewhere; no write at all when no operation changed the row | Atomic counter increments (`Inc`), property updates (`Set`, `SetIfDifferent`), conditional steps (`When`), or list mutations (`Append`, `RemoveItem`) |
+| `await Entity.MutateOrInsert(id, seed, m => ...)` | Held transaction on held stores; elsewhere a conflict-aware `Insert` of `seed(id)` with the mutations applied when absent, and a bounded `[Version]` CAS retry (up to 32 attempts) when present or when a concurrent insert wins; plain `Upsert` where the adapter lacks insert-only | Counters, watermarks, and projections created on first touch, without a `Get` + `Insert` + `Mutate` retry loop |
 | `ICommand<TResult>.Send(ct)` | Runs inside a strict `Hold` (unless `IPortableCommand<TResult>` or `[PortableCommand]`) | Single-store serialized commands with typed `Outcome<TResult>` (`Done` / `Refused` / `Failed`) |
 | `ICommand<TResult>.SendPortable(ct)` | Native `Hold` when supported; coordinated deferred scope otherwise | Commands tested in `InMemory` or running on MongoDB/Redis/SQLite alike |
 
@@ -74,6 +75,15 @@ var updated = await Order.Mutate("ord-1", m => m
     .Set(o => o.Refunded, true)
     .Inc(o => o.Balance, -25m)
     .Append(o => o.Notes, "Partial refund"), ct);
+
+// 1b. Create on first touch, then mutate; conditional steps write nothing when nothing changed:
+var counter = await Order.MutateOrInsert("ord-2",
+    id => new Order { Id = id, CustomerId = "c-9" },
+    m => m.Inc(o => o.Balance, 10m), ct);
+
+await Order.Mutate("ord-2", m => m
+    .SetIfDifferent(o => o.CustomerId, "c-9")                       // equal: no-op
+    .When(o => !o.Refunded, w => w.Append(o => o.Notes, "Seen")), ct);
 
 // 2. Multi-step atomic scope (uses native Hold on SQLite, coordinated scope elsewhere):
 await EntityContext.Atomic(async token =>
@@ -122,6 +132,21 @@ var outcome = await new RefundOrder("ord-1", 10m, "Damaged box").SendPortable(ct
 - Route parameters (`{OrderId}`) bind automatically alongside JSON body fields; DataAnnotations and `FieldAccess` rules apply before `Run(ct)` executes.
 - Sending an `Idempotency-Key` header caches completed responses scoped to `(command, subject, key)` and replays identical requests with `Idempotent-Replayed: true`, returning `409 Conflict` (`idempotency-in-progress` or `idempotency-conflict`) on concurrent in-flight duplicates or payload mismatches.
 - Set `StrictHold = true` on `[Command(...)]` when the command must refuse execution unless the active route supports native `write.heldTransaction`.
+- MVC filter attributes on the command record (`ActionFilterAttribute`, `[ServiceFilter]`, `[ResponseCache]`, any `IFilterMetadata`) run on its projected endpoint, after `[Authorize]` and the access gate ([WEB-0097](../../decisions/WEB-0097-conditional-get-markdown-syndication-svg-cards-and-command-filters.md)).
+- A value-type `TResult` (`ICommand<bool>`) projects under the JIT; under NativeAOT the route refuses with a `NotSupportedException` asking for a reference-type result.
+
+## `Mutate` and `MutateOrInsert` details
+
+- `Mutate` returns `null` when the row does not exist (and inside a deferred `EntityContext.Transaction`, where the
+  change is queued). When every operation reports no change (`SetIfDifferent` with an equal value, a `When` whose
+  predicate is false), it returns the loaded row and performs no store write, so `[Timestamp]` and `[Version]` do not
+  move.
+- `MutateOrInsert(id, seed, configure)` builds `seed(id)`, applies `configure` to it, and inserts it. Both verbs have
+  a `partition` overload: `null` inherits the ambient partition and `""` targets the base container
+  ([DATA-0185](../../decisions/DATA-0185-version-fenced-moves-subpartitions-and-exact-bootstrap-import.md)).
+- An entity without `[Version]` on a store without `write.heldTransaction` has no compare-and-set to retry on, so
+  concurrent writers can still lose updates there. Koan logs one data warning per entity type when that happens.
+  Add `[Version]` when concurrent `Mutate` calls on such a store must not lose updates.
 
 ## Do not, at this level
 

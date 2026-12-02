@@ -90,6 +90,13 @@ with `Embed`, `Evaluate`, and `Rerank` capabilities, reporting its model dimensi
 `.Verify(against:)` receives an `Uncertain` System-1 verdict, it automatically escalates to an
 active Chat adapter (System-2) unless `escalateUncertain: false`.
 
+`Ai.Rerank` scores with `RerankModelPath` when set, else with `EvaluatorModelPath`, else with the
+embedding model; the startup line reports `rerankMode`. Bi-encoder reranking reuses the model that
+produced your vectors, so expect order close to vector search; a WordPiece cross-encoder (for
+example an MS-MARCO MiniLM export) is what changes relevance. `RerankModelPath` does not affect
+`Ai.Judge`, which uses `Evaluate` and therefore `EvaluatorModelPath`. Each document is one CPU model
+run, so latency grows with the document count.
+
 The ONNX sessions are DI-owned singletons and disposed with the host. Runtime health is inspected by
 the loaded adapter: `inproc://onnx` is an identity for routing and diagnostics, not an HTTP
 endpoint, so no network probe is made.
@@ -97,6 +104,9 @@ endpoint, so no network probe is made.
 ## Boundaries
 
 The model must be BERT-compatible with the tokenizer and tensor shapes implemented by this adapter.
+That includes cross-encoders: place the cross-encoder's own `vocab.txt` beside it or set
+`RerankVocabPath`, otherwise the embedding vocabulary is used. The repository ships only the
+all-MiniLM-L6-v2 bi-encoder; no cross-encoder model is provided.
 Koan does not download, convert, quantize, update, or judge the semantic quality of the model.
 Missing or incompatible artifacts fail explicitly.
 

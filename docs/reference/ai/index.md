@@ -4,7 +4,7 @@ domain: ai
 title: "Add model-powered operations"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
@@ -89,6 +89,65 @@ For Entity-aware embeddings and nearest-neighbor retrieval, continue to
 [Vector search](vector.md). `[Embed]` adds automatic vector synchronization to Entity saves,
 `Entity.Ai` provides type-scoped `Search`, `SearchScored`, and `Embed`, and `[Searchable]` /
 `Entity.Search` (`Entity.Where(...).Search`) provides progressive full-text and hybrid search.
+
+### Rerank documents (`Ai.Rerank`)
+
+`Ai.Rerank` scores documents against a query and returns them highest first. The in-process ONNX
+connector is the shipped provider that implements it, so with `Koan:Ai:Onnx:ModelPath` set it runs on
+the local CPU with no extra configuration
+([AI-0049](../../decisions/AI-0049-in-process-cpu-rerank-in-the-onnx-connector.md)):
+
+```csharp
+using Koan.AI;
+using Koan.AI.Contracts.Models;
+using Koan.AI.Contracts.Options;
+
+RankedDocument[] ranked = await Ai.Rerank(
+    "domestic feline pets",
+    ["Quarterly tax filing", "Cats and kittens as indoor pets", "Bread fermentation"],
+    new RerankOptions { TopN = 2, Threshold = 0.2 },
+    ct);
+// Each RankedDocument carries Index (position in the input), Document, and Score (0..1 on ONNX).
+```
+
+`RerankOptions` also carries `Source`, `Model`, and `VendorOptions`; `Ai.RerankResult(...)` returns the
+same documents with `Model` and `Latency`. Select the source with `RerankOptions.Source`,
+`Ai.Scope(rerank: "onnx")`, or `"Ai.Rerank": "onnx"` under `Koan:Providers`. Without a dedicated model,
+ONNX re-scores with the embedding model (cosine similarity); set `Koan:Ai:Onnx:RerankModelPath` (plus
+`RerankVocabPath` and `RerankMaxTokens`, default `512`) to a WordPiece cross-encoder for sharper
+relevance. Each call records one `Rerank` step in `AiReceipt` with provider, model, and latency, and no
+token counts. See the [ONNX package](../../../src/Connectors/AI/Onnx/README.md) for model limits.
+
+### Reasoning effort and thinking budgets
+
+`ChatOptions` carries two provider-neutral reasoning controls beside `Think`
+([AI-0048](../../decisions/AI-0048-ai-pipeline-middleware-reasoning-options-and-capability-election-facts.md)):
+`Effort` (`AiReasoningEffort`: `Minimal`, `Low`, `Medium`, `High`, `Max`) and `ThinkingBudgetTokens`.
+No `VendorOptions` are needed:
+
+```csharp
+using Koan.AI;
+using Koan.AI.Contracts.Options;
+
+string plan = await Ai.Chat("Plan the warehouse move step by step.", new ChatOptions
+{
+    Effort = AiReasoningEffort.High,
+    ThinkingBudgetTokens = 4096
+}, ct);
+```
+
+Each hosted adapter translates what its API accepts and ignores the rest:
+
+| Provider | `Effort` | `ThinkingBudgetTokens` / `Think` |
+|---|---|---|
+| `anthropic` | `output_config.effort`: `Minimal` and `Low` send `low`, then `medium`, `high`, `max` | A budget above 0, or `Think = true`, sends `thinking` `{ type: enabled, budget_tokens }` (1024 when no budget is given); `Think = false` suppresses it |
+| `openai`, `glm` | `reasoning_effort`: `minimal`, `low`, `medium`, `high` (`Max` sends `high`) | Ignored |
+| `gemini` | `gemini-3*` models: `thinkingConfig.thinkingLevel` (`MINIMAL` to `HIGH`, `Max` sends `HIGH`). Other models, when no budget is given: `thinkingBudget` 512, 1024, 8192, 16384, 24576 | `thinkingConfig.thinkingBudget` (values from `-1`); on `gemini-3*` only when no `Effort` is given. `Think` is ignored |
+
+When thinking or reasoning effort is active, Anthropic and OpenAI drop mapped `Temperature` and `TopP`
+unless you pass them in `VendorOptions`. A `VendorOptions` `thinkingConfig` replaces Gemini's mapping,
+and a vendor `output_config` member wins over Anthropic's. Ollama maps only `Think`; CLI endpoints and
+the other local engines ignore all three.
 
 ## Sandboxed multimodal attachments (`AiAttachment`)
 
@@ -369,6 +428,44 @@ if (inspection.Available)
     sourceControl.Apply(candidateSource);
 ```
 
+## Pipeline middleware (`IAiMiddleware`)
+
+Wrap chat, streaming, and embedding calls with cross-cutting policy (redaction, quota checks, prompt
+audit, test interception) without replacing the pipeline. Implement only the methods you need; the
+others pass through:
+
+```csharp
+using Koan.AI;
+using Koan.AI.Contracts.Models;
+using Koan.Core;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+public sealed class AuditMiddleware(ILogger<AuditMiddleware> log) : IAiMiddleware
+{
+    public async Task<AiChatResponse> Prompt(
+        AiChatRequest request,
+        Func<AiChatRequest, CancellationToken, Task<AiChatResponse>> next,
+        CancellationToken ct = default)
+    {
+        var response = await next(request, ct);
+        log.LogInformation("AI chat answered by {Adapter}", response.AdapterId);
+        return response;
+    }
+}
+
+public sealed class AuditModule : KoanModule
+{
+    public override void Register(IServiceCollection services) => services.AddAiMiddleware<AuditMiddleware>();
+}
+```
+
+`AddAiMiddleware<T>()` registers a singleton; the first registered is outermost, and registering the same
+type twice has no effect. Middleware wraps `IAiPipeline.Prompt`, `Stream`, and `Embed` outside the
+built-in cache, trace, and routing, so `Ai.Chat`, `Ai.Stream`, `Ai.Embed`, and `Ai.Understand<T>` pass
+through it. Protocol verbs that call adapters directly (`Ai.Rerank`, `Ai.Imagine`, `Ai.Transcribe`,
+`Ai.Speak`, `Ai.Judge` System-1) do not.
+
 ## Transient retry and provider failures
 
 Every hosted HTTP connector (`openai`, `glm`, `anthropic`, `gemini`) builds its `HttpClient` through one
@@ -519,6 +616,11 @@ Run these scripts alone: every project builds into one shared output path.
 
 - A referenced but unreachable local or unauthenticated CLI provider stays cleanly inactive. Invalid
   explicit placement fails startup.
+- Startup records which source won each core capability as `Election` facts `ai.elected.chat`,
+  `ai.elected.embed`, and `ai.elected.judge` (readable at `/.well-known/Koan/facts` and `koan://facts`),
+  and logs one `ai.election` boot line naming source, provider, and priority. The judge fact follows
+  `Ai.Judge`'s order: an `Evaluate` source, else a `Rerank` source, else the chat winner (reason
+  `chat-fallback`). There is no `ai.elected.rerank` fact; the ONNX boot line reports its `rerankMode`.
 - `Ai.IsAvailable` and `Ai.TryResolve()` are optional host probes. Required operations without an
   active capable source fail correctively.
 - Hosted provider HTTP failures surface as `AiProviderException` after bounded transient retry (see above).

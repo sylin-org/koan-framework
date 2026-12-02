@@ -4,7 +4,7 @@ domain: web
 title: "Expose Entities through HTTP"
 audience: [developers, architects, ai-agents]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-10-19
@@ -261,6 +261,30 @@ public sealed record RefundOrder(string OrderId, decimal Amount) : ICommand<Refu
   `StrictHold = true`.
 - Maps `Outcome<TResult>` directly: `Done` returns `SuccessStatusCode` (`200` by default) with
   `TResult`; `Refused` / `Failed` map to `409 Conflict` or typed `ProblemDetails` (`400`/`403`/`404`).
+- MVC filter attributes on the record (any `IFilterMetadata`: an `ActionFilterAttribute`, `[ServiceFilter]`,
+  `[TypeFilter]`, `[Produces]`, `[ResponseCache]`, `[RequestSizeLimit]`) run on the projected endpoint as on a
+  controller action. Authorization filters, `[Authorize]` and the access gate among them, run before them
+  ([WEB-0097](../../decisions/WEB-0097-conditional-get-markdown-syndication-svg-cards-and-command-filters.md)).
+- A value-type `TResult` (`ICommand<long>`) projects under the JIT. Under NativeAOT, building its route throws a
+  `NotSupportedException` asking for a reference-type result ([ARCH-0150](../../decisions/ARCH-0150-nativeaot-value-key-dispatch-and-scheduled-aot-floor.md)).
+
+## Conditional reads, Markdown and feeds
+
+Content pages answered by your own actions can use four static helpers; nothing composes them and no Koan route
+calls them. `EntityController` stamps `ETag` from `[Version]` for `If-Match` writes but does not answer
+`If-None-Match` with `304`.
+
+| Helper | Package | What it does |
+| --- | --- | --- |
+| `KoanConditionalGet.TryNotModified(context, etag, cacheControl)` | `Sylin.Koan.Web` | stamps `ETag` and `Cache-Control`, answers `304` on a weak `If-None-Match` match, else `null` |
+| `KoanContentNegotiation.Resolve(request, slug)` / `.Markdown(text, etag, context)` | `Sylin.Koan.Web` | `.md` / `.json` / `.html` suffix or `Accept` ranking; `text/markdown` with `Vary: Accept` |
+| `KoanSyndication.ServeAtom` / `ServeJsonFeed` (`ToAtomXml` / `ToJsonFeed`) | `Sylin.Koan.Web` | Atom 1.0 and JSONFeed 1.1 from a `KoanFeed`, escaped, optional `304` |
+| `SocialCardSvg.ServeSvg` / `RenderSvg` | `Sylin.Koan.Web.OpenGraph` | a 1200x630 SVG share card from a `SocialCardVisual` |
+
+The default `Cache-Control` is `public, max-age=0, must-revalidate`; pass `"private, no-cache"` for anything that
+depends on the reader. Give each representation of a URL its own ETag and `Vary: Accept`. See the
+[Koan.Web README](../../../src/Koan.Web/README.md#conditional-reads-markdown-and-feeds) and WEB-0097 for the known
+limits.
 
 ## Authorization, field policy, and relationships
 

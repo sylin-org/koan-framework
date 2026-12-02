@@ -184,6 +184,8 @@ Ergonomics:
 - #30: the embedding-worker flag bypasses the job coordinator.
 - #33: assets/models ships only the bi-encoder all-MiniLM-L6-v2. Frontier asks for a small MNLI cross-encoder
   behind Ai.Judge for entailment.
+  (2026-12-02: v2.3 / AI-0049 added a dedicated `Rerank` cross-encoder slot. `#33` stays open: `Ai.Judge`
+  reads `EvaluatorModelPath`, never `RerankModelPath`, and no MNLI WordPiece asset ships.)
 
 Doc drift:
 - #1/#10: Canon OnIntake, AI-0046 RunDurable, a missing using in let-an-agent-use-my-app, WEB-0094 import names.

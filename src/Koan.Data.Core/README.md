@@ -17,6 +17,9 @@ Data access core for Koan: common primitives, options, and helpers used by relat
 - Compact provider-neutral aggregate mapping with host-scoped compiled plans and shared physical encodings
 - Selection-aware health semantics for data connectors
 - Support for paging, streaming, and batching semantics (see references)
+- `Mutate` / `MutateOrInsert` with conditional `EntityMutator` steps, exact bootstrap `Import`, and
+  `EntityContext.SubPartition` (DATA-0185)
+- Leave-one-out disjunctive facet counts: `BitsetFacetIndex` and `Entity.FacetCounts` (DATA-0186)
 
 ## Install (minimal setup)
 
@@ -452,6 +455,59 @@ A source can override both for every Entity it stores:
 - Koan's own infrastructure Entities carry `[FrameworkEntity]`, so a source's `Layout` or `ReadOnly` never reshapes
   the outbox, the job ledger or an audit trail. With the outbox active on a held-transaction adapter, an
   `Access=ReadOnly` default source refuses startup (`koan.data.storage.outbox-read-only`); set
-  `Koan:Data:Outbox:Mode=Disabled` or give the source `Access=ReadWrite`.
+  `Koan:Data:Outbox:Mode=Disabled` or give the source `Access=ReadWrite`. The outbox sweeper does not run when
+  `Koan:BackgroundServices:Enabled=false`, and skips a route whose outbox storage is read-only (JOBS-0012).
 - `Entity.Schema.Investigate()` reports how the Entity binds its store's schema. An adapter that cannot investigate
   answers with the Entity's policy and one `koan.data.schema.investigation-unsupported` finding, without any I/O.
+
+## Mutate or insert, exact import, and nested partitions
+
+```csharp
+var tally = await Tally.MutateOrInsert("daily", id => new Tally { Id = id }, m => m.Inc(t => t.Hits), ct);
+await Tally.Mutate("daily", m => m.SetIfDifferent(t => t.Label, "Daily"), ct);   // equal: no write
+var loaded = await Tally.Import(harvested, ct);                                  // keeps [State]/[Version]/stamps
+
+using (EntityContext.Partition("t1"))
+using (EntityContext.SubPartition("hot"))   // "t1.hot"
+    await Tally.Get("daily", ct);
+```
+
+- `MutateOrInsert(id, seed, configure)` returns the stored entity. Under a hold it reads, then inserts or mutates in
+  that hold. Elsewhere it inserts `seed(id)` with `configure` applied through the insert-only terminal (or `Upsert`
+  where the adapter has none), and on a conflict or `[Version]` CAS refusal reloads and retries, up to 32 attempts. After that it throws a `Refusal` with a `concurrency` conflict
+  reason.
+- `Mutate` returns `null` for a missing row. When no operation changes the row (`SetIfDifferent` with an equal
+  value, a false `When` predicate), it returns the row without writing. Both verbs log `mutate.unversioned` once per
+  entity type when they run without `[Version]` on a store without `write.heldTransaction`.
+- `Import(items[, partition])` runs `UpsertMany` under exact transfer fidelity: Lifecycle validation, write stamps,
+  and `[Version]` advance/CAS are skipped, while read-only storage, data validation, managed scopes, and field
+  transforms still apply. Use it for brownfield bootstrap, not for ordinary writes.
+- `partition: ""` on `Mutate`, `MutateOrInsert`, `Import`, `Insert`, `Remove`, `Transition`, and transfer
+  `FromPartition`/`ToPartition` targets the base container; `null` inherits. `EntityContext.SubPartition(segment)`
+  composes `"{current}.{segment}"` under an ambient partition, or `segment` at base scope.
+- A `Move` can `.GuardVersions()` (skip destination rows already at an equal or newer `[Version]`) and
+  `.DeferOnTransactionCommit()` (run after the ambient transaction commits). Source deletion on a `[Version]` Entity
+  is fenced on the copied version where the adapter supports conditional delete. See DATA-0185.
+
+## Facet counts
+
+```csharp
+var dimensions = new Dictionary<string, FacetDimension<Model>>
+{
+    ["provider"] = FacetDimension<Model>.ForField(FieldPath.Of(nameof(Model.Provider))),
+    ["area"] = FacetDimension<Model>.Many(m => m.Areas, hierarchicalDotRollups: true)
+};
+var counts = await Model.FacetCounts(baseFilter: null, dimensions,
+    new Dictionary<string, string?> { ["provider"] = "google" }, ct);
+```
+
+- Counts are leave-one-out: a group is counted with every other group's selection applied and its own left out.
+- When every selection lowers to a field filter (`ForField` without rollups, or a dimension `ActiveFilter`), each
+  distinct leave-one-out filter runs as one store query. Otherwise one query runs under `baseFilter` and the other
+  constraints are evaluated in memory. Either way all matching entities are materialized with no record bound, and
+  the counting is in memory.
+- Bitset memory is about `distinct values * rows / 8` bytes per group; keep groups low-cardinality. A value with no
+  rows may be absent from the result rather than `0`.
+- `BitsetFacetIndex.Build(items, b => b.Facet(...).FacetMany(...).Bucket(...))` and `Evaluate(BitsetFacetQuery<T>)`
+  give the same engine over a resident list, with `!token` exclusions, `OrWithinGroup` / `AndWithinGroup` modes, and
+  a text predicate. See DATA-0186.

@@ -22,6 +22,14 @@ module-free Abstractions package. Application code should not consume these cont
 - `SqlFilterTranslator(IRelationalMappingDialect, MappingPlan)` resolves the filter through the map and applies the
   binding codec before comparable scalar encoding. The caller-resolver constructor remains only for adapters awaiting
   their own conformance card.
+- `RelationalFilterSupport.Default` declares `NestedPaths = true` (DATA-0187). A nested path the map binds reads
+  through that binding. A path with dictionary-key segments (`ResolvedField.DynamicSegments`) that the map does not
+  bind reads the key through the canonical root `Object` binding: `IRelationalMappingDialect.Read` over the root's
+  physical path plus the logical segments, wrapped in `DocumentOperand`, with the comparand encoded by
+  `DocumentComparand`. `RelationalRepositoryBase` clears `NestedPaths` when it describes a `StorageLayout.Columns`
+  Entity, so nested and dictionary paths there stay residual. Dictionary keys are caller text and reach the dialects'
+  inlined JSON-path literals, so `SqlFilterTranslator` refuses a key holding a quote, a backslash or a control
+  character before any dialect renders it (DATA-0187).
 - `RelationalPlanCache<TPlan>` holds a repository's compiled plans, one per physical container, as an LRU: a full cache
   drops the least recently used plan and never refuses a container (DATA-0162). Every relational adapter keys its plans
   through it.

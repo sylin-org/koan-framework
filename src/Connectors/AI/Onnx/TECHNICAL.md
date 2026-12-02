@@ -28,8 +28,29 @@ Relative paths resolve from `AppContext.BaseDirectory`. `ModelName` is the routi
 `Dimension` is a fallback when output metadata cannot determine vector width. `MaxTokens`, `LowercaseInput`, and
 `NormalizeEmbeddings` control preprocessing and output.
 
+## Rerank
+
+The rerank scorer is fixed when the adapter is built ([AI-0049](../../../../docs/decisions/AI-0049-in-process-cpu-rerank-in-the-onnx-connector.md)):
+`RerankModelPath` first (reusing the evaluator session when it is the same file and vocabulary), else
+`EvaluatorModelPath`, else bi-encoder cosine over `ModelPath`. The startup line `onnx.activation ready` reports it as
+`rerankMode` (`cross-encoder` or `bi-encoder`).
+
+- Bi-encoder: query and documents are embedded with `Embed` (each text truncated at `MaxTokens`), then scored with
+  `TensorPrimitives.CosineSimilarity` clamped to `[0, 1]`.
+- Cross-encoder: one session run per document. The query takes at most half of `RerankMaxTokens`, the document the
+  rest, encoded as `[CLS] query [SEP] document [SEP]` with `token_type_ids` 0 then 1. One logit is a sigmoid, two
+  logits a softmax of index 1, three or more a softmax of the last index (assumed entailment).
+- `Threshold` filters before `TopN`; ties keep input order; NaN scores are `0`.
+- Inference is CPU-only with default `SessionOptions`, batch size 1, and runs synchronously on the caller's thread.
+  Tokenization is serialized by one lock; `InferenceSession.Run` is called concurrently.
+- `RerankResponse.Model` is the requested model or `ModelName`, also when a cross-encoder scored the documents.
+- Without `RerankVocabPath` and without `vocab.txt` beside the rerank model, the primary `VocabPath` tokenizer is used.
+  Supply the cross-encoder's own vocabulary.
+
 ## Boundaries
 
 The connector expects a BERT-compatible sentence-embedding model and WordPiece vocabulary with the input/output
-shapes implemented by the adapter. It does not download, convert, quantize, update, or validate the semantic quality
+shapes implemented by the adapter. Cross-encoders are held to the same rule: RoBERTa or DeBERTa models with BPE or
+SentencePiece vocabularies are not supported, and NLI heads whose entailment label is not the last logit score the
+wrong class. It does not download, convert, quantize, update, or validate the semantic quality
 of a model. A structurally incompatible model fails during startup or inference rather than being silently adapted.

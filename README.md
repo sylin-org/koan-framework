@@ -213,7 +213,7 @@ public class GardenSteward : AiAgent;
 - `item.Understand<MarketListing>()` extracts schema-validated structured outputs without prompt boilerplate.
 - `story.Verify(against: item.Description)` runs fast local System-1 `ONNX` evaluation (~2 ms, zero token cost) and escalates only `Uncertain` cases to a configured System-2 LLM, recording both steps in `AiReceipt`.
 - `GardenSteward.InSession(sessionId).AskTraced(prompt, User)` maintains `Entity`-backed multi-turn `AiSession` memory over governed `[Tools<...>]` and domain-verb `[Mcp]` methods.
-- **Dual Cloud + Zero-Key Subscription CLI Transports & `Koan:Providers` Switchboard:** `Sylin.Koan.AI.Connector.Anthropic`, `.OpenAI`, and `.Gemini` each contribute both Cloud HTTP endpoints (`Priority = 50`) and sandboxed local CLI endpoints (`claude`, `codex`, `agy` / `gemini` at `Priority = 30`), alongside local `Onnx`, `Ollama`, `LMStudio`, `LlamaCpp`, and `ComfyUi`. Switch providers per pillar or AI capability in configuration with zero code changes:
+- **Dual Cloud + Zero-Key Subscription CLI Transports & `Koan:Providers` Switchboard:** `Sylin.Koan.AI.Connector.Anthropic`, `.OpenAI`, and `.Gemini` each contribute both Cloud HTTP endpoints (`Priority` 50–52) and sandboxed local CLI endpoints (`claude`, `codex`, `agy` / `gemini` at `Priority` 30–32), alongside local `Onnx`, `Ollama`, `LMStudio`, `LlamaCpp`, and `ComfyUi`. Switch providers per pillar or AI capability in configuration with zero code changes:
 
 ```json
 {

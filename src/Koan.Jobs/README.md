@@ -127,6 +127,25 @@ and composition refuses the combination.
 
 Inspect `jobs:dispatch` alongside `jobs:ledger` through `/.well-known/Koan/facts` or `koan://facts`.
 
+## Configuration and worker tiers
+
+`JobsOptions` binds from `Koan:Jobs` (JOBS-0012); `services.Configure<JobsOptions>(...)` registered after
+`AddKoan()` layers on top. Two switches stop this host's worker without removing `IJobCoordinator`, so `.Job.Submit()`
+still queues work for another host to run:
+
+```json
+{
+  "Koan": {
+    "Jobs": { "Enabled": false, "PollInterval": "00:00:15" },
+    "BackgroundServices": { "Enabled": false }
+  }
+}
+```
+
+`Koan:Jobs:Enabled` stops only the Jobs worker. `Koan:BackgroundServices:Enabled=false` also stops the
+transactional-outbox sweeper. With `ImplicitUsings` enabled, the package adds
+`global using Koan.Data.Core.Model;` so `.Job` and `.Jobs` resolve without an extra `using`.
+
 ## Boundaries
 
 - Execution is at-least-once; handlers must be idempotent.
@@ -147,9 +166,12 @@ Inspect `jobs:dispatch` alongside `jobs:ledger` through `/.well-known/Koan/facts
   without promising a single run: two transactions that submit one key at once each commit a job.
 - `[JobPersistence(JobPersistenceMode.DataStore)]` fails host composition when no durable Data adapter is available;
   Koan never silently weakens that declared requirement to in-memory execution.
-- The durable ledger needs a writable store. When it is elected and its source is `Access=ReadOnly`, the host refuses
-  to start (`koan.data.storage.jobs-read-only`); give that source `Access=ReadWrite`. The ledger's Entities are
-  framework Entities, so a source's `Layout` or `ReadOnly` setting never applies to them (DATA-0183).
+- The durable ledger needs a writable store. When it is elected, this host runs the worker, and the ledger's source is
+  `Access=ReadOnly`, the host refuses to start (`koan.data.storage.jobs-read-only`); give that source
+  `Access=ReadWrite`. A host that runs no worker (`Koan:Jobs:Enabled=false`, `EnableWorker=false`, or
+  `Koan:BackgroundServices:Enabled=false`) skips the check, but a submission from it still needs a writable ledger.
+  The ledger's Entities are framework Entities, so a source's `Layout` or `ReadOnly` setting never applies to them
+  (DATA-0183, JOBS-0012).
 - Durable SQLite behavior does not prove every distributed provider or topology.
 - Source submission is pointwise, sequential, and not collection-atomic. A provider call that throws
   is not reported as confirmed acceptance; retry that item under the job's declared idempotency policy.

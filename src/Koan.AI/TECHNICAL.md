@@ -9,7 +9,7 @@ source: src/Koan.AI/
 ## Ownership
 
 `Sylin.Koan.AI` owns the concern-level provider plan, adapter catalog, source routing, health observation, recipes,
-category policy, and the `Client` facade. Provider packages own only protocol translation, exact options, discovery
+category policy, and the `Ai` facade. Provider packages own only protocol translation, exact options, discovery
 health qualification, and a thin activation description. Core owns generic service discovery and semantic
 contribution scheduling.
 
@@ -89,7 +89,17 @@ consume it instead of each inventing a policy.
 
 ## Host contract
 
-`IAiPipeline` is a composed-host singleton. `Client` resolves it from the active host at operation time and does not
+`IAiPipeline` is a composed-host singleton. When any `IAiMiddleware` is registered (`AddAiMiddleware<T>()`,
+`TryAddEnumerable`, so a type registers once), the singleton is an internal `MiddlewareAiPipeline` that chains
+`Prompt`, `Stream`, and `Embed` through the middlewares in registration order around `KoanAiPipeline`; otherwise it is
+`KoanAiPipeline` itself. Protocol verbs that resolve adapters directly (`Rerank`, `Imagine`, `Transcribe`, `Speak`,
+System-1 `Judge`) do not pass through middleware.
+
+Startup provenance (`AiProvenancePublisher`) records `KoanFactKind.Election` facts `ai.elected.chat`,
+`ai.elected.embed`, and `ai.elected.judge` (judge order: `Evaluate`, then `Rerank`, then the chat winner) and one
+`ai.election` boot line. A priority tie in that report is broken by source name.
+
+`Ai` resolves the pipeline from the active host at operation time and does not
 retain a process-global provider. Optional probes return absence; required operations distinguish missing host,
 disposed host, and missing pipeline with `KoanHostContextException`.
 

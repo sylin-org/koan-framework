@@ -206,7 +206,7 @@ Every agent executing this Epic MUST follow these operational rules without exce
   - `src/Koan.Core/Hosting/Registry/RegistryManifestLoader.cs`
   - `tests/Suites/Core/Koan.Core.Tests/**`
 - **Delivers:**
-  1. **`build/Koan.SourceConsumer.props` & `.targets` (`#4`):** Reusable MSBuild imports parameterized by `$(KoanRoot)` that wire `Sylin.Koan.Core.props`, `Sylin.Koan.Core.targets`, and the `Koan.Core.Registry.Generators` analyzer automatically for external `ProjectReference` consumers.
+  1. **`build/Koan.SourceConsumer.props` & `.targets` (`#4`):** Reusable MSBuild imports parameterized by `$(KoanRoot)` that wire `Sylin.Koan.Core.targets` (no `Sylin.Koan.Core.props` exists; see `BUILD-0076`) and the `Koan.Core.Registry.Generators` analyzer automatically for external `ProjectReference` consumers.
   2. **Unmanifested `KoanModule` Diagnostic (`#21`):** In `RegistryManifestLoader.PopulateFromAssembly`, when a `KoanModule` is discovered at runtime via reflection on an assembly that lacks `[AssemblyMetadata("Koan.SkipRuntimeModuleDiscovery", "true")]` (meaning the source generator did not run on that assembly), emit a once-per-assembly `KoanLog.BootWarning` naming the assembly and pointing to `Sylin.Koan.Core` / `build/Koan.SourceConsumer.targets`.
 
 ### `WP-V5b` — Contributor Source-Consumption Guide & Final `v2.2` Certification Docs
