@@ -474,7 +474,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             {
                 var name = $"{prefix}{parameterIndex++}";
                 parameters.Add(name, plan.JsonParameter(value));
-                var path = "'{" + string.Join(',', value.Binding.PhysicalPath.Segments.Select(NpgsqlDialect.EscapePath)) + "}'";
+                var path = NpgsqlDialect.PathLiteral(value.Binding.PhysicalPath.Segments);
                 expression = $"jsonb_set({expression}, {path}, CAST(@{name} AS jsonb), true)";
             }
             assignments.Add($"{root} = {expression}");

@@ -739,7 +739,15 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
   code rather than from the commit messages, and each carries a "Known limits" section. What that reading found:
   dogfood `#33` is still open (`Ai.Judge` never reaches `RerankModelPath`, and no cross-encoder asset ships);
   `FacetCounts` materializes every matching row with no bound; the four web helpers are static utilities that
-  `AddKoan()` does not compose, and `KoanConditionalGet` defaults to `Cache-Control: public`; DATA-0185 said
-  `SubPartition` joins with `/` when the code joins with `.`; and V4 let a dictionary filter key reach a SQL
-  literal unescaped, now refused in `SqlFilterTranslator`. A feature that ships without its record ships
-  without anyone having read it whole. (2026-12-02)
+  `AddKoan()` does not compose, and `KoanConditionalGet` defaulted to `Cache-Control: public` (now
+  `private, no-cache`); DATA-0185 said `SubPartition` joins with `/` when the code joins with `.`; and V4 let a
+  dictionary filter key reach a SQL literal unescaped. A feature that ships without its record ships without
+  anyone having read it whole. (2026-12-02)
+- **The same escaping written in four adapters was wrong in four adapters; written once, it was testable once.**
+  The dictionary-key injection existed because SQLite, DuckDB, SQL Server and PostgreSQL each built a JSON path
+  into a SQL literal themselves, and each forgot the same quote. Moving it to `RelationalJsonPath` left the
+  dialects one call each, and running one shared oracle (`DictionaryKeyConvergence`) on real stores then found
+  what reading could not: SQL Server matches a path label against the raw stored key text, so `'`, `"` and
+  non-ASCII keys silently matched nothing even after the injection was closed. Before adding a helper to an
+  adapter, look for the level (core, data, relational, document) where every adapter already needs it, and put
+  the proof in the shared test kit so each store runs it. (2026-12-02)

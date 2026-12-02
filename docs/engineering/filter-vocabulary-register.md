@@ -126,7 +126,7 @@ key segments in `ResolvedField.DynamicSegments`; keys match case-sensitively. Re
 | Mongo | yes | dynamic segments appended verbatim after the mapped CLR prefix |
 
 **Evidence.** `DictionaryPathFilterAndColumnsInvestigateSpec` proves SQLite pushdown with
-`PushdownGuard.NothingFallsBack` and agreement with `InMemoryFilterEvaluator`. No other adapter has a
-dictionary-path spec. The SQLite, DuckDB, SQL Server, and Npgsql JSON-path builders do not escape `'` in a key, so
-`SqlFilterTranslator` refuses a key holding a quote, a backslash or a control character before it is rendered
-(see DATA-0187, Known limits).
+`PushdownGuard.NothingFallsBack` and agreement with `InMemoryFilterEvaluator`. `DictionaryKeyConvergence` runs
+fifteen hostile keys (quotes, backslashes, array and SQL punctuation, non-ASCII) on SQLite, DuckDB, PostgreSQL,
+SQL Server and MySQL. Path and literal escaping has one owner, `RelationalJsonPath`; a key holding a control
+character is refused (see DATA-0187, Known limits).

@@ -309,7 +309,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
                     ? plan.JsonParameter(value)
                     : ComparableScalarEncoding.EncodeComparand(value.Value));
                 var parameter = structured ? $"JSON_QUERY(@{name})" : $"@{name}";
-                expression = $"JSON_MODIFY({expression}, '{SqlServerDialect.JsonPath(value.Binding.PhysicalPath.Segments)}', {parameter})";
+                expression = $"JSON_MODIFY({expression}, {RelationalJsonPath.Literal(value.Binding.PhysicalPath.Segments, storedSpelling: true)}, {parameter})";
             }
             assignments.Add($"{root} = {expression}");
         }

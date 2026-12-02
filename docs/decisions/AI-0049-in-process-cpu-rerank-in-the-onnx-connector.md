@@ -194,9 +194,10 @@ NativeAOT publish.
 ### Licensing and size
 
 The reference model is the quantized `sentence-transformers/all-MiniLM-L6-v2` export (about 22 MB). Its
-upstream model card publishes it under Apache-2.0; the repository carries no license or NOTICE file
-beside `assets/models/all-MiniLM-L6-v2`, and this ADR did not verify the upstream licence beyond that
-statement. The NuGet package ships no model.
+upstream model card publishes it under Apache-2.0. `assets/models/all-MiniLM-L6-v2/NOTICE.md` (added
+2026-12-02, with a third-party section in the root `NOTICE`) records the model, its licence, the base model and
+the file checksum. It also records a gap: which ONNX export the committed bytes were downloaded from was never
+written down. The NuGet package ships no model.
 
 ## Known limits and follow-ups
 

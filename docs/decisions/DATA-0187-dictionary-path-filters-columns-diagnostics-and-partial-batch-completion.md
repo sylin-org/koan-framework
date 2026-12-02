@@ -169,21 +169,33 @@ already persisted before completion began; that is unchanged.
 
 ## Known limits and follow-ups
 
-- **A dictionary key could leave its SQL literal (High; found while recording this ADR, guarded the same day).**
-  Dictionary keys are caller-supplied strings, and `JsonFilterParser` hands HTTP `?filter=` property
-  names straight to `FieldPathResolver`. The relational dialects inline the JSON path as a SQL string
-  literal and escape only `"` (and Npgsql also `\`), not `'`: `SqliteDialect.JsonPath`, `DuckDbDialect.JsonPath`,
-  `SqlServerDialect.JsonPath`, and `NpgsqlDialect.EscapePath` (which also leaves `,`, `{` and `}` live in the
-  text-array path). Before V4 a segment was always a CLR identifier, so this was unreachable; as V4 shipped,
-  a key such as `tier') OR 1=1 --` reached the SQLite parser.
-  `SqlFilterTranslator.RefuseUnsafeDictionaryKey` now refuses, with a corrective `NotSupportedException`,
-  any dictionary path holding `'`, `"`, `\` or a control character, at the one place a dynamic segment
-  becomes a physical path and before any dialect renders it. The spec
-  `Dictionary_key_that_could_leave_its_sql_literal_is_refused_before_any_sql_runs` failed with a
-  `SqliteException` before the guard and passes with it. What remains open: the dialects still do not
-  escape `'` themselves (`MySqlDialect.JsonPath` is the model), so the guard is the only protection; a key
-  with those characters cannot be filtered on a relational store at all rather than falling back to memory;
-  `,`, `{` and `}` in a key still address the wrong PostgreSQL path; and only SQLite has a spec.
+- **A dictionary key could leave its SQL literal (High; found while recording this ADR, fixed the same day).**
+  Dictionary keys are caller-supplied strings, and `JsonFilterParser` hands HTTP `?filter=` property names
+  straight to `FieldPathResolver`. As V4 shipped, SQLite, DuckDB, SQL Server and PostgreSQL each inlined the
+  JSON path into a SQL string literal with their own escaping, and none doubled `'`: a key such as
+  `tier') OR 1=1 --` reached the SQLite parser. Before V4 a segment was always a CLR identifier, so this was
+  unreachable.
+
+  The escaping now has one owner, `RelationalJsonPath` in `Koan.Data.Relational`. Two escapings always apply, in
+  order: the segment for the path grammar (`Text`), then the finished path for the SQL literal that carries it
+  (`SqlLiteral`; `Literal` does both). The five dialects keep only what genuinely differs, each as one argument
+  or one small function: MySQL reads a backslash inside a literal as an escape (`backslashEscapes`); SQL Server
+  matches a path label against the raw text of the stored member name, without decoding `\u0027`-style escapes
+  on either side, so its label is the name exactly as the document serializer spelled it (`storedSpelling`,
+  `RelationalStructuredValueCodec.StoredMemberName`); PostgreSQL addresses a path as a text array and quotes any
+  element that is not a plain identifier (`NpgsqlDialect.EscapePath`). A path of plain identifiers renders
+  byte-for-byte as before, so index and generated-column expressions in existing databases keep their spelling.
+
+  `DictionaryKeyConvergence` in the adapter test kit runs fifteen keys (quotes, a doubled-quote injection string,
+  backslashes including a trailing one, comma, braces, brackets, `\$`, `;`, `%`, the word `NULL`, non-ASCII)
+  against SQLite, DuckDB, PostgreSQL, SQL Server and MySQL, asserting each addresses exactly its own row, agrees
+  with `InMemoryFilterEvaluator`, and is executed by the store. Before the fix it failed on four of the five;
+  SQL Server needed the stored-spelling rule on top of the escaping, which only the oracle revealed.
+
+  What remains: `SqlFilterTranslator.RefuseControlCharacters` refuses a key holding a control character
+  (`NotSupportedException`), because a NUL can end the statement text a driver hands its store and no escaping
+  changes that; CockroachDB shares the PostgreSQL dialect but has no run of the oracle; and MongoDB's
+  dictionary-path pushdown has no equivalent oracle for keys holding `.` or a leading `\$`.
 - **Keys containing `.`.** `Filter.Path` cannot express such a key. A LINQ indexer can (`e.Meta["a.b"]`),
   but `FieldPathResolver` caches by the `.`-joined path, so `Meta["a.b"]` and `Meta.a.b` share one cache
   entry and whichever resolves first wins (Low).

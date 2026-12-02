@@ -110,8 +110,8 @@ A string-keyed dictionary or JSON member filters by key with the same vocabulary
 `Filter.Path("Specs.vram", FilterOperator.Lte, 16.0)`, or the JSON filter `{"Meta.tier":"gold"}`. Keys are
 case-sensitive. SQLite, DuckDB, PostgreSQL, CockroachDB, MySQL, SQL Server, and MongoDB push the path down on
 the default document layout (SQLite is the proven one); a `StorageLayout.Columns` Entity and Firebird do not.
-A relational store refuses a dictionary key that holds a quote, a backslash or a control character
-(`NotSupportedException`), because the key is written into a SQL literal; see DATA-0187.
+A key may hold quotes, backslashes, punctuation or non-ASCII text; relational stores escape it. A key holding a
+control character is refused on a relational store (`NotSupportedException`); see DATA-0187.
 
 ### Hygiene, uniqueness, validation, and storage exclusions
 

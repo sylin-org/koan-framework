@@ -60,7 +60,8 @@ ran unguarded.
 ```csharp
 public static class KoanConditionalGet
 {
-    public const string DefaultCacheControl = "public, max-age=0, must-revalidate";
+    public const string DefaultCacheControl = "private, no-cache";                  // was "public, max-age=0, must-revalidate" until 2026-12-02
+    public const string PublicRevalidate = "public, max-age=0, must-revalidate";    // added 2026-12-02
     public static string NormalizeETag(string etag);
     public static bool MatchesIfNoneMatch(HttpRequest request, string etag);
     public static bool MatchesIfNoneMatch(string? ifNoneMatchHeader, string etag);
@@ -247,10 +248,11 @@ documented.
   repeated header lines and `*`. `*` matches whenever the helper is called, which is right because it is only
   called when a current representation exists. The helper does not look at the request method: RFC 9110 §13.1.2
   says a matching `If-None-Match` on a method other than `GET` or `HEAD` answers `412`, not `304`.
-- **Shared caches and `public`.** `DefaultCacheControl` is `public, max-age=0, must-revalidate`. RFC 9111 §3.5 lets
-  a shared cache store a response to a request carrying `Authorization` when it says `public`. If the ETag does
-  not vary by reader, a proxy can revalidate one reader's stored copy, get a `304` and serve it to another. Pass
-  `"private, no-cache"` (or `null`) for any per-reader or per-tenant response.
+- **Shared caches and `public`.** As shipped, `DefaultCacheControl` was `public, max-age=0, must-revalidate`. RFC
+  9111 §3.5 lets a shared cache store a response to a request carrying `Authorization` when it says `public`. If the
+  ETag does not vary by reader, a proxy can revalidate one reader's stored copy, get a `304` and serve it to another.
+  Resolved 2026-12-02: the default is now `private, no-cache` and `public` is the explicit `PublicRevalidate` choice
+  (see [Known limits and follow-ups](#known-limits-and-follow-ups)).
 - **`Vary` on negotiation.** Only `Markdown()` appends `Vary: Accept`. `Resolve` adds nothing, and the
   `EnsureVaryAccept` helper is `internal`. When the HTML or JSON representation of the same URL leaves `Vary`
   off, a shared cache that stored it serves it to a client asking for Markdown. Each representation also needs its
@@ -263,7 +265,8 @@ documented.
   rule that it carries `content` or a `rel="alternate"` link. JSONFeed 1.1 requires `content_html` or
   `content_text` on each item, and the writer emits neither when both are null. Neither writer refuses these
   feeds.
-- **SVG text measurement.** Wrapping counts UTF-16 code units, not rendered width. Wide glyphs (CJK, `W`, `M`)
+- **SVG text measurement.** Wrapping counts characters (text elements since 2026-12-02; UTF-16 code units as
+  shipped), not rendered width. Wide glyphs (CJK, `W`, `M`)
   overflow the frame. A word longer than a line is cut and ellipsized, not broken across lines, so an unspaced CJK
   title becomes one cut line. Four spec cells give each value about 280px at 22px, so a 28-character value can
   run into its neighbour. The eyebrow and site name are never cut and can collide. Fonts are system stacks, so the
@@ -299,8 +302,6 @@ documented.
 
 | # | Where | Severity | Finding | Follow-up |
 | --- | --- | --- | --- | --- |
-| 1 | `SocialCardSvg.cs:240`, `:272`, `:287` | Medium | `word[..(max-1)]`, `last[..(max-1)]` and `Truncate` slice by UTF-16 index after sanitizing, so a cut can split a surrogate pair (an emoji at the cut). `XmlWriter` then throws `ArgumentException` on the lone surrogate, and the card request fails with `500`. | Cut on text-element (or at least surrogate-pair) boundaries; add an emoji case to the spec. |
-| 2 | `KoanConditionalGet.cs:12` | Medium | The default `public, max-age=0, must-revalidate` lets shared caches store responses to authenticated requests (RFC 9111 §3.5). | Default to `no-cache` (or `private, no-cache`) and make `public` an explicit choice. |
 | 3 | `KoanContentNegotiation.cs:29`, `:140` | Medium | `Resolve` sets no `Vary: Accept` and `EnsureVaryAccept` is internal, so the HTML or JSON representation of a negotiated URL is cacheable without `Vary`. | Have `Resolve` stamp `Vary: Accept` when it negotiated from `Accept`, or make `EnsureVaryAccept` public. |
 | 4 | `OpenGraph` boundary | Medium (docs/design) | Facebook, X and LinkedIn do not accept SVG for `og:image`. A card from `SocialCardSvg` is for browsers, in-app previews and documents, not a crawler's share image. | Document (done); a raster path stays with `Koan.Media`. |
 | 5 | `KoanSyndication.cs:96`, `:208` | Low | Atom without `AuthorName` lacks the required author; an entry with neither `Url` nor content lacks content or an alternate link. | Refuse, or default the author from the feed title. |
@@ -314,7 +315,30 @@ documented.
 | 13 | `SocialCardSvg.cs:49` | Low | Width and height have a floor (240) but no ceiling. A size taken from a query string can request a very large document. | Clamp to a sane maximum. |
 | 14 | `SocialCardSvg.cs:88` | Low | Colors are escaped but not validated, so any text, including `url(...)`, lands in `fill`. | Accept hex or named colors only. |
 | 15 | `CommandEndpointRegistry.cs:217` | Low | A forwarded custom authorization filter's place relative to `AuthorizeFilter` and `GateFilter` follows list order, which nothing pins or proves. | Pin it with an `Order` rule or a spec. |
-| 16 | Specs | Low | `ConditionalETagMarkdownAndSyndicationSpec` drives the helpers through `DefaultHttpContext`, not a real `AddKoan()` host, and does not cover `HEAD`, non-`GET` methods, `Vary` on HTML, surrogate truncation or Atom validity without an author. Acceptable for static helpers, but the gaps above are untested. | Extend the spec. |
+| 16 | Specs | Low | `ConditionalETagMarkdownAndSyndicationSpec` drives the helpers through `DefaultHttpContext`, not a real `AddKoan()` host, and does not cover `HEAD`, non-`GET` methods, `Vary` on HTML or Atom validity without an author. Acceptable for static helpers, but the gaps above are untested. | Extend the spec. |
+
+Rows 1 and 2 were resolved on 2026-12-02; see below. The remaining rows keep their numbers.
+
+### Resolved 2026-12-02
+
+- **1. SVG cuts split surrogate pairs (`SocialCardSvg.cs`).** Title and subtitle wrapping, the last-line ellipsis and
+  spec `Truncate` now count and cut text elements (`StringInfo`, extended grapheme clusters), so an emoji, a ZWJ
+  sequence, a flag or a letter with combining marks is never split. The private sanitizer every caller string passes
+  through before `XmlWriter` now keeps well-formed surrogate pairs, drops C0 controls other than tab, LF and CR, and
+  replaces a lone surrogate, U+FFFE or U+FFFF with U+FFFD, so `RenderSvg` does not throw on its input.
+- **2. `public` default (`KoanConditionalGet.cs`).** `DefaultCacheControl` is now `private, no-cache`: every reuse
+  revalidates and no shared cache stores the response. The old value is the named constant
+  `KoanConditionalGet.PublicRevalidate`, which a caller passes on purpose. `KoanContentNegotiation.Markdown`,
+  `KoanSyndication.ServeAtom` / `ServeJsonFeed` and `SocialCardSvg.ServeSvg` keep their signatures (which use the
+  default) and gain an overload with a trailing `string? cacheControl`, so `public` stays reachable. The `200` and the
+  `304` carry the same value because `TryNotModified` stamps it before deciding. Because C# bakes optional-parameter
+  defaults into the call site, code compiled against the earlier package keeps sending the old value until it is
+  rebuilt.
+- Evidence: `ConditionalETagMarkdownAndSyndicationSpec`
+  (`ConditionalGet_defaults_to_private_no_cache_on_200_and_304_for_every_helper`,
+  `ConditionalGet_honours_an_explicit_public_revalidate_choice_on_200_and_304`,
+  `SocialCardSvg_cuts_emoji_titles_and_specs_on_grapheme_boundaries_and_stays_well_formed`,
+  `SocialCardSvg_replaces_lone_surrogates_and_drops_control_characters_instead_of_throwing`).
 
 ## Evidence
 

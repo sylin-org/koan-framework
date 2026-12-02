@@ -11,10 +11,10 @@ internal sealed class SqlServerDialect : IRelationalMappingDialect
     {
         var root = Quote(path.Name);
         if (!path.IsNested) return root;
-        var jsonPath = JsonPath(path.Segments);
+        var jsonPath = RelationalJsonPath.Literal(path.Segments, storedSpelling: true);
         if (shape == MappingValueShape.Object || IsCollection(physicalType))
-            return $"JSON_QUERY({root}, '{jsonPath}')";
-        return Cast($"JSON_VALUE({root}, '{jsonPath}')", physicalType);
+            return $"JSON_QUERY({root}, {jsonPath})";
+        return Cast($"JSON_VALUE({root}, {jsonPath})", physicalType);
     }
 
     public string? JsonArrayOrderTerm(
@@ -24,7 +24,7 @@ internal sealed class SqlServerDialect : IRelationalMappingDialect
         bool descending,
         Type elementValueType)
     {
-        var value = Cast($"JSON_VALUE(koan_element.[value], '{JsonPath(elementSegments)}')", elementValueType);
+        var value = Cast($"JSON_VALUE(koan_element.[value], {RelationalJsonPath.Literal(elementSegments, storedSpelling: true)})", elementValueType);
         if ((Nullable.GetUnderlyingType(elementValueType) ?? elementValueType).IsEnum)
             value = RelationalEnumOrder.Rank(value, elementValueType);
         // JSON_QUERY already returns NULL for anything that is not an object or array, so an absent path
@@ -145,9 +145,6 @@ internal sealed class SqlServerDialect : IRelationalMappingDialect
         $"EXISTS (SELECT 1 FROM OPENJSON(ISNULL({columnSql}, N'[]')) item WHERE item.[value] COLLATE Latin1_General_BIN2 LIKE {patternParameter})";
 
     public static string Quote(string value) => $"[{value.Replace("]", "]]", StringComparison.Ordinal)}]";
-
-    public static string JsonPath(IEnumerable<string> segments) =>
-        "$" + string.Concat(segments.Select(segment => ".\"" + segment.Replace("\"", "\\\"", StringComparison.Ordinal) + "\""));
 
     private static string Cast(string expression, Type type)
     {

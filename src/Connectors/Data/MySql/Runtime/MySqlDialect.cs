@@ -9,7 +9,7 @@ internal sealed class MySqlDialect : IRelationalMappingDialect
     {
         var root = Quote(path.Name);
         if (!path.IsNested) return root;
-        var extracted = $"JSON_EXTRACT({root}, '{JsonPath(path.Segments)}')";
+        var extracted = $"JSON_EXTRACT({root}, {RelationalJsonPath.Literal(path.Segments, backslashEscapes: true)})";
         if (shape == MappingValueShape.Object || IsCollection(physicalType)) return extracted;
         return Cast(Unquote(extracted), physicalType);
     }
@@ -22,7 +22,7 @@ internal sealed class MySqlDialect : IRelationalMappingDialect
         Type elementValueType)
     {
         var value = Cast(
-            Unquote($"JSON_EXTRACT(koan_element.koan_value, '{JsonPath(elementSegments)}')"),
+            Unquote($"JSON_EXTRACT(koan_element.koan_value, {RelationalJsonPath.Literal(elementSegments, backslashEscapes: true)})"),
             elementValueType);
         if ((Nullable.GetUnderlyingType(elementValueType) ?? elementValueType).IsEnum)
             value = RelationalEnumOrder.Rank(value, elementValueType);
@@ -54,15 +54,6 @@ internal sealed class MySqlDialect : IRelationalMappingDialect
         $"(JSON_SEARCH({columnSql}, 'one', {patternParameter}) IS NOT NULL)";
 
     public static string Quote(string value) => $"`{value.Replace("`", "``", StringComparison.Ordinal)}`";
-
-    public static string JsonPath(IEnumerable<string> segments)
-    {
-        var path = "$" + string.Concat(segments.Select(segment => ".\"" +
-            segment.Replace("\\", "\\\\", StringComparison.Ordinal)
-                .Replace("\"", "\\\"", StringComparison.Ordinal) + "\""));
-        return path.Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("'", "''", StringComparison.Ordinal);
-    }
 
     /// <summary>
     /// Reads a JSON scalar as SQL, keeping a JSON null a null.

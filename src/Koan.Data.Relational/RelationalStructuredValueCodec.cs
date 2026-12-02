@@ -29,6 +29,15 @@ public sealed class RelationalStructuredValueCodec
         _options = options;
     }
 
+    /// <summary>
+    /// A member name exactly as <see cref="Serialize"/> spells it inside a stored document, without the surrounding
+    /// quotes: the serializer's default encoder writes a quote, a backslash and every character outside its safe
+    /// set as an escape. A store that matches a JSON path label against that raw text, rather than the name it
+    /// decodes to, must be given this spelling (see <c>RelationalJsonPath</c>). It lives beside the options so the
+    /// two cannot drift: giving these options an encoder means passing the same one here.
+    /// </summary>
+    public static string StoredMemberName(string name) => JsonEncodedText.Encode(name).ToString();
+
     internal static JsonSerializerOptions ApplyRealConverters(JsonSerializerOptions options)
     {
         if (!options.Converters.Any(static c => c is WholeRealDoubleConverter))

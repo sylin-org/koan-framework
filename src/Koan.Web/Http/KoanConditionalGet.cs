@@ -9,7 +9,18 @@ namespace Koan.Web.Http;
 /// </summary>
 public static class KoanConditionalGet
 {
-    public const string DefaultCacheControl = "public, max-age=0, must-revalidate";
+    /// <summary>
+    /// Default <c>Cache-Control</c>: <c>private, no-cache</c>. Every reuse revalidates and no shared cache
+    /// (proxy, CDN) stores the response, so a per-reader or per-tenant answer is never served to someone else
+    /// (RFC 9111 §3.5, §5.2.2.4, §5.2.2.7).
+    /// </summary>
+    public const string DefaultCacheControl = "private, no-cache";
+
+    /// <summary>
+    /// <c>public, max-age=0, must-revalidate</c>: lets shared caches store the response and revalidate it with the
+    /// <c>ETag</c>. Pass it deliberately, and only for responses that are identical for every reader.
+    /// </summary>
+    public const string PublicRevalidate = "public, max-age=0, must-revalidate";
 
     /// <summary>
     /// Ensures <paramref name="etag"/> is in quoted HTTP entity-tag form (<c>"v1"</c>), preserving an
@@ -131,7 +142,9 @@ public static class KoanConditionalGet
     /// <summary>
     /// Stamps <c>ETag</c> and optional <c>Cache-Control</c> on <paramref name="context"/> and returns
     /// <c>304 Not Modified</c> when <c>If-None-Match</c> matches; otherwise returns <c>null</c> so the caller
-    /// can proceed with a <c>200 OK</c> response carrying the stamped headers.
+    /// can proceed with a <c>200 OK</c> response carrying the stamped headers. <paramref name="cacheControl"/>
+    /// defaults to <see cref="DefaultCacheControl"/> (<c>private, no-cache</c>); pass <see cref="PublicRevalidate"/>
+    /// to opt into shared caching, or <c>null</c> to leave <c>Cache-Control</c> untouched.
     /// </summary>
     public static IResult? TryNotModified(
         HttpContext context,

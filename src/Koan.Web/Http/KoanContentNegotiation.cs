@@ -55,6 +55,15 @@ public static class KoanContentNegotiation
     /// (and optionally <paramref name="context"/>) are provided.
     /// </summary>
     public static IResult Markdown(string markdown, string? etag = null, HttpContext? context = null)
+        => Markdown(markdown, etag, context, KoanConditionalGet.DefaultCacheControl);
+
+    /// <summary>
+    /// Same as the three-argument <c>Markdown</c>, stamping <paramref name="cacheControl"/>
+    /// on both the <c>200</c> and the <c>304</c> when <paramref name="etag"/> is given. Pass
+    /// <see cref="KoanConditionalGet.PublicRevalidate"/> to let shared caches store a reader-independent
+    /// response, or <c>null</c> to leave <c>Cache-Control</c> untouched.
+    /// </summary>
+    public static IResult Markdown(string markdown, string? etag, HttpContext? context, string? cacheControl)
     {
         ArgumentNullException.ThrowIfNull(markdown);
 
@@ -62,15 +71,15 @@ public static class KoanContentNegotiation
         {
             EnsureVaryAccept(context.Response.Headers);
             if (!string.IsNullOrWhiteSpace(etag) &&
-                KoanConditionalGet.TryNotModified(context, etag) is { } notModified)
+                KoanConditionalGet.TryNotModified(context, etag, cacheControl) is { } notModified)
             {
                 return notModified;
             }
 
-            return new MarkdownResult(markdown, etag: null);
+            return new MarkdownResult(markdown, etag: null, cacheControl);
         }
 
-        return new MarkdownResult(markdown, etag);
+        return new MarkdownResult(markdown, etag, cacheControl);
     }
 
     private static KoanRepresentation NegotiateFromAccept(HttpRequest request)
@@ -161,7 +170,7 @@ public static class KoanContentNegotiation
         headers.Append(HeaderNames.Vary, HeaderNames.Accept);
     }
 
-    private sealed class MarkdownResult(string markdown, string? etag)
+    private sealed class MarkdownResult(string markdown, string? etag, string? cacheControl)
         : IResult, IStatusCodeHttpResult, IContentTypeHttpResult
     {
         public int? StatusCode => StatusCodes.Status200OK;
@@ -173,7 +182,7 @@ public static class KoanContentNegotiation
 
             EnsureVaryAccept(httpContext.Response.Headers);
             if (!string.IsNullOrWhiteSpace(etag) &&
-                KoanConditionalGet.TryNotModified(httpContext, etag) is { } notModified)
+                KoanConditionalGet.TryNotModified(httpContext, etag, cacheControl) is { } notModified)
             {
                 await notModified.ExecuteAsync(httpContext).ConfigureAwait(false);
                 return;

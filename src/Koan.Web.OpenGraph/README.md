@@ -68,8 +68,10 @@ public async Task<IResult> Card(string slug, CancellationToken ct)
 ```
 
 It answers `image/svg+xml`, 1200x630 by default (at least 240 on each side), with the title wrapped to 3 lines, the
-subtitle to 2 and at most 4 spec cells, every value XML-escaped. Wrapping counts characters, so wide scripts can
-overflow, and an emoji at a cut point currently fails the request (WEB-0097). Facebook, X and LinkedIn do not accept SVG
+subtitle to 2 and at most 4 spec cells, every value XML-escaped. Wrapping counts characters (grapheme clusters, so an
+emoji is never split), not rendered width, so wide scripts can overflow (WEB-0097). Its `Cache-Control` is
+`private, no-cache`; pass `cacheControl: KoanConditionalGet.PublicRevalidate` when every reader gets the same card and a
+CDN may keep it. Facebook, X and LinkedIn do not accept SVG
 for `og:image`; use this card where SVG renders (browsers, in-app previews) and a raster image for crawlers.
 `SocialCards.For<T>` never calls it: point a card at your route with `CardImage.Url(...)` if you want it there.
 

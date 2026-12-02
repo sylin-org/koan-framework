@@ -436,7 +436,7 @@ public async Task<IResult> Show(string slug, CancellationToken ct)
     if (post is null) return Results.NotFound();
     if (format == KoanRepresentation.Markdown)
         return KoanContentNegotiation.Markdown(post.Markdown, etag: $"{post.Version}-md", HttpContext);
-    return KoanConditionalGet.TryNotModified(HttpContext, $"{post.Version}-html", "private, no-cache")
+    return KoanConditionalGet.TryNotModified(HttpContext, $"{post.Version}-html")
         ?? Results.Content(post.Html, "text/html; charset=utf-8");
 }
 ```
@@ -444,8 +444,10 @@ public async Task<IResult> Show(string slug, CancellationToken ct)
 - `KoanConditionalGet.TryNotModified(context, etag, cacheControl)` stamps `ETag` (quoted for you) and `Cache-Control`,
   then answers `304` when `If-None-Match` matches by weak comparison, so a proxy's `W/"..."` downgrade still
   revalidates; otherwise it returns `null`. It does not check the method, so call it from `GET` actions. Its default
-  `Cache-Control` is `public, max-age=0, must-revalidate`: pass `"private, no-cache"` when the answer depends on who
-  is reading.
+  `Cache-Control` is `private, no-cache`: every reuse revalidates and no proxy or CDN stores the answer, which is safe
+  when it depends on who is reading. Pass `KoanConditionalGet.PublicRevalidate` (`public, max-age=0, must-revalidate`)
+  only for an answer that is the same for every reader and that shared caches may keep. `Markdown`, `ServeAtom`,
+  `ServeJsonFeed` and `ServeSvg` have an overload taking the same `cacheControl` and default the same way.
 - `KoanContentNegotiation.Resolve(request, slug)` lets a `.md`, `.json` or `.html` suffix win and returns the slug
   without it; otherwise it ranks `Accept`. A missing `Accept` or `*/*` answers `Html`. `Markdown(...)` answers
   `text/markdown; charset=utf-8` with `Vary: Accept`. Your other representations of the same URL need

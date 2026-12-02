@@ -28,8 +28,11 @@ module-free Abstractions package. Application code should not consume these cont
   physical path plus the logical segments, wrapped in `DocumentOperand`, with the comparand encoded by
   `DocumentComparand`. `RelationalRepositoryBase` clears `NestedPaths` when it describes a `StorageLayout.Columns`
   Entity, so nested and dictionary paths there stay residual. Dictionary keys are caller text and reach the dialects'
-  inlined JSON-path literals, so `SqlFilterTranslator` refuses a key holding a quote, a backslash or a control
-  character before any dialect renders it (DATA-0187).
+  inlined JSON-path literals. `RelationalJsonPath` is the one owner of that escaping: `Text` escapes a segment for
+  the path grammar, `SqlLiteral` escapes the finished path for the SQL literal, and `Literal` does both. A dialect
+  passes only what differs (`backslashEscapes` for MySQL, `storedSpelling` for SQL Server; PostgreSQL builds its
+  text-array path and calls `SqlLiteral`). A dialect never concatenates a path into `'...'` itself.
+  `SqlFilterTranslator` refuses a key holding a control character (DATA-0187).
 - `RelationalPlanCache<TPlan>` holds a repository's compiled plans, one per physical container, as an LRU: a full cache
   drops the least recently used plan and never refuses a container (DATA-0162). Every relational adapter keys its plans
   through it.

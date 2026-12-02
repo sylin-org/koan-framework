@@ -40,7 +40,9 @@ public static class SocialCardSvg
     /// Renders <paramref name="card"/> as an XML-escaped SVG document using native layout coordinates
     /// (<c>viewBox="0 0 {w} {h}"</c>, clamping <see cref="SocialCardVisual.Width"/> and
     /// <see cref="SocialCardVisual.Height"/> to at least <c>240</c>), wrapping long titles across up to
-    /// 3 lines and laying out up to 4 bottom spec cells.
+    /// 3 lines and laying out up to 4 bottom spec cells. Line widths and cuts count text elements (grapheme
+    /// clusters), so emoji and combining sequences are never split; characters XML 1.0 cannot carry are dropped
+    /// (controls) or replaced with U+FFFD, so rendering does not throw on any input string.
     /// </summary>
     public static string RenderSvg(SocialCardVisual card)
     {
@@ -200,12 +202,21 @@ public static class SocialCardSvg
     /// <c>ETag</c> short-circuiting via <see cref="KoanConditionalGet"/>.
     /// </summary>
     public static IResult ServeSvg(HttpContext context, SocialCardVisual card, string? etag = null)
+        => ServeSvg(context, card, etag, KoanConditionalGet.DefaultCacheControl);
+
+    /// <summary>
+    /// Serves <paramref name="card"/> as <c>image/svg+xml; charset=utf-8</c>, stamping <paramref name="cacheControl"/>
+    /// on both the <c>200</c> and the <c>304</c> when <paramref name="etag"/> is given. Pass
+    /// <see cref="KoanConditionalGet.PublicRevalidate"/> to let shared caches store a reader-independent card, or
+    /// <c>null</c> to leave <c>Cache-Control</c> untouched.
+    /// </summary>
+    public static IResult ServeSvg(HttpContext context, SocialCardVisual card, string? etag, string? cacheControl)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(card);
 
         if (!string.IsNullOrWhiteSpace(etag) &&
-            KoanConditionalGet.TryNotModified(context, etag) is { } notModified)
+            KoanConditionalGet.TryNotModified(context, etag, cacheControl) is { } notModified)
         {
             return notModified;
         }
@@ -213,6 +224,8 @@ public static class SocialCardSvg
         return Results.Content(RenderSvg(card), SvgContentType, Utf8NoBom);
     }
 
+    // Wrapping and truncation count and cut text elements (extended grapheme clusters), never UTF-16 units, so an
+    // emoji, a ZWJ sequence, a flag or a base letter with its combining marks is never split.
     private static IReadOnlyList<string> WrapLines(string text, int maxCharsPerLine, int maxLines)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -228,37 +241,42 @@ public static class SocialCardSvg
 
         var lines = new List<string>(maxLines);
         var current = new StringBuilder();
+        var currentElements = 0;
         var wordIndex = 0;
 
         while (wordIndex < words.Length && lines.Count < maxLines)
         {
             var word = words[wordIndex];
-            if (current.Length == 0)
+            var wordElements = TextElementCount(word);
+            if (currentElements == 0)
             {
-                if (word.Length > maxCharsPerLine)
+                if (wordElements > maxCharsPerLine)
                 {
-                    lines.Add(word[..(maxCharsPerLine - 1)] + "…");
+                    lines.Add(TakeTextElements(word, maxCharsPerLine - 1) + "…");
                     wordIndex++;
                 }
                 else
                 {
                     current.Append(word);
+                    currentElements = wordElements;
                     wordIndex++;
                 }
             }
-            else if (current.Length + 1 + word.Length <= maxCharsPerLine)
+            else if (currentElements + 1 + wordElements <= maxCharsPerLine)
             {
                 current.Append(' ').Append(word);
+                currentElements += 1 + wordElements;
                 wordIndex++;
             }
             else
             {
                 lines.Add(current.ToString());
                 current.Clear();
+                currentElements = 0;
             }
         }
 
-        if (current.Length > 0 && lines.Count < maxLines)
+        if (currentElements > 0 && lines.Count < maxLines)
         {
             lines.Add(current.ToString());
         }
@@ -268,8 +286,8 @@ public static class SocialCardSvg
             var last = lines[^1];
             if (!last.EndsWith('…'))
             {
-                lines[^1] = last.Length >= maxCharsPerLine
-                    ? last[..(maxCharsPerLine - 1)].TrimEnd() + "…"
+                lines[^1] = TextElementCount(last) >= maxCharsPerLine
+                    ? TakeTextElements(last, maxCharsPerLine - 1).TrimEnd() + "…"
                     : last + "…";
             }
         }
@@ -279,12 +297,32 @@ public static class SocialCardSvg
 
     private static string Truncate(string value, int maxChars)
     {
-        if (string.IsNullOrEmpty(value) || value.Length <= maxChars)
+        if (string.IsNullOrEmpty(value) || TextElementCount(value) <= maxChars)
         {
             return value;
         }
 
-        return maxChars <= 1 ? "…" : value[..(maxChars - 1)].TrimEnd() + "…";
+        return maxChars <= 1 ? "…" : TakeTextElements(value, maxChars - 1).TrimEnd() + "…";
+    }
+
+    private static int TextElementCount(string value)
+        => string.IsNullOrEmpty(value) ? 0 : new StringInfo(value).LengthInTextElements;
+
+    /// <summary>Returns the first <paramref name="count"/> text elements of <paramref name="value"/>.</summary>
+    private static string TakeTextElements(string value, int count)
+    {
+        if (count <= 0 || string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        var end = 0;
+        for (var taken = 0; taken < count && end < value.Length; taken++)
+        {
+            end += StringInfo.GetNextTextElementLength(value.AsSpan(end));
+        }
+
+        return end >= value.Length ? value : value[..end];
     }
 
     private static void WriteRect(
@@ -362,6 +400,12 @@ public static class SocialCardSvg
         writer.WriteEndElement();
     }
 
+    /// <summary>
+    /// Makes a caller-supplied string safe for <see cref="XmlWriter"/>: keeps well-formed surrogate pairs, drops
+    /// C0 controls XML 1.0 forbids (everything below U+0020 except tab, LF and CR), and replaces a lone surrogate,
+    /// U+FFFE or U+FFFF with U+FFFD. Every string that reaches the writer passes through here, so rendering never
+    /// throws on its input.
+    /// </summary>
     private static string SanitizeXml(string? value, string fallback = "")
     {
         if (string.IsNullOrEmpty(value))
@@ -373,23 +417,23 @@ public static class SocialCardSvg
         for (var i = 0; i < value.Length; i++)
         {
             var ch = value[i];
-            var valid = i + 1 < value.Length && XmlConvert.IsXmlSurrogatePair(value[i + 1], ch)
-                ? true
-                : XmlConvert.IsXmlChar(ch);
+            if (char.IsHighSurrogate(ch) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+            {
+                sb?.Append(ch).Append(value[i + 1]);
+                i++;
+                continue;
+            }
 
-            if (valid)
+            if (XmlConvert.IsXmlChar(ch))
             {
                 sb?.Append(ch);
-                if (i + 1 < value.Length && char.IsHighSurrogate(ch) && char.IsLowSurrogate(value[i + 1]))
-                {
-                    sb?.Append(value[i + 1]);
-                    i++;
-                }
+                continue;
             }
-            else if (sb is null)
+
+            sb ??= new StringBuilder(value.Length).Append(value, 0, i);
+            if (!char.IsControl(ch))
             {
-                sb = new StringBuilder(value.Length);
-                sb.Append(value, 0, i);
+                sb.Append('�');
             }
         }
 

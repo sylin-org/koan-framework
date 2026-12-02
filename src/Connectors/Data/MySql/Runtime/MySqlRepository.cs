@@ -335,8 +335,8 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
             {
                 var name = $"{prefix}{parameterIndex++}";
                 parameters.Add(name, mysqlPlan.JsonParameter(value));
-                var path = MySqlDialect.JsonPath(value.Binding.PhysicalPath.Segments);
-                expression = $"JSON_SET({expression}, '{path}', CAST(@{name} AS JSON))";
+                var path = RelationalJsonPath.Literal(value.Binding.PhysicalPath.Segments, backslashEscapes: true);
+                expression = $"JSON_SET({expression}, {path}, CAST(@{name} AS JSON))";
             }
             assignments.Add($"{root} = {expression}");
         }

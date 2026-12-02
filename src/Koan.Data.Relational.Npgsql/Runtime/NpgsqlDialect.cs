@@ -28,7 +28,7 @@ internal sealed class NpgsqlDialect : IRelationalMappingDialect
     {
         var root = Quote(path.Name);
         if (!path.IsNested) return root;
-        var literal = "'{" + string.Join(',', path.Segments.Select(EscapePath)) + "}'";
+        var literal = PathLiteral(path.Segments);
         if (shape == MappingValueShape.Object || IsCollection(physicalType)) return $"({root} #> {literal})";
         return Cast($"({root} #>> {literal})", physicalType);
     }
@@ -40,7 +40,7 @@ internal sealed class NpgsqlDialect : IRelationalMappingDialect
         bool descending,
         Type elementValueType)
     {
-        var literal = "'{" + string.Join(',', elementSegments.Select(EscapePath)) + "}'";
+        var literal = PathLiteral(elementSegments);
         var value = Cast($"(koan_element.value #>> {literal})", elementValueType);
         if ((Nullable.GetUnderlyingType(elementValueType) ?? elementValueType).IsEnum)
             value = RelationalEnumOrder.Rank(value, elementValueType);
@@ -156,7 +156,25 @@ internal sealed class NpgsqlDialect : IRelationalMappingDialect
         $"EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof({columnSql}) = 'array' THEN {columnSql} ELSE '[]'::jsonb END) item WHERE item LIKE {patternParameter} ESCAPE '\\')";
 
     public static string Quote(string value) => $"\"{value.Replace("\"", "\"\"")}\"";
-    public static string EscapePath(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+    /// <summary>
+    /// One element of a text-array path. A segment may be a dictionary key, which is caller text (DATA-0187), so it
+    /// is a quoted element unless it is a plain identifier: unquoted, a comma, a brace, surrounding space or the word
+    /// NULL would change which member the path addresses. A plain identifier stays bare so the text of every
+    /// expression an existing database already holds (indexes, generated columns) is unchanged.
+    /// </summary>
+    public static string EscapePath(string value)
+    {
+        var plain = value.Length > 0 && !string.Equals(value, "NULL", StringComparison.OrdinalIgnoreCase);
+        for (var i = 0; plain && i < value.Length; i++)
+            plain = char.IsLetterOrDigit(value[i]) || value[i] == '_';
+        return plain
+            ? value
+            : "\"" + value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+    }
+
+    /// <summary>The <c>#&gt;</c> / <c>#&gt;&gt;</c> text-array path as a quoted SQL string literal.</summary>
+    public static string PathLiteral(IEnumerable<string> segments) =>
+        RelationalJsonPath.SqlLiteral("{" + string.Join(',', segments.Select(EscapePath)) + "}");
 
     private static string Cast(string expression, Type type)
     {

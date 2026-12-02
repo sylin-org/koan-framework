@@ -187,12 +187,13 @@ public async Task<IResult> Card(string id, CancellationToken ct)
 
 The card is 1200x630 unless you set `Width` and `Height` (each at least 240). The title wraps to 3 lines and the
 subtitle to 2, with up to 4 `Specs` cells along the bottom; every value is XML-escaped. With an ETag it answers `304`
-to a matching `If-None-Match`, weak or strong.
+to a matching `If-None-Match`, weak or strong, and both answers carry `Cache-Control: private, no-cache`. If the card
+is the same for every reader and a CDN may store it, pass `cacheControl: KoanConditionalGet.PublicRevalidate`.
 
 Before you point `og:image` at it: Facebook, X and LinkedIn do not accept SVG share images, so a crawler shows no image.
 Keep a raster `og:image` (a Media recipe or `DefaultImage`) for crawlers and use the SVG where it renders, such as
-browsers, in-app link previews and documents. Wrapping counts characters, not rendered width, so CJK and other wide
-text can overflow, and an emoji at a cut point currently fails the request. See
+browsers, in-app link previews and documents. Wrapping counts characters (grapheme clusters, so an emoji or a flag is
+never cut in half), not rendered width, so CJK and other wide text can overflow. See
 [WEB-0097](../decisions/WEB-0097-conditional-get-markdown-syndication-svg-cards-and-command-filters.md).
 
 ## How it behaves

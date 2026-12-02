@@ -281,8 +281,9 @@ calls them. `EntityController` stamps `ETag` from `[Version]` for `If-Match` wri
 | `KoanSyndication.ServeAtom` / `ServeJsonFeed` (`ToAtomXml` / `ToJsonFeed`) | `Sylin.Koan.Web` | Atom 1.0 and JSONFeed 1.1 from a `KoanFeed`, escaped, optional `304` |
 | `SocialCardSvg.ServeSvg` / `RenderSvg` | `Sylin.Koan.Web.OpenGraph` | a 1200x630 SVG share card from a `SocialCardVisual` |
 
-The default `Cache-Control` is `public, max-age=0, must-revalidate`; pass `"private, no-cache"` for anything that
-depends on the reader. Give each representation of a URL its own ETag and `Vary: Accept`. See the
+The default `Cache-Control` is `private, no-cache`, which is safe for an answer that depends on the reader. Pass
+`KoanConditionalGet.PublicRevalidate` (`public, max-age=0, must-revalidate`) to the helper's `cacheControl` argument
+only when every reader gets the same answer and shared caches may store it. Give each representation of a URL its own ETag and `Vary: Accept`. See the
 [Koan.Web README](../../../src/Koan.Web/README.md#conditional-reads-markdown-and-feeds) and WEB-0097 for the known
 limits.
 

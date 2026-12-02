@@ -206,7 +206,7 @@ public sealed class SqlFilterTranslator
                          resolved.DynamicSegments is not null &&
                          FindRootObjectBinding() is { } rootObject)
                 {
-                    RefuseUnsafeDictionaryKey(logicalPath);
+                    RefuseControlCharacters(logicalPath);
                     var physicalPath = new PhysicalPath(
                         rootObject.PhysicalPath.Name,
                         [.. rootObject.PhysicalPath.Segments, .. logicalPath.Segments]);
@@ -241,22 +241,22 @@ public sealed class SqlFilterTranslator
     }
 
     /// <summary>
-    /// A dictionary key is caller text, and every relational dialect writes a JSON path inside a quoted SQL
-    /// literal that cannot carry a parameter. A key holding a quote, a backslash or a control character could
-    /// close that literal or the path label inside it, so it is refused here, at the one place a dynamic
-    /// segment becomes a physical path, before any dialect renders it (DATA-0187).
+    /// A dictionary key is caller text, and a relational dialect writes it into statement text through
+    /// <c>RelationalJsonPath</c>, which escapes it for the path and for the SQL literal that carries the path
+    /// (DATA-0187). A control character is the one thing that escaping does not make safe: a NUL can end the
+    /// statement text a driver hands its store. A key holding one is refused here, before any dialect renders it.
     /// </summary>
-    private static void RefuseUnsafeDictionaryKey(FieldPath path)
+    private static void RefuseControlCharacters(FieldPath path)
     {
         foreach (var segment in path.Segments)
         {
             foreach (var ch in segment)
             {
-                if (ch is '\'' or '"' or '\\' || char.IsControl(ch))
+                if (char.IsControl(ch))
                     throw new NotSupportedException(
-                        $"Filter path '{path}' names a dictionary key holding a quote, backslash or control " +
-                        "character, which a relational store cannot address safely. Filter on a key without " +
-                        "those characters, or filter this field in memory.");
+                        $"Filter path '{path}' names a dictionary key holding a control character, which a " +
+                        "relational store cannot address safely. Filter on a key without control characters, " +
+                        "or filter this field in memory.");
             }
         }
     }
