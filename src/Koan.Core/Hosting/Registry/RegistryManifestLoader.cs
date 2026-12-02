@@ -1,7 +1,9 @@
-﻿using System.Collections.Generic;
+﻿using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Koan.Core.Hosting.Registry;
+using Koan.Core.Logging;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Semantics;
 using Koan.Core.Semantics.Contributions;
@@ -19,6 +21,7 @@ internal static class RegistryManifestLoader
     private static readonly Type DiscoveryAdapterInterface = typeof(IServiceDiscoveryAdapter);
     private static readonly Type ConfiguredEntityInterface = typeof(IConfiguredEntity);
     private const string ConfiguredAiInterfaceFullName = "Koan.AI.IConfiguredAi";
+    private static readonly ConcurrentDictionary<Assembly, byte> WarnedUnmanifestedAssemblies = new();
 
     private static readonly string[] SkipPrefixes =
     {
@@ -32,6 +35,9 @@ internal static class RegistryManifestLoader
     };
 
     public static void PopulateFromAssembly(Assembly assembly)
+        => PopulateFromAssemblyCore(assembly, registerSemanticModules: true);
+
+    internal static void PopulateFromAssemblyCore(Assembly assembly, bool registerSemanticModules)
     {
         if (assembly is null) return;
         if (ShouldSkipAssembly(assembly)) return;
@@ -77,6 +83,9 @@ internal static class RegistryManifestLoader
                 StringComparison.Ordinal)
                 && string.Equals(attribute.Value, "true", StringComparison.OrdinalIgnoreCase));
 
+        var hasGeneratedManifest = !skipRuntimeModules && HasGeneratedRegistryManifest(types);
+        var discoveredUnmanifestedModule = false;
+
         foreach (var type in types)
         {
             try
@@ -86,28 +95,36 @@ internal static class RegistryManifestLoader
                 var isSemanticModule = ModuleType.IsAssignableFrom(type);
                 if (isSemanticModule && !skipRuntimeModules && !string.IsNullOrWhiteSpace(moduleIdentity))
                 {
-                    var provides = type.GetCustomAttributes<ProvidesCapabilityAttribute>(inherit: false)
-                        .Select(static attr => attr.Capability)
-                        .Where(static cap => !string.IsNullOrWhiteSpace(cap))
-                        .ToArray();
-                    var requires = type.GetCustomAttributes<RequiresCapabilityAttribute>(inherit: false)
-                        .Select(static attr => attr.Capability)
-                        .Where(static cap => !string.IsNullOrWhiteSpace(cap))
-                        .ToArray();
-                    var activatesWhen = type.GetCustomAttributes<ActivatesWhenAttribute>(inherit: false)
-                        .SelectMany(static attr => attr.Capabilities)
-                        .Where(static cap => !string.IsNullOrWhiteSpace(cap))
-                        .ToArray();
+                    if (!hasGeneratedManifest && !IsSemanticModuleRegistered(type))
+                    {
+                        discoveredUnmanifestedModule = true;
+                    }
 
-                    KoanRegistry.RegisterSemanticModule(
-                        moduleIdentity,
-                        type,
-                        () => (KoanModule)(Activator.CreateInstance(type)
-                            ?? throw new InvalidOperationException($"Koan could not construct semantic module '{type.FullName}'.")),
-                        BuildSemanticContributionBindings(type),
-                        provides.Length > 0 ? provides : null,
-                        requires.Length > 0 ? requires : null,
-                        activatesWhen.Length > 0 ? activatesWhen : null);
+                    if (registerSemanticModules)
+                    {
+                        var provides = type.GetCustomAttributes<ProvidesCapabilityAttribute>(inherit: false)
+                            .Select(static attr => attr.Capability)
+                            .Where(static cap => !string.IsNullOrWhiteSpace(cap))
+                            .ToArray();
+                        var requires = type.GetCustomAttributes<RequiresCapabilityAttribute>(inherit: false)
+                            .Select(static attr => attr.Capability)
+                            .Where(static cap => !string.IsNullOrWhiteSpace(cap))
+                            .ToArray();
+                        var activatesWhen = type.GetCustomAttributes<ActivatesWhenAttribute>(inherit: false)
+                            .SelectMany(static attr => attr.Capabilities)
+                            .Where(static cap => !string.IsNullOrWhiteSpace(cap))
+                            .ToArray();
+
+                        KoanRegistry.RegisterSemanticModule(
+                            moduleIdentity,
+                            type,
+                            () => (KoanModule)(Activator.CreateInstance(type)
+                                ?? throw new InvalidOperationException($"Koan could not construct semantic module '{type.FullName}'.")),
+                            BuildSemanticContributionBindings(type),
+                            provides.Length > 0 ? provides : null,
+                            requires.Length > 0 ? requires : null,
+                            activatesWhen.Length > 0 ? activatesWhen : null);
+                    }
                 }
 
                 if (DiscoveryAdapterInterface.IsAssignableFrom(type))
@@ -161,6 +178,11 @@ internal static class RegistryManifestLoader
             }
         }
 
+        if (discoveredUnmanifestedModule)
+        {
+            WarnUnmanifestedAssemblyOnce(assembly);
+        }
+
         if (discoveryAdapters.Count > 0)
         {
             KoanRegistry.RegisterServiceDiscoveryAdapters(discoveryAdapters);
@@ -169,6 +191,54 @@ internal static class RegistryManifestLoader
         foreach (var pair in discoverables)
         {
             KoanRegistry.RegisterDiscoveredImplementors(pair.Key, pair.Value);
+        }
+    }
+
+    private static bool HasGeneratedRegistryManifest(Type[] types)
+    {
+        foreach (var type in types)
+        {
+            if (type is not null
+                && string.Equals(type.Namespace, "Koan.Core.Hosting.Registry", StringComparison.Ordinal)
+                && type.Name.Contains("KoanRegistryModule_", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsSemanticModuleRegistered(Type moduleType)
+    {
+        foreach (var descriptor in KoanRegistry.GetSemanticModuleDescriptors())
+        {
+            if (descriptor.ImplementationType == moduleType)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void WarnUnmanifestedAssemblyOnce(Assembly assembly)
+    {
+        if (!WarnedUnmanifestedAssemblies.TryAdd(assembly, 0))
+        {
+            return;
+        }
+
+        var assemblyName = assembly.GetName().Name ?? assembly.FullName ?? "<unknown>";
+        var outcome =
+            $"Assembly '{assemblyName}' defines a KoanModule discovered via runtime reflection fallback because Koan.Core.Registry.Generators did not run at compile time. " +
+            "Attach the generator by referencing the Sylin.Koan.Core package or adding <Import Project=\"$(KoanRoot)build\\Koan.SourceConsumer.props\" /> when referencing Koan from source.";
+
+        var logger = KoanLog.CreateLogger(typeof(RegistryManifestLoader).FullName ?? nameof(RegistryManifestLoader));
+        KoanLog.BootWarning(logger, "registry.manifest.fallback", outcome, ("assembly", assemblyName));
+        if (logger is null && KoanLog.TestSink is null)
+        {
+            KoanStandardStreams.Diagnostics.WriteLine($"[K:BOOT] warn|registry.manifest.fallback|{outcome}");
         }
     }
 

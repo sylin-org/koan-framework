@@ -4,7 +4,7 @@ domain: framework
 title: "Koan durable working memory"
 audience: [maintainers, architects, ai-agents]
 status: current
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 framework_version: v1.0.0
 validation:
   date_last_tested: 2026-08-20
@@ -35,7 +35,7 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
 | What is deliberately deferred? | [docs/initiatives/koan-v1/POST-CYCLE-TODO.md](initiatives/koan-v1/POST-CYCLE-TODO.md) |
 | How are shared foundations and application evolution being evaluated? | [Application evolution charter](initiatives/application-evolution/README.md) · [live progress](initiatives/application-evolution/PROGRESS.md) · [restart instructions](initiatives/application-evolution/NOW.md) |
 | What was delivered in the Koan v2.1 Epic (S3/AWS Emulator, Live Frontier AI + GLM, Brownfield Flat-Column SQL, Outcomes, Benchmarks, SPA `watch()` & NativeAOT stabilization)? | [v2.1 Epic specification](initiatives/koan-v2-1/README.md) · [live ledger](initiatives/koan-v2-1/PROGRESS.md) · [orchestrator prompts](initiatives/koan-v2-1/ORCHESTRATOR-PROMPT.md) |
-| What is the active Koan v2.2 Epic (Zero-Hazard NativeAOT closure, `IAiMiddleware` & reasoning options, `Data.Import` / version-fenced `Move` / `SubPartition`, metabag filters & `Koan.SourceConsumer`)? | [v2.2 Epic specification](initiatives/koan-v2-2/README.md) · [live ledger](initiatives/koan-v2-2/PROGRESS.md) · [orchestrator prompts](initiatives/koan-v2-2/ORCHESTRATOR-PROMPT.md) |
+| What was delivered in the Koan v2.2 Epic (Tracks V1–V5 + Frontier Chapter 4 dogfood `#47` & `#48`: zero-hazard NativeAOT closure, `IAiMiddleware` & reasoning options, `MutateOrInsert` / `Data.Import` / `SubPartition` / version-fenced `Move`, metabag filters & `Koan.SourceConsumer`)? | [v2.2 Epic specification](initiatives/koan-v2-2/README.md) · [live ledger](initiatives/koan-v2-2/PROGRESS.md) · [orchestrator prompts](initiatives/koan-v2-2/ORCHESTRATOR-PROMPT.md) |
 | How does a release happen? | [docs/engineering/nuget-publishing.md](engineering/nuget-publishing.md) |
 | What does an application look like? | [samples/README.md](../samples/README.md) |
 | Before changing production code | [.codex/skills/explore/SKILL.md](../.codex/skills/explore/SKILL.md) |
